@@ -268,12 +268,13 @@ void main() {
   });
 
   // C17 (review 171): the span was parsed from the oldest and newest
-  // stored dates with DateTime.parse, in build. An import stores any date
-  // text, and a hand-edited '2026-11-1' at either end threw
-  // FormatException: the whole tab was Flutter's error box, with no Retry,
-  // until another day took that end. Only real dates in isoDate's form
-  // bound the span now; any other date keeps a row of its own, labelled as
-  // stored (as every day had before gap rows), and opens its meals.
+  // stored dates with DateTime.parse, in build. An import of 1.9.0 or
+  // before stored any date text, and a hand-edited '2026-11-1' at either
+  // end threw FormatException: the whole tab was Flutter's error box, with
+  // no Retry, until another day took that end. Only real dates in
+  // isoDate's form bound the span now; any other date keeps a row of its
+  // own, labelled as stored (as every day had before gap rows), and opens
+  // its meals.
   group('a stored date that is not a calendar day', () {
     // '2026-11-1' sorts between '2026-11-09' and '2026-11-10', inside
     // [2026-10-15, 2026-11-13] as SQLite compares the text.

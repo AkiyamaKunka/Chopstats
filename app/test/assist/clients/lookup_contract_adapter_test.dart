@@ -197,8 +197,9 @@ void main() {
       final r = LookupResult.parse(base(), itemCount: 1)!;
       expect(r.found, isTrue);
       expect(r.chainKey, 'mcdonalds');
-      expect(r.matches.single.publishedCalories, 590);
-      expect(r.matches.single.allFigures, [590]);
+      expect(r.matches.single.options.single.calories, 590);
+      expect(r.matches.single.options.single.caloriesRange, isNull);
+      expect(r.matches.single.components, isEmpty);
       expect(r.sourceUrl,
           'https://www.mcdonalds.com/us/en-us/product/big-mac.html');
       expect(r.sourceType, 'official_site');
@@ -247,8 +248,6 @@ void main() {
       expect([for (final o in m.options) o.label], ['e']);
       expect(m.options.single.calories, isNull);
       expect(m.options.single.caloriesRange, [450, 1100]);
-      expect(m.publishedCalories, isNull, reason: 'a range');
-      expect(m.allFigures, [450, 1100]);
     });
 
     test('enums, bounds and caps', () {
@@ -291,13 +290,15 @@ void main() {
       expect(parsed.components[1].calories, isNull);
     });
 
-    test('a single ranged option has no single figure', () {
+    test('a range given next to a value replaces it', () {
       final j = base();
       final o = (((j['matches'] as List).single as Map)['options'] as List)
           .single as Map;
       o['calories_range'] = [540, 640];
-      expect(LookupResult.parse(j, itemCount: 1)!.matches.single
-          .publishedCalories, isNull);
+      final read =
+          LookupResult.parse(j, itemCount: 1)!.matches.single.options.single;
+      expect(read.calories, isNull);
+      expect(read.caloriesRange, [540, 640]);
     });
   });
 }

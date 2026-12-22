@@ -23,11 +23,11 @@ String backupSizeLabel(int bytes) {
   return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
 
-/// The backup's date as the sheets show it ('11-09' style via
-/// AppFormats.shortDate), from a header's exported_at.
+/// The backup's date as the sheets show it ('Nov 9', '11月9日':
+/// AppFormats.shortDate), from a header's exported_at, else its last day.
 String backupDateLabel(BuildContext context, BackupHeader h) {
   final stamp = DateTime.tryParse(h.exportedAt ?? '');
-  if (stamp == null) return h.lastDate ?? '';
+  if (stamp == null) return AppFormats.shortDate(context, h.lastDate ?? '');
   return AppFormats.shortDate(context, isoDate(stamp.toLocal()));
 }
 

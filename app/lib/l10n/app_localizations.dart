@@ -246,6 +246,24 @@ abstract class AppLocalizations {
   /// **'No meals logged in the past {days} days.'**
   String historyEmpty(int days);
 
+  /// History: the last of the four ranges above the card (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get historyRangeAll;
+
+  /// History: under the calorie chart when a bar stands for a week: the average of that week's days with meals.
+  ///
+  /// In en, this message translates to:
+  /// **'Each bar is one week\'s daily average.'**
+  String get historyBarsWeekly;
+
+  /// historyBarsWeekly for a bar that stands for a month.
+  ///
+  /// In en, this message translates to:
+  /// **'Each bar is one month\'s daily average.'**
+  String get historyBarsMonthly;
+
   /// No description provided for @retry.
   ///
   /// In en, this message translates to:
@@ -486,7 +504,7 @@ abstract class AppLocalizations {
   /// **'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
   String get providerQuotaPaused;
 
-  /// Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is when the pause lifts, with its day, as timeToday and timeTomorrow write it ('Tomorrow 4:00 PM'), or 'MM-DD' and the clock further out.
+  /// Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is when the pause lifts, with its day, as timeToday and timeTomorrow write it ('Tomorrow 4:00 PM'), or further out the month and day before the clock ('Dec 4 4:00 PM').
   ///
   /// In en, this message translates to:
   /// **'Analyses are paused until {time} — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
@@ -495,7 +513,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsAiFooter.
   ///
   /// In en, this message translates to:
-  /// **'Photos are analyzed by the provider you pick. Its key is stored only on this phone and sent only to that provider.'**
+  /// **'Photos are analyzed by the provider you pick. Its key is stored on this phone and sent only to that provider.'**
   String get settingsAiFooter;
 
   /// No description provided for @settingsRowAiProvider.
@@ -909,7 +927,7 @@ abstract class AppLocalizations {
   /// No description provided for @connectionTypeFooter.
   ///
   /// In en, this message translates to:
-  /// **'An API key stays on this phone. Some providers have a free tier; others charge your account for each request. Your own server analyzes photos with the AI configured on it; this phone keeps only its address and upload key.'**
+  /// **'An API key is stored on this phone. Some providers have a free tier; others charge your account for each request. Your own server analyzes photos with the AI configured on it; this phone keeps only its address and upload key.'**
   String get connectionTypeFooter;
 
   /// No description provided for @typeApiKey.
@@ -951,7 +969,7 @@ abstract class AppLocalizations {
   /// No description provided for @apiProviderFooter.
   ///
   /// In en, this message translates to:
-  /// **'The key stays on this phone. Some providers have a free tier; others charge for each request.'**
+  /// **'The key is stored on this phone. Some providers have a free tier; others charge for each request.'**
   String get apiProviderFooter;
 
   /// No description provided for @noteVpn.
@@ -1005,61 +1023,61 @@ abstract class AppLocalizations {
   /// No description provided for @apiKeyFooterDefault.
   ///
   /// In en, this message translates to:
-  /// **'The key saves as you type. Stored securely on this device only.'**
+  /// **'The key saves as you type. Stored securely on this phone.'**
   String get apiKeyFooterDefault;
 
   /// No description provided for @apiKeyFooterGemini.
   ///
   /// In en, this message translates to:
-  /// **'From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this device only.'**
+  /// **'From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this phone.'**
   String get apiKeyFooterGemini;
 
   /// No description provided for @apiKeyFooterOpenai.
   ///
   /// In en, this message translates to:
-  /// **'From platform.openai.com/api-keys. Pay as you go. Stored securely on this device only.'**
+  /// **'From platform.openai.com/api-keys. Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterOpenai;
 
   /// No description provided for @apiKeyFooterAnthropic.
   ///
   /// In en, this message translates to:
-  /// **'From console.anthropic.com (API keys). Pay as you go. Stored securely on this device only.'**
+  /// **'From console.anthropic.com (API keys). Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterAnthropic;
 
   /// No description provided for @apiKeyFooterQwen.
   ///
   /// In en, this message translates to:
-  /// **'From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this device only.'**
+  /// **'From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.'**
   String get apiKeyFooterQwen;
 
   /// No description provided for @apiKeyFooterDoubao.
   ///
   /// In en, this message translates to:
-  /// **'From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this device only.'**
+  /// **'From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this phone.'**
   String get apiKeyFooterDoubao;
 
   /// No description provided for @apiKeyFooterGlm.
   ///
   /// In en, this message translates to:
-  /// **'From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this device only.'**
+  /// **'From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this phone.'**
   String get apiKeyFooterGlm;
 
   /// No description provided for @apiKeyFooterDeepseek.
   ///
   /// In en, this message translates to:
-  /// **'From platform.deepseek.com (API keys). Pay as you go. Stored securely on this device only.'**
+  /// **'From platform.deepseek.com (API keys). Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterDeepseek;
 
   /// No description provided for @apiKeyFooterXai.
   ///
   /// In en, this message translates to:
-  /// **'From console.x.ai (API keys). Pay as you go. Stored securely on this device only.'**
+  /// **'From console.x.ai (API keys). Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterXai;
 
   /// No description provided for @apiKeyFooterOpenrouter.
   ///
   /// In en, this message translates to:
-  /// **'From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this device only.'**
+  /// **'From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this phone.'**
   String get apiKeyFooterOpenrouter;
 
   /// No description provided for @modelHeader.
@@ -1428,10 +1446,10 @@ abstract class AppLocalizations {
   /// **'Logged with Chopstats'**
   String get reportFooter;
 
-  /// intl DateFormat PATTERN for dated history-day labels, not display text. en: "Tuesday, Jul 15"; zh: "7月15日 星期二".
+  /// intl DateFormat PATTERN for dated history-day labels, not display text: the weekday with the month and day in the language's own short form, no zero before a one-digit day. en: "Friday, Dec 4"; zh: "12月4日 星期五".
   ///
   /// In en, this message translates to:
-  /// **'EEEE, MMM dd'**
+  /// **'EEEE, MMM d'**
   String get historyDayPattern;
 
   /// No description provided for @garminBurnLine.
@@ -1673,12 +1691,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Fable — frontier'**
   String get planModelFable;
-
-  /// No description provided for @typicalDayOnly.
-  ///
-  /// In en, this message translates to:
-  /// **'Typical day: ~{typical} kcal'**
-  String typicalDayOnly(String typical);
 
   /// No description provided for @garminIdleLine.
   ///
@@ -2904,6 +2916,12 @@ abstract class AppLocalizations {
   /// **'The provider rejected the API key. Check the key in Settings.'**
   String get errRejectedKey;
 
+  /// A photo was not analyzed, a leftover photo not estimated, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the saved API key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a full-width character). The app sent nothing, so it never says the provider rejected the key (errRejectedKey). Keep it short: it is also the {reason} of outcomeFailedKeptMsg, outcomeFailedKeptMsgPlay, covStoppedBecause and covStoppedLast, in a snackbar that is up for four seconds and must fit the screen at the largest text size. The whole explanation is Test This Provider's (diagKeyUnsendable). errServerKeyUnsendable says the same of the own server's upload key.
+  ///
+  /// In en, this message translates to:
+  /// **'The API key in Settings has a character that can\'t be sent — copy the key again.'**
+  String get errKeyUnsendable;
+
   /// No description provided for @errRateLimited.
   ///
   /// In en, this message translates to:
@@ -3564,6 +3582,28 @@ abstract class AppLocalizations {
   /// **'{label} stopped after {attempted} of {total}: {reason}'**
   String covStoppedLast(String label, int attempted, int total, String reason);
 
+  /// Bulk-action snackbar in place of covStoppedBecause and covStoppedLast when the service could not be reached, was busy or over its limit, and Watch Camera Roll is off. Their {reason} then says the photo is 'kept and retried later', which only Watch Camera Roll's scans do. {reason} here is the short one (reasonNetwork, reasonServerBusy, reasonRateLimited, reasonQuotaPaused, reasonServerFailed). Also said when the run stopped on its last photo: that one was let go and can be run again. The own server's failed https handshake has covStoppedNoRetryHttps.
+  ///
+  /// In en, this message translates to:
+  /// **'{label} stopped after {attempted} of {total} ({reason}). Watch Camera Roll is off, so nothing is retried automatically — run this again later.'**
+  String covStoppedNoRetry(
+    String label,
+    int attempted,
+    int total,
+    String reason,
+  );
+
+  /// covStoppedNoRetry for the own server's failed https handshake, which fails the same way on every run until its cause is fixed. So the line gives the likely causes, those errServerCertificate and errServerNotHttps give a photo, and says to run it again once that is fixed, never later. {problem} is 'certificate' for a certificate that could not be verified, anything else for a server that does not answer in https.
+  ///
+  /// In en, this message translates to:
+  /// **'{label} stopped after {attempted} of {total}: {problem, select, certificate{the server\'s https certificate could not be verified (it may have expired or not be from an authority the phone trusts, or the phone\'s date may be wrong)} other{no https answer came from the server (the address may lead to its http port, or a Wi-Fi sign-in page may be answering)}}. Watch Camera Roll is off, so nothing is retried automatically — run this again once that is fixed.'**
+  String covStoppedNoRetryHttps(
+    String label,
+    int attempted,
+    int total,
+    String problem,
+  );
+
   /// Coverage summary when nothing is missing but some photos failed: not the all-accounted-for success state.
   ///
   /// In en, this message translates to:
@@ -3912,6 +3952,12 @@ abstract class AppLocalizations {
   /// **'Watch Camera Roll is paused: the AI service rejected the API key. Photos are kept — changing the key in AI Provider, or a passing Test This Provider, resumes it now (next try: {time}).'**
   String autoScanPausedKey(String time);
 
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because the saved API key holds a character no request can carry (errKeyUnsendable says it for one photo). The app sent nothing, so it never says the AI service rejected the key (autoScanPausedKey). Saving the key again lifts the pause. Test This Provider is not offered: it cannot pass with such a key.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is paused: the saved key has a character that can\'t be sent, so nothing was sent with it. Photos are kept — copying the key again into AI Provider resumes it now (next try: {time}).'**
+  String autoScanPausedKeyUnsendable(String time);
+
   /// No description provided for @autoScanPausedRegion.
   ///
   /// In en, this message translates to:
@@ -4050,10 +4096,10 @@ abstract class AppLocalizations {
   /// **'Read {size} from the clipboard'**
   String importClipboardRead(String size);
 
-  /// No description provided for @importClipboardEmpty.
+  /// Import Data dialog, under Import from clipboard, when the clipboard gave no text. It can be empty, or the phone did not allow the paste (iOS asks, and the user tapped Don't Allow Paste): the app reads nothing either way, so the line names neither as the cause and says what to do in both. Android does not ask.
   ///
   /// In en, this message translates to:
-  /// **'There is no text on the clipboard.'**
+  /// **'No text came from the clipboard. Copy the export and try again. If your phone asks, allow the paste.'**
   String get importClipboardEmpty;
 
   /// No description provided for @nlSomethingWrong.
@@ -4113,7 +4159,7 @@ abstract class AppLocalizations {
   /// No description provided for @nlDeleteAsk.
   ///
   /// In en, this message translates to:
-  /// **'🗑️ Delete {count} meal(s)?'**
+  /// **'🗑️ Delete {count, plural, =1{1 meal} other{{count} meals}}?'**
   String nlDeleteAsk(int count);
 
   /// No description provided for @nlDeleteCancelled.
@@ -4125,7 +4171,7 @@ abstract class AppLocalizations {
   /// No description provided for @nlDeletedMeals.
   ///
   /// In en, this message translates to:
-  /// **'🗑️ Deleted {count} meal(s):'**
+  /// **'🗑️ Deleted {count, plural, =1{1 meal} other{{count} meals}}:'**
   String nlDeletedMeals(int count);
 
   /// No description provided for @nlAddedManualMeal.
@@ -4208,7 +4254,7 @@ abstract class AppLocalizations {
   /// No description provided for @nlSomeActionsFailed.
   ///
   /// In en, this message translates to:
-  /// **'⚠️ {failed} of {total} requested action(s) failed — the rest were applied.'**
+  /// **'⚠️ {failed} of {total, plural, =1{1 requested action} other{{total} requested actions}} failed — the rest were applied.'**
   String nlSomeActionsFailed(int failed, int total);
 
   /// No description provided for @nlCannotCorrectNoMeals.
@@ -4598,7 +4644,7 @@ abstract class AppLocalizations {
   /// Meal card chip while a chain's published numbers stand on the meal (design R7b). brand is the chain's name from the app's table; count is how many items use them.
   ///
   /// In en, this message translates to:
-  /// **'{brand} numbers used for {count} item(s)'**
+  /// **'{brand} numbers used for {count, plural, =1{1 item} other{{count} items}}'**
   String assistChipApplied(String brand, int count);
 
   /// Meal card chip for a one-tap suggestion: the chain's published calories for the covered items (a number or a range like 540–620).
@@ -4643,7 +4689,7 @@ abstract class AppLocalizations {
   /// **'Not the chain\'s own website'**
   String get assistSourceNotOfficial;
 
-  /// Who looked the numbers up and when: provider is Claude Plan, Claude or OpenRouter; date is YYYY-MM-DD.
+  /// Who looked the numbers up and when: provider is Claude Plan, Claude or OpenRouter; date is a short localized date such as 'Oct 28'.
   ///
   /// In en, this message translates to:
   /// **'via {provider} · {date}'**
@@ -4901,13 +4947,13 @@ abstract class AppLocalizations {
   /// **'Low {low} · Medium {medium} · High {high} · Not given {unknown}'**
   String diagConfidenceLine(int low, int medium, int high, int unknown);
 
-  /// Source card's via line when the numbers came from an answer saved on this phone: provider is Claude Plan, Claude or OpenRouter; date is the YYYY-MM-DD the answer was fetched.
+  /// Source card's via line when the numbers came from an answer saved on this phone: provider is Claude Plan, Claude or OpenRouter; date is the day the answer was fetched, a short localized date such as 'Oct 28'.
   ///
   /// In en, this message translates to:
   /// **'via {provider} · saved answer from {date}'**
   String assistViaSaved(String provider, String date);
 
-  /// Source card, under 'No published nutrition found', when that answer was a saved one: date is the YYYY-MM-DD it was fetched.
+  /// Source card, under 'No published nutrition found', when that answer was a saved one: date is the day it was fetched, a short localized date such as 'Oct 28'.
   ///
   /// In en, this message translates to:
   /// **'Saved answer from {date}.'**
@@ -4919,7 +4965,7 @@ abstract class AppLocalizations {
   /// **'Search again'**
   String get assistSearchAgain;
 
-  /// Meal editor snackbar after Look up used an answer saved on this phone instead of searching: date is the YYYY-MM-DD it was fetched. Do not say 'Used': on Claude Plan it is only a suggestion.
+  /// Meal editor snackbar after Look up used an answer saved on this phone instead of searching: date is the day it was fetched, a short localized date such as 'Oct 28'. Do not say 'Used': on Claude Plan it is only a suggestion.
   ///
   /// In en, this message translates to:
   /// **'Found a saved answer from {date}. Tap Search again for a new search.'**
@@ -5015,7 +5061,7 @@ abstract class AppLocalizations {
   /// **'Your usual numbers'**
   String get usualCardTitle;
 
-  /// Meal editor card, under each food: the meal the usual numbers came from. name is that food's name; date is YYYY-MM-DD.
+  /// Meal editor card, under each food: the meal the usual numbers came from. name is that food's name; date is a short localized date such as 'Oct 28'.
   ///
   /// In en, this message translates to:
   /// **'From your {name} on {date}.'**
@@ -5063,7 +5109,7 @@ abstract class AppLocalizations {
   /// **'More'**
   String get usualMoreHeader;
 
-  /// My usual foods row, third line: on how many of the last 90 days the meal was logged, and the last day it was (a friendly day such as 'Tuesday, Nov 04').
+  /// My usual foods row, third line: on how many of the last 90 days the meal was logged, and the last day it was (a friendly day such as 'Tuesday, Nov 4').
   ///
   /// In en, this message translates to:
   /// **'{days} of the last 90 days · last logged {day}'**
@@ -6262,6 +6308,12 @@ abstract class AppLocalizations {
   /// **'Removed {name}, {kcal} kcal'**
   String mealNoteItemRemoved(String name, String kcal);
 
+  /// Edit meal, the changes card: what a food saved with no name is called in mealNoteItemChanged, mealNoteItemRenamed (before the arrow) and mealNoteItemRemoved. {n} is its place in the meal, from 1.
+  ///
+  /// In en, this message translates to:
+  /// **'Food {n}'**
+  String mealNoteUnnamedFood(int n);
+
   /// Edit meal, the changes card: after six food lines, how many more foods changed (see the form).
   ///
   /// In en, this message translates to:
@@ -6435,6 +6487,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The code was not accepted. Tap Connect Claude to sign in again, and paste the whole code.'**
   String get connectCodeRejected;
+
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the sign-in address the server sent is not an https address of Anthropic (claude.ai, claude.com, anthropic.com). Nothing was opened, and no code is asked for.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server sent a sign-in address that is not Anthropic\'s, so it was not opened.'**
+  String get connectNotAnthropic;
 
   /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server's https certificate failed verification (expired, or not from an authority the phone trusts). Nothing was sent.
   ///
@@ -6646,7 +6704,7 @@ abstract class AppLocalizations {
   /// **'Update undone — the earlier meal is back as it was.'**
   String get outcomeUndoLeftoverUpdateDone;
 
-  /// Test AI provider › Configuration: the saved API key holds a character no request can carry (a zero-width or no-break space copied from a web page, an accented letter, an emoji, a tab or a line break inside it). The app sends nothing with such a key, so the check stops here; photos and the chat get the rejected-key line (errRejectedKey). Followed by diagFixRecopyKeyFrom.
+  /// Test AI provider › Configuration: the saved API key holds a character no request can carry (a zero-width or no-break space copied from a web page, an accented letter, an emoji, a tab or a line break inside it). The app sends nothing with such a key, so the check stops here; photos and the chat say it in short (errKeyUnsendable). Followed by diagFixRecopyKeyFrom.
   ///
   /// In en, this message translates to:
   /// **'The saved key has a character that can\'t be sent (an invisible space or a letter picked up by a copy, perhaps), so nothing was sent with it.'**

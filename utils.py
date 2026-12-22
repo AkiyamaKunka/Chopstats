@@ -207,10 +207,9 @@ def report_number(value):
     not 108.00000000000001 (h1213 review of r4math-1/2).
 
     Rounds a finite float to 6 decimals: far finer than any stored value
-    and far coarser than the noise of a day's sums, and never an exact
-    binary tie, so the app's reportNumber (builders.dart) gives the same
-    value. A noise-sized negative becomes 0.0, not -0.0. Anything else
-    (an int, a non-finite float) is returned as it is.
+    and far coarser than the noise of a day's sums. A noise-sized negative
+    becomes 0.0, not -0.0. Anything else (an int, a non-finite float) is
+    returned as it is.
     """
     if isinstance(value, float) and math.isfinite(value):
         return round(value, 6) + 0.0

@@ -224,6 +224,28 @@ List<List<String>> _interleavings(int app, int run) {
   ];
 }
 
+/// The automatic scan's pause as the versions already shipped read it from
+/// [prefs] (AppSettings in 1.9.0): the kind, or null where they see no
+/// pause. They know these three kinds, each with the longest it may last,
+/// and take any other kind for no pause.
+String? shippedPauseKind(SharedPreferences prefs, {required String provider}) {
+  const longest = {
+    'rejectedKey': Duration(hours: 24),
+    'regionBlocked': Duration(hours: 2),
+    'billing': Duration(hours: 2),
+  };
+  final kind = prefs.getString('settings.analysis_blocked_kind');
+  final until = DateTime.tryParse(
+          prefs.getString('settings.analysis_blocked_until') ?? '')
+      ?.toLocal();
+  final ttl = longest[kind];
+  final now = DateTime.now();
+  if (ttl == null || until == null || !now.isBefore(until)) return null;
+  if (until.isAfter(now.add(ttl + const Duration(minutes: 5)))) return null;
+  final owner = prefs.getString('settings.analysis_blocked_provider');
+  return owner == provider ? kind : null;
+}
+
 Future<(AppSettings, SharedPreferences, MemoryKeyStore)> freshSettings(
     {Map<String, Object> initial = const {}}) async {
   SharedPreferences.setMockInitialValues(initial);
@@ -695,6 +717,55 @@ void main() {
       await s.clearAnalysisBlock();
       expect(stored(), isEmpty);
       expect(s.analysisBlockSaid, isFalse);
+    });
+
+    // A key with a character no request can carry is refused on the phone
+    // (services/analyzer/api_key_chars.dart), so its pause has a kind of its
+    // own. On disk it is a rejected key's: a kind a reader does not know is
+    // no pause to it, and every version up to 1.9.0 would have gone on
+    // scanning from a store that named the new one.
+    test('a key no request can carry: a kind of its own, stored as one the '
+        'versions already shipped read as a pause', () async {
+      final (s, prefs, keys) = await freshSettings();
+      Iterable<String> stored() => prefs
+          .getKeys()
+          .where((k) => k.startsWith('settings.analysis_blocked'));
+      await s.setGeminiApiKey('AIza-te\u200Bst');
+      await s.blockAutomaticAnalysis('unsendableKey',
+          revision: s.credentialRevision);
+      expect(s.analysisBlockedKind, 'unsendableKey');
+      expect(s.canAutoAnalyze, isFalse);
+      expect(s.canAnalyze, isTrue, reason: 'deliberate adds still try');
+
+      expect(shippedPauseKind(prefs, provider: 'gemini'), 'rejectedKey');
+      expect(stored(), hasLength(3),
+          reason: 'nothing more than any pause stores: not a word of the key');
+
+      // The next launch, and the background engine, over the same store.
+      final again = await AppSettings.load(prefs: prefs, keyStore: keys);
+      expect(again.analysisBlockedKind, 'unsendableKey');
+      expect(again.canAutoAnalyze, isFalse);
+
+      // Changing the key lifts it, as for a rejected key.
+      await s.setGeminiApiKey('AIza-test');
+      expect(s.analysisBlockedKind, isNull);
+      expect(s.canAutoAnalyze, isTrue);
+      expect(stored(), isEmpty);
+      // The changed key can be sent: a refusal of it is the provider's.
+      await s.blockAutomaticAnalysis('rejectedKey',
+          revision: s.credentialRevision);
+      expect(s.analysisBlockedKind, 'rejectedKey');
+    });
+
+    test("the own server's rejected upload key stays one, with a space in "
+        'it too: a header can carry that', () async {
+      final (s, _, _) = await freshSettings();
+      await s.setProvider(AiProvider.server);
+      await s.setServerBaseUrl('https://10.0.0.5');
+      await s.setServerApiKey('upload key');
+      await s.blockAutomaticAnalysis('rejectedKey',
+          revision: s.credentialRevision);
+      expect(s.analysisBlockedKind, 'rejectedKey');
     });
 
     test('expires by itself: 24 h for a rejected key, 2 h for a region',

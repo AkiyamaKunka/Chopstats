@@ -3,13 +3,14 @@
 # machine. No signing, no secrets, no store upload, so it is safe on fork PRs
 # and the owner can watch it pass today, before the Apple Developer Program
 # enrolment. The signed release lane is release.yml; the owner's checklist is
-# docs/RELEASING.md. python-tests.yml (pytest, analyze, test, parity) is
-# deliberately untouched.
+# docs/RELEASING.md. The tests (pytest, analyze, test, parity) are
+# python-tests.yml.
 #
-# Docs-only changes (docs/, any *.md, the Play what's-new text) skip it. A
-# push to a branch that has an open PR still runs twice (push + pull_request
-# are separate concurrency groups); drop the loop/feat/fix branches below if
-# the 5-concurrent-macOS-job allowance ever gets in the way.
+# Docs-only changes (docs/, any *.md, the Play what's-new text) skip it. It
+# runs on a PR, and on main after the merge. Not on the push of a working
+# branch: push and pull_request are separate concurrency groups, so each
+# commit of an open PR would be built twice, and GitHub runs only five
+# macOS jobs at a time.
 name: Mobile build
 
 on:
@@ -21,9 +22,6 @@ on:
   push:
     branches:
       - main
-      - 'loop/**'
-      - 'feat/**'
-      - 'fix/**'
     paths-ignore:
       - 'docs/**'
       - '**.md'

@@ -1,6 +1,6 @@
 # Chopstats · 筷拍 — Privacy Policy
 
-Effective date: 2026-11-30
+Effective date: 2026-12-21
 
 [English](#english) · [中文](#中文)
 
@@ -34,7 +34,9 @@ children.
 - Settings live in the app's own preferences on your phone.
 - API keys (and the key for your own server, if you use one) are kept in
   the iOS Keychain, or on Android in encrypted storage protected by the
-  Android Keystore.
+  Android Keystore. On iPhone, your phone's own backups include these keys
+  too, encrypted: a computer backup with a password can bring them to a new
+  iPhone, an iCloud one only back to the same iPhone.
 - Notifications (meal cards, daily summary) are generated on the phone.
 - A short record of the last 20 Meta glasses photos (how each was
   recognized, the camera model, whether it carries a location — never the
@@ -458,7 +460,7 @@ date. Questions: see *Who we are* above, or open an issue at
 
 - 你的饮食记录、每餐的小缩略图、体重、身体围度、运动记录、活动和健身档案，以及哪些照片已经处理过的记录，都保存在手机上应用内部的数据库里。在 iPhone 上，「**iCloud 备份**」还会在你自己的 iCloud 云盘里保存一份副本（见下文「**iCloud 备份**」）。
 - 设置保存在手机上应用自己的偏好设置中。
-- API Key（以及你自己服务器的密钥，如果你使用的话）保存在 iOS 钥匙串中；在 Android 上保存在由 Android Keystore 保护的加密存储中。
+- API Key（以及你自己服务器的密钥，如果你使用的话）保存在 iOS 钥匙串中；在 Android 上保存在由 Android Keystore 保护的加密存储中。在 iPhone 上，手机自身的备份也会包含这些密钥（已加密）：设有密码的电脑备份可以把它们恢复到新的 iPhone，iCloud 里的备份只能恢复到原来的 iPhone。
 - 通知（餐食卡片、每日总结）在手机上生成。
 - 最近 20 张 Meta 眼镜照片的简短记录（每张是怎样识别出来的、相机型号、是否带有位置——绝不记录位置本身——在手机上算出的食物分，以及处理结果），显示在诊断页面上。这份记录不会进入手机的备份。
 - 每一条用照片记录的餐食都会保存一条照片如何拍摄的简短说明：是否来自 Meta 眼镜、是怎样识别出来的，照片是否带有位置、位置的精度，以及定位时间与拍摄时间相差多久——绝不记录位置本身——还有一个由拍摄时间和相机生成的简短代码，用来识别同一次拍摄的两份副本。与上面的 Meta 眼镜记录不同，这条说明是餐食的一部分：会包含在导出文件和手机的备份中。

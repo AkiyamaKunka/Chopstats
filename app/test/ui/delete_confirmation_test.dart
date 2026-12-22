@@ -40,7 +40,7 @@ void main() {
       (tester) async {
     final executor = FakeExecutor()
       ..nextReplies = [stagedReply]
-      ..confirmResult = 'Deleted 2 meal(s).';
+      ..confirmResult = 'Deleted 2 meals.';
 
     await _pumpTodayAndSend(tester, executor, 'delete meal 0 and 1');
 
@@ -62,7 +62,7 @@ void main() {
       [7, 9]
     ]);
     // The executor's result is surfaced.
-    expect(find.text('Deleted 2 meal(s).'), findsOneWidget);
+    expect(find.text('Deleted 2 meals.'), findsOneWidget);
   });
 
   testWidgets('cancel never calls confirmPendingDelete', (tester) async {

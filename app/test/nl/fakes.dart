@@ -9,6 +9,8 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/fake_meals_dao.dart';
 
+export '../support/fake_meals_dao.dart' show MealWrites;
+
 /// The nl suite's DAO: [BaseFakeDao] plus the description-based `seed()`
 /// these tests use to build a meals list quickly. Recorders (updates,
 /// deletedIds, savedWeights, savedActivities, throwOnUpdate, lastRecentDays)

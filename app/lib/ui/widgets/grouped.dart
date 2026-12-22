@@ -385,6 +385,7 @@ class GroupedRow extends StatelessWidget {
     this.iconColor,
     required this.title,
     this.value,
+    this.valueWraps = false,
     this.trailing,
     this.onTap,
     this.showChevron,
@@ -414,6 +415,7 @@ class GroupedRow extends StatelessWidget {
         iconColor = null,
         title = '',
         value = null,
+        valueWraps = false,
         destructive = false,
         linkUrl = null,
         subtitle = null;
@@ -424,6 +426,12 @@ class GroupedRow extends StatelessWidget {
 
   /// The current state, shown where iOS shows it: right side, secondary.
   final String? value;
+
+  /// Puts [value] under the title when one line cannot hold both, as an
+  /// iOS value cell does, instead of cutting the title. For a day with its
+  /// time: beside 'Yesterday 10:45 PM', 'Background scan' does not fit on a
+  /// 393 pt iPhone.
+  final bool valueWraps;
   final Widget? trailing;
   final VoidCallback? onTap;
 
@@ -502,6 +510,21 @@ class GroupedRow extends StatelessWidget {
                 // Two lines may hold it here: the number keeps its unit.
                 child: unitText(context.l10n, value!, style: valueStyle),
               ),
+          ],
+        );
+      } else if (valueWraps && value != null) {
+        // The row below while both fit in it, else the two lines above.
+        body = OverflowBar(
+          alignment: MainAxisAlignment.spaceBetween,
+          spacing: 12,
+          overflowSpacing: 2,
+          children: [
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [Text(title, style: titleStyle), ?sub],
+            ),
+            unitText(context.l10n, value!, style: valueStyle),
           ],
         );
       } else {

@@ -77,7 +77,7 @@ void useTallSurface(WidgetTester tester) {
 void main() {
   DateTime clock() => DateTime(2026, 7, 24, 19, 5);
 
-  testWidgets('editing totals saves through updateMealFields, keeping the id',
+  testWidgets('editing totals saves the meal in place, keeping the id',
       (tester) async {
     final dao = FakeDao()..seed(meal());
     await tester.pumpWidget(host(
@@ -743,9 +743,9 @@ void main() {
       for (final line in [
         'Your usual numbers',
         'Oatmeal: AI 300 → your usual 350 kcal',
-        'From your Oatmeal on 2026-07-22.',
+        'From your Oatmeal on Jul 22.',
         'Oat milk latte: AI 150 → your usual 190 kcal',
-        'From your Oat milk latte on 2026-07-22.',
+        'From your Oat milk latte on Jul 22.',
       ]) {
         expect(find.descendant(of: card, matching: find.text(line)),
             findsOneWidget, reason: line);
@@ -1999,7 +1999,7 @@ void main() {
         },
       );
       expect(
-        find.text('via Claude (server) · saved answer from 2026-03-02'),
+        find.text('via Claude (server) · saved answer from Mar 2'),
         findsOneWidget,
       );
       expect(find.byKey(const Key('assistSearchAgain')), findsOneWidget);
@@ -2055,7 +2055,7 @@ void main() {
       expect(notice, findsOneWidget);
       expect(
         find.text(
-          'Found a saved answer from 2026-03-02. Tap Search again for a new '
+          'Found a saved answer from Mar 2. Tap Search again for a new '
           'search.',
         ),
         findsOneWidget,

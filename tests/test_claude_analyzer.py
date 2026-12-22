@@ -1955,6 +1955,183 @@ def test_success_log_tolerates_missing_envelope_durations(monkeypatch, caplog):
     assert len(lines) == 1
     assert "cli=Nonems api=Nonems" in lines[0]
     assert "turns=None" in lines[0]
+    assert "start=- " in lines[0] and "ttft=- " in lines[0]
+    assert "out=- " in lines[0] and "model=- " in lines[0]
+
+
+def _success_line(monkeypatch, caplog, image=b"img", clock=None, **envelope):
+    """The journal line of one successful photo run with [envelope]'s keys."""
+    _configure(monkeypatch)
+    _fake_run(monkeypatch, stdout=json.dumps({
+        "type": "result", "subtype": "success", "is_error": False,
+        "num_turns": 1, "result": json.dumps(GOOD_ANALYSIS), **envelope}))
+    if clock is not None:
+        monkeypatch.setattr(claude_analyzer.time, "time", clock)
+    caplog.clear()
+    with caplog.at_level(logging.INFO, logger="claude_analyzer"):
+        assert claude_analyzer.analyze_food_photo(image) == GOOD_ANALYSIS
+    lines = [r.message for r in caplog.records
+             if "Photo analyzed by Claude" in r.message]
+    assert len(lines) == 1
+    return lines[0]
+
+
+def test_success_log_says_where_the_time_and_the_tokens_went(
+        monkeypatch, caplog):
+    """The start of the CLI process is the wall time less the CLI's own
+    count; the rest is what its result line says. Numbers and the model's
+    name only: never a word of the prompt or the answer."""
+    ticks = iter([1000.0] + [1012.5] * 50)
+    line = _success_line(
+        monkeypatch, caplog, image=b"i" * 302_535, clock=lambda: next(ticks),
+        duration_ms=4200, duration_api_ms=3100, ttft_ms=2900,
+        usage={"input_tokens": 3, "output_tokens": 812,
+               "output_tokens_details": {"thinking_tokens": 500},
+               "cache_read_input_tokens": 14000,
+               "cache_creation_input_tokens": 90},
+        modelUsage={"claude-haiku-4-5": {"outputTokens": 5},
+                    "claude-opus-5-6": {"outputTokens": 812}})
+    assert " in 12.5s (" in line
+    assert "start=8300ms cli=4200ms api=3100ms" in line
+    assert "turns=1" in line
+    assert "ttft=2900ms" in line
+    assert "out=812 think=500 cached=14000 wrote=90" in line
+    assert "model=claude-opus-5-6 " in line
+    assert "image=303KB" in line
+    for word in ("test meal", "is_food", "Analyze"):
+        assert word not in line
+
+
+@pytest.mark.parametrize("odd", [
+    {"usage": "junk", "modelUsage": "junk", "ttft_ms": "junk"},
+    {"usage": {"output_tokens": "812", "output_tokens_details": []},
+     "modelUsage": {}},
+    {"usage": None, "modelUsage": None, "duration_ms": None},
+    {"modelUsage": {"a b\nc": {"outputTokens": 1}}, "duration_ms": True},
+    {"modelUsage": {"claude-x": "junk"}, "usage": {"output_tokens": 1e400}},
+    # A whole number that no float can hold.
+    {"duration_ms": 10 ** 310, "duration_api_ms": 10 ** 310,
+     "num_turns": 10 ** 310, "ttft_ms": 10 ** 310},
+    {"usage": {"output_tokens": 10 ** 310,
+               "output_tokens_details": {"thinking_tokens": 10 ** 310},
+               "cache_read_input_tokens": -10 ** 310}},
+    {"modelUsage": {"claude-x": {"outputTokens": 10 ** 310}}},
+    # Words where a number belongs, with a line of their own.
+    {"duration_ms": "12\nJan 01 00:00:00.000000 host python3[1]: a b",
+     "duration_api_ms": "1\na b", "num_turns": "1\na b"},
+    {"duration_ms": {"a b": 1}, "duration_api_ms": ["a b"],
+     "num_turns": {"a b": 1}},
+])
+def test_an_odd_envelope_never_costs_the_answer(monkeypatch, caplog, odd):
+    """The line is a report; a CLI that words its numbers another way must
+    not lose a photo over it, and cannot write a line of its own into it."""
+    line = _success_line(monkeypatch, caplog, **odd)
+    assert "\n" not in line
+    assert "a b" not in line
+    assert "0" * 20 not in line
+
+
+def _lines(caplog, words):
+    return [r.getMessage() for r in caplog.records
+            if words in r.getMessage()]
+
+
+def test_a_failing_report_never_costs_the_answer(monkeypatch, caplog):
+    """Whatever goes wrong while the numbers are put together, for a photo
+    and for a text request: the answer stays, and the line says what kind
+    of error it was, not its words."""
+    def broken(*args):
+        raise KeyError("words of the reply")
+
+    monkeypatch.setattr(claude_analyzer, "_run_number_parts", broken)
+    line = _success_line(monkeypatch, caplog)
+    assert line.endswith("s (no numbers: KeyError).")
+    with caplog.at_level(logging.INFO, logger="claude_analyzer"):
+        assert claude_analyzer.analyze_text_prompt("hi") == {
+            "result": GOOD_ANALYSIS}
+    assert _lines(caplog, "text intent ok")[0].endswith(
+        "s (no numbers: KeyError).")
+
+
+FULL_ENVELOPE = {
+    "type": "result", "subtype": "success", "is_error": False,
+    "duration_ms": 5800, "duration_api_ms": 5700, "num_turns": 2,
+    "ttft_ms": 2000,
+    "usage": {"output_tokens": 90, "cache_read_input_tokens": 13000,
+              "cache_creation_input_tokens": 0},
+    "modelUsage": {"claude-opus-5-6": {"outputTokens": 90}}}
+
+
+def test_the_line_of_a_text_run_has_its_numbers_and_none_of_its_words(
+        monkeypatch, caplog):
+    """A text run carries what the owner typed, and its reply repeats it.
+    The whole line, so that nothing can be added to it unseen."""
+    _configure(monkeypatch)
+    reply = {"actions": [{"type": "add_meal", "name": "squid noodles"}]}
+    _fake_run(monkeypatch, stdout=json.dumps(
+        {**FULL_ENVELOPE, "num_turns": 1, "result": json.dumps(reply)}))
+    ticks = iter([1000.0] + [1006.5] * 50)
+    monkeypatch.setattr(claude_analyzer.time, "time", lambda: next(ticks))
+    with caplog.at_level(logging.DEBUG, logger="claude_analyzer"):
+        assert claude_analyzer.analyze_text_prompt(
+            "Lunch was squid noodles.", model="opus",
+            effort="low") == {"result": reply}
+    assert [r.getMessage() for r in caplog.records] == [
+        "Claude text intent ok in 6.5s (start=700ms cli=5800ms api=5700ms "
+        "turns=1 ttft=2000ms out=90 think=- cached=13000 wrote=0 "
+        "model=claude-opus-5-6 effort=low)."]
+
+
+@pytest.mark.parametrize("path, label, effort", [
+    ("stream", "Claude (subscription)", "high"),
+    ("Read file", "Claude (subscription)", "high"),
+    ("leftover", "Claude (subscription)", "high"),
+    ("GLM", "GLM (coding plan)", "-"),
+    ("GLM leftover", "GLM (coding plan)", "-"),
+])
+def test_every_photo_run_writes_its_numbers(monkeypatch, caplog, path, label,
+                                            effort):
+    """Each way to the model has a line of its own to write. GLM takes no
+    effort, so its line names none."""
+    if path.startswith("GLM"):
+        _configure_backend(monkeypatch, "glm")
+        given = {"backend": "glm"}
+    else:
+        _configure(monkeypatch,
+                   dispatch="file" if path == "Read file" else None)
+        given = {"backend": "claude"}
+    given["effort"] = "high"
+    _fake_run(monkeypatch, stdout=json.dumps(
+        {**FULL_ENVELOPE, "result": json.dumps(GOOD_ANALYSIS)}))
+    ticks = iter([1000.0] + [1006.5] * 50)
+    monkeypatch.setattr(claude_analyzer.time, "time", lambda: next(ticks))
+    image = b"i" * 302_535
+    with caplog.at_level(logging.INFO, logger="claude_analyzer"):
+        if "leftover" in path:
+            out = claude_analyzer.analyze_leftover_photo(
+                image, "How much is left?", **given)
+        else:
+            out = claude_analyzer.analyze_food_photo(image, **given)
+    assert out == GOOD_ANALYSIS
+    assert _lines(caplog, "Photo analyzed by") == [
+        f"✅ Photo analyzed by {label} in 6.5s (start=700ms cli=5800ms "
+        "api=5700ms turns=2 ttft=2000ms out=90 think=- cached=13000 wrote=0 "
+        f"model=claude-opus-5-6 effort={effort} image=303KB)."]
+
+
+def test_success_log_names_the_effort_the_run_was_given(monkeypatch, caplog):
+    """What the run was given, not what the request asked for: a request
+    can hold any text there."""
+    _configure(monkeypatch)
+    _fake_run(monkeypatch, stdout=_envelope(json.dumps(GOOD_ANALYSIS)))
+    with caplog.at_level(logging.INFO, logger="claude_analyzer"):
+        claude_analyzer.analyze_food_photo(b"img", effort="medium")
+        claude_analyzer.analyze_food_photo(b"img")
+        claude_analyzer.analyze_food_photo(b"img", effort="huge\nFAKE")
+    lines = _lines(caplog, "Photo analyzed by Claude")
+    assert "effort=medium" in lines[0]
+    assert "effort=- " in lines[1]
+    assert "effort=- " in lines[2] and "FAKE" not in lines[2]
 
 
 def test_timeout_bounds_lock_hold_even_with_pipe_holding_grandchild(monkeypatch, tmp_path):

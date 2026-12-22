@@ -238,11 +238,11 @@ void main() {
     });
   });
 
-  // C17: Body passes every stored weigh-in, and an import stores any date
-  // text. The painter parsed each one strictly on every paint, so a
-  // hand-edited '2026-11-1' threw FormatException each frame, and
-  // '2026-11-00' rolled over to Oct 31 and was drawn there. Only calendar
-  // days in isoDate's own form are charted now.
+  // C17: Body passes every stored weigh-in, and an import of 1.9.0 or
+  // before stored any date text. The painter parsed each one strictly on
+  // every paint, so a hand-edited '2026-11-1' threw FormatException each
+  // frame, and '2026-11-00' rolled over to Oct 31 and was drawn there. Only
+  // calendar days in isoDate's own form are charted now.
   group('dates that are not calendar days (C17)', () {
     const style = TextStyle(fontSize: 11);
     final size = Size(

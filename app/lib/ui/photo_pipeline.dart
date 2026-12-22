@@ -427,9 +427,9 @@ class AutoScanLatch {
   final Future<void> Function()? refresh;
 
   /// The armed latch's kind ([AnalysisErrorKind.rejectedKey],
-  /// [AnalysisErrorKind.regionBlocked], [AnalysisErrorKind.billing], or
-  /// [AnalysisErrorKind.profileTooLong] or [AnalysisErrorKind.modelRefused]
-  /// once the store knows it); null
+  /// [AnalysisErrorKind.unsendableKey], [AnalysisErrorKind.regionBlocked],
+  /// [AnalysisErrorKind.billing], or [AnalysisErrorKind.profileTooLong] or
+  /// [AnalysisErrorKind.modelRefused] once the store knows it); null
   /// while automatic analysis may run. Read right after [block] to learn
   /// whether the arm held.
   final AnalysisErrorKind? Function() blockedKind;
@@ -745,11 +745,11 @@ class PhotoPipeline {
   /// thumb that is not ready by then is skipped (the meal shows without
   /// one), never waited on.
   ///
-  /// Every other run awaits the thumb to the end, as before: platform_decode
-  /// bounds its own native and engine steps, and the pure-Dart step always
-  /// finishes. Abandoning that step (a 50 MP JPEG on a slow Android phone)
-  /// would leave its full decode running in the isolate while the next
-  /// photo's starts — the memory the serialized pipeline exists to save.
+  /// Every other run awaits the thumb to the end: platform_decode bounds each
+  /// of its steps, and stops the pure-Dart one at its own deadline. Leaving
+  /// that step earlier (a 50 MP JPEG on a slow Android phone) would keep its
+  /// full decode running in the isolate while the next photo's starts — the
+  /// memory the serialized pipeline exists to save.
   static const thumbnailTimeout = Duration(seconds: 8);
 
   /// How long the pipeline waits on [foodCheck] (the native check gives up
@@ -783,9 +783,12 @@ class PhotoPipeline {
   /// automatic photo was uploaded, burned to 'failed' and announced, one
   /// by one, until the profile was shortened. And a model the own
   /// server's plan refuses for good (it needs usage credits, r4contract-1):
-  /// the same, and a closed-app run burned the backlog in silence.
+  /// the same, and a closed-app run burned the backlog in silence. And a
+  /// key with a character no request can carry, which the app itself
+  /// refuses: nothing is sent for any photo until the key is changed.
   static bool _refusesEveryPhoto(AnalysisErrorKind k) =>
       k == AnalysisErrorKind.rejectedKey ||
+      k == AnalysisErrorKind.unsendableKey ||
       k == AnalysisErrorKind.regionBlocked ||
       k == AnalysisErrorKind.billing ||
       k == AnalysisErrorKind.profileTooLong ||

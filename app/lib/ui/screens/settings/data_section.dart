@@ -243,6 +243,8 @@ class _DataSectionState extends State<DataSection> {
                       clipboardPayload = null;
                       clipboardNote = l10n.importFailed;
                     } else if (text == null || text.trim().isEmpty) {
+                      // Null for an empty clipboard and for a paste the
+                      // user did not allow (iOS): the line is true of both.
                       clipboardPayload = null;
                       clipboardNote = l10n.importClipboardEmpty;
                     } else {

@@ -465,8 +465,7 @@ SourceVerdict verifySource(
 /// Whether [number] appears in [evidenceText] as a whole number, the
 /// thousands separator optional: 1050 is found in "1050 Cal", "1,050
 /// calories" and "1050cal" but not in "11050", "10500", "1050.5" or
-/// "1,0500". (Bounded by digits, as the clients lane's citation screen
-/// does, so the two agree.) A negative or fractional number never is.
+/// "1,0500". A negative or fractional number never is.
 bool grounded(num number, String evidenceText) {
   if (!number.isFinite || number < 0 || number != number.roundToDouble()) {
     return false;

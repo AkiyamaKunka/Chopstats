@@ -11,6 +11,7 @@ import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
@@ -138,6 +139,17 @@ Meal _longMeal() => meal(analysis: {
       ],
     });
 
+/// The meal the background scan logged from the photo [bytes].
+Meal _loggedByScan(Uint8List bytes) => Meal(
+      id: 7,
+      date: '2026-07-24',
+      time: '12:00 PM',
+      timestamp: '2026-07-24T12:00:00.000',
+      source: 'app_watch',
+      imageHash: md5.convert(bytes).toString(),
+      analysis: const {'is_food': true, 'total_calories': 500},
+    );
+
 /// A 6.1-inch iPhone's screen.
 const _phone = Size(390, 844);
 
@@ -250,18 +262,21 @@ void _expectSnack(WidgetTester tester, String sentence) => expect(
     reason: 'the failure was said where the finger is');
 
 void main() {
-  for (final (lang, save, delete, noteUnsent) in const [
+  for (final (lang, save, delete, noteUnsent, photoLogged) in const [
     (
       'en',
       "Couldn't save this meal. Try again.",
       "Couldn't delete this meal. Try again.",
       "Couldn't load the updated meal, so your note wasn't sent. Try again.",
+      'This photo was already logged — your numbers were not saved; open that '
+          'meal from Today to edit it.',
     ),
     (
       'zh',
       '没能保存这一餐，请再试一次。',
       '没能删除这一餐，请再试一次。',
       '没能读取更新后的这一餐，备注没有发送，请再试一次。',
+      '这张照片已经记录过了 —— 你填的数字没有保存，可以在今天里打开那一餐修改。',
     ),
   ]) {
     group('[$lang] L4', () {
@@ -679,15 +694,7 @@ void main() {
         // The background scan logs the photo meanwhile.
         dao
           ..failWrites = false
-          ..seed(Meal(
-            id: 7,
-            date: '2026-07-24',
-            time: '12:00 PM',
-            timestamp: '2026-07-24T12:00:00.000',
-            source: 'app_watch',
-            imageHash: md5.convert(bytes).toString(),
-            analysis: const {'is_food': true, 'total_calories': 500},
-          ));
+          ..seed(_loggedByScan(bytes));
         await tester.tap(find.byKey(const Key('saveMealButton')));
         await tester.pumpAndSettle();
         expect(find.byKey(const Key('editorPhotoAlreadyLogged')),
@@ -731,15 +738,19 @@ void main() {
     // the Undo went, the same for a refused Save. It is announced at once
     // now, and its snackbar, when it comes up, is not read out again.
     group('[$lang] a failure behind a held Undo snackbar', () {
-      /// The editor open over Today, under a held Undo snackbar.
+      /// The editor open over Today, under a held Undo snackbar: a stored
+      /// meal's, or [photo]'s.
       Future<(_FailingDao, ScaffoldMessengerState)> openUnderUndo(
-          WidgetTester tester) async {
+          WidgetTester tester, {IntakePhoto? photo}) async {
         useTallSurface(tester);
         final dao = _FailingDao()..seed(meal());
         await tester.pumpWidget(_today(
             lang,
             (_) => MealEditorScreen(
-                dao: dao, meal: dao.meals.first, now: _clock)));
+                dao: dao,
+                meal: photo == null ? dao.meals.first : null,
+                fromPhoto: photo,
+                now: _clock)));
         final messenger = ScaffoldMessenger.of(
             tester.element(find.byKey(const Key('openEditor'))));
         messenger.showSnackBar(SnackBar(
@@ -824,6 +835,89 @@ void main() {
         await expectNotSaidAgain(tester, messenger, said.single);
         expect(dao.fieldUpdates, isEmpty);
         semantics.dispose();
+      });
+
+      // The background scan logged the photo while it was typed in here:
+      // Save says so and closes the editor. What says it to a screen reader
+      // must outlast the editor's page, and wait for the screen below to be
+      // read out, which cuts off what is said as the page goes.
+      group('a photo logged meanwhile', () {
+        final phones = TargetPlatformVariant(
+            const {TargetPlatform.android, TargetPlatform.iOS});
+
+        /// Saves it, with the Undo up: the editor is closing.
+        Future<ScaffoldMessengerState> savePhoto(WidgetTester tester) async {
+          // Android takes no announcements: a live region says it there.
+          tester.platformDispatcher.accessibilityFeaturesTestValue =
+              FakeAccessibilityFeatures(
+                  supportsAnnounce:
+                      defaultTargetPlatform == TargetPlatform.iOS);
+          addTearDown(
+              tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+          final bytes = Uint8List.fromList([1, 2, 3, 4]);
+          final (dao, messenger) = await openUnderUndo(tester,
+              photo:
+                  IntakePhoto(bytes, 'asset-7', 'IMG_7.JPG', deliberate: true));
+          dao.seed(_loggedByScan(bytes));
+          await tester.enterText(
+              find.byKey(const Key('editorDescription')), 'Noodles');
+          await tester.enterText(
+              find.byKey(const Key('editorCalories')), '321');
+          await tester.pump();
+          await tester.tap(find.byKey(const Key('saveMealButton')));
+          await tester.pump();
+          expect(dao.saved, isEmpty);
+          return messenger;
+        }
+
+        /// The announcements made since the last call, and the live regions
+        /// there are now, that say it.
+        List<String> said(WidgetTester tester) => [
+              for (final a in tester.takeAnnouncements()) a.message,
+              ..._liveText(tester).where((line) => line.contains(photoLogged)),
+            ];
+
+        testWidgets('is said once, when the editor has closed, and not again '
+            'by its snackbar', (tester) async {
+          final semantics = tester.ensureSemantics();
+          final messenger = await savePhoto(tester);
+          await tester.pumpAndSettle();
+          expect(find.byType(MealEditorScreen), findsNothing);
+          expect(said(tester), isEmpty,
+              reason: 'the screen below is read out first');
+          await tester.pump(const Duration(seconds: 1));
+          await tester.pump();
+          expect(find.text('Used your usual numbers'), findsOneWidget);
+          expect(said(tester), [photoLogged],
+              reason: 'said while its snackbar waits');
+          await tester.pump(const Duration(seconds: 10));
+          await tester.pump();
+          expect(said(tester), isEmpty, reason: 'nothing is left of it');
+          await expectNotSaidAgain(tester, messenger, photoLogged);
+          semantics.dispose();
+        }, variant: phones);
+
+        testWidgets('is left to its snackbar when that comes up first',
+            (tester) async {
+          for (final undoGoes in ['as the editor closes', 'right after']) {
+            final semantics = tester.ensureSemantics();
+            final messenger = await savePhoto(tester);
+            if (undoGoes == 'right after') await tester.pumpAndSettle();
+            messenger.hideCurrentSnackBar();
+            await tester.pumpAndSettle();
+            expect(find.byType(MealEditorScreen), findsNothing);
+            expect(find.byKey(const Key('editorPhotoAlreadyLogged')),
+                findsOneWidget);
+            expect(said(tester), [photoLogged],
+                reason: '$undoGoes: the snackbar reads itself out');
+            await tester.pump(const Duration(seconds: 4));
+            await tester.pumpAndSettle();
+            expect(find.byType(SnackBar), findsNothing);
+            expect(said(tester), isEmpty,
+                reason: '$undoGoes: and nothing else did');
+            semantics.dispose();
+          }
+        }, variant: phones);
       });
 
       testWidgets('nothing ahead of it: its snackbar says it, and it is not '

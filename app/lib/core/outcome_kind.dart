@@ -13,6 +13,14 @@ enum AnalysisErrorKind {
   noApiKey,
   noServerKey,
   rejectedKey,
+
+  /// The saved API key has a character no request can carry (a zero-width
+  /// space, an accented letter), so the app sent nothing with it
+  /// (services/analyzer/api_key_chars.dart). Every photo is refused the
+  /// same way until the key is changed, as for [rejectedKey], but no
+  /// provider has rejected anything. The own server's upload key is
+  /// [noServerKey] with a line of its own (core/server_transport.dart).
+  unsendableKey,
   regionBlocked,
   contentBlocked,
   rateLimited,
@@ -66,6 +74,10 @@ AnalysisErrorKind classifyAnalysisError(String? error) {
   }
   if (e.startsWith('no ') && e.contains('api key')) {
     return AnalysisErrorKind.noApiKey;
+  }
+  // Before the rejected key: this line says the APP rejected the key.
+  if (e.contains('has a character no request can carry')) {
+    return AnalysisErrorKind.unsendableKey;
   }
   if (e.contains('rejected the api key')) return AnalysisErrorKind.rejectedKey;
   // Gemini's region refusal (a Hong Kong VPN exit) and its withheld answer

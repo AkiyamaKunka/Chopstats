@@ -485,7 +485,7 @@ void main() {
       containsAll([
         'lib/data/meals_dao_impl.dart',
         'lib/data/meals_logic.dart',
-        'lib/services/report/builders.dart',
+        'lib/services/report/daily_summary.dart',
         'lib/ui/screens/settings/data_section.dart',
       ]),
     );

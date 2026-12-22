@@ -2,7 +2,7 @@
 ///
 /// Every rule lives in ui/meal_edit_logic.dart (parsing, bounds, the
 /// analysis merge) — this file is the form around it. Saving an EXISTING
-/// meal goes through updateMealFields (keeps the row id, the photo's ledger
+/// meal rewrites its row (keeps the row id, the photo's ledger
 /// provenance, and marks corrected=1). A NEW meal's provenance depends on
 /// how it arrived: MealSource.appManual (typed numbers, no photo, no hash),
 /// MealSource.manualText (describe-a-meal preview, no hash), or
@@ -352,6 +352,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// Long past TalkBack reading the line; after it, the line is gone, so
   /// it is never found later when it may no longer hold.
   static const _liveLineFor = Duration(seconds: 10);
+
+  /// How long after the editor closed [_sayOnceClosed] speaks: a screen
+  /// reader has moved to the screen below by then.
+  static const _afterClosing = Duration(seconds: 1);
 
   /// [_load] is setting the fields one by one: their listener must not copy
   /// a half-updated form into the draft.
@@ -1351,9 +1355,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
           if (!mounted) return;
           _dropErrorSnack();
           if (_popped) return;
-          ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-              key: const Key('editorPhotoAlreadyLogged'),
-              content: Text(context.l10n.editorPhotoAlreadyLogged)));
+          _sayOnceClosed(_showErrorSnack(context.l10n.editorPhotoAlreadyLogged,
+              key: const Key('editorPhotoAlreadyLogged')));
           Navigator.of(context).pop(true);
           return;
         }
@@ -1414,13 +1417,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     // It takes the place of the editor's last one, which would otherwise
     // stay its 4 s first.
     _dropErrorSnack();
-    final messenger = ScaffoldMessenger.of(context);
-    final snack = _ErrorSnack(messenger);
-    final text = errors.length == 1
+    final snack = _showErrorSnack(errors.length == 1
         ? errors.single
-        : context.l10n.editorErrsNeedFixing(errors.length);
-    snack.controller =
-        messenger.showSnackBar(SnackBar(content: _ErrorSnackText(snack, text)));
+        : context.l10n.editorErrsNeedFixing(errors.length));
     _errorSnack = snack;
     snack.controller.closed.whenComplete(() {
       if (identical(_errorSnack, snack)) _errorSnack = null;
@@ -1432,12 +1431,46 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted || snack.onScreen || snack.stale) return;
       snack.said = true;
-      _announce(text);
+      _announce(snack.text);
     });
     if (_scroll.hasClients) {
       await _scroll.animateTo(0,
           duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
     }
+  }
+
+  /// Shows [text] in a snackbar that knows when it is on screen.
+  _ErrorSnack _showErrorSnack(String text, {Key? key}) {
+    final messenger = ScaffoldMessenger.of(context);
+    final snack = _ErrorSnack(messenger, text);
+    snack.controller = messenger
+        .showSnackBar(SnackBar(key: key, content: _ErrorSnackText(snack)));
+    return snack;
+  }
+
+  /// Says [snack] to a screen reader if it still waits behind another
+  /// snackbar once this page, popped now, has closed ([_sayErrors] does so
+  /// on a page that stays). In [_announce]'s two ways, but over the app's
+  /// pages: its live region would go with this one. And [_afterClosing],
+  /// not at once: the screen below is read out as this one goes, and that
+  /// cuts an announcement off.
+  void _sayOnceClosed(_ErrorSnack snack) {
+    final overlay = Navigator.of(context).overlay;
+    ModalRoute.of(context)?.completed.whenComplete(() {
+      if (snack.onScreen) return; // its snackbar says it
+      Timer(_afterClosing, () {
+        if (snack.onScreen || overlay == null || !overlay.mounted) return;
+        snack.said = true;
+        if (_announced(overlay.context, snack.text)) return;
+        final line = OverlayEntry(builder: (_) => _LiveLine(snack.text));
+        overlay.insert(line);
+        Timer(_liveLineFor, () {
+          line
+            ..remove()
+            ..dispose();
+        });
+      });
+    });
   }
 
   /// The editor's last error snackbar goes: a Save or a Delete that then
@@ -1578,12 +1611,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// Android bridge marks them unsupported, and from Android 16 the
   /// announcement it still makes may not be passed on.
   void _announce(String text) {
-    if (!mounted) return;
-    if (MediaQuery.maybeSupportsAnnounceOf(context) ?? false) {
-      SemanticsService.sendAnnouncement(
-          View.of(context), text, Directionality.of(context));
-      return;
-    }
+    if (!mounted || _announced(context, text)) return;
     _liveLineTimer?.cancel();
     _liveLineTimer = Timer(_liveLineFor, () {
       if (mounted) setState(() => _liveLine = null);
@@ -1592,6 +1620,15 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       _liveLine = text;
       _liveLineSerial++;
     });
+  }
+
+  /// Announces [text] from [context]; false where the platform takes no
+  /// announcements.
+  static bool _announced(BuildContext context, String text) {
+    if (!(MediaQuery.maybeSupportsAnnounceOf(context) ?? false)) return false;
+    SemanticsService.sendAnnouncement(
+        View.of(context), text, Directionality.of(context));
+    return true;
   }
 
   /// [page], with [_liveLine]'s live region behind it where the platform
@@ -1605,22 +1642,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     return Stack(
       fit: StackFit.passthrough,
       children: [
-        if (line != null)
-          Positioned(
-            key: ValueKey(_liveLineSerial),
-            left: 0,
-            top: 0,
-            width: 1,
-            height: 1,
-            child: Semantics(
-              container: true,
-              liveRegion: true,
-              accessibilityFocusBlockType:
-                  AccessibilityFocusBlockType.blockNode,
-              label: line,
-              child: const SizedBox.expand(),
-            ),
-          ),
+        if (line != null) _LiveLine(line, key: ValueKey(_liveLineSerial)),
         page,
       ],
     );
@@ -1784,6 +1806,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     if (offer == null || widget.usual == null || _meal == null) return null;
     return UsualOfferCard(
       offer: offer,
+      now: widget.now?.call(),
       busy: _usualBusy || _assistBusy || _saving || _lookingUp || _correcting,
       editFirst: dirty,
       onUse: _useUsual,
@@ -2017,7 +2040,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         // Never "used": on Claude Plan a saved answer is a suggestion.
         final on = run.decision?.fetchedOn ??
             AssistView.of((_meal ?? meal).analysis).fetchedOn;
-        _say(l.assistFoundSaved(on), key: const Key('assistFoundSavedSnack'));
+        _say(
+            l.assistFoundSaved(AppFormats.shortDate(context, on,
+                now: widget.now?.call())),
+            key: const Key('assistFoundSavedSnack'));
       } else if (_lookupWroteLine(before, (_meal ?? meal).analysis, meal.id)
           case final line?) {
         // The card and the numbers change in place, which a screen reader
@@ -2096,6 +2122,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     return AssistSourceCard(
       key: const Key('editorAssistCard'),
       view: view,
+      now: widget.now?.call(),
       busy: _assistBusy || _saving || _correcting,
       lookingUp: _lookingUp,
       editFirst: _dirty,
@@ -3683,12 +3710,36 @@ final _spacelessScript = RegExp(
     r'[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]',
     unicode: true);
 
-/// An error snackbar the editor showed ([_MealEditorScreenState._sayErrors]),
-/// until it closes.
+/// A live region saying [text] in a Stack or an Overlay: it draws nothing
+/// and takes no touch ([_MealEditorScreenState._withLiveLine]).
+class _LiveLine extends StatelessWidget {
+  const _LiveLine(this.text, {super.key});
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Positioned(
+        left: 0,
+        top: 0,
+        width: 1,
+        height: 1,
+        child: Semantics(
+          container: true,
+          liveRegion: true,
+          accessibilityFocusBlockType: AccessibilityFocusBlockType.blockNode,
+          label: text,
+          child: const SizedBox.expand(),
+        ),
+      );
+}
+
+/// An error snackbar the editor showed
+/// ([_MealEditorScreenState._showErrorSnack]), until it closes.
 class _ErrorSnack {
-  _ErrorSnack(this.messenger);
+  _ErrorSnack(this.messenger, this.text);
 
   final ScaffoldMessengerState messenger;
+  final String text;
   late final ScaffoldFeatureController<SnackBar, SnackBarClosedReason>
       controller;
 
@@ -3709,15 +3760,14 @@ class _ErrorSnack {
   bool said = false;
 }
 
-/// An error snackbar's [text], which marks [snack] on screen as the
-/// messenger shows it. One that went stale while it waited behind another
-/// snackbar shows nothing, so nothing is read out, and is taken away
-/// after the frame (removing it while building is not allowed).
+/// The text of [snack], which it marks on screen as the messenger shows
+/// it. One that went stale while it waited behind another snackbar shows
+/// nothing, so nothing is read out, and is taken away after the frame
+/// (removing it while building is not allowed).
 class _ErrorSnackText extends StatefulWidget {
-  const _ErrorSnackText(this.snack, this.text);
+  const _ErrorSnackText(this.snack);
 
   final _ErrorSnack snack;
-  final String text;
 
   @override
   State<_ErrorSnackText> createState() => _ErrorSnackTextState();
@@ -3740,7 +3790,7 @@ class _ErrorSnackTextState extends State<_ErrorSnackText> {
   @override
   Widget build(BuildContext context) {
     if (widget.snack.blank) return const SizedBox.shrink();
-    final text = Text(widget.text);
+    final text = Text(widget.snack.text);
     return widget.snack.said ? ExcludeSemantics(child: text) : text;
   }
 }
@@ -4361,18 +4411,23 @@ class _NoteChangesCard extends StatelessWidget {
     final l = context.l10n;
     final theme = Theme.of(context);
     final d = step.diff;
+    // A food saved with no name is called by its place in the meal.
+    String food(MealCorrectionLine x) => switch (x.position) {
+          final n? when x.name.trim().isEmpty => l.mealNoteUnnamedFood(n),
+          _ => x.name,
+        };
     String line(MealCorrectionLine x) => switch (x.kind) {
           MealCorrectionLineKind.changed => l.mealNoteItemChanged(
-              x.name, formatKcal(x.kcalBefore), formatKcal(x.kcalAfter)),
+              food(x), formatKcal(x.kcalBefore), formatKcal(x.kcalAfter)),
           MealCorrectionLineKind.renamed => l.mealNoteItemRenamed(
-              x.name,
+              food(x),
               x.newName ?? x.name,
               formatKcal(x.kcalBefore),
               formatKcal(x.kcalAfter)),
           MealCorrectionLineKind.added =>
             l.mealNoteItemAdded(x.name, formatKcal(x.kcalAfter)),
           MealCorrectionLineKind.removed =>
-            l.mealNoteItemRemoved(x.name, formatKcal(x.kcalBefore)),
+            l.mealNoteItemRemoved(food(x), formatKcal(x.kcalBefore)),
         };
     final shown = d.lines.take(_maxFoodLines).toList();
     final more = d.lines.length - shown.length;

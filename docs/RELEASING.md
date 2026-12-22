@@ -11,9 +11,9 @@ menu names as "as of this writing".
 
 | Piece | What it does | Secrets |
 |---|---|---|
-| [`.github/workflows/mobile-build.yml`](../.github/workflows/mobile-build.yml) | On every PR and push to `main`, `loop/**`, `feat/**`, `fix/**` (docs-only changes skipped): compiles the iOS project unsigned (Runner **and** ShareExtension) on macOS and the Android app bundle on Ubuntu. Passes today, before any enrolment. | none |
+| [`.github/workflows/mobile-build.yml`](../.github/workflows/mobile-build.yml) | On every PR and every push to `main` (docs-only changes skipped): compiles the iOS project unsigned (Runner **and** ShareExtension) on macOS and the Android app bundle on Ubuntu. Passes today, before any enrolment. | none |
 | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | On a `v*` tag or **Actions → Release → Run workflow**: signed IPA → TestFlight, signed AAB → Play internal track (Run workflow can pick the closed test's `alpha` track), arm64 APK → GitHub Release (tags only). Lanes whose secrets are missing are skipped with a warning naming them. | listed in [§ 3](#3-github-secrets-and-variables) |
-| [`.github/workflows/python-tests.yml`](../.github/workflows/python-tests.yml) | The server + Flutter test CI, on every push and PR. Its actions and its Flutter version are pinned like the two above. | none |
+| [`.github/workflows/python-tests.yml`](../.github/workflows/python-tests.yml) | The server + Flutter test CI, on every PR and every push to `main`, `release/**` and `hotfix/**`. No tag starts it, and release.yml runs no tests, so tag only a commit whose push run is green. A PR's run does not count for a hotfix, which is tagged on its own branch: it tests that branch merged into its base. Its actions and its Flutter version are pinned like the two above. | none |
 | [`app/ios/ExportOptions.plist`](../app/ios/ExportOptions.plist) | Manual-signing export options naming a profile for **both** bundle ids. CI overwrites the team id and profile names with what it reads from the secrets. | |
 | [`app/android/app/build.gradle.kts`](../app/android/app/build.gradle.kts) | Signs the release build with the upload key when `app/android/key.properties` exists, otherwise with the debug key plus a warning. | |
 | [`app/android/whatsnew/`](../app/android/whatsnew/) | Play "What's new" text per locale, sent with every upload. | |
@@ -191,62 +191,15 @@ at first launch (R-F13), an on-device food check before the watcher uploads
 (`NSPhotoLibraryAddUsageDescription`, R-F10 — today iOS simply leaves the
 option out).
 
-**When PR #19 (restaurant assist) is merged on top of this build** (done
-2026-10-30 on PR #19's branch, following these notes), seven
-files conflict (`di.dart`, `add_flow.dart`, `fix_meal_screen.dart`,
-`provider_page.dart`, `settings_screen.dart`, `services.dart`, this
-document); every hunk keeps both sides:
-- `di.dart`: keep `pipeline.bindStream(shareConsent.gate(shareIntake.photos()))`
-  and then #19's `mealAssist.start()`. A resolution that keeps #19's bare
-  `shareIntake.photos()` fails `test/production_wiring_test.dart`.
-- `FixMealScreen` takes both `settings:` and `inUse:` (constructor and the
-  `add_flow.dart` call). `settings` is required, so a one-sided resolution
-  does not compile; #19's `test/ui/meal_in_use_test.dart` call gains
-  `settings: FakeSettings()`.
-- Regenerate l10n afterwards (`flutter gen-l10n` in `app/`).
-
-The owner's decisions of 2026-10-29 (owner steps 1–2) add these; every hunk
-again keeps both sides:
-- `Runner/Info.plist` and `Runner/{en,zh-Hans}.lproj/InfoPlist.strings`:
-  #19 extends `NSPhotoLibraryUsageDescription` with the photo-location
-  sentence. Take #19's text, write **Chopstats** in both of its en
-  sentences, and copy the result to the ShareExtension's `Info.plist` and
-  `InfoPlist.strings` (en and zh-Hans): `share_extension_plist_test.dart`
-  wants them equal to Runner's.
-- `PrivacyInfo.xcprivacy` / `app/test/manifest_gate_test.dart`: #19's test
-  "both privacy manifests declare no collected data types" pins `<array/>`
-  in **both** targets; Runner now declares the three answer-B types. Keep
-  the empty-array check for ShareExtension only (or drop it for
-  `release_decisions_test.dart`), and rewrite #19's § 4.3 paragraph
-  "Restaurant nutrition lookup … stays *Data Not Collected*": the answer
-  stays **B**, and the lookup adds no type (chain and food names go to the
-  same user-chosen recipient as the photos; the photo location goes only to
-  Apple's MapKit, so Location stays No).
-- `app_en.arb` / `app_zh.arb`: #19's own strings write BiteWise — rename them to Chopstats —
-  and carry no VPN text. Its tests pin the old own-server labels — 'Claude
-  Plan' / 'Claude 订阅' through `planShortClaude`
-  (`assistProviderLabel`) in `test/ui/assist_source_card_test.dart`,
-  `test/ui/diagnostics_test.dart` and `test/ui/setup_link_flow_test.dart`:
-  update them to 'Claude (server)' / '你服务器上的 Claude'.
-  `release_decisions_test.dart` and `own_server_row_test.dart` catch any en
-  string that brings back Chinese text, VPN advice or plan talk.
-- `docs/PRIVACY.md`: the effective date conflicts (#19 2026-10-24, this
-  branch 2026-10-29); #19 changes the policy, so give it the merge date.
-  The date (line 3) and its pin in `app/test/release_decisions_test.dart`
-  ("with the new effective date") are set by hand, and must be set again
-  to the merge date when PR #19 merges, when the usual-foods PR merges
-  (below), and once more when PR #22 (run 7) merges. A 3-way merge keeps
-  the older date without a conflict, and no test can tell that the date
-  is stale.
-  #19's added sentences say "Claude Plan" (the intro's "with Claude Plan,
-  the server you run", the restaurant section's **Claude Plan:** bullet, and
-  the 中文 counterparts): rename them to "your own server" / 你自己的服务器.
-  The "Third parties and your consent" section sits before "Changes and
-  contact", clear of #19's hunks; add a bullet to its "What that recipient
-  receives" list pointing at #19's *Restaurant nutrition lookup* section.
-- `provider_page.dart`: on top of the hunks above, this branch changes the
-  own-server row (icon, `serverPlanName` value), `noteLabel` (now
-  `String?`) and the `{free}` model labels; keep both sides.
+**Merging two branches:**
+- **Texts.** Merge the two `.arb` files, never the generated
+  `app_localizations*.dart`: take either side of those, then run
+  `flutter gen-l10n` in `app/`.
+- **The privacy policy.** When a merge changes `docs/PRIVACY.md`, set its
+  effective date (line 3) and `kPolicyEffectiveDate` in
+  `app/test/release_decisions_test.dart` to the merge date by hand. A
+  3-way merge keeps the older date without a conflict, and no test can
+  tell that the date is stale.
 
 The assist's lookups (chain and item names to the user's server,
 Anthropic or OpenRouter/Exa) already have their own per-recipient consent
@@ -274,240 +227,6 @@ was. The residual here is the photo already in flight: once the analyzer
 was called, that one request finishes (it resizes the photo for about a
 second and then uploads it to the recipient chosen at the call); nothing
 queued behind it is sent.
-
-**When the usual-foods PR is merged** (`feat/usual-foods`: lookup answers
-that found a chain's published numbers are kept a year, your usual
-numbers on a photo, *My usual foods*):
-- **Order:** **#19 → this PR → #22 (run 7)**, then one restyle commit
-  (below). This is the default; the order is the owner's call. #22 waits
-  for the 1.5.0 review anyway.
-- **Retarget to `main`.** The PR is a draft stacked on #19 (base
-  `feat/glasses-restaurant-assist`). When #19 merges, change its base to
-  `main` before merging it.
-- **The policy date** is set by hand at each of the three merges (the
-  `docs/PRIVACY.md` note above).
-- Its logic lives in new files under `app/lib/`:
-  `core/usual_foods_logic.dart`, `services/usual/usual_foods.dart`,
-  `services/usual/usual_choices.dart`, `ui/widgets/usual_chip.dart`,
-  `ui/widgets/usual_offer_card.dart` and `ui/screens/usual_foods_screen.dart`.
-  It does not touch `photo_pipeline.dart`, `background_glue.dart`,
-  `executor.dart`, `day_detail_screen.dart`, `history_screen.dart`,
-  `meals_dao_impl.dart`, `db.dart`, `local_store.dart`, `app_settings.dart`,
-  the Python server or `shared/`.
-
-This PR's hunks against #22, predicted with `git merge-file` per file (base
-7fce5d4 = `main`; ours = f1033b3 plus this PR's hunks; theirs = 8e24932 =
-#22). Paths are under `app/lib/` unless they start with `docs/` or
-`test/`:
-
-| File | #22 change | This PR's hunk, and where it must go | Result |
-|---|---|---|---|
-| `ui/screens/add_flow.dart` | Log sheet becomes `showGroupedSheet`; main 31-117 rewritten | One line `if (services.usualFoods != null) usualFoodsRow(ctx),` after `addFromPhotos`; the `else if (choice == 'usual')` branch in the dispatch (main 118-141, untouched by #22); the import after `meal_editor_screen.dart` or `small_spinner.dart` | **The row line conflicts** (certain). Re-add that one line into #22's first `GroupedSection`, right after the `addFromPhotos` row. The dispatch and the import merge clean. |
-| `ui/screens/today_screen.dart` | list body rewritten | `usual` field after `final SettingsStore? settings;`; `this.usual`; `_usualOffers` after `_assistUnseen`; `_refreshUsual(todayMeals)` after the `setState` in `reload()`; `usual: widget.usual` in `_editMeal`; `usualChip:` after `assistUnseen:`; imports next to #19's `restaurant_assist_controls` / `services` imports, not after `meal_editor_screen.dart` | Clean |
-| `ui/widgets/meal_card.dart` | header moved to `meal_parts.dart` | field, constructor parameter, and the slot after `_AssistChip(...)`; no new import (it takes a `Widget`) | Clean |
-| `ui/screens/meal_editor_screen.dart` | ~65 layout lines; appends imports after `small_spinner.dart` | `fresh` / `_freshNext`, the snackbars, `onSearchAgain`, the `usual` parameter, the prefill strip, `keepUserMarks`, the card after `assistCard`, `toAnalysis(now:)`; imports mid-block (`usual_offer_card` after `glasses_badge`; `services/usual/...` before `services/photo/glasses...`) | Clean only with mid-block imports |
-| `ui/app.dart`, `ui/services.dart`, `ui/di.dart`, `core/contracts.dart` | +291 / +20 / +61 / `reservePhotoHash` signature | `usual: s.usualFoods` after `settings: s.settings` on `TodayScreen`; the field after `restaurantAssist`; `UsualChoices(...)` / `UsualFoods(...)` after #19's `RestaurantAssistControls(` block and `usualFoods:` after `restaurantAssist: restaurantAssist`; `appRepeat` after `appManualPhoto` | Clean |
-| `l10n/app_en.arb`, `l10n/app_zh.arb` | last hunks end at main :1787 / :685 | keys appended at the end; `clearPlacesBody` (#19 only) edited | Clean, and valid JSON |
-| `docs/PRIVACY.md` | hunks at :62, :113; zh :181, :208 | the on-phone bullets, saved with the meal, turning it off, deleting | Clean (checked again on 2026-11-07 with this PR's policy and 8e24932). Reset the date and its pin by hand. |
-| `test/widget_test.dart` | 7 lines | `addUsual` cases | Keep both |
-| #19-only files (`restaurant_section.dart`, `restaurant_consent_sheet.dart`, `assist_source_card.dart`, `assist_view.dart`, `restaurant_assist_controls.dart`, `restaurant_assist_logic.dart`, `meal_assist.dart`, `assist_local_state.dart`) and `meal_edit_logic.dart`, which #22 does not touch | — | — | No conflict possible |
-
-The prediction was made before the hunks were written, so run it again on
-the real heads before merging (on `main` with this PR in; a file that
-prints is a conflict):
-
-```bash
-(
-  set -eu
-  theirs=8e24932   # #22's head at the time; use its current head
-  base=$(git merge-base main "$theirs")
-  t=$(mktemp -d "${TMPDIR:-/tmp}/merge-check.XXXXXX")
-  for f in $(git diff --name-only "$base" "$theirs"); do
-    git show "${base}:${f}" > "$t/b" 2>/dev/null || : > "$t/b"
-    git show "main:${f}" > "$t/o" 2>/dev/null || : > "$t/o"
-    git show "${theirs}:${f}" > "$t/t" 2>/dev/null || : > "$t/t"
-    git merge-file -q "$t/o" "$t/b" "$t/t" || echo "conflict: $f"
-  done
-)
-```
-
-When merging #22 after this PR:
-- **Never hand-merge the generated `app_localizations*.dart`.** Take
-  either side, then run `flutter gen-l10n` in `app/`.
-- `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1092 on the iCloud Backup branch
-  merged with #33, the review-171 fixes, the Android photos, privacy,
-  background and ui lanes, the Play channel, the Android
-  look-and-defaults branch, the Android lows lane, the legacy upload
-  key lane, the refused-share lane, the Android View-after-share lane,
-  the Android meal-cards group lane, the Edit meal note lane, the
-  background-scan robustness lane, Today's photo-scan row, the iPhone
-  background runs lane, the duplicate photos lane, the Edit meal
-  linked numbers lane, the a11y lane, the a11y-2 lane, the h1212 flows
-  lane, the settings lane, the h1212 latch lane, the h1212 editor-2
-  lane, the h1212 restaurant lane, the h1212 setup lane, the Fix meals
-  compare-and-set fix, the h1212 address lane, the h1212 leftovers
-  lane, the h3 keysafe lane, the h3 l10n lane and the h4 flows-2 lane
-  (`feat/icloud-backup`
-  adds 72 `backup*` and `import*` keys, #33's source-link label 1, the
-  Test AI provider page's three `diagStatus*` check states 3, the Body
-  tab's three failure lines 3, the coverage window slider's screen-reader
-  name `covWindowLabel` 1, the Leftovers screen's two failure lines 2,
-  Android's system photo picker `addChooseAllPhotos`, `addPickerNote`,
-  `addPickerUnavailable` and `addOldPhotoLoggedToday` 4,
-  `android/privacy`'s privacy and https strings 23, the Android background
-  lane's block 10, the ui lane's discard-changes question 4, the Play
-  channel's block 20 (its notice, Diagnostics' build line and the `*Play`
-  variants of the copy that names Watch Camera Roll or Photo Coverage or
-  says a photo is kept or retried), the Android look-and-defaults
-  branch's `watchGlassesAndroidNote` and `covGlassesOffCount` 2, the
-  Android lows lane's `outcomeShareFixAddressMsg` 1 (a share refused for
-  the server address) and its review's seven lines for an upload key
-  saved for another server address 7, the legacy upload key lane's
-  `serverKeyUnknownHostField` and `serverKeyRemoveKept` 2 (a key saved
-  without its server address, and the row that removes it), the
-  refused-share lane's ten `shareSkipped*` lines 10 (a share's files
-  that gave no photo: how many, and why), the Android View-after-share
-  lane's `mealViewAction` 1 (the View on a shared photo's snackbar), the
-  Android meal-cards group lane's `mealGroupSummaryTitle` and
-  `mealGroupSummaryBody` 2 (the summary over two or more Logged meals
-  cards), the Edit meal note lane's 31 (`mealNote*`: the note section,
-  its changes card and replies, the unsent-note question and the notes
-  kept on a meal; and `aiConsentUpdateLeadMealNote`), the background-scan
-  robustness lane's 15 (`backgroundScanNotScheduled*` 3, Settings' Not
-  scheduled and its two footer lines; `diagBgSchedule*` 3, the Next scan
-  line of Recent background scans; `diagBgRunAlreadyLogged` 1;
-  `diagBgRunLeftWhy`, `diagBgLeftJoin` and the six `diagBgLeft*` reasons
-  8, why photos were left for later), Today's photo-scan row's seven
-  `todayScan*` lines 7 (photos still being checked, checked, or not
-  checked yet), the iPhone background runs lane's `diagBgStopNoConsent`
-  1 (a scan not run while sharing with the AI service is stopped), the
-  duplicate photos lane's 3 (`settingsRowSkipNearCopies`, Settings' Skip
-  near-copy photos; `editorSimilarPhotos` and
-  `editorSimilarLogSeparately`, Edit meal's similar photos not counted
-  and its Log as a separate meal), the Edit meal linked numbers lane's 4
-  (`editorItemShowMacros`, `editorItemHideMacros` and their two `*Nth`
-  forms: what the button that opens or closes an item's row is called,
-  by the item's name or, with no name yet, by its place), the a11y
-  lane's 4 (`editorRemoveItemNamed`, `editorItemFieldNamed` and their
-  two `*Nth` forms: what a screen reader calls an item row's Remove and
-  number fields), the a11y-2 lane's 2 (`usualMoreActionsNamed` and
-  `usualUnhideNamed`: a My usual foods row's ⋯ and a hidden meal's Show
-  again, named for their meal), the h1212 flows lane's 2
-  (`errProfileTooLong` and `autoScanPausedProfile`, a dietary profile
-  too long for the own server said for a photo and as the scan's pause),
-  the settings lane's 11 (`serverAddressInvalidField`, the line under
-  the own server's address for one the field refuses; eight `connect*`
-  lines, Connect Claude's failures in the app's language; and Test AI
-  provider's `diagFixServerAddress` and `diagServerKeyNotChecked`), the h1212 latch lane's 2
-  (`autoScanBadServerAddress` and `diagBgStopBadAddress`, an automatic
-  scan stopped by an own-server address no request can be built on,
-  said in Settings and in Recent background scans), the h1212 editor-2
-  lane's 1 (`mealNoteRemoveNamed`: each kept note's Remove in Edit
-  meal, named by the note's first words), the h1212 restaurant lane's
-  3 (`assistWhyRange`, `assistWhyLeftover` and `assistAcceptNothing`:
-  why a restaurant suggestion cannot be used, a published range or a
-  leftover deduction since, and the line for a Use published numbers
-  that wrote nothing), the h1212 setup lane's 2
-  (`errServerKeyUnsendable` and `reasonServerKeyUnsendable`: a saved
-  upload key with a character no request can carry), the Fix meals
-  compare-and-set fix's 2 (`nlCorrectionMealChanged` and
-  `nlCorrectionMealDeleted`: a chat fix not applied because the meal
-  changed or was deleted while the request was out), the h1212 address
-  lane's 9 (`errServerCertificate`, `errServerNotHttps`,
-  `reasonServerCertificate` and `reasonServerNotHttps`, the own
-  server's failed handshake said for a photo in full and as a short
-  reason; `reasonBadServerAddress`, a saved address no request can be
-  built on as a short reason; and Test AI provider's
-  `diagServerCertificate`, `diagFixServerCertificate`,
-  `diagServerNotHttps` and `diagFixServerNotHttps`, the own server's
-  certificate that fails verification or answer that is not https, and
-  their fixes), the h1212 leftovers lane's 10
-  (`outcomeLeftoverUpdated`, `outcomeLeftoverUpdatedMsg`,
-  `outcomeLeftoverRiseSummary`, `outcomeLeftoverSameSummary`,
-  `leftoverResultLineRise`, `leftoverResultLineSame`,
-  `leftoverUpdateTitle`, `leftoverUpdated`,
-  `mealCardLeftoverUpdatedTitle` and `outcomeUndoLeftoverUpdateDone`:
-  a later photo of a meal already cut that put calories back or
-  changed nothing, and its undo), the h3 keysafe lane's 2
-  (`diagKeyUnsendable` and `diagFixRecopyKeyFrom`, Test AI provider on
-  a saved key no request can carry, and where to copy it again), the
-  h3 l10n lane's 2 (`errPhotoNotSaved` and `reasonPhotoNotSaved`: a
-  photo whose intake failed on the phone, said as a fixed sentence and
-  as the why in the lines that ask for the photo again, never the
-  exception's text), the h4 flows-2 lane's 1 (`mealNoteReloadFailed`:
-  Correct with AI on a meal changed meanwhile whose newer copy could
-  not be read, said as a note not sent rather than a failed save),
-  the picked photo's 3 (`resultDone`, the main button of the sheet that
-  shows the meal it was logged as, `analyzingLeaveNote`, that the user
-  can go back while it is analyzed, and `outcomeSavedOnDayMsg`, the line
-  for a photo logged on another day than today, which names the day),
-  none shared;
-  review r171 deleted
-  `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, the
-  a11y lane `editorRemoveItemTooltip`, which no row reads any more, and
-  the a11y-2 lane `usualMoreActions`, the same 'More actions' on every
-  row's ⋯). If
-  either side adds keys before both merge, change the number in that test
-  to the merged count, and here too (the test checks this line); both
-  files must still have the same keys. Do not drop the check.
-- The policy's *My usual foods* bullet says a meal changed with them goes
-  with "the next photo you log that day (and with one taken before 4 a.m.
-  the next day)", because #22 also sends the day before's meals with a
-  photo taken before 4 a.m. Both languages say so since the merge of `main`
-  into #22, and `tests/test_privacy_docs.py` pins it; keep it when you give
-  #22 its merge date.
-- When run 7's build reaches the App Store, say the day before's meals in
-  `README.md` and `README.zh-CN.md` too, in both languages. They describe
-  the App Store build, and three places in each name that day's meals
-  only: the Privacy paragraph (当天其他餐食), the "You log a photo" bullet
-  and the own-server bullet on what the phone supplies (当天的餐食摘要).
-  Use the wording `docs/SERVER.md` already has: "that day's meal
-  summaries, plus the day before's for a photo taken before 4 a.m.".
-  Done when 1.8.0, the first App Store version with run 7, was live. The
-  "You log a photo" bullet also names the limit of five, which covers
-  both days together, so it puts the day before in brackets, as
-  `docs/PRIVACY.md` and `README.zh-CN.md` do: "up to five other meals
-  from that day (for a photo taken before 4 a.m., the day before's
-  too)".
-
-**After #22, one restyle commit:** **done 2026-11-11** on branch
-`chore/usual-foods-run7-kit` (from `main` at 2b85014, a few small
-commits: cc26be4 to da80fa5). Where each item went:
-- *My usual foods* (`ui/screens/usual_foods_screen.dart`, cc26be4): rows
-  are `GroupedRow.custom` in `context.colors`; `LoadingState`, an
-  `InlineError` with Retry for a failed read, `EmptyState` for the empty
-  and all-hidden states; "Log it again?" is `appAlertDialog`; the hidden
-  row's badge is the neutral grey. The Hidden foods sheet is a
-  `GroupedSheet` built by its route, as Body's log sheet is, not
-  `showGroupedSheet`: its title counts the meals still hidden, and
-  `showGroupedSheet` fixes the title when the sheet opens.
-- The usual-numbers card (`ui/widgets/usual_offer_card.dart`) is a
-  `GroupedCard`, and the chip (`ui/widgets/usual_chip.dart`) uses the
-  tokens (0ded068). The card keeps its tonal and outlined buttons, which
-  the theme draws as the editor's other controls.
-- The Android clear dialog (`_confirmClearAnswers` in
-  `ui/screens/settings/restaurant_section.dart`) is `appAlertDialog`
-  (c27e551). Its Clear and that of #19's iOS "Clear learned places?"
-  beside it are `AppButtonStyles.destructive`, as Stop sharing and every
-  Delete are; the iOS dialog is otherwise unchanged.
-- The Log sheet row was already back after the #22 merge, on the neutral
-  role (`colorScheme.secondary`, painted `badgeNeutral`).
-- Tests: `add_flow_refresh_test` builds services with the usual-foods
-  service on (`makeUsualFoods` over a `FakeDao`) and pins
-  `_badgeFill(tester, 'addUsual')` to `badgeNeutral` in light and dark;
-  its AX5-on-SE loop (375×667, en and zh) runs with the row present
-  (9f1aa09). `meal_editor_large_text_test` renders the usual card with
-  two items (fe04d8f); it found the description's floated label covering
-  the card's bottom edge at AX5, so the card right above the description
-  now leaves `_gapAboveField(16)`. `large_text_dialog_test` adds "Log it
-  again?" in en and zh (da80fa5). `theme_contrast_test` still passes.
-
-**Check after any of these merges.** The #19 × #22 merge is textually
-clean but has never been compiled. On the merged tree run
-`flutter gen-l10n`, `flutter analyze` and `flutter test` in `app/`, and
-`pytest tests/` from the repo root (`tests/test_privacy_docs.py` pins the
-policy).
 
 ---
 
@@ -1610,7 +1329,8 @@ the environment `release`, which today has no protection rules, so
    `hotfix/*` and tags `v*`. The 1.6.x hotfixes branch from tag `v1.6.0`
    (today `release/1.6.1`, § 6.6); add whatever prefix a hotfix branch
    uses before running the workflow from it. A run from any other branch
-   then stops before it can read a secret.
+   then stops before it can read a secret. `python-tests.yml` tests every
+   push to the same branches, so add a new prefix there too.
 2. Add `ANDROID_UPLOAD_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and
    `ANDROID_KEY_PASSWORD` (and later `PLAY_SERVICE_ACCOUNT_JSON`) as
    **environment** secrets with the same names (an environment secret
@@ -1959,8 +1679,8 @@ Play account.
    release.yml triggers only on tags matching `v*`, and an `android-v*`
    tag such as `android-v1.7.0` does not match it (pinned by
    `release_decisions_test.dart`), so no run starts and no iOS build is
-   attempted. `python-tests.yml` runs on every push, tags included; that
-   is harmless.
+   attempted. `python-tests.yml` and `mobile-build.yml` start on no tag
+   at all.
 4. Notes: what changed for Android since the previous GitHub release (for
    1.7.0 that was 1.6.0, with PR #60's fix to shared photos; for 1.7.1 it
    was `android-v1.7.0`; for 1.7.2 it was `android-v1.7.1`, build 209;

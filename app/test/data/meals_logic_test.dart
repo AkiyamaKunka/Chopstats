@@ -495,6 +495,48 @@ void main() {
     });
   });
 
+  group('importedDate: the day a row of an import file belongs to', () {
+    test('a month or day written without its zero gets it', () {
+      for (final (written, stored) in const [
+        ('2026-09-03', '2026-09-03'),
+        ('2026-9-3', '2026-09-03'),
+        ('2026-09-3', '2026-09-03'),
+        ('2026-9-03', '2026-09-03'),
+        ('2026-10-1', '2026-10-01'),
+        ('2024-2-29', '2024-02-29'),
+        (' 2026-9-3 ', '2026-09-03'),
+      ]) {
+        expect(importedDate(written), stored, reason: written);
+      }
+    });
+
+    test('anything that names no calendar day is null', () {
+      for (final bad in <Object?>[
+        // DateTime rolls these over into a day the file does not name.
+        '2026-02-30',
+        '2026-2-29',
+        '2026-13-1',
+        '2026-0-5',
+        '2026-9-0',
+        '2026-9-31',
+        '2026/9/3',
+        '3-9-2026',
+        '26-9-3',
+        '20026-9-3',
+        '2026-009-03',
+        '2026-9',
+        '2026-9-3T08:00:00',
+        'yesterday',
+        '',
+        20260903,
+        true,
+        null,
+      ]) {
+        expect(importedDate(bad), isNull, reason: '$bad');
+      }
+    });
+  });
+
   group('exportEncodable: what an export writes for a stored Infinity', () {
     test('a number that is not finite is written as null', () {
       final row = {

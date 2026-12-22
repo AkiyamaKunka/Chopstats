@@ -1,6 +1,19 @@
 name: Tests
 
-on: [push, pull_request]
+# On a pull request, and on main after the merge. Not on the push of a
+# working branch: with an open pull request that would run everything
+# twice for each commit. Nor on a tag: a v* tag starts release.yml alone,
+# and release.yml runs no tests. So a branch that a release can be tagged
+# on is tested on its push: a pull request's run tests the branch merged
+# into its base, not the commit that gets the tag. docs/RELEASING.md § 6.3
+# has the same list of branches.
+on:
+  pull_request:
+  push:
+    branches:
+      - main
+      - 'release/**'
+      - 'hotfix/**'
 
 jobs:
   test:
@@ -33,9 +46,6 @@ jobs:
       run: |
         python -m pip install --upgrade pip
         pip install -r requirements.txt
-        # scripts/bench_image_pipeline.py needs numpy (dev tool, kept out
-        # of requirements.txt so the 1 GB VM never installs it)
-        pip install numpy
 
     - name: Lint with ruff
       if: matrix.python-version == '3.10'

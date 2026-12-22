@@ -208,7 +208,8 @@ void main() {
 
       // In the editor: who answered, and when.
       await openEditor(mac1, bigMacTitle);
-      expect(viaLine(), l.assistVia(l.planShortClaude, '2026-10-12'));
+      expect(viaLine(),
+          l.assistVia(l.planShortClaude, shownDate(l, '2026-10-12', phone.now)));
       expect(find.text(l.assistNotGrounded), findsOneWidget);
       expect(find.byKey(const Key('assistUsePublished')), findsOneWidget);
       expect(find.byKey(const Key('assistSearchAgain')), findsNothing);
@@ -230,8 +231,11 @@ void main() {
       expect(find.descendant(of: assistChip(mac2), matching: find.text(chipText)),
           findsOneWidget);
       await openEditor(mac2, bigMacTitle);
-      expect(viaLine(), l.assistViaSaved(l.planShortClaude, '2026-10-12'));
-      expect(viaLine(), 'via Claude (server) · saved answer from 2026-10-12');
+      expect(
+          viaLine(),
+          l.assistViaSaved(
+              l.planShortClaude, shownDate(l, '2026-10-12', phone.now)));
+      expect(viaLine(), 'via Claude (server) · saved answer from Oct 12');
 
       // Search again, and this time the search finds nothing published.
       // The suggestion stays on the meal, the screen says so, and the
@@ -264,8 +268,9 @@ void main() {
       await tester.pumpAndSettle();
       expect(phone.lookups.submits, hasLength(sentMonday + 1),
           reason: 'answered on the phone');
-      expect(find.text(l.assistFoundSaved('2026-10-12')), findsOneWidget);
-      expect(viaLine(), l.assistViaSaved(l.planShortClaude, '2026-10-12'));
+      final oct12 = shownDate(l, '2026-10-12', phone.now);
+      expect(find.text(l.assistFoundSaved(oct12)), findsOneWidget);
+      expect(viaLine(), l.assistViaSaved(l.planShortClaude, oct12));
       expect((await blockOf(mac3))!['fetched_on'], '2026-10-12');
       expect((await blockOf(mac3))!['trigger'], 'manual');
       // The next press asks the provider.
@@ -274,7 +279,8 @@ void main() {
       await tester.tap(find.byKey(const Key('assistSearchAgain')));
       await tester.pumpAndSettle();
       expect(phone.lookups.submits, hasLength(sentMonday + 2));
-      expect(viaLine(), l.assistVia(l.planShortClaude, '2026-10-26'));
+      expect(viaLine(),
+          l.assistVia(l.planShortClaude, shownDate(l, '2026-10-26', phone.now)));
       expect((await blockOf(mac3))!.containsKey('fetched_on'), isFalse);
       await goBack(tester);
       final sentBeforeStop = phone.lookups.submits.length;

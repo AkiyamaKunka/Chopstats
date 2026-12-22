@@ -285,7 +285,9 @@ void main() {
       expect(o.result!.status, 'found');
       expect(o.result!.chainKey, 'chipotle');
       expect(o.result!.matches.single.matchType, 'components_sum');
-      expect(o.result!.matches.single.allFigures, [180, 210, 130]);
+      expect(o.result!.matches.single.options, isEmpty);
+      expect([for (final c in o.result!.matches.single.components) c.calories],
+          [180, 210, 130]);
       expect(o.citedUrls, ['https://www.chipotle.com/nutrition-calculator']);
       expect(o.evidence.single.url, o.citedUrls.single);
       expect(o.evidence.single.text, '180 calories');

@@ -26,6 +26,8 @@ import 'package:calorie_tracker/services/analysis_keep_alive.dart'
 import 'package:calorie_tracker/services/backup/save_file_channel.dart'
     show SaveFileStatus;
 import 'package:calorie_tracker/services/photo/photo_library.dart';
+import 'package:calorie_tracker/services/photo/photo_hash.dart'
+    show originalBytesMd5;
 import 'package:calorie_tracker/services/photo/scan_status.dart'
     show PhotoScanStatus;
 import 'package:calorie_tracker/services/usual/usual_foods.dart'
@@ -39,7 +41,7 @@ import 'package:calorie_tracker/ui/services.dart';
 
 import '../support/fake_meals_dao.dart';
 
-export '../support/fake_meals_dao.dart' show BaseFakeDao;
+export '../support/fake_meals_dao.dart' show BaseFakeDao, MealWrites;
 
 /// The ui suite's DAO: everything from [BaseFakeDao] plus the cascade-style
 /// `seed(Meal)` these tests use. (The base deliberately declares no seed —
@@ -599,6 +601,10 @@ class FakeIntake implements PhotoIntake {
   Future<void> stop() async => started = false;
 }
 
+/// [UiServices.hashPhoto] for widget tests: here, not on a worker isolate.
+Future<String> hashPhotoHere(Uint8List original) async =>
+    originalBytesMd5(original);
+
 UiServices makeServices({
   FakeDao? dao,
   FakeAnalyzer? analyzer,
@@ -611,6 +617,7 @@ UiServices makeServices({
   void Function(PhotoOutcome outcome)? announceOutcome,
   Future<void> Function()? openSystemSettings,
   PhotoLibrary? photoLibrary,
+  Future<String> Function(Uint8List original) hashPhoto = hashPhotoHere,
   MealInUseRegistry? mealInUse,
   RestaurantAssistControls? restaurantAssist,
   UsualFoods? usualFoods,
@@ -638,6 +645,7 @@ UiServices makeServices({
     announceOutcome: announceOutcome,
     openSystemSettings: openSystemSettings,
     photoLibrary: photoLibrary,
+    hashPhoto: hashPhoto,
     mealInUse: mealInUse,
     restaurantAssist: restaurantAssist,
     usualFoods: usualFoods,

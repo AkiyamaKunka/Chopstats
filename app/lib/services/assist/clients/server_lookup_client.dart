@@ -75,6 +75,7 @@ import '../../../core/server_transport.dart'
         serverAddressUnusable,
         serverKeyForOtherHost,
         serverKeySendable;
+import '../../http_reply.dart';
 import '../../server_http_client.dart' show HttpsOnlyServerClient;
 import '../../settings/app_settings.dart';
 import 'http_lookup_client.dart' show LookupAbort, countOf, dedupe, redactRaw;
@@ -369,7 +370,7 @@ class ServerLookupClient implements LookupClient {
       ..body = jsonEncode(body);
     final http.Response resp;
     try {
-      final send = _client.send(req).then(http.Response.fromStream);
+      final send = _client.send(req).then(readReply);
       resp = await Future.any<http.Response>([
         send,
         if (cancel != null)
