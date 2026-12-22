@@ -30,6 +30,8 @@ void main() {
   const key = 'k1234567890abcdef';
   final good = Uri.parse(
       'bitewise://setup?server=https%3A%2F%2F10.0.0.7&key=$key&backend=claude');
+  const anotherCame = 'Another setup link came in. This question is about the '
+      'first one. To use the other, cancel and open it again.';
 
   (UiServices, FakeSettings, StreamController<Uri>) rig() {
     final settings = FakeSettings(apiKey: 'old', watcherEnabled: false);
@@ -268,6 +270,7 @@ void main() {
     links.add(good);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('setupLinkConfirm')), findsOneWidget);
+    expect(find.textContaining(anotherCame), findsNothing);
     await tester.tap(find.byKey(const Key('setupLinkConfirm')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('setupLinkConfirm')), findsNothing,
@@ -345,6 +348,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('setupLinkConfirm')), findsOneWidget,
         reason: 'its question is still open');
+    expect(find.textContaining(anotherCame), findsNothing);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('setupLinkConfirm')), findsNothing);
@@ -358,8 +362,8 @@ void main() {
   // Several links in a row (a web page, or codes scanned one after the
   // other). With one question each, the newest on top, confirming them all
   // would leave the server of the FIRST link.
-  testWidgets('a link that comes while a question is open is dropped, and asks '
-      'when it is opened again', (tester) async {
+  testWidgets('a link that comes while a question is open is dropped: the '
+      'question says so, and it asks when it is opened again', (tester) async {
     final (services, settings, links) = rig();
     await tester.pumpWidget(MaterialApp(home: HomeShell(services: services)));
     final other = Uri.parse(
@@ -374,6 +378,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('setupLinkConfirm')), findsOneWidget);
     expect(find.textContaining('https://10.0.0.7'), findsOneWidget);
+    expect(find.textContaining(anotherCame), findsOneWidget);
     expect(find.text('That setup link is not valid.'), findsNothing,
         reason: 'it would read as said about the link being asked about');
 
@@ -385,8 +390,88 @@ void main() {
     links.add(other);
     await tester.pumpAndSettle();
     expect(find.textContaining('https://other.example'), findsOneWidget);
+    expect(find.textContaining(anotherCame), findsNothing,
+        reason: 'said about the question before');
     await links.close();
   });
+
+  // The question on the screen is then not about the link just opened: the
+  // setup script run again with a corrected key, a second code scanned, or
+  // one's own link after a stranger's that was left unanswered. It says so
+  // where reading starts, also when it had been read down to its end.
+  for (final (locale, line, other) in const [
+    (
+      Locale('en'),
+      anotherCame,
+      // The same server with another key.
+      'bitewise://setup?server=https%3A%2F%2F10.0.0.7&key=k1234567890bbbb'
+          '&backend=claude'
+    ),
+    (
+      Locale('zh'),
+      '又收到一个配置链接。这里问的仍是第一个。要用另一个，请取消后重新打开它。',
+      'bitewise://setup?server=damaged'
+    ),
+  ]) {
+    testWidgets('the open question starts with the line that another link '
+        'came (${locale.languageCode})', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 360);
+      addTearDown(tester.view.reset);
+      final (services, settings, links) = rig();
+      await tester.pumpWidget(MaterialApp(
+        locale: locale,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: HomeShell(services: services),
+      ));
+      links.add(good);
+      await tester.pumpAndSettle();
+      final question = find.textContaining('••••cdef');
+      ScrollPosition scrolled() => tester
+          .state<ScrollableState>(find
+              .descendant(
+                  of: find.byType(AlertDialog),
+                  matching: find.byType(Scrollable))
+              .first)
+          .position;
+      scrolled().jumpTo(scrolled().maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(scrolled().pixels, greaterThan(0), reason: 'read to its end');
+
+      // Neither is another setup link.
+      links
+        ..add(good)
+        ..add(Uri.parse('ShareMedia-dev.calorietracker.calorieTracker:share'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(question).data, isNot(contains(line)));
+
+      final confirm = find.byKey(const Key('setupLinkConfirm'));
+      final press = await tester.startGesture(tester.getCenter(confirm));
+      links.add(Uri.parse(other));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(question).data, startsWith('$line\n\n'));
+      expect(scrolled().pixels, 0, reason: 'back at its start');
+      expect(
+          tester
+              .getSemantics(question)
+              .getSemanticsData()
+              .flagsCollection
+              .isLiveRegion,
+          isTrue,
+          reason: 'a screen reader says it');
+      await press.up();
+      await tester.pumpAndSettle();
+      expect(confirm, findsOneWidget,
+          reason: 'the press began before the line was there');
+
+      // Confirming it is still the answer to the link that it names.
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(settings.serverSetups, [('claude', 'https://10.0.0.7', key)]);
+      await links.close();
+    });
+  }
 
   // The question fades in, and its button is in place from the first frame:
   // a tap meant for what was on the screen before would confirm it unread.

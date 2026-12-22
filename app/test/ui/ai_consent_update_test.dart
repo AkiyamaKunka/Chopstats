@@ -227,6 +227,8 @@ void main() {
       await tester.tap(find.byKey(const Key('aiConsentUpdateNotNow')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('setupLinkConfirm')), findsOneWidget);
+      expect(find.textContaining('Another setup link came in.'), findsOneWidget,
+          reason: 'the question is about the first of the two');
       await tester.tap(find.byKey(const Key('setupLinkConfirm')));
       await tester.pumpAndSettle();
       expect(settings.aiConsentWrites, [('server:doubao', true)]);

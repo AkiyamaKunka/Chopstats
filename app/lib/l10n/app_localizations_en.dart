@@ -2532,6 +2532,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get setupLinkAnother =>
+      'Another setup link came in. This question is about the first one. To use the other, cancel and open it again.';
+
+  @override
   String get setupLinkConfirm => 'Use this server';
 
   @override
