@@ -98,7 +98,10 @@ void main() {
             body: HistoryScreen(
                 dao: _noodles('2026-12-01'),
                 clock: () => now,
-                onAddMeal: (context, day) async => logsOn.add(day))));
+                onAddMeal: (context, day) async {
+                  logsOn.add(day);
+                  return const <int>[];
+                })));
     await tester.tap(find.byKey(const Key('historyDay2026-12-01')));
     await tester.pumpAndSettle();
     expect(_title(tester), 'Today');

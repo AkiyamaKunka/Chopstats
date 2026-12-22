@@ -252,7 +252,7 @@ void main() {
       FakeAsset('a2', 'IMG_2.jpg', DateTime(2026, 7, 26, 9), bytesOf(2)),
     ];
     await tester.pumpWidget(host());
-    expect(find.textContaining('of the last 2 days against the log'),
+    expect(find.textContaining('of the last 2 days against your log'),
         findsOneWidget);
     expect(find.textContaining('day(s)'), findsNothing);
     await tester.tap(find.byKey(const Key('runCoverageCheck')));
@@ -272,7 +272,10 @@ void main() {
     expect(l.covSummary(4, 2), '4 photos checked — 2 never scanned.');
     final zh = lookupAppLocalizations(const Locale('zh'));
     expect(zh.covSummary(1, 1), '已检查 1 张 —— 1 张从未扫描。');
-    expect(zh.covAllAccounted(1), '全部 1 张照片都已记录。');
+    // Checked, not logged: a photo of something else is accounted for too.
+    expect(zh.covAllAccounted(0), '这段时间内没有需要检查的照片。');
+    expect(zh.covAllAccounted(1), '这张照片检查过了，没有遗漏。');
+    expect(zh.covAllAccounted(3), '全部 3 张照片都检查过了，没有遗漏。');
   });
 
   testWidgets('a quota-paused bulk action is REFUSED, tombstones survive',
@@ -304,7 +307,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('confirmBulkAction')), findsNothing);
-    expect(find.textContaining('No analysis is possible'), findsOneWidget);
+    expect(find.textContaining("The AI can't be used right now"),
+        findsOneWidget);
     expect(processed, isEmpty);
     expect(dao.ledger['h9'], IngestionStatus.skipped,
         reason: 'the tombstone must survive a refused run');
@@ -559,6 +563,12 @@ void main() {
     expect(find.textContaining(en.errProfileTooLong), findsOneWidget);
   });
 
+  /// The line on the page that says why the last run stopped.
+  Finder stopNote() => find.byKey(const Key('coverageStopped'));
+  String stopNoteText(WidgetTester tester) => tester
+      .widget<Text>(find.descendant(of: stopNote(), matching: find.byType(Text)))
+      .data!;
+
   Future<void> stopOnNetworkFailure(WidgetTester tester, Locale locale) async {
     library.assets = [
       FakeAsset('n1', 'N1.jpg', DateTime(2026, 7, 26, 8), bytesOf(1)),
@@ -602,12 +612,203 @@ void main() {
     expect(find.textContaining('missing key'), findsNothing);
   });
 
+  // It was a snackbar: up to 52 words, gone after four seconds, over a page
+  // that shows only counts.
+  testWidgets('why a run stopped stays on the page until the next Run check, '
+      'and is read out as it appears', (tester) async {
+    final handle = tester.ensureSemantics();
+    await stopOnNetworkFailure(tester, const Locale('en'));
+    expect(stopNoteText(tester), contains('stopped after 1 of 2'));
+    expect(find.byType(SnackBar), findsNothing, reason: 'said once');
+    expect(
+        tester.getSemantics(stopNote()).flagsCollection.isLiveRegion, isTrue);
+    await tester.pump(const Duration(minutes: 2));
+    expect(stopNote(), findsOneWidget);
+    // The counts of the check that followed the run are below it.
+    expect(
+        tester.getRect(find.byKey(const Key('coverageSummary'))).top,
+        greaterThanOrEqualTo(tester.getRect(stopNote()).bottom));
+
+    await tester.tap(find.byKey(const Key('runCoverageCheck')));
+    await tester.pumpAndSettle();
+    expect(stopNote(), findsNothing);
+    handle.dispose();
+  });
+
+  testWidgets('why a run stopped goes when the next run starts, which may '
+      'end well', (tester) async {
+    library.assets = [
+      FakeAsset('r1', 'R1.jpg', DateTime(2026, 7, 26, 8), bytesOf(1)),
+      FakeAsset('r2', 'R2.jpg', DateTime(2026, 7, 26, 9), bytesOf(2)),
+    ];
+    final second = Completer<void>();
+    var offline = true;
+    await tester.pumpWidget(MaterialApp(
+      home: CoverageScreen(
+        auditor: auditor,
+        processPhoto: (photo) async {
+          processed.add(photo);
+          if (offline) {
+            return const PhotoOutcome(PhotoOutcomeKind.failed, 'offline',
+                retryable: true, errorKind: AnalysisErrorKind.network);
+          }
+          await second.future;
+          dao.ledger[await testHash(photo.bytes)] = IngestionStatus.saved;
+          return const PhotoOutcome(PhotoOutcomeKind.saved, 'ok');
+        },
+        requestPhotoPermission: () async => true,
+        initialLookbackDays: 2,
+        ensureConsent: _allowed,
+        library: library,
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('runCoverageCheck')));
+    await tester.pumpAndSettle();
+    Future<void> logAll() async {
+      await tester.tap(find.byKey(const Key('logAllMissing')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirmBulkAction')));
+      await tester.pumpAndSettle();
+    }
+
+    await logAll();
+    expect(stopNoteText(tester), contains('stopped after 1 of 2'));
+
+    offline = false;
+    await logAll();
+    expect(processed, hasLength(2), reason: 'the first photo is on its way');
+    expect(stopNote(), findsNothing);
+    second.complete();
+    await tester.pumpAndSettle();
+    expect(processed, hasLength(3));
+    expect(stopNote(), findsNothing);
+    expect(find.widgetWithText(SnackBar, 'Logging done (2 photos).'),
+        findsOneWidget);
+  });
+
+  // "You can leave this screen; the work continues" is what the question
+  // before a run says.
+  group('the user left the page during a run', () {
+    /// Log all on three photos from a page pushed over a home page, left
+    /// with Back while the first one is analyzed; [outcomes] end them.
+    Future<void> leaveDuringRun(
+        WidgetTester tester, List<PhotoOutcome> outcomes,
+        {Locale locale = const Locale('en')}) async {
+      library.assets = [
+        for (var i = 1; i <= outcomes.length; i++)
+          FakeAsset('v$i', 'V$i.jpg', DateTime(2026, 7, 26, 7 + i), bytesOf(i)),
+      ];
+      final first = Completer<void>();
+      await tester.pumpWidget(MaterialApp(
+        locale: locale,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => TextButton(
+              child: const Text('home'),
+              onPressed: () => Navigator.of(context).push(MaterialPageRoute(
+                builder: (_) => CoverageScreen(
+                  auditor: auditor,
+                  processPhoto: (photo) async {
+                    processed.add(photo);
+                    await first.future;
+                    return outcomes[processed.length - 1];
+                  },
+                  requestPhotoPermission: () async => true,
+                  initialLookbackDays: 2,
+                  watcherOn: () => false,
+                  ensureConsent: _allowed,
+                  library: library,
+                ),
+              )),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('home'));
+      await tester.pumpAndSettle();
+      for (final key in const ['runCoverageCheck', 'logAllMissing']) {
+        await tester.tap(find.byKey(Key(key)));
+        await tester.pumpAndSettle();
+      }
+      if (locale.languageCode == 'en') {
+        expect(
+            find.textContaining('You can leave this screen'), findsOneWidget);
+      }
+      await tester.tap(find.byKey(const Key('confirmBulkAction')));
+      await tester.pumpAndSettle();
+      expect(processed, hasLength(1));
+      await tester.tap(find.byType(BackButton));
+      await tester.pumpAndSettle();
+      expect(find.byType(CoverageScreen), findsNothing);
+      first.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    const saved = PhotoOutcome(PhotoOutcomeKind.saved, 'ok');
+    const offline = PhotoOutcome(PhotoOutcomeKind.failed, 'offline',
+        retryable: true, errorKind: AnalysisErrorKind.network);
+    const unreadable = PhotoOutcome(PhotoOutcomeKind.failed, 'x',
+        errorKind: AnalysisErrorKind.badPhoto);
+
+    testWidgets('and it stopped: said over the page behind, for as long as '
+        'it takes to read', (tester) async {
+      await leaveDuringRun(tester, const [offline, saved, saved]);
+      // The page's name first: "this" is that page.
+      const line = 'Photo Coverage: Logging stopped after 1 of 3 (network or '
+          'service issue). Watch Camera Roll is off, so nothing is retried '
+          'automatically — run this again later.';
+      expect(find.widgetWithText(SnackBar, line), findsOneWidget);
+      expect(processed, hasLength(1));
+      // Its time starts when it is in place, in the first of these frames.
+      Future<void> seconds(int n) async {
+        for (var i = 0; i < n; i++) {
+          await tester.pump(const Duration(seconds: 1));
+        }
+      }
+
+      await seconds(6);
+      expect(find.text(line), findsOneWidget, reason: '26 words, 6.5 s');
+      await seconds(4);
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
+    testWidgets('and a photo failed: how many is said', (tester) async {
+      await leaveDuringRun(tester, const [unreadable, saved, saved]);
+      expect(processed, hasLength(3));
+      expect(
+          find.widgetWithText(
+              SnackBar,
+              'Photo Coverage: Logging done — 1 of 3 could not be processed '
+              '(kept in the Failed earlier list for retry).'),
+          findsOneWidget);
+    });
+
+    testWidgets('in Chinese the page is named too', (tester) async {
+      await leaveDuringRun(tester, const [offline, saved],
+          locale: const Locale('zh'));
+      final l = lookupAppLocalizations(const Locale('zh'));
+      final line =
+          l.covStoppedNoRetry(l.covProgLogging, 1, 2, l.reasonNetwork);
+      expect(find.widgetWithText(SnackBar, '照片覆盖检查：$line'),
+          findsOneWidget);
+    });
+
+    testWidgets('and it finished: nothing more is said', (tester) async {
+      await leaveDuringRun(tester, const [saved, saved, saved]);
+      expect(processed, hasLength(3));
+      expect(find.byType(SnackBar), findsNothing);
+    });
+  });
+
   testWidgets('the Chinese network stop names the network, not 额度/Key',
       (tester) async {
     await stopOnNetworkFailure(tester, const Locale('zh'));
     final zh = lookupAppLocalizations(const Locale('zh'));
     expect(find.textContaining(zh.errNetwork), findsOneWidget);
-    expect(find.textContaining('在第 1/2 张后停止'), findsOneWidget);
+    expect(find.textContaining('到第 1 张时停止了（共 2 张）'), findsOneWidget);
     expect(find.textContaining('缺少 Key'), findsNothing);
   });
 
@@ -616,7 +817,7 @@ void main() {
   // photo that stopped the run nor the ones after it.
   group('a stop with Watch Camera Roll off', () {
     /// Photo Coverage opened from Settings, as the user opens it: Log all
-    /// on [photos] photos, the first ending as [outcome]. The snackbar.
+    /// on [photos] photos, the first ending as [outcome]. What it says.
     Future<String> stopFromSettings(WidgetTester tester,
         {required bool watching,
         PhotoOutcome outcome = const PhotoOutcome(
@@ -665,10 +866,7 @@ void main() {
         await tester.tap(find.byKey(key));
         await tester.pumpAndSettle();
       }
-      return tester
-          .widget<Text>(find.descendant(
-              of: find.byType(SnackBar), matching: find.byType(Text)))
-          .data!;
+      return stopNoteText(tester);
     }
 
     testWidgets('promises no retry and says to run it again', (tester) async {
@@ -689,8 +887,8 @@ void main() {
     testWidgets('says the same in Chinese', (tester) async {
       expect(
           await stopFromSettings(tester, watching: false, lang: 'zh'),
-          '记录在第 1/3 张后停止（网络或服务问题）。监控相册已关闭，不会自动重试 —— '
-          '稍后再运行一次。');
+          '记录到第 1 张时停止了（共 3 张）：网络或服务问题。监控相册已关闭，'
+          '不会自动重试，请稍后再试一次。');
     });
 
     // The own server's failed https handshake fails the same way on every
@@ -736,7 +934,8 @@ void main() {
               'off, so nothing is retried automatically — run this again '
               'once that is fixed.');
           expect(await stop(photos: photos, lang: 'zh'),
-              '记录在第 1/$photos 张后停止：$zh。监控相册已关闭，不会自动重试 —— 解决后再运行一次。');
+              '记录到第 1 张时停止了（共 $photos 张）：$zh。监控相册已关闭，'
+              '不会自动重试，请解决后再试一次。');
         }
         final l = lookupAppLocalizations(const Locale('en'));
         expect(await stop(watching: true),
@@ -772,8 +971,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('logAllMissing')));
     await tester.pumpAndSettle();
-    // 20 photos ≈ 8 minutes of model calls: the user must be able to escape.
-    expect(find.textContaining('model call'), findsOneWidget);
+    // 20 photos ≈ 8 minutes of AI requests: the user must be able to escape.
+    expect(find.textContaining('1 AI request.'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(processed, isEmpty);
@@ -1033,7 +1232,7 @@ void main() {
     await tester.tap(find.byKey(const Key('runCoverageCheck')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('retryAllFailed')), findsOneWidget);
-    expect(find.text('「全部重试」会再问一次 AI（同样的错误多半会重现）；点某一行可以手动录入。'),
+    expect(find.text('「全部重试」会再问一次 AI（同样的错误多半会重现）；点某一行可以手动记录。'),
         findsOneWidget);
     final tile = find.ancestor(
         of: find.text('IMG_3.jpg'), matching: find.byType(ListTile));

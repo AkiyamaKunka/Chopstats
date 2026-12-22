@@ -274,6 +274,20 @@ Future<bool?> photoLibraryAccess() async {
   }
 }
 
+/// Whether the app may read every photo of the library, asked WITHOUT a
+/// prompt: access to selected photos only is a no. Null when the platform
+/// cannot say, as in Android's background run: the plugin asks through the
+/// app's activity, and that run has none.
+Future<bool?> fullPhotoLibraryAccess() async {
+  try {
+    final state = await PhotoManager.getPermissionState(
+        requestOption: PhotoManagerLibrary._photosOnly);
+    return state == PermissionState.authorized;
+  } catch (_) {
+    return null;
+  }
+}
+
 /// What [reselectPhotoAccess] came to.
 enum PhotoAccessFix {
   /// Full access now.
@@ -395,17 +409,10 @@ class PhotoManagerLibrary implements PhotoLibrary, AssetLocationSource {
   }
 
   @override
-  Future<bool> hasFullAccess() async {
-    try {
-      final state =
-          await PhotoManager.getPermissionState(requestOption: _photosOnly);
-      return state == PermissionState.authorized;
-    } catch (_) {
+  Future<bool> hasFullAccess() async =>
       // Unknown → assume full: the caveat line is advisory, and a false
       // "limited" would permanently deny the green summary.
-      return true;
-    }
-  }
+      await fullPhotoLibraryAccess() ?? true;
 
   @override
   Future<bool> requestPermission() async {

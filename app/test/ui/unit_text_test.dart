@@ -4,7 +4,9 @@
 // ICU may break Chinese between any two ideographs and after any space;
 // lib/ui/unit_text.dart draws a no-break space or a word joiner where a
 // number meets its unit, and a word joiner inside 千卡, and leaves what
-// screen readers get exactly as it was.
+// screen readers get exactly as it was. The same for a macro's short name
+// and its number ('脂肪 25g' in My usual foods) and for a date with its
+// weekday ('12月20日周日' in History at a larger text size).
 //
 // The layout checks read real line breaks (TextPainter line boundaries,
 // the same ICU rules the phones use) with the iPhone fonts where this
@@ -19,6 +21,7 @@ import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/unit_text.dart';
+import 'package:calorie_tracker/ui/widgets/grouped.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -123,8 +126,8 @@ void main() {
 
     test('a space becomes a no-break space; a touching unit gets a joiner',
         () {
-      expect(keepUnitsTogether('合计：660 → 530 千卡'),
-          '合计：660 → 530$_nb千$_wj卡');
+      expect(keepUnitsTogether('总计：660 → 530 千卡'),
+          '总计：660 → 530$_nb千$_wj卡');
       expect(keepUnitsTogether('蛋白质 20 克'), '蛋白质 20$_nb克');
       expect(keepUnitsTogether('约1,320千卡'), '约1,320$_wj千$_wj卡');
       expect(keepUnitsTogether('跑了 5 公里，消耗 450 千卡'),
@@ -137,30 +140,54 @@ void main() {
 
     test('千卡 with no number before it still never splits', () {
       expect(keepUnitsTogether('千卡 / 天'), '千$_wj卡 / 天');
-      expect(keepUnitsTogether('食物始终使用克与千卡。'), '食物始终使用克与千$_wj卡。');
+      expect(keepUnitsTogether('食物始终使用克和千卡。'), '食物始终使用克和千$_wj卡。');
     });
 
     test('Latin units in Chinese lines keep their number', () {
-      expect(keepUnitsTogether('590 千卡 · 蛋 25 g · 碳 46 g · 脂 34 g'),
-          '590$_nb千$_wj卡 · 蛋 25${_nb}g · 碳 46${_nb}g · 脂 34${_nb}g');
       expect(keepUnitsTogether('可乐 330 ml'), '可乐 330${_nb}ml');
       // Touching, a Latin unit never breaks from its number anyway.
-      expect(keepUnitsTogether('蛋 20g · 碳 50g'), '蛋 20g · 碳 50g');
+      expect(keepUnitsTogether('可乐 330ml'), '可乐 330ml');
       // A word that starts like a unit is not one.
       expect(keepUnitsTogether('Rice 150 grams'), 'Rice 150 grams');
+    });
+
+    test("a macro's short name keeps its number, with or without a unit "
+        'space', () {
+      expect(
+          keepUnitsTogether('590 千卡 · 蛋白 25g · 碳水 46g · 脂肪 34g'),
+          '590$_nb千$_wj卡 · 蛋$_wj白${_nb}25g · 碳$_wj水${_nb}46g · '
+          '脂$_wj肪${_nb}34g');
+      expect(keepUnitsTogether('蛋白 25 g · 脂肪 4.5 g'),
+          '蛋$_wj白${_nb}25${_nb}g · 脂$_wj肪${_nb}4.5${_nb}g');
+      // The words alone, and a longer name before a number.
+      for (final s in ['没有记录蛋白质、碳水和脂肪。', '蛋白质 —']) {
+        expect(keepUnitsTogether(s), s);
+      }
+      expect(keepUnitsTogether('蛋白质 20 克'), '蛋白质 20$_nb克');
+    });
+
+    test('a date stays whole, and so does its weekday; the line may break '
+        'between them', () {
+      expect(keepUnitsTogether('12月20日周日'),
+          '12$_wj月${_wj}20$_wj日周$_wj日');
+      expect(keepUnitsTogether('最近一次：1月4日周一'),
+          '最近一次：1$_wj月${_wj}4$_wj日周$_wj一');
+      // A week is not a weekday.
+      expect(keepUnitsTogether('这周的平均'), '这周的平均');
     });
 
     test('nothing else changes: the same words, in the same order', () {
       for (final s in [
         '米饭（约200克） → 米饭（约100克）：260 → 130 千卡',
         '今天：1,850 千卡',
-        '没有记录营养素分布。',
+        '没有记录蛋白质、碳水和脂肪。',
+        '1,320 千卡 · 蛋白 10g · 碳水 155g · 脂肪 6g',
+        '12月20日周日 22:45',
         'Total: 660 → 530 kcal',
       ]) {
         expect(
             keepUnitsTogether(s).replaceAll(_wj, '').replaceAll(_nb, ' '), s);
       }
-      expect(keepUnitsTogether('没有记录营养素分布。'), '没有记录营养素分布。');
     });
 
     test('only Chinese draws it: English is left as it is', () {
@@ -168,7 +195,7 @@ void main() {
           'Total: 660 → 530 kcal');
       expect(drawnUnits(_en, 'Rice (~150 g): ~200 kcal'),
           'Rice (~150 g): ~200 kcal');
-      expect(drawnUnits(_zh, '合计：660 → 530 千卡'), '合计：660 → 530$_nb千$_wj卡');
+      expect(drawnUnits(_zh, '总计：660 → 530 千卡'), '总计：660 → 530$_nb千$_wj卡');
     });
   });
 
@@ -267,6 +294,88 @@ void main() {
     }
     // The same sweep splits the strings as they were: the check can fail.
     expect(plainSplits, greaterThan(0));
+  });
+
+  // As the strings stand, My usual foods breaks '· 脂肪' / '25g' on a 390 pt
+  // phone, and History '12月20日周' / '日' at a larger text size.
+  testWidgets("no width splits a macro's name from its number, a date or a "
+      'weekday', (tester) async {
+    final style = iphoneAppTheme(Brightness.light, cjk: true)
+        .textTheme
+        .bodyMedium!;
+    for (final (line, whole) in [
+      (
+        '1,320 千卡 · 蛋白 10g · 碳水 155g · 脂肪 6g',
+        RegExp('[蛋碳脂]$_wj?[白水肪][ $_nb][0-9]+g')
+      ),
+      (
+        '12月20日周日',
+        RegExp('[0-9]+$_wj?月$_wj?[0-9]+$_wj?日|周$_wj?日')
+      ),
+    ]) {
+      final drawn = keepUnitsTogether(line);
+      expect(_ranges(whole, drawn), hasLength(_ranges(whole, line).length));
+      final (:width, :minimum) = _widths(TextSpan(text: drawn, style: style));
+      var plainSplits = 0;
+      for (var w = minimum + 0.5; w < width; w += style.fontSize! / 3) {
+        expect(
+            _splits(TextSpan(text: drawn, style: style), w, drawn,
+                _ranges(whole, drawn)),
+            isEmpty,
+            reason: '${w.toStringAsFixed(1)} px: "$drawn"');
+        plainSplits += _splits(TextSpan(text: line, style: style), w, line,
+                _ranges(whole, line))
+            .length;
+      }
+      // As the string stands, the same sweep splits it: the test can fail.
+      expect(plainSplits, greaterThan(0), reason: line);
+    }
+  });
+
+  // The Log sheet for another day has the day in its title, the sheet after
+  // a photo has the meal's day under its title.
+  testWidgets("a sheet's title and the line under it keep a date and a weekday "
+      'whole, and read as they stand', (tester) async {
+    final handle = tester.ensureSemantics();
+    const lines = ['记录一餐 · 12月20日周日', '12月20日周日 19:05'];
+    final whole = RegExp('[0-9]+$_wj?月$_wj?[0-9]+$_wj?日|周$_wj?日');
+    await pumpApp(
+        tester,
+        Scaffold(
+            body: GroupedSheet(
+                title: lines.first, subtitle: lines.last, children: const [])),
+        locale: const Locale('zh'));
+    for (final line in lines) {
+      RenderParagraph paragraph() => tester.renderObject(find.descendant(
+          of: find.text(line), matching: find.byType(RichText)));
+      final sides = tester.view.physicalSize.width -
+          paragraph().constraints.maxWidth;
+      final (:width, :minimum) = _widths(paragraph().text);
+      var plainSplits = 0;
+      // From the narrowest line that holds the longest unbreakable run.
+      for (var w = minimum + 0.5; w < width; w += 3) {
+        tester.view.physicalSize = Size(w + sides, 900);
+        await tester.pump();
+        final p = paragraph();
+        final drawn = p.text.toPlainText(includeSemanticsLabels: false);
+        expect(
+            _splits(p.text, p.constraints.maxWidth, drawn,
+                _ranges(whole, drawn), like: p, asDrawn: true),
+            isEmpty,
+            reason: '${w.toStringAsFixed(1)} px: "$drawn"');
+        plainSplits += _splits(TextSpan(text: line, style: p.text.style),
+                p.constraints.maxWidth, line, _ranges(whole, line), like: p)
+            .length;
+      }
+      // As the string stands, the same sweep splits it: the test can fail.
+      expect(plainSplits, greaterThan(0), reason: line);
+      final label = tester.getSemantics(find.text(line)).label;
+      expect(label, contains(line));
+      expect(label, isNot(contains(_wj)));
+      tester.view.physicalSize = const Size(390, 844);
+      await tester.pump();
+    }
+    handle.dispose();
   });
 
   group('Edit meal, Correct with a note, zh at a narrow width', () {
@@ -379,7 +488,7 @@ void main() {
         // A screen reader hears each line exactly as the ARB words it.
         final label = tester.getSemantics(card).label;
         expect(label, contains(renamed));
-        expect(label, contains('合计：660 → 530 千卡'));
+        expect(label, contains('总计：660 → 530 千卡'));
         expect(label, isNot(contains(_nb)));
         expect(label, isNot(contains(_wj)));
         handle.dispose();

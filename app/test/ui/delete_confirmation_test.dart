@@ -89,7 +89,20 @@ void main() {
     expect(executor.confirmedDeletes, isEmpty);
   });
 
-  // "Applied this session" (本次已应用) used to list EVERY request, written
+  testWidgets('a reply stays up for as long as it takes to read',
+      (tester) async {
+    const reply = '✏️ 已修正这一餐！\n📅 12 月 21 日 12:42\n\n'
+        '食堂午餐：红烧肉、清炒时蔬、米饭 → 烧鸭饭\n约 965 千卡 → 约 780 千卡';
+    final executor = FakeExecutor()
+      ..nextReplies = [const NlReply(reply, applied: true)];
+
+    await _pumpTodayAndSend(tester, executor, '中午吃的是烧鸭饭');
+
+    expect(tester.widget<SnackBar>(find.byType(SnackBar)).duration,
+        greaterThan(const Duration(seconds: 8)));
+  });
+
+  // "Applied this session" (本次的改动) used to list EVERY request, written
   // before the replies were read — a cancelled delete or a refusal showed
   // as applied while the meal was still on Today (loop find 2026-10-07).
   group('Applied this session lists only requests that changed something',
@@ -166,7 +179,7 @@ void main() {
       expect(find.text('• fix lunch, drop the cola'), findsOneWidget);
     });
 
-    testWidgets('zh: a cancelled delete never shows 本次已应用', (tester) async {
+    testWidgets('zh: a cancelled delete never shows 本次的改动', (tester) async {
       final executor = FakeExecutor()..nextReplies = [stagedReply];
 
       await tester.pumpWidget(MaterialApp(
@@ -183,7 +196,7 @@ void main() {
       await tester.tap(find.byKey(const Key('nlDeleteCancel')));
       await tester.pumpAndSettle();
 
-      expect(find.text('本次已应用'), findsNothing);
+      expect(find.text('本次的改动'), findsNothing);
       expect(find.text('• 删除披萨这一餐'), findsNothing);
 
       // The same request confirmed IS applied.
@@ -194,7 +207,7 @@ void main() {
       await tester.tap(find.byKey(const Key('nlDeleteConfirm')));
       await tester.pumpAndSettle();
 
-      expect(find.text('本次已应用'), findsOneWidget);
+      expect(find.text('本次的改动'), findsOneWidget);
       expect(find.text('• 删除披萨这一餐'), findsOneWidget);
     });
   });
@@ -281,7 +294,7 @@ void main() {
 
       expect(find.text('❌ 联系 AI 失败，请重试。'), findsOneWidget);
       expect(fieldText(tester), '午饭的米饭只吃了一半');
-      expect(find.text('本次已应用'), findsNothing);
+      expect(find.text('本次的改动'), findsNothing);
     });
   });
 }

@@ -100,7 +100,7 @@ void main() {
           lastYear: '2025年12月20日周六',
           lastNight: '2026年12月31日周四',
           nextYear: '2027年1月1日周五',
-          thisYear: '1月1日 星期四',
+          thisYear: '1月1日周四',
           today: '今天',
         )
       ),

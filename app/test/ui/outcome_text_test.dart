@@ -158,6 +158,12 @@ void main() {
             'VPN).',
         (l) => joinCjkSpaces(l.errRegionBlocked('OpenAI'))
       ),
+      // The name that AI Provider and the pause's line have for it.
+      (
+        'Anthropic is not available from your current network region (check '
+            'the VPN).',
+        (l) => joinCjkSpaces(l.errRegionBlocked('Claude'))
+      ),
       // "You can log it manually" and "try fewer foods" are for a meal to
       // log: following either here would add the calories to deduct.
       ('OpenRouter declined to analyze this photo.', (l) => l.leftoverFailed),
@@ -233,7 +239,7 @@ void main() {
       expect(said(en, logged('2026-12-20')), 'Meal logged: Ramen — ~600 kcal');
       await initializeDateFormatting('zh');
       expect(said(zh, logged('2026-12-20')),
-          '已记到12月20日 星期日：Ramen —— 约 600 千卡');
+          '已记到12月20日周日：Ramen —— 约 600 千卡');
     });
 
     test('names the day, as History writes it', () async {
@@ -243,7 +249,7 @@ void main() {
       expect(said(en, logged('2026-11-25', shared: true)),
           'Meal logged for Wednesday, Nov 25: Ramen — ~600 kcal');
       expect(said(zh, logged('2026-11-25')),
-          '已记到11月25日 星期三：Ramen —— 约 600 千卡');
+          '已记到11月25日周三：Ramen —— 约 600 千卡');
       // A reply with only the ready-made summary.
       expect(said(en, logged('2026-12-20', named: false)),
           'Meal logged for Sunday, Dec 20: Ramen — ~600 kcal');
@@ -292,11 +298,169 @@ void main() {
       expect(outcomeSnackbar(en, saved), 'Meal logged: Ramen — ~600 kcal');
       expect(outcomeSnackbar(en, leftover),
           'Leftovers deducted: Ramen — −180 kcal, now ~420 kcal');
-      const failed = PhotoOutcome(PhotoOutcomeKind.failed, 'Provider said no',
-          errorKind: AnalysisErrorKind.unknown, detail: 'Provider said no');
-      expect(outcomeSnackbar(en, failed),
-          'Photo analysis failed — kept for retry. Provider said no');
     });
+
+    // "Kept for retry" of a photo that failed for good: the ledger marks it
+    // failed and no scan takes it again, so the user waited for a meal that
+    // never came.
+    test('only a photo that was let go is "kept for retry"; one that failed '
+        'for good says where to find it', () {
+      PhotoOutcome failed(AnalysisErrorKind kind, {required bool retryable}) =>
+          PhotoOutcome(PhotoOutcomeKind.failed, 'x',
+              errorKind: kind, retryable: retryable, detail: 'x');
+      // An automatic photo, let go for a key every photo needs.
+      final released = failed(AnalysisErrorKind.rejectedKey, retryable: true);
+      expect(
+          outcomeSnackbar(en, released),
+          'Photo analysis failed — kept for retry. The provider rejected the '
+          'API key. Check the key in Settings.');
+      expect(outcomeSnackbar(zh, released),
+          '照片分析失败，已保留以便重试。服务拒绝了 API Key，请在设置里检查。');
+
+      final unusable = failed(AnalysisErrorKind.badResponse, retryable: false);
+      expect(
+          outcomeSnackbar(en, unusable),
+          "Photo not logged. The AI's answer could not be used. Find the "
+          'photo in Settings › Photo Coverage.');
+      expect(outcomeSnackbar(zh, unusable),
+          '照片没能记录。AI 的回答无法使用。可在 设置 › 照片覆盖检查 里重试或手动记录。');
+      for (final kind in AnalysisErrorKind.values) {
+        final said = failed(kind, retryable: false);
+        expect(outcomeSnackbar(en, said), isNot(contains('kept for retry')),
+            reason: '$kind');
+        expect(outcomeSnackbar(zh, said), isNot(contains('已保留以便重试')),
+            reason: '$kind');
+      }
+      // The path it names is the row's, in both languages.
+      for (final l in [en as AppLocalizations, zh]) {
+        expect(outcomeSnackbar(l, unusable), contains(l.settingsRowCoverage));
+      }
+    });
+
+    // "Check the key in Settings. Retry or enter it in Settings › Photo
+    // Coverage" reads as entering the key there, on a page that has no field
+    // for one. The key, the model or the account is put right first; then
+    // the photo still waits, so the line names the photo.
+    test('after a reason about the key, the model or the account, the line '
+        'names the photo and where it is', () {
+      PhotoOutcome failed(AnalysisErrorKind kind, [String line = 'x']) =>
+          PhotoOutcome(PhotoOutcomeKind.failed, line,
+              errorKind: kind, detail: line);
+      expect(
+          outcomeSnackbar(en, failed(AnalysisErrorKind.rejectedKey)),
+          'Photo not logged. The provider rejected the API key. Check the key '
+          'in Settings. Find the photo in Settings › Photo Coverage.');
+      expect(
+          outcomeSnackbar(en, failed(AnalysisErrorKind.badModel)),
+          'Photo not logged. The provider rejected the model — check the '
+          'model name in Settings. Find the photo in Settings › Photo '
+          'Coverage.');
+      expect(
+          outcomeSnackbar(
+              en,
+              failed(AnalysisErrorKind.accountBlocked,
+                  'Gemini does not let this project use the API: verify it.')),
+          'Photo not logged. The key is fine, but Google does not let this '
+          'project use the API. Verify it or turn on billing in AI Studio, or '
+          'enable the API in Google Cloud; a new key in the same project does '
+          'not help. Find the photo in Settings › Photo Coverage.');
+      for (final kind in AnalysisErrorKind.values) {
+        expect(outcomeSnackbar(en, failed(kind)), isNot(contains('enter it')),
+            reason: '$kind');
+      }
+    });
+
+    test('a raw line gets its full stop before the next sentence', () {
+      PhotoOutcome raw(String line) => PhotoOutcome(
+          PhotoOutcomeKind.failed, line,
+          errorKind: AnalysisErrorKind.unknown, detail: line);
+      for (final line in ['Provider said no', 'Provider said no.']) {
+        expect(
+            outcomeSnackbar(en, raw(line)),
+            'Photo not logged. Provider said no. Find the photo in '
+            'Settings › Photo Coverage.');
+        expect(outcomeSnackbar(zh, raw(line)),
+            '照片没能记录。Provider said no。可在 设置 › 照片覆盖检查 里重试或手动记录。');
+      }
+    });
+
+    test('a reason that already says what to do is said alone', () {
+      const unsure = PhotoOutcome(PhotoOutcomeKind.failed, 'x',
+          errorKind: AnalysisErrorKind.leftoverUnsure, detail: 'x');
+      const declined = PhotoOutcome(PhotoOutcomeKind.failed, 'x',
+          errorKind: AnalysisErrorKind.contentBlocked, detail: 'x');
+      const profile = PhotoOutcome(PhotoOutcomeKind.failed, 'x',
+          errorKind: AnalysisErrorKind.profileTooLong, detail: 'x');
+      const refused = PhotoOutcome(PhotoOutcomeKind.failed,
+          'The server rejected this request (bad_model).',
+          errorKind: AnalysisErrorKind.serverRejected);
+      const server = PhotoOutcome(PhotoOutcomeKind.failed,
+          'The server cannot analyze right now: the CLI exited 1.',
+          errorKind: AnalysisErrorKind.serverError);
+      for (final l in [en as AppLocalizations, zh]) {
+        expect(outcomeSnackbar(l, unsure), l.errLeftoverUnsure);
+        expect(outcomeSnackbar(l, declined), l.errContentBlocked);
+        expect(outcomeSnackbar(l, profile), l.errProfileTooLong);
+        expect(outcomeSnackbar(l, refused), l.errServerRejected('bad_model'));
+        expect(outcomeSnackbar(l, server),
+            l.errServerFailedFinal('the CLI exited 1'));
+      }
+      // The credits refusal names another model, not where the photo is.
+      const credits = PhotoOutcome(
+          PhotoOutcomeKind.failed,
+          'The server cannot analyze right now: Fable 5 requires usage '
+          'credits.',
+          errorKind: AnalysisErrorKind.serverError);
+      expect(
+          outcomeSnackbar(en, credits),
+          'Photo not logged. Your server cannot use the selected model: '
+          'Fable 5 requires usage credits — choose another model in Settings '
+          '› AI Provider › Your own server › Model. Find the photo in '
+          'Settings › Photo Coverage.');
+      // Said alone, out of nowhere for a photo the app logs by itself.
+      expect(en.errLeftoverUnsure, startsWith('This photo '));
+      expect(zh.errLeftoverUnsure, startsWith('这张照片'));
+    });
+
+    // Photo Coverage lists the photos in the phone's library, which a
+    // shared photo need not be one of, and goes back two days until the
+    // user asks for more, while Log offers the last 30 photos whatever their
+    // age. Either photo is analyzed again when it is added again.
+    for (final (what, shared) in [
+      ('a shared photo', true),
+      ('a photo picked in Log and left', false),
+    ]) {
+      test('$what that failed for good is not sent to Photo Coverage: it is '
+          'to be added again', () {
+        PhotoOutcome failed(AnalysisErrorKind kind, [String line = 'x']) {
+          final o = PhotoOutcome(PhotoOutcomeKind.failed, line,
+              errorKind: kind, detail: line, shared: shared);
+          return shared ? o : pickedOutcomeToSay(o);
+        }
+
+        expect(
+            outcomeSnackbar(en, failed(AnalysisErrorKind.badPhoto)),
+            'Photo not logged. This photo could not be read. Add the photo '
+            'again, or log the meal by hand.');
+        expect(outcomeSnackbar(zh, failed(AnalysisErrorKind.badPhoto)),
+            '照片没能记录。这张照片无法读取。可以重新添加这张照片，或手动记录这一餐。');
+        final server = failed(AnalysisErrorKind.serverError,
+            'The server cannot analyze right now: the CLI exited 1.');
+        final refused = failed(AnalysisErrorKind.serverRejected,
+            'The server rejected this request (bad_model).');
+        for (final l in [en as AppLocalizations, zh]) {
+          expect(outcomeSnackbar(l, server),
+              l.errServerFailedFinalPlay('the CLI exited 1'));
+          expect(outcomeSnackbar(l, refused),
+              l.errServerRejectedPlay('bad_model'));
+          for (final kind in AnalysisErrorKind.values) {
+            expect(outcomeSnackbar(l, failed(kind)),
+                isNot(contains(l.settingsRowCoverage)),
+                reason: '$kind');
+          }
+        }
+      });
+    }
 
     test('Chinese frames the save and the deduction in Chinese', () {
       expect(outcomeSnackbar(zh, saved), startsWith('已记录'));
@@ -350,7 +514,7 @@ void main() {
           kcal: '1,815',
           deductedKcal: -1150);
       expect(outcomeSnackbar(en, up), up.message);
-      expect(outcomeBody(zh, up), '已更新剩菜：Tray —— 加 1,150 千卡，现约 1,815 千卡');
+      expect(outcomeBody(zh, up), '剩菜扣除已更新：Tray —— 加 1,150 千卡，现约 1,815 千卡');
       const same = PhotoOutcome(PhotoOutcomeKind.leftoverApplied,
           'Leftovers updated: Tray — no change, still ~483 kcal',
           detail: 'Tray — no change, still ~483 kcal',
@@ -358,7 +522,7 @@ void main() {
           kcal: '483',
           deductedKcal: 0);
       expect(outcomeSnackbar(en, same), same.message);
-      expect(outcomeBody(zh, same), '已更新剩菜：Tray —— 没有变化，仍约 483 千卡');
+      expect(outcomeBody(zh, same), '剩菜扣除已更新：Tray —— 没有变化，仍约 483 千卡');
       for (final l in [en, zh]) {
         expect(outcomeBody(l, up), isNot(contains('−')));
         expect(outcomeBody(l, same), isNot(contains('−')));
@@ -369,7 +533,7 @@ void main() {
       const o = PhotoOutcome(PhotoOutcomeKind.failed, 'raw english line',
           errorKind: AnalysisErrorKind.badPhoto, detail: 'raw english line');
       final body = outcomeSnackbar(zh, o);
-      expect(body, startsWith('照片分析失败'));
+      expect(body, startsWith('照片没能记录'));
       expect(body, contains(zh.errBadPhoto));
       expect(RegExp(r'[a-z]{4,}').hasMatch(body), isFalse, reason: body);
     });
@@ -581,7 +745,7 @@ void main() {
         expect(outcomeBody(l, failed(gemini), deliberate: true),
             l.errProjectBlocked);
         expect(outcomeSnackbar(l, failed(gemini, shared: true)),
-            l.outcomeFailedKeptMsg(l.errProjectBlocked));
+            l.outcomeFailedKeptMsgPlay(l.errProjectBlocked));
         expect(outcomeBody(l, failed(doubao)), l.errBadModelDoubao);
         expect(outcomeBody(l, failed(qwen)), l.errBadModelQwen);
         // Never the words for a bad key.
@@ -760,13 +924,19 @@ void main() {
     // add flow's to say, the three the filter above drops included.
     test('the add flow, once closed, says every kind of verdict', () {
       for (final kind in PhotoOutcomeKind.values) {
+        if (kind == PhotoOutcomeKind.failed) continue;
         final o = PhotoOutcome(kind, 'x');
         expect(pickedOutcomeToSay(o), same(o), reason: kind.name);
       }
-      final flagged = pickedOutcomeToSay(
-          const PhotoOutcome(PhotoOutcomeKind.failed, 'x', retryable: true));
-      expect((flagged.picked, flagged.shared), (true, false),
-          reason: 'released: it asks for a re-pick');
+      for (final retryable in [true, false]) {
+        final flagged = pickedOutcomeToSay(PhotoOutcome(
+            PhotoOutcomeKind.failed, 'x',
+            retryable: retryable, errorKind: AnalysisErrorKind.badPhoto));
+        expect((flagged.picked, flagged.shared), (true, false),
+            reason: 'it asks for the photo again');
+        expect((flagged.message, flagged.retryable, flagged.errorKind),
+            ('x', retryable, AnalysisErrorKind.badPhoto));
+      }
     });
   });
 

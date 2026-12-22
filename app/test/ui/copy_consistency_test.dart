@@ -24,6 +24,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:calorie_tracker/core/shared_generated.dart'
+    show sharedFoodDetectionPrompt;
 import 'package:calorie_tracker/data/db.dart' show kExportTables;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
@@ -43,6 +45,15 @@ void main() {
     for (final MapEntry(key: tag, value: l) in locales.entries) {
       for (final text in [l.addFixFooter, l.nlNoActions, l.nlCorrectionUnusable]) {
         expect(mealNumber.hasMatch(text), isFalse, reason: '$tag: $text');
+      }
+      // No screen numbers the meals, so no reply or tip speaks of a number.
+      for (final text in [
+        l.nlCorrectedMeal,
+        l.nlInvalidMealIndex,
+        l.fixNamingTip,
+      ]) {
+        expect(text, isNot(matches(RegExp('number|index|编号|第'))),
+            reason: tag);
       }
     }
     expect(en.addFixFooter, contains('the noodles were roast duck rice'));
@@ -125,6 +136,12 @@ void main() {
     for (final MapEntry(key: tag, value: l) in locales.entries) {
       expect(l.todayEmptyHint, contains(l.settingsRowWatch), reason: tag);
       expect(l.todayEmptyHint, contains(l.fabLog), reason: tag);
+      // With the switch on, the same advice without the switch.
+      final watching = l.todayEmptyHintWatching;
+      expect(watching, isNot(contains(l.settingsRowWatch)), reason: tag);
+      expect(l.todayEmptyHint,
+          startsWith(watching.substring(0, watching.length - 1)),
+          reason: tag);
     }
     expect(en.todayEmptyHint, contains('by hand'));
     expect(zh.todayEmptyHint, contains('手动输入'));
@@ -151,10 +168,33 @@ void main() {
     expect(zh.subInactiveFooter, isNot(contains('当前')));
   });
 
+  test('the page behind Test This Provider is named as its row, and its good '
+      'verdict sends nobody to a button a failed photo does not have', () {
+    for (final MapEntry(key: tag, value: l) in locales.entries) {
+      expect(l.diagTitle, l.testProvider, reason: tag);
+      // Analyze again is for photos judged not food, and the Play version
+      // has neither it nor Retry all.
+      expect(l.diagVerdictOk, isNot(contains(l.covAnalyzeAgain)), reason: tag);
+      expect(l.diagVerdictOk, isNot(contains(l.covRetryAll)), reason: tag);
+    }
+  });
+
+  // The help said that drinks and order screenshots land under "Judged not
+  // food", long after the prompt counted both as food.
+  test('the help of Judged not food names nothing the AI counts as food', () {
+    expect(sharedFoodDetectionPrompt, contains('Beverages COUNT as food'));
+    expect(sharedFoodDetectionPrompt, contains('takeout/delivery ORDER'));
+    expect(en.covNotFoodHelp.toLowerCase(),
+        isNot(matches('drink|beverage|order|receipt|screenshot')));
+    expect(zh.covNotFoodHelp, isNot(matches('饮|订单|外卖|小票|截图')));
+    // What it advises is on the page: Analyze again, or a tap on a photo.
+    expect(en.covNotFoodHelp, contains('"${en.covAnalyzeAgain}"'));
+    expect(zh.covNotFoodHelp, contains('「${zh.covAnalyzeAgain}」'));
+  });
+
   // Review r171: Log all on one never-scanned photo asked "Log 1 photo?",
   // then said "Logging done (1 photos)."; the summary card read "1 logged
-  // as meals · … · 1 leftover photos", and Fix with one recent meal said
-  // "You have 1 recent meals."
+  // as meals · … · 1 leftover photos".
   test('a count of one reads as one', () {
     expect(en.covDone(en.covProgLogging, 1), 'Logging done (1 photo).');
     expect(en.covDone(en.covProgLogging, 3), 'Logging done (3 photos).');
@@ -165,10 +205,6 @@ void main() {
         '1 leftover photo (deducted from its meal)');
     expect(en.covLeftoverCount(2),
         '2 leftover photos (deducted from their meal)');
-    expect(en.nlInvalidMealIndex('3', 1),
-        '❌ Invalid meal index (3). You have 1 recent meal.');
-    expect(en.nlInvalidMealIndex('9', 4),
-        '❌ Invalid meal index (9). You have 4 recent meals.');
     // These four printed 'meal(s)', 'action(s)' and 'item(s)'.
     expect(en.nlDeleteAsk(1), '🗑️ Delete 1 meal?');
     expect(en.nlDeleteAsk(2), '🗑️ Delete 2 meals?');
@@ -184,9 +220,8 @@ void main() {
     expect(zh.covDone('记录', 1), '记录完成（1 张照片）。');
     expect(zh.covLoggedAsMeals(1), '已记录 1 餐');
     expect(zh.covLeftoverCount(1), '1 张剩菜照片（已从原餐扣除）');
-    expect(zh.nlInvalidMealIndex('3', 1), '❌ 餐次编号无效（3）。你最近有 1 顿餐。');
-    expect(zh.nlDeleteAsk(1), '🗑️ 删除 1 顿餐？');
-    expect(zh.nlDeletedMeals(1), '🗑️ 已删除 1 顿餐：');
+    expect(zh.nlDeleteAsk(1), '🗑️ 删除 1 餐？');
+    expect(zh.nlDeletedMeals(1), '🗑️ 已删除 1 餐：');
     expect(zh.nlSomeActionsFailed(1, 2), '⚠️ 请求的 2 项操作中有 1 项失败——其余已生效。');
     expect(zh.assistChipApplied('Chipotle', 5),
         '已采用 Chipotle 公布的数值（5 项）');
@@ -244,7 +279,7 @@ void main() {
     expect(zh.covDoneFailures(zh.covProgRetrying, 1, 3),
         '重试完成 —— 3 张中有 1 张无法处理（已保留在「之前失败」列表中以便重试）。');
     expect(zh.covStoppedLast(zh.covProgReanalyzing, 2, 5, '原因'),
-        '重新分析在第 2/5 张后停止：原因');
+        '重新分析到第 2 张时停止了（共 5 张）：原因');
     expect(en.covFailedEarlier(3), startsWith('Failed earlier'));
     expect(en.covDoneFailures(en.covProgRetrying, 1, 3),
         'Retrying done — 1 of 3 could not be processed (kept in the Failed '
@@ -323,7 +358,6 @@ void main() {
       expect(text, contains(fromPhotos));
     }
     expect(zh.errLeftoverUnsure, contains('「${zh.addLeftover}」'));
-    expect(zh.diagVerdictOk, contains('「${zh.covAnalyzeAgain}」'));
     for (final text in [
       zh.diagTextOk,
       zh.diagTextBadDetail,

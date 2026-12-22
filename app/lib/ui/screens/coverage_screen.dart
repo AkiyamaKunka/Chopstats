@@ -21,11 +21,12 @@ import '../format.dart' show isoDate;
 import '../outcome_text.dart';
 import '../photo_pipeline.dart';
 import '../l10n.dart';
-import '../unit_text.dart';
 import '../large_text.dart';
 import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart';
+import '../widgets/message_bar.dart';
+import '../widgets/reply_note.dart';
 
 bool _always() => true;
 
@@ -103,6 +104,11 @@ class _CoverageScreenState extends State<CoverageScreen> {
   late int _days = widget.initialLookbackDays.clamp(_minDays, _maxDays);
   CoverageReport? _report;
   String? _error;
+
+  /// Why the last bulk run stopped early ([_stopLine]). It stays on the
+  /// page, through the check that follows the run too, until Run check or
+  /// the next run: a snackbar was gone before its reason could be read.
+  String? _stopNote;
   int _progressDone = 0;
   int _progressTotal = 0;
   int _actedOn = 0;
@@ -114,6 +120,12 @@ class _CoverageScreenState extends State<CoverageScreen> {
   /// photos and building them all eagerly fires that many thumbnail
   /// fetches in one frame.
   static const int _maxTiles = 60;
+
+  /// The Run check button.
+  Future<void> _runCheck() {
+    setState(() => _stopNote = null);
+    return _runAudit();
+  }
 
   Future<void> _runAudit() async {
     final granted = await widget.requestPhotoPermission();
@@ -173,8 +185,8 @@ class _CoverageScreenState extends State<CoverageScreen> {
     // catch-up would re-analyze every one of them.
     if (!widget.canAnalyze()) {
       if (!mounted) return false;
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.covNoAnalysis)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(messageBar(context.l10n.covNoAnalysis));
       return false;
     }
     // App Store 5.1.2(i): these photos go to the AI — permission first.
@@ -208,9 +220,13 @@ class _CoverageScreenState extends State<CoverageScreen> {
   /// already logged, so the photo of a plate goes before the photo of what
   /// was left of it.
   Future<void> _processAll(List<CoverageItem> items, String label) async {
-    final l = context.l10n; // captured before the awaits below
+    // Both captured before the awaits below: the app has one messenger, so
+    // it can still say how the run ended once this screen is gone.
+    final l = context.l10n;
+    final messenger = ScaffoldMessenger.of(context);
     setState(() {
       _phase = _Phase.acting;
+      _stopNote = null;
       _actedOn = 0;
       _progressDone = 0;
       _progressTotal = items.length;
@@ -292,22 +308,37 @@ class _CoverageScreenState extends State<CoverageScreen> {
     } else {
       await keepAlive.guard(run);
     }
-    if (!mounted) return;
-    final remaining = items.length - attempted;
     final stop = stopOutcome;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: unitText(l, stop != null
-            ? _stopLine(l, stop, label, attempted, items.length)
-            : stopped
-                ? l.covStopped(label, attempted, items.length, remaining)
-                : failures == 0
-                    ? l.covDone(label, items.length)
-                    : l.covDoneFailures(label, failures, items.length))));
+    final line = stop != null
+        ? _stopLine(l, stop, label, attempted, items.length)
+        : stopped
+            ? l.covStopped(
+                label, attempted, items.length, items.length - attempted)
+            : failures == 0
+                ? l.covDone(label, items.length)
+                : l.covDoneFailures(label, failures, items.length);
+    if (!mounted) {
+      // The user left, as the confirmation says they may, and nothing else
+      // says that the run stopped. The page's name goes first: the line says
+      // to run "this" again, or names a list of the page. After a clean
+      // finish nothing more is said: its meals were, one by one.
+      if (messenger.mounted && (stopped || failures > 0)) {
+        final colon = l.localeName.startsWith('zh') ? '：' : ': ';
+        messenger.showSnackBar(
+            messageBar('${l.settingsRowCoverage}$colon$line'));
+      }
+      return;
+    }
+    if (stopped) {
+      setState(() => _stopNote = line);
+    } else {
+      messenger.showSnackBar(messageBar(line));
+    }
     await _runAudit();
   }
 
-  /// What the snackbar says of the failure [stop] that ended a run at
-  /// photo [attempted] of [total].
+  /// What is said of the failure [stop] that ended a run at photo
+  /// [attempted] of [total].
   String _stopLine(AppLocalizations l, PhotoOutcome stop, String label,
       int attempted, int total) {
     // With Watch Camera Roll off nothing makes the retry that the reason
@@ -539,7 +570,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
                 const SizedBox(height: AppSpace.s12),
                 FilledButton.icon(
                   key: const Key('runCoverageCheck'),
-                  onPressed: busy ? null : _runAudit,
+                  onPressed: busy ? null : _runCheck,
                   icon: const Icon(Icons.fact_check_outlined),
                   label: Text(_phase == _Phase.scanning
                       ? context.l10n.covChecking
@@ -575,6 +606,13 @@ class _CoverageScreenState extends State<CoverageScreen> {
               ],
             ),
           ),
+          if (_stopNote != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  kGroupInset, AppSpace.s12, kGroupInset, 0),
+              child: ReplyNote(
+                  key: const Key('coverageStopped'), message: _stopNote!),
+            ),
           if (_error != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(kGroupInset + AppSpace.rowH,
