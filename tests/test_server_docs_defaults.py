@@ -7,8 +7,10 @@ that changes in claude_analyzer.py or lookup_jobs.py must change there
 too. These tests fail when one side moves without the other.
 
 The same holds for the app's busy wait, CLAUDE_API_BUSY_WAIT_SECONDS
-(2026-11-28), and for the answer memo, CLAUDE_API_ANSWER_MEMO_SECONDS
-(2026-11-28): their tests are at the end of this file.
+(2026-11-28), for the answer memo, CLAUDE_API_ANSWER_MEMO_SECONDS
+(2026-11-28), and for the reads that keep the CLI's program file in
+memory, CLAUDE_CLI_KEEP_WARM_SECONDS: their tests are at the end of this
+file.
 """
 import os
 import re
@@ -17,6 +19,7 @@ import pytest
 
 import claude_analyzer
 import lookup_jobs
+import shared_generated
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
@@ -118,6 +121,34 @@ def test_env_example_states_the_code_defaults_and_clamps(monkeypatch):
                 in lines[knob]), knob
     assert ("(%s)" % CODE_DEFAULTS["CLAUDE_LOOKUP_KEY_SOURCE"]
             in lines["CLAUDE_LOOKUP_KEY_SOURCE"])
+
+
+def test_both_example_env_files_name_the_default_gemini_model():
+    """A server set up from an example got the model written there, not the
+    default: .env.example went on naming a model that Google had retired."""
+    for name in (".env.example", os.path.join("docs", "SERVER.md")):
+        assert re.findall(r"(?m)^GEMINI_MODEL=(.*)$", _read(name)) == [
+            shared_generated.GEMINI_MODEL_DEFAULT], name
+
+
+def test_env_example_states_how_often_a_run_tries_again(monkeypatch):
+    monkeypatch.delenv("CLAUDE_CODE_MAX_RETRIES", raising=False)
+    assert re.findall(r"(?m)^# CLAUDE_CODE_MAX_RETRIES=(.*)$",
+                      _read(".env.example")) == [
+        claude_analyzer._cli_env()["CLAUDE_CODE_MAX_RETRIES"]]
+
+
+def test_the_example_service_finds_the_cli_and_outlives_a_killed_run():
+    """Its PATH held only the venv's bin, so a server set up from the page
+    never found the `claude` that Anthropic's installer puts in
+    ~/.local/bin of the service's user. And systemd's default ends the
+    whole service when the kernel kills one CLI run for memory."""
+    unit = _read("docs", "SERVER.md").split("[Service]")[1].split("[Install]")[0]
+    (path,) = re.findall(r'(?m)^Environment="PATH=(.*)"$', unit)
+    (user,) = re.findall(r"(?m)^User=(.*)$", unit)
+    assert "/home/%s/.local/bin" % user in path.split(":")
+    assert {"/usr/local/bin", "/usr/bin"} < set(path.split(":"))  # node, npx
+    assert re.findall(r"(?m)^OOMPolicy=(.*)$", unit) == ["continue"]
 
 
 # ─── CLAUDE_API_BUSY_WAIT_SECONDS: the app's wait for a busy CLI ────────
@@ -571,3 +602,82 @@ def test_the_guides_promise_no_meal_row_not_nothing_on_disk(monkeypatch):
     assert ("The memo holds only the answer and a hash of the request, "
             "never the photo, and only in memory: none of it goes to disk"
             ) in _flat(deploy)
+
+
+# ─── CLAUDE_CLI_KEEP_WARM_SECONDS: the CLI's program file is kept in memory
+#
+# SERVER_DEPLOY.md gives the knob a table of its own ("The first photo
+# after a quiet while"), and .env.example lists it after the answer memo.
+
+WARM_KNOB = "CLAUDE_CLI_KEEP_WARM_SECONDS"
+
+
+def _keep_warm_section():
+    guide = _flat(_read("docs", "SERVER_DEPLOY.md"))
+    start = guide.index("## The first photo after a quiet while")
+    return guide[start:guide.index("## Restaurant lookup", start)]
+
+
+def test_both_files_state_the_keep_warm_default_and_clamp(monkeypatch):
+    monkeypatch.delenv(WARM_KNOB, raising=False)
+    default = claude_analyzer.cli_keep_warm_seconds()
+    assert default == claude_analyzer.CLI_KEEP_WARM_SECONDS_DEFAULT
+    monkeypatch.setenv(WARM_KNOB, "1")
+    low = claude_analyzer.cli_keep_warm_seconds()
+    monkeypatch.setenv(WARM_KNOB, "10000000")
+    high = claude_analyzer.cli_keep_warm_seconds()
+    monkeypatch.setenv(WARM_KNOB, "0")
+    assert claude_analyzer.cli_keep_warm_seconds() == 0
+
+    cell, meaning = _knob_deploy_row(WARM_KNOB)
+    assert cell == str(default)
+    assert "(%d–%d)" % (low, high) in meaning
+    assert "`0` switches it off" in meaning
+    assert ("(%d, 0 = off, clamp %d..%d)" % (default, low, high)
+            in _knob_env_comment(WARM_KNOB))
+    # The systemd trap of the two knobs above it.
+    advice = ("Write the number alone on its line: systemd keeps a comment "
+              "after it as part of the value, the value is then not a "
+              "number, and the file is still read every %d s" % default)
+    assert advice in meaning
+    assert advice in _flat(_read(".env.example"))
+
+
+def test_the_deploy_guide_says_how_often_the_program_is_read():
+    section = _keep_warm_section()
+    assert ("reads the file from start to end every %d s"
+            % claude_analyzer.CLI_KEEP_WARM_SECONDS_DEFAULT) in section
+    seconds = claude_analyzer._CLI_WARM_REST_SECONDS_MAX
+    assert seconds % 60 == 0, seconds
+    assert ("rests %d times as long as the read took, up to %d minutes"
+            % (claude_analyzer._CLI_WARM_REST_TIMES, seconds // 60)) in section
+
+
+def test_the_deploy_guide_quotes_the_keep_warm_line_of_the_journal():
+    source = " ".join(_read("claude_analyzer.py").split())
+    section = _keep_warm_section()
+    assert "The Claude CLI's program " in source
+    assert "was read back " in source
+    assert "`The Claude CLI's program (… MB) was read back from the disk in … s`" in section
+    assert 'f"start={' in source and "`start=`" in section
+
+
+def test_the_deploy_guide_names_what_empties_the_memory():
+    """Without it the hourly line sends the owner looking for a program
+    that does not exist: on an E2 machine the host takes the memory."""
+    section = _keep_warm_section()
+    assert "`virtio_balloon`" in section
+    assert "`grep balloon_inflate /proc/vmstat`" in section
+
+
+def test_the_day_one_check_names_every_knob_that_can_hold_junk():
+    """The guide has the owner count "is not a whole number" in the
+    journal: each knob that can write that line is named there."""
+    knobs = re.findall(r'_warn_knob_junk\(\s*"([A-Z_]+)"',
+                       _read("claude_analyzer.py"))
+    assert sorted(knobs) == sorted([BUSY_KNOB, MEMO_KNOB, WARM_KNOB])
+    guide = _flat(_read("docs", "SERVER_DEPLOY.md"))
+    start = guide.index("`is not a whole number` (")
+    named = guide[start:guide.index(")", start)]
+    for knob in knobs:
+        assert "`%s`" % knob in named, knob

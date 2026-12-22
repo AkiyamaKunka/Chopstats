@@ -478,6 +478,57 @@ void main() {
     });
   });
 
+  // The app dates a photo by its file name and tells a Meta glasses photo by
+  // it (photo_library_names_test.dart), so photo_manager must give the name
+  // the photo was saved under: on the iPhone the original resource's
+  // originalFilename, on Android MediaStore's DISPLAY_NAME. Its iOS side
+  // must not read PHAsset's own "filename" by key instead: no public header
+  // has that name, and App Review takes no private API (guideline 2.5.1).
+  test('photo_manager gives a photo the name it was saved under, through '
+      'public API', () {
+    final root = _pluginRoot('photo_manager');
+    final ios = {
+      for (final f in Directory('$root/ios/photo_manager/Sources')
+          .listSync(recursive: true)
+          .whereType<File>())
+        if (f.path.endsWith('.m') || f.path.endsWith('.h'))
+          f.uri.pathSegments.last: _kotlinCode(f.readAsStringSync()),
+    };
+    String method(String file, String signature) {
+      final code = ios[file] ?? '';
+      final start = code.indexOf(signature);
+      expect(start, isNonNegative, reason: '$file: $signature');
+      return code.substring(start, code.indexOf(' - (', start));
+    }
+
+    ios.forEach((name, code) {
+      expect(code, isNot(contains(RegExp(r'valueForKey(Path)?: ?@"filename"'))),
+          reason: name);
+    });
+    expect(
+        method('PMManager.m', '- (NSString *)getTitleAsyncWithAssetId:'),
+        contains('return [asset filenameWithOptions:subtype '
+            'isOrigin:isOrigin fileType:fileType];'));
+    const asset = 'PHAsset+PM_COMMON.m';
+    final name = method(asset, '- (NSString *)filenameWithOptions:');
+    expect(name,
+        contains('else if (isOrigin) { resource = [self getRawResource]; }'));
+    expect(name, contains('NSString *filename = resource.originalFilename;'));
+    expect(
+        method(asset, '- (PHAssetResource *)getRawResource {'),
+        contains('if (self.isImage && res.isImage && '
+            'res.type == PHAssetResourceTypePhoto) { return res; }'));
+
+    String kotlin(String path) => _kotlinCode(
+        File('$root/android/src/main/kotlin/com/fluttercandies/'
+                'photo_manager/$path')
+            .readAsStringSync());
+    expect(kotlin('extension/CursorExtensions.kt'),
+        contains('val displayName = getString(DISPLAY_NAME)'));
+    expect(kotlin('core/utils/ConvertUtils.kt'),
+        contains('"title" to entity.displayName,'));
+  });
+
   // The background scan decodes HEIC through ImageIOPlugin.swift: the
   // headless engine's GPU is off for the whole run, and dart:ui decoding
   // never finishes there (2026-10-18). Nothing in Dart can see a Swift file

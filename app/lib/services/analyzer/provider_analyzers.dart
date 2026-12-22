@@ -45,15 +45,22 @@ import '../server_http_client.dart'
 import '../assist/clients/http_failure.dart'
     show
         isBillingExhausted,
+        isContentDeclined,
         isJsonObjectBody,
         isKeyRejected,
+        isModelClosed,
         isModelMissingCode,
-        isRegionBlocked;
+        isOutputLimitReached,
+        isRateLimit,
+        isRegionBlocked,
+        isServiceNotOpen,
+        providerSentence;
 import '../assist/clients/lookup_client.dart';
 import '../assist/clients/lookup_clients.dart';
 import '../assist/clients/lookup_contract_adapter.dart' show LookupRequest;
 import '../assist/clients/lookup_cost.dart' show LookupBudget;
 import '../assist/clients/server_lookup_client.dart';
+import '../http_reply.dart';
 import '../settings/app_settings.dart';
 import 'api_key_chars.dart';
 import 'gemini_analyzer.dart' show createAnalyzer;
@@ -77,7 +84,7 @@ Future<Uint8List?> _computeNormalize(Uint8List bytes) =>
 /// extraction; everything else (normalize, retries, coercion, validate
 /// semantics) is identical across providers.
 abstract class _HttpVisionAnalyzer
-    implements AnalyzerService, TextIntentExplainer {
+    implements AnalyzerService, TextIntentExplainer, LeftoverExplainer {
   _HttpVisionAnalyzer(
     this.settings, {
     http.Client? client,
@@ -101,6 +108,14 @@ abstract class _HttpVisionAnalyzer
   /// and the retry only meets its own busy lock.
   Duration get deadline => httpDeadline;
   static const int maxOriginalFallbackBytes = 5 * 1024 * 1024; // spec §3.1
+
+  /// The most tokens one answer may take, the model's thinking included:
+  /// Claude, GPT and most models on OpenRouter think first, inside this
+  /// cap. A meal of many foods needs about 160 tokens a food; the rest is
+  /// for the thinking. Tokens that are not written are not billed. The
+  /// restaurant lookup allows as many (clients/lookup_cost.dart); a much
+  /// longer answer would not arrive within [httpDeadline].
+  static const int maxAnswerTokens = 6000;
 
   /// Provider hooks.
   String? get apiKey;
@@ -182,7 +197,7 @@ abstract class _HttpVisionAnalyzer
       {required String prompt,
       Uint8List? jpegBytes,
       String? apiKeyOverride,
-      int maxTokens = 2048,
+      int maxTokens = maxAnswerTokens,
       bool extract = true,
       List<Map<String, dynamic>> recentMeals = const []}) async {
     final key = (apiKeyOverride ?? apiKey ?? '').trim();
@@ -224,7 +239,7 @@ abstract class _HttpVisionAnalyzer
     try {
       resp = await client
           .send(req)
-          .then(http.Response.fromStream)
+          .then(readReply)
           .timeout(deadline);
     } on TimeoutException {
       throw const _ProviderException('client deadline hit', transient: true);
@@ -242,7 +257,14 @@ abstract class _HttpVisionAnalyzer
       throw _ProviderException('connection error: ${e.runtimeType}',
           transient: true);
     }
-    if (resp.statusCode != 200) _throwHttpFailure(resp.statusCode, resp.body);
+    if (resp.statusCode != 200) {
+      // Not for a key check (extract: false), which asks for next to no
+      // answer: there it says that the key and the model work.
+      if (extract && _capUsedUp(resp.statusCode, resp.body)) {
+        throw _answerCutOff;
+      }
+      _throwHttpFailure(resp.statusCode, resp.body);
+    }
     // A 200 whose body is not JSON never came from the provider — every
     // vendor answers JSON, and so does the owner's server. It is the same
     // interception as a 3xx ([_throwHttpFailure]: a portal's login page, a
@@ -270,7 +292,16 @@ abstract class _HttpVisionAnalyzer
     } on _ErrorInReply catch (e) {
       // Not the reply's shape: the provider took the request, then failed
       // (an upstream rate limit, overload or 5xx), and said so in the 200.
-      _throwHttpFailure(e.status, jsonEncode({'error': e.error}));
+      final body = jsonEncode({'error': e.error});
+      if (_capUsedUp(e.status, body)) throw _answerCutOff;
+      _throwHttpFailure(e.status, body);
+    } on _NoWholeAnswer catch (e) {
+      if (!e.declined) throw _answerCutOff;
+      throw _ProviderException(
+          '$providerLabel declined to analyze this '
+          '${jpegBytes == null ? 'text' : 'photo'}.',
+          transient: false,
+          verbatimMessage: true);
     } catch (_) {
       throw const _ProviderException('unexpected response shape',
           transient: false);
@@ -291,7 +322,7 @@ abstract class _HttpVisionAnalyzer
     // key authenticated but the account needs money": transient (the
     // photo stays eligible; a recharge fixes it) and quota-classed
     // (validateKey accepts — the key itself is proven).
-    if (isBillingExhausted(status, body)) {
+    if (isBillingExhausted(status, body, providerLabel: providerLabel)) {
       throw _ProviderException(
           'Provider balance or credits exhausted — check your '
           '$providerLabel billing.',
@@ -315,6 +346,15 @@ abstract class _HttpVisionAnalyzer
           regionBlocked: true,
           verbatimMessage: true);
     }
+    // A model the key cannot use, answered with a rejected key's status.
+    // Another key does not help, another model does.
+    if (isModelClosed(status, body, providerLabel: providerLabel)) {
+      throw _ProviderException(
+          notFoundMessage ?? '$providerLabel model not found.',
+          transient: false,
+          verbatimMessage: true,
+          modelError: true);
+    }
     // Every provider — and the owner's server ({"error":"Unauthorized"})
     // — answers its 401/403 as JSON. An HTML or text 401/403 is a web
     // filter or captive portal answering in its place (the server is
@@ -326,6 +366,22 @@ abstract class _HttpVisionAnalyzer
           'HTTP $status non-JSON reply (captive portal or proxy page)',
           transient: true,
           retryInPlace: false);
+    }
+    // Two refusals with a rejected key's status that are not about the key:
+    // this one photo was declined, and the next may be answered; or the
+    // account has not activated the model, which refuses every photo until
+    // it is done in the console.
+    if (isContentDeclined(status, body)) {
+      throw _ProviderException('$providerLabel declined to analyze this photo.',
+          transient: false, verbatimMessage: true);
+    }
+    if (isServiceNotOpen(status, body)) {
+      throw _ProviderException(
+          '$providerLabel does not let this account use the model yet: '
+          "activate it in the provider's console.",
+          transient: false,
+          accountBlocked: true,
+          verbatimMessage: true);
     }
     if (isKeyRejected(status, body)) {
       throw const _ProviderException('key rejected',
@@ -404,16 +460,18 @@ abstract class _HttpVisionAnalyzer
           transient: true,
           retryInPlace: false);
     }
+    final rateLimited = isRateLimit(status, body);
     throw _ProviderException('HTTP $status',
-        transient: _isTransientStatus(status),
-        quotaClass: status == 429,
+        transient: rateLimited || _isTransientStatus(status),
+        quotaClass: rateLimited,
         // Every analyzer the app builds explains its 404 via
         // notFoundMessage above: a direct provider's names the model, and
         // ServerAnalyzer's the address (7e7864be). A bare 404 reaches here
         // only from a compat provider built without a notFoundHint, where
         // probeKey, the only reader of this flag, still reads it as the
         // model, never as a rejected key.
-        modelError: status == 404);
+        modelError: status == 404,
+        reply: (status: status, body: body));
   }
 
   @override
@@ -502,35 +560,67 @@ abstract class _HttpVisionAnalyzer
 
   @override
   Future<Map<String, dynamic>?> leftoverIntent(
+          Uint8List originalBytes, String originalCompact) async =>
+      (await leftoverOutcome(originalBytes, originalCompact)).json;
+
+  /// [leftoverIntent] plus the failure's [_ProviderException.userMessage],
+  /// with the tries [analyzePhoto] gives a busy service.
+  @override
+  Future<LeftoverOutcome> leftoverOutcome(
       Uint8List originalBytes, String originalCompact) async {
     // Direct-API path: the leftover prompt is composed HERE from the
     // shared template — the server provider overrides this and ships the
     // compact analysis instead (its prompt is composed server-side).
     final sendBytes = await _normalize(originalBytes) ??
         unprocessedFallback(originalBytes, maxBytes: maxOriginalFallbackBytes);
-    if (sendBytes == null) return null;
-    final prompt = sharedLeftoverPrompt(originalAnalysis: originalCompact);
-    String text;
-    try {
-      text = await _post(prompt: prompt, jpegBytes: sendBytes);
-    } on _ProviderException {
-      return null;
+    if (sendBytes == null) {
+      return LeftoverOutcome(null,
+          error: undecodablePhotoOutcome(originalBytes, Stopwatch()).error);
     }
-    return leftoverFromReply(text);
+    final prompt = sharedLeftoverPrompt(originalAnalysis: originalCompact);
+    for (var attempt = 1;; attempt++) {
+      try {
+        return LeftoverOutcome(leftoverFromReply(
+            await _post(prompt: prompt, jpegBytes: sendBytes)));
+      } on _ProviderException catch (e) {
+        if (attempt < maxAttempts &&
+            e.transient &&
+            e.retryInPlace &&
+            !e.quotaClass &&
+            // Not after this app's own deadline: the user waits on the
+            // screen, and has done so for a minute and a half.
+            e.message != 'client deadline hit') {
+          await _sleep(Duration(seconds: 5 * attempt));
+          continue;
+        }
+        // An answer without any text is an answer that cannot be used.
+        if (e.message == 'unexpected response shape') {
+          return const LeftoverOutcome(null);
+        }
+        return LeftoverOutcome(null, error: e.userMessage);
+      }
+    }
   }
+
+  /// The output limit of a key check. Not 1: OpenAI's thinking models refuse
+  /// a limit they cannot write anything in ([isOutputLimitReached]).
+  static const int _keyCheckMaxTokens = 16;
 
   @override
   Future<String?> validateKey(String apiKey) async {
     try {
-      // extract:false — HTTP 200 alone proves the key; a 1-token reply may
+      // extract:false — HTTP 200 alone proves the key; so short a reply may
       // legitimately carry no text block (Gemini MAX_TOKENS parity).
       await _post(
-          prompt: 'ping', apiKeyOverride: apiKey, maxTokens: 1, extract: false);
+          prompt: 'ping',
+          apiKeyOverride: apiKey,
+          maxTokens: _keyCheckMaxTokens,
+          extract: false);
       return null;
     } on _ProviderException catch (e) {
       // Same rule as Gemini: a REAL HTTP quota-class response proves the
       // key authenticated → accepted. Auth/permanent → error message.
-      if (e.quotaClass) return null;
+      if (e.quotaClass || e.outputLimitReached) return null;
       return e.userMessage;
     }
   }
@@ -539,9 +629,13 @@ abstract class _HttpVisionAnalyzer
   Future<KeyProbe> probeKey(String apiKey) async {
     try {
       await _post(
-          prompt: 'ping', apiKeyOverride: apiKey, maxTokens: 1, extract: false);
+          prompt: 'ping',
+          apiKeyOverride: apiKey,
+          maxTokens: _keyCheckMaxTokens,
+          extract: false);
       return const KeyProbe(KeyProbeResult.ok);
     } on _ProviderException catch (e) {
+      if (e.outputLimitReached) return const KeyProbe(KeyProbeResult.ok);
       // Refused on the phone, never sent: the line says why and where to
       // copy the key again, so it is kept, unlike a provider's refusal.
       if (e.keyUnsendable) {
@@ -555,6 +649,9 @@ abstract class _HttpVisionAnalyzer
       // The key was never judged: a different VPN node is the fix.
       if (e.regionBlocked) {
         return KeyProbe(KeyProbeResult.regionBlocked, message: e.userMessage);
+      }
+      if (e.accountBlocked) {
+        return KeyProbe(KeyProbeResult.accountBlocked, message: e.userMessage);
       }
       // A transient transport failure (timeout, dropped connection) is NOT
       // a rejected key — reporting "The key was not accepted" for a flaky
@@ -571,12 +668,25 @@ abstract class _HttpVisionAnalyzer
       // A genuine auth refusal carries no message: the diagnostics page
       // shows the message as its raw-evidence line, and the generic English
       // 'The provider rejected the API key' only restated the localized
-      // summary under it (loop find 2026-10-08). Any other permanent
-      // failure keeps its verbatim evidence.
-      return KeyProbe(KeyProbeResult.rejected,
-          message: e.auth ? null : e.userMessage);
+      // summary under it (loop find 2026-10-08).
+      if (e.auth) return const KeyProbe(KeyProbeResult.rejected);
+      final reply = e.reply?.body ?? '';
+      if (_namesTheKey.hasMatch(reply)) {
+        return KeyProbe(KeyProbeResult.rejected, message: e.userMessage);
+      }
+      // Any other refusal says nothing about the key: "re-copy the key" sent
+      // the user of a good one to make another. The page shows what the
+      // provider answered.
+      return KeyProbe(KeyProbeResult.unclear,
+          message: [
+            e.userMessage,
+            ?providerSentence(reply, key: apiKey.trim()),
+          ].join(' — '));
     }
   }
+
+  /// An error text that is about the key ("Invalid API key", `api_key`).
+  static final _namesTheKey = RegExp('api[ _-]?key', caseSensitive: false);
 }
 
 class _ProviderException implements Exception {
@@ -589,8 +699,10 @@ class _ProviderException implements Exception {
       this.verbatimMessage = false,
       this.modelError = false,
       this.regionBlocked = false,
+      this.accountBlocked = false,
       this.serverBusy = false,
-      this.keyUnsendable = false});
+      this.keyUnsendable = false,
+      this.reply});
   final String message;
   final bool transient;
   final bool auth;
@@ -611,6 +723,10 @@ class _ProviderException implements Exception {
   /// `unsupported_country_region_territory`): the key was never judged.
   final bool regionBlocked;
 
+  /// The key works, but its account may not use the model until something is
+  /// done in the provider's console. Only probeKey reads it.
+  final bool accountBlocked;
+
   /// The key authenticated but the ACCOUNT cannot pay. A subset of
   /// [quotaClass] (both accept the key) with a completely different
   /// remedy: recharge, not wait.
@@ -630,6 +746,14 @@ class _ProviderException implements Exception {
 
   /// True when [message] is already user-facing (skip the generic bucket).
   final bool verbatimMessage;
+
+  /// The provider's answer when no rule knew it. Only the key check reads it:
+  /// a body can quote the request, so [userMessage] never carries it.
+  final ({int status, String body})? reply;
+
+  /// See [isOutputLimitReached]: the key works and the model ran.
+  bool get outputLimitReached =>
+      reply != null && isOutputLimitReached(reply!.status, reply!.body);
 
   String get userMessage {
     if (verbatimMessage) return message;
@@ -668,6 +792,10 @@ List<Map<String, Object?>> _chatContent(String prompt, Uint8List? jpegBytes) =>
 /// throws [_ErrorInReply]. Read as the reply's shape, one upstream hiccup
 /// was a permanent 'unexpected response shape' and the automatic photo
 /// was burned for good (review 171, C21).
+///
+/// An answer cut off or declined throws [_NoWholeAnswer]: finish_reason
+/// "length", or "content_filter" (GLM: "sensitive") or a `refusal` in the
+/// message.
 String _chatReplyText(Map<String, dynamic> body) {
   final error = body['error'];
   if (error is Map) throw _ErrorInReply.of(error);
@@ -675,7 +803,54 @@ String _chatReplyText(Map<String, dynamic> body) {
   final choiceError = choice['error'];
   if (choiceError is Map) throw _ErrorInReply.of(choiceError);
   if (choice['finish_reason'] == 'error') throw _ErrorInReply.of(const {});
-  return choice['message']['content'] as String;
+  final message = choice['message'];
+  final text = message['content'];
+  final refusal = message['refusal'];
+  _requireWholeAnswer(text, choice['finish_reason'],
+      declined: refusal is String && refusal.trim().isNotEmpty);
+  return text as String;
+}
+
+/// Throws [_NoWholeAnswer] when the provider's [stop] reason says that it
+/// cut the answer off or declined to give one ([declined]: it said so in
+/// another field) and [text], what there is of it, is not JSON the app can
+/// read. A readable answer is used whatever the reason: a model can also
+/// be cut in the words it adds after the JSON.
+void _requireWholeAnswer(Object? text, Object? stop, {bool declined = false}) {
+  final refused = declined ||
+      // Claude; OpenAI, OpenRouter, DeepSeek and Doubao; GLM.
+      const {'refusal', 'content_filter', 'sensitive'}.contains(stop);
+  final cut = // Claude; every chat-completions provider; Claude and GLM.
+      const {'max_tokens', 'length', 'model_context_window_exceeded'}
+          .contains(stop);
+  if ((refused || cut) && !replyIsReadable(text)) {
+    throw _NoWholeAnswer(declined: refused);
+  }
+}
+
+/// A 400 for a request whose model used up the cap before its answer was
+/// there: OpenRouter's `max_tokens_exceeded`
+/// (openrouter.ai/docs/api_reference/errors-and-debugging), and OpenAI's
+/// "Could not finish the message because max_tokens or model output limit
+/// was reached.", a sentence people posted; OpenAI's pages do not have it.
+bool _capUsedUp(int status, String body) =>
+    status == 400 &&
+    (body.contains('"max_tokens_exceeded"') ||
+        body.contains('max_tokens or model output limit was reached'));
+
+/// The answer reached the cap before it was whole. Never retried: the same
+/// request most likely ends the same way, and every try is billed.
+const _answerCutOff = _ProviderException(
+    "The AI's answer was too long and was cut off.",
+    transient: false,
+    verbatimMessage: true);
+
+/// A 200 without a usable answer, for a reason the provider names: the
+/// answer reached the token cap ([_HttpVisionAnalyzer.maxAnswerTokens]),
+/// or the model [declined] to give one.
+class _NoWholeAnswer implements Exception {
+  const _NoWholeAnswer({required this.declined});
+  final bool declined;
 }
 
 /// A failure the provider reported inside an HTTP 200, with the HTTP
@@ -705,7 +880,11 @@ class _ErrorInReply implements Exception {
 /// lookup answer unsupported with zero HTTP calls), and [analyzerBusy]
 /// counts the foreground analyzer calls a lookup must wait for.
 class MultiProviderAnalyzer
-    implements AnalyzerService, TextIntentExplainer, LookupClient {
+    implements
+        AnalyzerService,
+        TextIntentExplainer,
+        LeftoverExplainer,
+        LookupClient {
   MultiProviderAnalyzer(this._settings,
       {http.Client? client, this.lookupBudget})
       : _client = client,
@@ -759,7 +938,7 @@ class MultiProviderAnalyzer
   AnalysisOutcome? _missingCredential() {
     if ((_settings.activeApiKey ?? '').trim().isNotEmpty) return null;
     final msg = _settings.provider == AiProvider.server
-        ? 'No server address or upload key is set — add them in Settings.'
+        ? ServerAnalyzer._notSetUpMessage
         : 'No ${_settings.providerDisplayName} API key — add one in '
             'Settings.';
     return AnalysisOutcome(error: msg, retryable: true, wall: Duration.zero);
@@ -808,6 +987,12 @@ class MultiProviderAnalyzer
   Future<Map<String, dynamic>?> leftoverIntent(
           Uint8List originalBytes, String originalCompact) =>
       _counted(() => _active.leftoverIntent(originalBytes, originalCompact));
+
+  /// Forwarded, as [textIntentOutcome].
+  @override
+  Future<LeftoverOutcome> leftoverOutcome(
+          Uint8List originalBytes, String originalCompact) =>
+      _counted(() => askLeftover(_active, originalBytes, originalCompact));
 
   @override
   Future<String?> validateKey(String apiKey) => _active.validateKey(apiKey);

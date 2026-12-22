@@ -332,21 +332,206 @@ void main() {
     });
   }
 
-  testWidgets('the same link opened again later asks again', (tester) async {
+  testWidgets('the same link opened again later asks again, but not over its '
+      'own question', (tester) async {
     final (services, settings, links) = rig();
     await tester.pumpWidget(MaterialApp(home: HomeShell(services: services)));
     links.add(good);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     // The window is measured on the wall clock.
     await tester.runAsync(() => Future<void>.delayed(
         setupLinkRepeatWindow + const Duration(milliseconds: 50)));
     links.add(good);
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('setupLinkConfirm')), findsOneWidget,
+        reason: 'its question is still open');
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('setupLinkConfirm')), findsNothing);
+    links.add(good);
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('setupLinkConfirm')), findsOneWidget);
     expect(settings.apiKey, 'old');
     await links.close();
+  });
+
+  // Several links in a row (a web page, or codes scanned one after the
+  // other). With one question each, the newest on top, confirming them all
+  // would leave the server of the FIRST link.
+  testWidgets('a link that comes while a question is open is dropped, and asks '
+      'when it is opened again', (tester) async {
+    final (services, settings, links) = rig();
+    await tester.pumpWidget(MaterialApp(home: HomeShell(services: services)));
+    final other = Uri.parse(
+        'bitewise://setup?server=https%3A%2F%2Fother.example&key=$key');
+    links
+      ..add(good)
+      ..add(other);
+    await tester.pumpAndSettle();
+    links
+      ..add(other)
+      ..add(Uri.parse('bitewise://setup?server=nothing'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('setupLinkConfirm')), findsOneWidget);
+    expect(find.textContaining('https://10.0.0.7'), findsOneWidget);
+    expect(find.text('That setup link is not valid.'), findsNothing,
+        reason: 'it would read as said about the link being asked about');
+
+    await tester.tap(find.byKey(const Key('setupLinkConfirm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('setupLinkConfirm')), findsNothing);
+    expect(settings.serverSetups, [('claude', 'https://10.0.0.7', key)]);
+
+    links.add(other);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('https://other.example'), findsOneWidget);
+    await links.close();
+  });
+
+  // The question fades in, and its button is in place from the first frame:
+  // a tap meant for what was on the screen before would confirm it unread.
+  testWidgets('a tap that began before the question was fully drawn confirms '
+      'nothing', (tester) async {
+    final (services, settings, links) = rig();
+    await tester.pumpWidget(MaterialApp(home: HomeShell(services: services)));
+    links.add(good);
+    await tester.pump();
+    await tester.pump();
+    final confirm = find.byKey(const Key('setupLinkConfirm'));
+    final at = tester.getCenter(confirm);
+    await tester.tapAt(at); // in its first frame
+    await tester.pump(const Duration(milliseconds: 100));
+    final press = await tester.startGesture(at); // as it fades in
+    await tester.pumpAndSettle();
+    await press.up(); // once it is drawn
+    await tester.pumpAndSettle();
+    expect(confirm, findsOneWidget, reason: 'still asking');
+    expect(settings.serverSetups, isEmpty);
+    expect(settings.aiConsentWrites, isEmpty);
+
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(settings.serverSetups, [('claude', 'https://10.0.0.7', key)]);
+    await links.close();
+  });
+
+  // Confirming overwrites the upload key of the server in use, or moves
+  // photos from another AI service to the server: the question names both.
+  group('the question names what the link replaces', () {
+    final link = Uri.parse('bitewise://setup?server=https%3A%2F%2Fnew.example'
+        '&key=$key&backend=claude');
+
+    /// Opens [link] over [settings]; the question's text.
+    Future<String> ask(WidgetTester tester, SettingsStore settings,
+        {Locale locale = const Locale('en')}) async {
+      final links = StreamController<Uri>.broadcast();
+      addTearDown(links.close);
+      await tester.pumpWidget(MaterialApp(
+        key: UniqueKey(), // no question left from the ask before
+        locale: locale,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: HomeShell(
+            services: UiServices(
+          dao: FakeDao(),
+          analyzer: FakeAnalyzer(),
+          executor: FakeExecutor(),
+          settings: settings,
+          picker: FakePicker(),
+          requestPhotoPermission: () async => true,
+          setupLinks: links.stream,
+        )),
+      ));
+      links.add(link);
+      await tester.pumpAndSettle();
+      return tester
+          .widgetList<Text>(find.descendant(
+              of: find.byType(AlertDialog), matching: find.byType(Text)))
+          .map((t) => t.data ?? '')
+          .singleWhere((t) => t.contains('••••'));
+    }
+
+    FakeSettings using(String provider, Map<String, String> keys,
+            {String server = ''}) =>
+        FakeSettings(keys: keys)
+          ..provider = provider
+          ..serverBaseUrl = server;
+
+    const serverLine =
+        'This replaces your server, mine.example, and its upload key.';
+    const geminiLine =
+        'This replaces Gemini, which you use now. Its key stays saved.';
+
+    testWidgets('the server in use, by its host', (tester) async {
+      final text = await ask(
+          tester,
+          using('server', {'server': 'mine-key-1'},
+              server: 'https://Mine.example:8443'));
+      expect(text, contains('\n\n$serverLine\n\n'));
+      expect(text.indexOf(serverLine),
+          greaterThan(text.indexOf('Confirm only if it is yours.')));
+      expect(text, isNot(contains('which you use now')));
+      expect(text, isNot(contains('mine-key-1')));
+    });
+
+    testWidgets('another AI in use, whose key stays', (tester) async {
+      final text = await ask(tester, using('gemini', {'gemini': 'g-key'}));
+      expect(text, contains('\n\n$geminiLine\n\n'));
+      expect(text, isNot(contains('your server, ')));
+    });
+
+    testWidgets('both: another AI in use, and a server saved before',
+        (tester) async {
+      final text = await ask(
+          tester,
+          using('gemini', {'gemini': 'g-key', 'server': 'mine-key-1'},
+              server: 'https://mine.example'));
+      expect(text, contains('\n\n$geminiLine\n\n$serverLine\n\n'));
+    });
+
+    testWidgets('in Chinese', (tester) async {
+      final text = await ask(
+          tester,
+          using('qwen', {'qwen': 'q-key', 'server': 'mine-key-1'},
+              server: 'https://mine.example'),
+          locale: const Locale('zh'));
+      expect(
+          text,
+          contains('\n\n这会替换你现在使用的 Qwen 通义千问，它的 API Key 会保留。'
+              '\n\n这会替换你的服务器 mine.example 和它的上传密钥。\n\n'));
+    });
+
+    testWidgets('nothing on a first setup, or for the same server',
+        (tester) async {
+      for (final (name, settings) in [
+        ('no AI set up yet', using('gemini', {})),
+        // Nothing was ever sent to it: no key.
+        ('an address without a key',
+            using('server', {}, server: 'https://mine.example')),
+        ('a new key for the same server',
+            using('server', {'server': 'k'}, server: 'https://new.example')),
+        ('the same server at another port',
+            using('server', {'server': 'k'}, server: 'https://NEW.example:8443')),
+      ]) {
+        expect(await ask(tester, settings), isNot(contains('This replaces')),
+            reason: name);
+      }
+    });
+
+    // With the address field cleared, the upload key is still kept for its
+    // server, and the link overwrites it.
+    testWidgets('a server whose address was cleared but whose key is kept',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final app = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(),
+          keyStore: MemoryKeyStore());
+      await app.setProvider(AiProvider.server);
+      await app.setServerBaseUrl('https://mine.example');
+      await app.setServerApiKey('mine-key-1');
+      await app.setServerBaseUrl('');
+      expect(await ask(tester, createSettingsStore(app)), contains(serverLine));
+    });
   });
 
   // iOS share sheet: receive_sharing_intent bounces the extension to the

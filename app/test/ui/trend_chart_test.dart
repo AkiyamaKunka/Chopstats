@@ -365,7 +365,7 @@ void main() {
         'pinned string', (tester) async {
       final now = DateTime.now();
       await pumpApp(tester,
-          Scaffold(body: _history(_dao({0: 1900, 1: 1918}, now), now)));
+          Scaffold(body: _history(_dao({1: 1900, 2: 1918}, now), now)));
       final avg = tester.widget<Text>(find.byKey(const Key('historyAverage')));
       expect(avg.textSpan!.toPlainText(), 'Average: ~1,909 kcal / day');
       expect(find.text('Average: ~1,909 kcal / day'), findsOneWidget);
@@ -425,7 +425,8 @@ void main() {
       await pumpApp(
           tester,
           Scaffold(
-              body: _history(_dao({0: 1900, 1: 1918, 30: 5000}, now), now)),
+              body: _history(
+                  _dao({0: 650, 1: 1900, 2: 1918, 30: 5000}, now), now)),
           size: const Size(390, 2800));
       final today = find.byKey(const Key('historyDay2025-11-02'));
       final todayTitle =

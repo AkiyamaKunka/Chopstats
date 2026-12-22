@@ -12,7 +12,6 @@ import 'package:calorie_tracker/ui/photo_pipeline.dart' show PhotoPipeline;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../ui/fakes.dart' show FakeAnalyzer, FakeDao, FakeSettings;
-import '../photo/watcher_test.dart' show FakePhotoLibrary;
 
 class Src implements SharedMediaSource {
   final StreamController<List<String>> controller =
@@ -35,7 +34,6 @@ void main() {
   });
   ShareIntake intake(Src s) => ShareIntake(
       source: s,
-      library: FakePhotoLibrary(),
       readBytes: (p) async {
         reads.add(p);
         return held[p];

@@ -1,7 +1,7 @@
 # Google Play Data safety: the answers for Chopstats
 
 Paste-ready answers for **Play Console › Monitor and improve › Policy and
-programs › App content › Data safety**, written 2026-11-13 for the first Google Play release (planned then as 1.7.0; it is the newest Android release at the time of the first upload: 1.9.0 since `v1.9.0` went out on 2026-12-06, `docs/RELEASING.md` § 6.3).
+programs › App content › Data safety**, written 2026-11-13 for the first Google Play release (planned then as 1.7.0; it is the newest Android release at the time of the first upload, `docs/RELEASING.md` § 6.3).
 The console moves things around: match the meaning of each question, not
 its position. `docs/RELEASING.md` § 6.5 says where this fits; the App
 Store's own label is a different form with different definitions
@@ -137,7 +137,8 @@ country from Android first. That is a code change, not a form choice.
 - Photos and typed requests go to the AI service **the user set up with
   their own API key** (or their own server), right after a **specific
   user action**: picking or sharing a photo, tapping Describe, Fix,
-  Leftovers or Test This Provider, or Correct with AI in *Edit meal*.
+  Leftovers or Test This Provider, or Correct with AI or Estimate again in
+  *Edit meal*.
 - Before the first send to a recipient the app shows a **consent
   dialog** that names the company, lists what is sent, and offers
   **Allow** / **Not now**; *Stop Sharing with …* in Settings withdraws

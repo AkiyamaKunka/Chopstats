@@ -7,10 +7,14 @@ contract that matters:
 
   * the token never appears in any HTTP response or log line;
   * one session at a time, one completion attempt per session;
-  * .env update is atomic-ish, chmod 600, and effective via os.environ.
+  * .env is replaced in one step, never empty or half written, keeps its
+    owner and mode, and the token is effective via os.environ.
 """
+import inspect
 import os
+import signal
 import stat
+import subprocess
 import sys
 import textwrap
 from types import SimpleNamespace
@@ -191,6 +195,211 @@ def test_apply_token_appends_when_key_absent(tmp_path):
     env.write_text("OTHER=1")  # no trailing newline on purpose
     claude_auth.apply_token_to_env("sk-ant-oat01-NEW", env_path=env)
     assert env.read_text().endswith("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-NEW\n")
+
+
+OLD_ENV = ("ANDROID_API_KEY=one\nTELEGRAM_BOT_TOKEN=two\n"
+           "CLAUDE_CODE_OAUTH_TOKEN=old-token\nGEMINI_API_KEY=three\n")
+NEW_ENV = OLD_ENV.replace("old-token", "sk-ant-oat01-NEW")
+
+# A child that may write only so many bytes to any file. What it does at the
+# limit is the test's: Python ignores SIGXFSZ, so the write fails, as on a
+# full disk; with the signal's default action it kills the process there.
+SAVE_WITH_LITTLE_ROOM = """
+import pathlib, resource, signal, sys
+sys.path.insert(0, sys.argv[1])
+import claude_auth
+if sys.argv[4] == "killed":
+    signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+resource.setrlimit(resource.RLIMIT_FSIZE,
+                   (int(sys.argv[3]), resource.RLIM_INFINITY))
+claude_auth.apply_token_to_env("sk-ant-oat01-NEW",
+                               env_path=pathlib.Path(sys.argv[2]))
+"""
+
+
+@pytest.mark.parametrize("room", [0, 64], ids=["no-room", "room-for-a-part"])
+@pytest.mark.parametrize("ending", ["fails", "killed"])
+def test_a_save_that_stops_half_way_keeps_every_old_key(tmp_path, ending, room):
+    """.env was emptied first and then written: a full disk or a kill in
+    between left it empty or cut, and the bot does not start without its
+    keys. Now the old file stays whole."""
+    env = tmp_path / ".env"
+    env.write_text(OLD_ENV)
+    env.chmod(0o600)
+
+    child = subprocess.run(
+        [sys.executable, "-c", SAVE_WITH_LITTLE_ROOM,
+         os.path.dirname(claude_auth.__file__), str(env), str(room), ending],
+        capture_output=True, text=True, timeout=60)
+
+    assert env.read_text() == OLD_ENV
+    others = [p for p in tmp_path.iterdir() if p != env]
+    if ending == "fails":
+        assert child.returncode == 0, child.stderr
+        assert "but .env update failed" in child.stderr
+        assert others == []
+    else:
+        # What was written so far stays behind: as private as .env itself,
+        # under a name git ignores, until the bot starts again.
+        assert child.returncode == -signal.SIGXFSZ, child.stderr
+        (left,) = others
+        assert left.name.startswith(".env.")
+        assert stat.S_IMODE(left.stat().st_mode) == 0o600
+        claude_auth.remove_unfinished_env_saves(env)
+        assert list(tmp_path.iterdir()) == [env]
+
+
+def test_the_new_env_is_on_the_disk_before_it_takes_the_name(
+        tmp_path, monkeypatch):
+    env = tmp_path / ".env"
+    env.write_text(OLD_ENV)
+    steps = []
+    fsync, replace = os.fsync, os.replace
+    monkeypatch.setattr(claude_auth.os, "fsync", lambda fd: (
+        steps.append(("fsync", os.fstat(fd).st_size)), fsync(fd)))
+    monkeypatch.setattr(claude_auth.os, "replace", lambda old, new: (
+        steps.append(("replace", os.path.dirname(old), os.path.basename(new))),
+        replace(old, new)))
+
+    claude_auth.apply_token_to_env("sk-ant-oat01-NEW", env_path=env)
+
+    assert env.read_text() == NEW_ENV
+    folder = os.path.realpath(tmp_path)
+    assert steps == [("fsync", len(NEW_ENV)), ("replace", folder, ".env")]
+
+
+def test_an_env_that_cannot_be_replaced_stays_as_it_was(
+        tmp_path, monkeypatch, caplog):
+    """A .env mounted into a container by itself, for one: its name cannot
+    be given to another file."""
+    env = tmp_path / ".env"
+    env.write_text(OLD_ENV)
+
+    def busy(old, new):
+        raise OSError(16, "Device or resource busy")
+
+    monkeypatch.setattr(claude_auth.os, "replace", busy)
+    claude_auth.apply_token_to_env("sk-ant-oat01-NEW", env_path=env)
+
+    assert env.read_text() == OLD_ENV
+    assert list(tmp_path.iterdir()) == [env]
+    assert "but .env update failed" in caplog.text
+    assert "sk-ant-oat01" not in caplog.text
+
+
+@pytest.mark.parametrize("before,after", [
+    (0o600, 0o600), (0o640, 0o640), (0o660, 0o660),
+    # Open to every user of the machine: that was never meant.
+    (0o644, 0o600), (0o666, 0o600),
+])
+def test_the_new_env_keeps_the_old_mode(tmp_path, before, after):
+    env = tmp_path / ".env"
+    env.write_text(OLD_ENV)
+    env.chmod(before)
+    claude_auth.apply_token_to_env("sk-ant-oat01-NEW", env_path=env)
+    assert env.read_text() == NEW_ENV
+    assert stat.S_IMODE(env.stat().st_mode) == after
+
+
+def test_a_first_env_is_private(tmp_path):
+    env = tmp_path / ".env"
+    claude_auth.apply_token_to_env("sk-ant-oat01-NEW", env_path=env)
+    assert env.read_text() == "CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-NEW\n"
+    assert stat.S_IMODE(env.stat().st_mode) == 0o600
+
+
+def test_the_new_env_keeps_the_old_owner_and_group(tmp_path):
+    env = tmp_path / ".env"
+    env.write_text(OLD_ENV)
+    others = [g for g in os.getgroups() if g != env.stat().st_gid]
+    if not others:
+        pytest.skip("this user is in one group only")
+    os.chown(env, -1, others[0])
+    env.chmod(0o640)
+    before = env.stat()
+    claude_auth.apply_token_to_env("sk-ant-oat01-NEW", env_path=env)
+    after = env.stat()
+    assert env.read_text() == NEW_ENV
+    assert (after.st_uid, after.st_gid) == (before.st_uid, before.st_gid)
+    assert stat.S_IMODE(after.st_mode) == 0o640
+
+
+@pytest.mark.parametrize("other,text,mode", [
+    # Another user's file, which this one may write: only root can make the
+    # new file theirs, so the old one stays.
+    ("owner", OLD_ENV, 0o660),
+    # This user's file with a group it is not in: saved, and the group of
+    # the new file gets no access that the old file did not give it.
+    ("group", NEW_ENV, 0o600),
+])
+def test_an_owner_that_cannot_be_kept_is_not_replaced(
+        tmp_path, monkeypatch, caplog, other, text, mode):
+    env = tmp_path / ".env"
+    env.write_text(OLD_ENV)
+    env.chmod(0o660)
+    real = os.fstat
+
+    def not_the_same(fd):
+        st = real(fd)
+        # Every other field stays: Python 3.10 reads st_size of a file it reads.
+        fields = {n: getattr(st, n) for n in dir(st) if n.startswith("st_")}
+        fields["st_uid"] += other == "owner"
+        fields["st_gid"] += 1
+        return SimpleNamespace(**fields)
+
+    def refused(fd, uid, gid):
+        raise PermissionError(1, "Operation not permitted")
+
+    monkeypatch.setattr(claude_auth.os, "fstat", not_the_same)
+    monkeypatch.setattr(claude_auth.os, "fchown", refused)
+    claude_auth.apply_token_to_env("sk-ant-oat01-NEW", env_path=env)
+
+    assert env.read_text() == text
+    assert stat.S_IMODE(env.stat().st_mode) == mode
+    assert list(tmp_path.iterdir()) == [env]
+    assert ("but .env update failed" in caplog.text) == (other == "owner")
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root may write any file")
+def test_an_env_this_user_may_not_write_is_not_replaced(tmp_path, caplog):
+    """The folder alone would let the new file take its name."""
+    env = tmp_path / ".env"
+    env.write_text(OLD_ENV)
+    env.chmod(0o400)
+    claude_auth.apply_token_to_env("sk-ant-oat01-NEW", env_path=env)
+    assert env.read_text() == OLD_ENV
+    assert list(tmp_path.iterdir()) == [env]
+    assert "but .env update failed" in caplog.text
+
+
+def test_a_linked_env_stays_a_link(tmp_path):
+    kept = tmp_path / "secrets" / "server-settings"
+    kept.parent.mkdir()
+    kept.write_text(OLD_ENV)
+    kept.chmod(0o600)
+    env = tmp_path / ".env"
+    env.symlink_to(os.path.join("secrets", "server-settings"))
+
+    claude_auth.apply_token_to_env("sk-ant-oat01-NEW", env_path=env)
+
+    assert os.readlink(env) == os.path.join("secrets", "server-settings")
+    assert not kept.is_symlink() and kept.read_text() == NEW_ENV
+    assert list(kept.parent.iterdir()) == [kept]
+
+
+def test_only_this_servers_own_leftovers_are_removed(tmp_path):
+    env = tmp_path / ".env"
+    kept = [env, tmp_path / ".env.old", tmp_path / ".env.backup.tmp",
+            tmp_path / ".env.example"]
+    for path in kept + [tmp_path / ".env.saving-x1y2"]:
+        path.write_text("A=1\n")
+    claude_auth.remove_unfinished_env_saves(env)
+    assert sorted(tmp_path.iterdir()) == sorted(kept)
+    claude_auth.remove_unfinished_env_saves(tmp_path / "no-such" / ".env")
+    # The bot does it as it starts: right after a kill in mid-save.
+    assert "claude_auth.remove_unfinished_env_saves()" in \
+        inspect.getsource(telegram_bot.main)
 
 
 def make_gated_cli(tmp_path, gate, url=FAKE_URL, name="gated"):

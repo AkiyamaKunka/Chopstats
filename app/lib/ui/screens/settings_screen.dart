@@ -29,6 +29,7 @@ import '../../services/photo/coverage.dart';
 import '../../services/photo/photo_library.dart';
 import '../../services/report/notification_permission.dart';
 import '../ai_consent.dart';
+import '../ai_setup.dart' show aiKeyMissing;
 import '../photo_pipeline.dart';
 import '../outcome_text.dart' show autoScanPausedLine, dayTimeLabel;
 import '../refresh_signal.dart' show signalMealsChanged;
@@ -268,23 +269,32 @@ class _SettingsScreenState extends State<SettingsScreen>
     DateTime? when;
     bool? refresh;
     var stuck = false;
-    BackgroundSchedule? schedule;
     try {
       when = await probe?.call();
       refresh = await refreshProbe?.call();
       stuck = await widget.backgroundScanStuck?.call() ?? false;
-      schedule = await widget.backgroundSchedule?.call();
     } catch (_) {
       return;
     }
     if (!mounted) return;
     setState(() {
+      // Switched on since the last look: what iOS refused while it was off
+      // says nothing any more, and its new answer comes below.
+      if (_backgroundRefreshOff && refresh != false) _backgroundSchedule = null;
       _lastBackgroundScan = when;
       _lastBackgroundProbed = true;
       _backgroundRefreshOff = refresh == false;
       _backgroundStuck = stuck;
-      _backgroundSchedule = schedule;
     });
+    // Behind the rest, which must not wait with it: at the app's start this
+    // answer comes once iOS has been asked (di.dart).
+    BackgroundSchedule? schedule;
+    try {
+      schedule = await widget.backgroundSchedule?.call();
+    } catch (_) {
+      return;
+    }
+    if (mounted) setState(() => _backgroundSchedule = schedule);
   }
 
   /// "Next summary: today 21:30" — or "not scheduled", which is the whole
@@ -812,8 +822,10 @@ class _SettingsScreenState extends State<SettingsScreen>
               icon: Icons.auto_awesome,
               iconColor: theme.colorScheme.primary,
               title: context.l10n.settingsRowAiProvider,
-              value: providerDisplayLabel(context.l10n,
-                  widget.settings.provider, widget.settings.serverBackend),
+              value: aiKeyMissing(widget.settings)
+                  ? context.l10n.profileNotSet
+                  : providerDisplayLabel(context.l10n,
+                      widget.settings.provider, widget.settings.serverBackend),
               onTap: _openProviderPage,
             ),
             // Only while the current recipient is allowed: withdrawing a

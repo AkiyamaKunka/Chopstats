@@ -28,7 +28,8 @@ Trigger:
    - Stop This Shortcut
 
 3. Get Contents of URL
-   - URL: `http://YOUR_GCP_IP/upload`
+   - URL: `https://your-domain.example/upload` (a plain `http` address would
+     show the upload key and the photo to the networks on the way)
    - Method: `POST`
    - Headers:
      - `X-API-Key`: your `ANDROID_API_KEY` value from `.env`

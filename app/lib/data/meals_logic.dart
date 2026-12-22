@@ -12,6 +12,8 @@ import 'dart:convert';
 
 import '../core/coerce.dart';
 import '../core/contracts.dart';
+import '../core/meal_search.dart' show MealName;
+import '../core/restaurant_assist_logic.dart' show appliedChainNames;
 import '../core/shared_generated.dart';
 
 export '../core/coerce.dart' show isFoodTruthy, isoDate;
@@ -202,6 +204,27 @@ void addToDayIntakes(
     fatG: day.fatG + fat,
     kcalWithMacros:
         day.kcalWithMacros + (protein + carbs + fat > 0 ? kcal : 0),
+  );
+}
+
+/// The names of a stored meal ([MealsDao.mealNames]), or null when it is not
+/// food. The chain's are there while its published numbers are, as on the
+/// meal's card.
+MealName? mealNameOf(
+    int id, String date, String time, Map<String, dynamic> analysis) {
+  if (!isFoodTruthy(analysis['is_food'])) return null;
+  return MealName(
+    id: id,
+    date: date,
+    time: time,
+    title: storedMealName(analysis) ?? '',
+    otherNames: [
+      for (final item in safeFoodItems(analysis))
+        if (item['name'] case final String name when name.trim().isNotEmpty)
+          name.trim(),
+      ...appliedChainNames(analysis),
+    ],
+    kcal: safeNumberOr(analysis['total_calories'], null),
   );
 }
 

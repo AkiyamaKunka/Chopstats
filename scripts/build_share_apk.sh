@@ -4,7 +4,8 @@
 # One arm64 APK, deliberately: the default fat APK carries THREE copies
 # of the Flutter engine (arm64 + armeabi-v7a + x86_64 ≈ 58 MB of the
 # 60 MB). Every real phone is arm64; x86_64 exists only for emulators.
-# The arm64 APK is ~22 MB — a 65% smaller file to send over WeChat.
+# The arm64 APK is ~11 MB, less than a fifth of that to send over WeChat:
+# app/build.gradle.kts compresses its libraries too.
 #
 # --target-platform android-arm64, not --split-per-abi: Flutter gives a
 # split APK the versionCode 2000 + the build number, which then never

@@ -82,6 +82,12 @@ class AppLocalizationsZh extends AppLocalizations {
       '点击下方「记录」，用照片、文字或手动输入添加一餐；也可以在设置里打开「监控相册」，新的食物照片会自动记录。';
 
   @override
+  String get todayEmptyHintNoAi => '先设置一次 AI 服务，就能用照片或文字估算一餐。也可以点击下方「记录」手动输入。';
+
+  @override
+  String get setUpAi => '设置 AI';
+
+  @override
   String get fabLog => '记录';
 
   @override
@@ -94,6 +100,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String historyAverage(String kcal) {
     return '平均：约 $kcal 千卡 / 天';
   }
+
+  @override
+  String get historyAverageWithoutToday => '暂不含今天。';
 
   @override
   String get historyNoMeals => '无记录';
@@ -111,6 +120,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get historyBarsMonthly => '每根柱子代表一个月的日均值。';
+
+  @override
+  String get historySearch => '搜索餐食';
+
+  @override
+  String historySearchNone(String query) {
+    return '没有找到含「$query」的记录。';
+  }
 
   @override
   String get retry => '重试';
@@ -136,6 +153,32 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get bodyNoChange => '无变化';
+
+  @override
+  String bodyAverage(String average) {
+    return '最近 7 天平均 $average';
+  }
+
+  @override
+  String bodyAverageChange(String direction, String change) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': '比之前 7 天多 $change',
+      'down': '比之前 7 天少 $change',
+      'other': '和之前 7 天一样',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bodyRangeFew(int count, int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '过去 $days 天只有一次体重记录。',
+      zero: '过去 $days 天没有体重记录。',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get bodyWaist => '腰围';
@@ -259,7 +302,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get settingsAiFooter => '照片由你选择的服务分析。它的 Key 只保存在这台手机上，也只发送给该服务。';
+  String get settingsAiFooter => '照片由你选择的服务分析。它的 Key 保存在这台手机上，只发送给该服务。';
 
   @override
   String get settingsRowAiProvider => 'AI 服务';
@@ -580,42 +623,42 @@ class AppLocalizationsZh extends AppLocalizations {
   String get apiKeyHide => '隐藏 Key';
 
   @override
-  String get apiKeyFooterDefault => '输入即保存。仅安全存储在本机。';
+  String get apiKeyFooterDefault => '输入即保存。安全存储在本机。';
 
   @override
   String get apiKeyFooterGemini =>
-      '从 aistudio.google.com/apikey 获取（Google AI Studio）。有免费额度，中国大陆需 VPN。免费额度每天只能处理有限的照片，而且 Google 可能用你发送的内容改进其 AI，并可能由人工查看；在 AI Studio 开通付费可解除限制并避免这些 —— 自动记录照片前值得开通。仅安全存储在本机。';
+      '从 aistudio.google.com/apikey 获取（Google AI Studio）。有免费额度，中国大陆需 VPN。免费额度每天只能处理有限的照片，而且 Google 可能用你发送的内容改进其 AI，并可能由人工查看；在 AI Studio 开通付费可解除限制并避免这些 —— 自动记录照片前值得开通。安全存储在本机。';
 
   @override
   String get apiKeyFooterOpenai =>
-      '从 platform.openai.com/api-keys 获取。按量付费。仅安全存储在本机。';
+      '从 platform.openai.com/api-keys 获取。按量付费。安全存储在本机。';
 
   @override
   String get apiKeyFooterAnthropic =>
-      '从 console.anthropic.com 获取（API keys）。按量付费。仅安全存储在本机。';
+      '从 console.anthropic.com 获取（API keys）。按量付费。安全存储在本机。';
 
   @override
   String get apiKeyFooterQwen =>
-      '从 bailian.console.aliyun.com（阿里云百炼 → API-KEY）获取。新账户每个模型约有 100 万免费 tokens。仅安全存储在本机。';
+      '从 bailian.console.aliyun.com（阿里云百炼 → API-KEY）获取。新账户每个模型约有 100 万免费 tokens。安全存储在本机。';
 
   @override
   String get apiKeyFooterDoubao =>
-      '从 console.volcengine.com/ark 获取（API Key + 开通管理里激活模型）。每个模型 50 万免费 tokens。仅安全存储在本机。';
+      '从 console.volcengine.com/ark 获取（API Key + 开通管理里激活模型）。每个模型 50 万免费 tokens。安全存储在本机。';
 
   @override
   String get apiKeyFooterGlm =>
-      '从 open.bigmodel.cn 获取（需实名认证）。默认 flash 模型免费。仅安全存储在本机。';
+      '从 open.bigmodel.cn 获取（需实名认证）。默认 flash 模型免费。安全存储在本机。';
 
   @override
   String get apiKeyFooterDeepseek =>
-      '从 platform.deepseek.com 获取（API keys）。按量付费，中国大陆可直连。仅安全存储在本机。';
+      '从 platform.deepseek.com 获取（API keys）。按量付费，中国大陆可直连。安全存储在本机。';
 
   @override
-  String get apiKeyFooterXai => '从 console.x.ai 获取（API keys）。按量付费。仅安全存储在本机。';
+  String get apiKeyFooterXai => '从 console.x.ai 获取（API keys）。按量付费。安全存储在本机。';
 
   @override
   String get apiKeyFooterOpenrouter =>
-      '从 openrouter.ai/keys 获取。一个 Key 可用 GPT、Claude、Gemini、Grok、DeepSeek 等多家模型，部分模型免费。仅安全存储在本机。';
+      '从 openrouter.ai/keys 获取。一个 Key 可用 GPT、Claude、Gemini、Grok、DeepSeek 等多家模型，部分模型免费。安全存储在本机。';
 
   @override
   String get modelHeader => '模型';
@@ -633,7 +676,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String modelHelperQwen(String model) {
-    return '默认：$model。它也是便宜档 — qwen3-vl-plus 是更强的付费模型。';
+    return '默认：$model。它是便宜档 — qwen3.7-plus 更强，价格也更高。';
   }
 
   @override
@@ -730,7 +773,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get subInactiveFooter =>
-      '当前使用的是 API Key。这一项适合自己运行筷拍服务器的人：在上方选择服务器使用的 AI，即可改由它分析照片。没有自己的服务器？请返回使用 API Key。';
+      '这一项适合自己运行筷拍服务器的人：在上方选择服务器使用的 AI，即可改由它分析照片。没有自己的服务器？请返回使用 API Key。';
 
   @override
   String get connectDialogTitle => '完成 Claude 连接';
@@ -807,7 +850,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String reportMeals(int count) {
-    return '$count 餐';
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$countString 餐';
   }
 
   @override
@@ -1199,6 +1246,9 @@ class AppLocalizationsZh extends AppLocalizations {
       '从服务商控制台重新复制 Key —— 并确认它属于当前这个服务（不同服务的 Key 不能混用）。';
 
   @override
+  String get diagKeyCheckUnclear => '服务在检查 Key 时返回了与 Key 无关的错误。下面的检查会显示哪些功能可用。';
+
+  @override
   String diagModelNotFound(String model) {
     return 'Key 有效，但找不到模型「$model」。';
   }
@@ -1291,7 +1341,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String diagBgRunAlreadyLogged(int count) {
-    return '之前已记录，不再读取：$count';
+    return '之前已检查，不再读取：$count';
   }
 
   @override
@@ -1709,6 +1759,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get errBadResponse => 'AI 返回的内容应用无法使用。';
+
+  @override
+  String get errAnswerCutOff => 'AI 的回答太长，被截断了。请一次少记几样食物。';
+
+  @override
+  String get errDeclinedText => '服务拒绝回答，请换个说法。';
 
   @override
   String get errBadPhoto => '无法处理这张照片（解码失败）。';
@@ -2246,6 +2302,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String setupLinkReplacesAi(String provider) {
+    return '这会替换你现在使用的 $provider，它的 API Key 会保留。';
+  }
+
+  @override
+  String setupLinkReplacesServer(String host) {
+    return '这会替换你的服务器 $host 和它的上传密钥。';
+  }
+
+  @override
   String get setupLinkConfirm => '使用这台服务器';
 
   @override
@@ -2364,7 +2430,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get errContentBlocked => 'Gemini 拒绝分析这张照片 —— 可以手动记录。';
+  String get errContentBlocked => '服务拒绝分析这张照片 —— 可以手动记录。';
+
+  @override
+  String get errProjectBlocked =>
+      'Key 有效，但 Google 不允许这个项目使用 API。请到 AI Studio 验证项目或开通付费；在同一个项目里新建 Key 没有用。';
 
   @override
   String reasonRegionBlocked(String provider) {
@@ -2411,6 +2481,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String autoScanPausedBilling(String provider, String time) {
     return '监控相册已暂停：$provider 账户的余额或额度已用完。照片都会保留 —— 充值后「测试当前服务」通过、或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（$time 自动再试）。';
+  }
+
+  @override
+  String autoScanPausedAccount(String provider, String time) {
+    return '监控相册已暂停：Key 有效，但 $provider 还不允许你的账户使用这项服务。照片都会保留 —— 在服务商控制台处理好后「测试当前服务」通过、或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（$time 自动再试）。';
   }
 
   @override
@@ -2791,8 +2866,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get restaurantConsentBrandOnly => '「仅按品牌」不使用位置，只用照片中杯子、袋子或小票上印的品牌名。';
 
   @override
-  String get restaurantConsentHttps =>
-      '根据照片位置找到的连锁店名称，只会通过 https 发送到你的服务器；服务器地址是 http 时，只按印出的品牌查询。';
+  String get restaurantConsentHttps => '根据照片位置找到的连锁店名称，只会通过 https 发送到你的服务器。';
 
   @override
   String get restaurantConsentApply =>
@@ -2896,6 +2970,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get assistContextOnly => '未找到公布的营养信息 — 保留 AI 估算';
 
   @override
+  String get assistContextFar => '找到了公布的数值，但与 AI 估算相差太大，没有采用 — 保留 AI 估算';
+
+  @override
   String get assistPickerTitle => '是哪家餐厅？';
 
   @override
@@ -2952,6 +3029,23 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get assistWhyUnits => '公布的份量可能和照片里的量不一致。';
+
+  @override
+  String get assistWhySizeChoose => '照片看不出是哪种份量，请选择你点的那一种。';
+
+  @override
+  String get assistWhyFar => '与 AI 对这份食物的估算相差很大，请确认是同一道菜、同样的份量。';
+
+  @override
+  String get assistWhyForeign => '这是该品牌其他国家的页面，份量和配方可能不同。';
+
+  @override
+  String assistWhyOld(String year) {
+    return '这个页面是 $year 年的，数值可能已经变了。';
+  }
+
+  @override
+  String get assistWhyOverlap => '有道菜的一部分也单独列成了一种食物，会被重复计算。';
 
   @override
   String get assistWhyDeclined => '你之前拒绝过这些数值，所以没有自动采用。';
@@ -3449,6 +3543,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bodyDeleteFailed => '没能删除，请再试一次。';
 
   @override
+  String get errStorageFull => '手机存储空间已满。请清理一些空间，然后再试一次。';
+
+  @override
+  String get reasonStorageFull => '手机存储空间已满';
+
+  @override
+  String get startStorageFull =>
+      '手机存储空间已满，筷拍打不开饮食记录。记录还在这台手机上。请清理一些空间，然后点「重试」。';
+
+  @override
   String get serverHttpConsentNote =>
       '这个服务器地址以 http:// 开头，筷拍发送的内容和你的上传密钥都会以未加密的方式经过网络。';
 
@@ -3909,7 +4013,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get aiConsentUpdateLeadMealNote =>
-      '新增：在「编辑这一餐」里，你可以告诉 AI 这一餐哪里不一样。只有你点「让 AI 修正」时，才会发送你的说明，连同这一餐的描述、食物、数值和之前的说明。选择「暂不」不会发送说明。';
+      '新增：在「编辑这一餐」里，你可以告诉 AI 这一餐哪里不一样。只有你点「让 AI 修正」或「重新估算」时，才会发送你的说明，连同这一餐的描述、食物、数值和之前的说明。选择「暂不」不会发送说明。';
 
   @override
   String editorRemoveItemNamed(String item) {
@@ -3930,6 +4034,19 @@ class AppLocalizationsZh extends AppLocalizations {
       'other': '脂肪',
     });
     return '$label，「$item」的$_temp0';
+  }
+
+  @override
+  String editorOldNumbers(String name) {
+    return '数值仍是「$name」的。';
+  }
+
+  @override
+  String get editorEstimateAgain => '重新估算';
+
+  @override
+  String editorRenamedNote(String before, String after) {
+    return '「$before」其实是「$after」';
   }
 
   @override
@@ -3959,7 +4076,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String autoScanPausedModel(String time) {
-    return '监控相册已暂停：你的服务器无法使用所选模型。照片都会保留 —— 在 AI 服务里换一个模型即可立即恢复（$time 自动再试）。';
+    return '监控相册已暂停：所选模型无法使用。照片都会保留 —— 在 AI 服务里换一个模型即可立即恢复（$time 自动再试）。';
   }
 
   @override
@@ -3985,6 +4102,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get connectCodeRejected => '代码未被接受。请点「连接 Claude」重新登录，并粘贴完整的代码。';
+
+  @override
+  String get connectNotAnthropic => '你的服务器发来的登录地址不属于 Anthropic，因此没有打开。';
 
   @override
   String get connectCertificateFailed =>

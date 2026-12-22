@@ -60,6 +60,17 @@ def _isolate_cli_run_folders(tmp_path, monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_cli_keep_warm_thread(monkeypatch):
+    """telegram_bot.main() starts a thread that reads the installed CLI's
+    program file, about 250 MB, again and again until the process ends.
+    config loads the developer's .env, so with the analyzer on there each
+    test of main() would leave one more behind, and tests that count
+    threads would fail after it. test_cli_keep_warm.py, whose program is a
+    small file, takes the knob back."""
+    monkeypatch.setenv("CLAUDE_CLI_KEEP_WARM_SECONDS", "0")
+
+
+@pytest.fixture(autouse=True)
 def _clear_android_timezone_cache():
     """database.get_android_timezone carries a 30s in-process TTL cache.
 
@@ -72,6 +83,15 @@ def _clear_android_timezone_cache():
     database.clear_android_timezone_cache()
     yield
     database.clear_android_timezone_cache()
+
+
+@pytest.fixture(autouse=True)
+def _no_settings_of_the_developers_server(monkeypatch):
+    """config loads the .env of the checkout into the environment. These
+    settings change what the server says or which day it is, so a server's
+    own would fail its owner's test run. A test that needs one sets it."""
+    for name in ("CLAUDE_CODE_MAX_RETRIES", "TELEGRAM_POLLING", "USER_TIMEZONE"):
+        monkeypatch.delenv(name, raising=False)
 
 
 @pytest.fixture(autouse=True)
@@ -109,6 +129,21 @@ def _empty_parked_photo_queue():
     tb = sys.modules.get("telegram_bot")
     if tb is not None:
         tb._parked_photo_paths.clear()
+
+
+@pytest.fixture(autouse=True)
+def _forget_answered_strangers():
+    """telegram_bot remembers for a day which strangers it answered. The
+    tests use the same made-up chat ids, so without this only the first
+    one would see a reply. Empty on both sides."""
+    def forget():
+        tb = sys.modules.get("telegram_bot")
+        if tb is not None:
+            tb._stranger_replied_at.clear()
+
+    forget()
+    yield
+    forget()
 
 
 @pytest.fixture(autouse=True)

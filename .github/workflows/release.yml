@@ -565,7 +565,7 @@ jobs:
       - name: Pub get
         if: steps.secrets.outputs.ready == 'true'
         working-directory: app
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       # --split-debug-info keeps Dart symbols out of the binary (smaller app;
       # `flutter symbolize` needs the files, kept as an artifact below).
@@ -817,7 +817,7 @@ jobs:
       - name: Pub get
         if: steps.secrets.outputs.ready == 'true'
         working-directory: app
-        run: flutter pub get
+        run: flutter pub get --enforce-lockfile
 
       - name: Build the signed app bundle and the arm64 APK
         if: steps.secrets.outputs.ready == 'true'
@@ -846,12 +846,13 @@ jobs:
           else
             echo "::warning::no R8 mapping.txt at $mapping after the app bundle build"
           fi
-          # The APK is for the friends who sideload: ONE arm64 APK, a third
-          # of the size of the fat APK. --target-platform, not
+          # The APK is for the friends who sideload: ONE arm64 APK, less
+          # than a fifth of the size of the fat APK. --target-platform, not
           # --split-per-abi: a split APK's versionCode is 2000 + the build
           # number, so it could never upgrade to or from the Play build
-          # (app/build.gradle.kts keeps the plugins' other-ABI libraries
-          # out, so a 32-bit phone refuses it instead of crashing).
+          # (app/build.gradle.kts compresses its libraries, and keeps the
+          # plugins' other-ABI ones out, so a 32-bit phone refuses it
+          # instead of crashing).
           flutter build apk --release --target-platform android-arm64 \
             --build-name "$BUILD_NAME" --build-number "$BUILD_NUMBER" \
             --split-debug-info=build/android/symbols/github

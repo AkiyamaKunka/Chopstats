@@ -14,10 +14,15 @@
 // Whitespace and trailing commas are free; the wiring is not.
 import 'dart:io';
 
+import 'package:calorie_tracker/core/contracts.dart' show IngestionStatus;
 import 'package:calorie_tracker/core/photo_marks.dart' show PhotoMarkStore;
 import 'package:calorie_tracker/data/meals_dao_impl.dart' show SqfliteMealsDao;
+import 'package:calorie_tracker/services/local_store.dart'
+    show LocalNoBackupStore;
 import 'package:calorie_tracker/services/photo/photo_changes.dart'
     show recordLateImportPass;
+import 'package:calorie_tracker/services/photo/photo_hash_memory.dart'
+    show PhotoHashMemory;
 import 'package:calorie_tracker/services/photo/scan_status.dart'
     show PhotoScanStatus;
 import 'package:calorie_tracker/services/photo/watcher.dart';
@@ -177,7 +182,8 @@ void main() {
     final line = _call(init, 'PickedPhotoQueue(');
     for (final wire in [
       r'loadOriginal: picker\.loadOriginal,',
-      r'process: pipeline\.enqueue,',
+      r'process: \(photo\) => processPicked\(photo,\s*'
+          r'process: pipeline\.enqueue,\s*dao: dao,',
       r'settings: store,',
       r'announce: announcePicked,',
       r'keepAlive: keepAlive\)',
@@ -367,8 +373,9 @@ void main() {
       expect(
         init(),
         _wired(
-          r'backgroundSchedule: Platform\.isIOS \? lastBackgroundSchedule : '
-          r'null,',
+          r'backgroundSchedule: backgroundRunIsIOS\(\) \? \(\) async \{ '
+          r'await scanAsked\.future; return lastBackgroundSchedule\(\); \} '
+          r': null,',
         ),
       );
       final shell = _source('lib/ui/app.dart');
@@ -383,7 +390,9 @@ void main() {
         ),
       );
       // The launch and every Watch Camera Roll or look-back edit: what iOS
-      // made of workmanager's submit is asked right behind it.
+      // made of workmanager's submit is asked right behind it, also when
+      // one of workmanager's calls fails, and never of a check that was
+      // already on its way.
       final sync = _body(
         _source('lib/ui/background_glue.dart'),
         'Future<void> syncBackgroundScan(AppSettings settings) async {',
@@ -391,8 +400,9 @@ void main() {
       expect(
         sync,
         _wired(
-          r'await enableBackgroundScan\([^;]*\); '
-          r'await keepBackgroundScanScheduled\(settings\);',
+          r'try \{ await enableBackgroundScan\([^;]*\); \} '
+          r'finally \{ await keepBackgroundScanScheduled\(settings, '
+          r'fresh: true\); \}',
         ),
       );
     });
@@ -449,6 +459,30 @@ void main() {
           r'liveHeld: \(\) => cloudBackup\?\.holdsPhotosNow \?\? false,',
         ),
       );
+    });
+
+    // Without them each start of the app, and each Photo Coverage check,
+    // reads every photo of the window in full again (settled_photos_test
+    // tests what they do with it).
+    test('the scans and Photo Coverage share one memory of the photos\' '
+        'hashes, and the scans ask the ledger by it', () {
+      expect(
+        init(),
+        _wired(
+          r'final photoHashes = PhotoHashMemory\(store: '
+          r'LocalNoBackupStore\.platform\(\)\);',
+        ),
+      );
+      expect('PhotoHashMemory('.allMatches(_source('lib/ui/di.dart')),
+          hasLength(1), reason: 'one memory for the engine');
+      expect(
+        _call(init(), 'createPhotoIntake('),
+        _wired(
+          r'photoHashes: photoHashes, ledgerStatus: scanStatus\.ledgerStatus,',
+        ),
+      );
+      expect(_call(init(), 'CoverageAuditor('),
+          _wired(r'photoHashes: photoHashes,'));
     });
 
     // 2026-11-27: Today read "0 kcal" while the catch-up worked through a
@@ -594,13 +628,29 @@ void main() {
       for (final later in [
         'if (Platform.isIOS) {',
         'final analyzer =',
-        'await syncBackgroundScan(settings);',
+        'syncBackgroundScan(settings)',
       ]) {
         expect(body.indexOf(later), greaterThan(body.indexOf(start)),
             reason: later);
       }
       expect(_source('lib/ui/background_glue.dart'),
           isNot(contains('AppLanguageSync')));
+    });
+
+    // app_settings_test covers which installs start in pounds. It asks for
+    // the app's language, so it comes after the step above, which also
+    // reads the phone's own region; and it writes a preference, so it too
+    // comes after the notification ask's settling.
+    test("a new install takes its region's units at launch", () {
+      final body = init();
+      const start = 'await settings.startUnits(phoneRegionNow());';
+      expect(start.allMatches(body), hasLength(1));
+      expect(body.indexOf(start),
+          greaterThan(body.indexOf('await AppLanguageSync.startForApp(')));
+      expect(body.indexOf(start),
+          lessThan(body.indexOf('final analyzer =')));
+      expect(_source('lib/ui/background_glue.dart'),
+          isNot(contains('startUnits')));
     });
   });
 
@@ -649,11 +699,9 @@ void main() {
         // (review 2026-10-25: a region-less 'zh_Hans' read as not the US);
         // on Android 13 and later from the phone's own languages, which a
         // language picked for the app never changes (review of PR 79:
-        // 中文 (中国) picked in Android's settings read as CN).
-        r'country: \(\) => phoneRegion\( phoneLocales: '
-            r'PhoneSettings\.locales, localeName: Platform\.localeName, '
-            r'countryCodes: PlatformDispatcher\.instance\.locales\.map\(\(l\) '
-            r'=> l\.countryCode\) \),',
+        // 中文 (中国) picked in Android's settings read as CN): the shared
+        // reading, pinned below.
+        r'country: phoneRegionNow,',
         r'repliesInChinese: \(\) => settings\.repliesInChinese,',
         // R6c: the location path is iOS only; Android is brand-only.
         r'location: Platform\.isIOS \? PhotoLocationReader\(photoLibrary\) '
@@ -667,6 +715,15 @@ void main() {
       ]) {
         expect(build, _wired(wire), reason: wire);
       }
+      expect(
+        _source('lib/ui/phone_region.dart'),
+        _wired(
+          r'String\? phoneRegionNow\(\) => phoneRegion\( phoneLocales: '
+          r'PhoneSettings\.locales, localeName: Platform\.localeName, '
+          r'countryCodes: PlatformDispatcher\.instance\.locales\.map\(\(l\) '
+          r'=> l\.countryCode\) \);',
+        ),
+      );
       expect(
         source,
         _wired(
@@ -1369,7 +1426,7 @@ void main() {
         _wired(
           r'final settings = await AppSettings\.load\(\);\s*'
           r'(//[^\n]*\n\s*)*await settleNotificationAskAtLaunch\(\);\s*'
-          r'final MealsDao dao = await createMealsDao\(\);',
+          r'(//[^\n]*\n\s*)*final MealsDao dao = await openFoodLog\(\);',
         ),
       );
       final glue = _source('lib/ui/background_glue.dart');
@@ -1540,7 +1597,10 @@ void main() {
           r'loggedAssetIds: inFlight\.loggedAssetIds, '
           r'(//[^\n]*\n\s*)*'
           r'scanSkipsLogged: ios, '
-          r'onScanSkippedLogged: recorder\.alreadyLogged\)',
+          r'onScanSkippedLogged: recorder\.alreadyLogged, '
+          r'(//[^\n]*\n\s*)*'
+          r'photoHashes: PhotoHashMemory\(store: localStore\), '
+          r'ledgerStatus: inFlight\.ledgerStatus\)',
         ),
       );
       // The app's own engine does not: its scans are as they were.
@@ -1892,7 +1952,7 @@ void main() {
       expect(
         body,
         _wired(
-          r'await dao\.reclaimStaleProcessing\(\);\s*'
+          r'final MealsDao dao = await openFoodLog\(\);\s*'
           r'(//[^\n]*\n\s*)*'
           r'final prefs = await SharedPreferences\.getInstance\(\);\s*'
           r'try \{ await retireWatchCameraRoll\(settings, prefs\); \}',
@@ -1908,9 +1968,9 @@ void main() {
           reason: 'nothing reads the switch before it is settled');
       final retire = body.indexOf('retireWatchCameraRoll(');
       for (final later in [
-        'await photoIntake.start();',
+        'photoIntake.start)',
         'launchCatchUp()',
-        'await syncBackgroundScan(settings);',
+        'syncBackgroundScan(settings)',
       ]) {
         expect(body.indexOf(later), greaterThan(retire), reason: later);
       }
@@ -1920,7 +1980,7 @@ void main() {
         body,
         _wired(
           r'if \(settings\.watcherEnabled && photoLibraryInBuild\) \{ '
-          r'await photoIntake\.start\(\);',
+          r"await _contained\('the photo watcher', photoIntake\.start\);",
         ),
       );
       expect(
@@ -2289,6 +2349,32 @@ void main() {
               as LibraryPhotoIntake;
       expect(intake.scanSkipsLogged, isTrue);
       expect(intake.onScanSkippedLogged, same(skipped));
+    },
+  );
+
+  test(
+    'createPhotoIntake hands the remembered hashes and the ledger\'s word on '
+    'them to the intake, and gives it neither unless asked',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = await AppSettings.load(
+        prefs: await SharedPreferences.getInstance(),
+        keyStore: _Keys(),
+      );
+      final hashes = PhotoHashMemory(store: LocalNoBackupStore.platform());
+      Future<IngestionStatus?> status(String hash) async => null;
+      final intake =
+          createPhotoIntake(
+                settings,
+                photoHashes: hashes,
+                ledgerStatus: status,
+              )
+              as LibraryPhotoIntake;
+      expect(intake.photoHashes, same(hashes));
+      expect(intake.ledgerStatus, same(status));
+      final without = createPhotoIntake(settings) as LibraryPhotoIntake;
+      expect(without.photoHashes, isNull);
+      expect(without.ledgerStatus, isNull);
     },
   );
 

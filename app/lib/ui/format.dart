@@ -24,7 +24,8 @@ import '../core/contracts.dart';
 import '../services/settings/app_language_sync.dart' show PhoneSettings;
 import 'meal_edit_logic.dart' show isRealIsoDate;
 
-export '../core/coerce.dart' show isFoodTruthy, isoDate;
+export '../core/coerce.dart'
+    show isFoodTruthy, isoDate, kStoredMealPlaceholder;
 
 final NumberFormat _thousands = NumberFormat('#,##0');
 
@@ -69,25 +70,14 @@ String formatGrams(num v) => v.abs() >= 9.95
 
 bool isFoodMeal(Meal m) => isFoodTruthy(m.analysis['is_food']);
 
-/// Meal description with a plain fallback (renderers never assume a string).
+/// Meal description with a plain fallback (renderers never assume a string):
+/// [storedMealName], or [fallback] for a meal without one.
 /// Screens pass `fallback: l.nlUnnamedMeal` so an analysis without a
 /// description reads 未命名的一餐 in the Chinese UI; the default 'Meal'
 /// stays for the pipeline's English prose ([PhotoOutcome.message]).
 String mealDescription(Map<String, dynamic> analysis,
-    {String fallback = 'Meal'}) {
-  final d = analysis['meal_description'];
-  // 'Meal' is the placeholder the editor (meal_edit_logic) and the leftover
-  // rewrite (leftover_logic) store for a meal with no name; show it as the
-  // caller's localized "unnamed" text like a missing name. The stored value
-  // stays as is (leftover prompts and Python parity read it).
-  if (d is String && d.trim().isNotEmpty && d.trim() != kStoredMealPlaceholder) {
-    return d.trim();
-  }
-  return fallback;
-}
-
-/// The literal name stored for a meal that has none (see [mealDescription]).
-const kStoredMealPlaceholder = 'Meal';
+        {String fallback = 'Meal'}) =>
+    storedMealName(analysis) ?? fallback;
 
 /// Card total calories: the raw stringified value, '?' only when there IS no
 /// value (spec §3.5 display fallbacks: null, absent, '', false and empty
@@ -150,11 +140,14 @@ num safeMacro(Map<String, dynamic> analysis, String key) {
   return v < 0 ? 0 : v;
 }
 
-/// Item calories: safeNumber when numeric, raw string otherwise
-/// (spec §3.5 / §5.4 item display fallback).
+/// A food's calories (spec §3.5 / §5.4 item display fallback), printed the
+/// way its meal's total is ([displayTotalCalories]): a number through
+/// [formatKcal] ('1,200', not '1200' or '1200.4'), '?' when there is none,
+/// other text as it is stored. A number no food can have is 0, as in every
+/// sum ([safeNumber]).
 String displayItemCalories(dynamic v) {
-  if (v is num && v is! bool) return '${safeNumber(v)}';
-  return v == null ? '?' : '$v';
+  if (v is num) return formatKcal(safeNumber(v));
+  return isFoodTruthy(v) ? '$v' : '?';
 }
 
 /// Today-header totals: Σ safeNumber over food meals, NO negative clamp on

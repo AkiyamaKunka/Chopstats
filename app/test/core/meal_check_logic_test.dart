@@ -5,9 +5,10 @@
 //     so choices never add up, and the first choice brings the stored
 //     values back exactly;
 //   * a number the user typed, or a chain published, is never moved, and an
-//     old block never writes over a newer number;
-//   * nothing is offered where the reply contradicts itself;
-//   * a block with anything wrong in it is no block.
+//     old block never writes over a newer number: it speaks for the foods
+//     that still are as it wrote them (more in meal_check_edits_test.dart);
+//   * nothing is offered where the reply contradicts itself, nor where a
+//     block has anything wrong in it.
 import 'dart:convert';
 import 'dart:math';
 
@@ -479,49 +480,57 @@ void main() {
           'qty': 1,
         },
       });
+      m['total_fat_g'] = 48.53;
       final none = _tap(m, oil: 0);
       expect(_row(none, 0), [470, 26, 12, 35]);
       expect(none['total_calories'], 1120 - 9 * 13);
+      expect(_tap(none, oil: 1), m);
     });
 
-    test('a number typed after a choice makes the meal, as it stands, the '
-        'new start', () {
+    test('a number typed after a choice stays as typed, and the choice is '
+        "still the other foods'", () {
       final light = _tap(_dinner(), oil: 0.5);
       final typed = _withFirst(_stored(light), {'estimated_calories': 400})
         ..['total_calories'] = 672;
       final c = _read(typed);
-      expect(c.oil!.choice, isNull);
-      expect(c.oil!.grams, 12, reason: 'the oil that is in the numbers now');
-      // Normal has nothing to bring back, and None starts from 400.
-      expect(withMealCheck(typed, oil: 1, now: _now), isNull);
-      final none = _tap(typed, oil: 0);
-      expect(_row(none, 0), [310, 26, 12, 15]);
-      expect(_tap(none, oil: 1), {...typed}..remove(kMealCheckKey));
+      expect(c.oil!.choice, 0.5);
+      expect(c.oil!.grams, 2, reason: "half of the greens' 4 g");
+      expect(withMealCheck(typed, oil: 0.5, now: _now), isNull);
+      final normal = _tap(typed, oil: 1);
+      expect(_row(normal, 0), [400, 26, 12, 25]);
+      expect(_row(normal, 1), _row(_dinner(), 1));
+      expect(_totals(normal), [690, 32, 66, 29.5]);
     });
 
-    test('a total typed after a choice, too, also one kcal beside it', () {
+    test('a total typed after a choice moves with the foods, also one that '
+        'is one kcal beside them', () {
       for (final typed in [700, 653]) {
         final light = _tap(_dinner(), oil: 0.5)..['total_calories'] = typed;
-        expect(_read(light).oil!.choice, isNull);
-        expect(withMealCheck(light, oil: 1, now: _now), isNull);
+        expect(_read(light).oil!.choice, 0.5);
+        final normal = _tap(light, oil: 1);
+        expect(_row(normal, 0), _row(_dinner(), 0));
+        expect(normal['total_calories'], typed + 108);
+        expect(_tap(normal, oil: 0.5)['total_calories'], typed);
       }
+      final tea = _tap(_drink(), sugar: 0.5)..['total_calories'] = 281;
+      expect(_read(tea).sugar!.choice, 0.5);
+      expect(_read(tea).sugar!.grams, 20);
+      expect(_tap(tea, sugar: 1)['total_calories'], 361);
     });
 
-    test('what is left of the sugar is what the numbers hold', () {
-      final half = _tap(_drink(), sugar: 0.5)..['total_calories'] = 281;
-      expect(_read(half).sugar!.choice, isNull);
-      expect(_read(half).sugar!.grams, 20);
-    });
-
-    test('a number typed while half was in use: All is what stands', () {
+    test('a number typed while half was in use: All makes the rest whole '
+        'again and leaves that number', () {
       final half = _tap(_dinner(), share: 0.5);
       final typed = _withFirst(_stored(half), {'estimated_calories': 200})
         ..['total_calories'] = 345;
       final c = _read(typed);
-      expect(c.share, 1);
-      expect(c.oil!.grams, 12);
-      expect(withMealCheck(typed, share: 1, now: _now), isNull);
-      expect(_tap(typed, share: 0.5)['total_calories'], 173);
+      expect(c.share, 0.5);
+      expect(c.oil, isNull, reason: "only the greens' 4 g are known");
+      expect(withMealCheck(typed, share: 0.5, now: _now), isNull);
+      final all = _tap(typed, share: 1);
+      expect([for (var i = 0; i < 3; i++) _row(all, i).first], [200, 60, 230]);
+      expect(all['total_calories'], 490);
+      expect(_tap(all, share: 0.5)['total_calories'], 345);
     });
 
     test('the same number typed over a changed one is still typed', () {
@@ -534,8 +543,9 @@ void main() {
           'qty': 1,
         },
       });
-      // Going back would take the user's 380 away.
-      expect(withMealCheck(light, oil: 1, now: _now), isNull);
+      final normal = _tap(light, oil: 1);
+      expect(_row(normal, 0), [380, 26, 12, 25]);
+      expect(normal['total_calories'], 670, reason: 'the greens went back');
     });
 
     test('a food of a restaurant that published its numbers', () {
@@ -702,18 +712,21 @@ void main() {
     });
   });
 
-  group('a block with anything wrong in it is no block', () {
-    /// [change] made to the block of a meal with Light oil: the block must
-    /// be ignored, and the meal as it stands be the start.
-    void ignored(String what, void Function(Map block) change) {
+  group('a block with anything wrong in it writes nothing', () {
+    /// [change] made to the block of a meal with Light oil: the oil is not
+    /// asked about, since the numbers may hold less of it than the AI
+    /// counted, and only the share is.
+    void refused(String what, void Function(Map block) change) {
       test(what, () {
         final light = _stored(_tap(_dinner(), oil: 0.5));
         change(light[kMealCheckKey] as Map);
-        final c = _read(light);
-        expect(c.oil!.choice, isNull);
-        expect(c.oil!.grams, 12);
-        expect(withMealCheck(light, oil: 1, now: _now), isNull,
-            reason: 'nothing of the block is written');
+        expect(_read(light).oil, isNull);
+        for (final oil in kMealCheckOils) {
+          expect(withMealCheck(light, oil: oil, now: _now), isNull);
+        }
+        final half = _tap(light, share: 0.5);
+        expect(half['total_calories'], 326);
+        expect(_tap(half, share: 1), light);
       });
     }
 
@@ -756,6 +769,11 @@ void main() {
             [42, 2, 4, 2],
             [230, 4, 50, 0.5],
           ],
+          'names': [
+            'Stir-fried pork with peppers (~280 g)',
+            'Garlic greens (~120 g)',
+            'Steamed rice (~180 g)',
+          ],
           'totals': {
             'total_calories': 652,
             'total_protein_g': 32,
@@ -767,33 +785,43 @@ void main() {
       expect(_read(light).oil!.choice, 0.5);
     });
 
-    ignored('another version', (b) => b['v'] = 2);
-    ignored('no version', (b) => b.remove('v'));
-    ignored('a factor the app does not offer', (b) => b['oil'] = 0.4);
-    ignored('a factor that is no number', (b) => b['oil'] = '0.5');
-    ignored('a sugar factor that is no number', (b) => b['sugar'] = true);
-    ignored('no choice in it', (b) => b.remove('oil'));
-    ignored('the other choice in it', (b) => b['oil'] = 1.5);
-    ignored('no start', (b) => b.remove('base'));
-    ignored('nothing written', (b) => b['applied'] = 'x');
-    ignored('a food too few', (b) => (b['base']['rows'] as List).removeLast());
-    ignored('a food too many', (b) => (b['applied']['rows'] as List).add(null));
-    ignored('a stamp too short',
-        (b) => ((b['applied']['rows'] as List)[0] as List).removeLast());
-    ignored('a start that is not where the numbers came from',
+    refused('another version', (b) => b['v'] = 2);
+    refused('no version', (b) => b.remove('v'));
+    refused('a factor the app does not offer', (b) => b['oil'] = 0.4);
+    refused('a factor that is no number', (b) => b['oil'] = '0.5');
+    refused('a sugar factor that is no number', (b) => b['sugar'] = true);
+    refused('no choice in it', (b) => b.remove('oil'));
+    refused('the other choice in it', (b) => b['oil'] = 1.5);
+    refused('no start', (b) => b.remove('base'));
+    refused('nothing written', (b) => b['applied'] = 'x');
+    refused('a food too few', (b) => (b['base']['rows'] as List).removeLast());
+    refused('a food too many', (b) => (b['applied']['rows'] as List).add(null));
+    refused('no names', (b) => b['applied'].remove('names'));
+    refused('a name too few', (b) => (b['applied']['names'] as List).removeLast());
+    refused('a start that is not where the numbers came from',
         (b) => (b['base']['rows'] as List)[0]['estimated_calories'] = 9999);
     // Close enough for a meal that adds up.
-    ignored('a start 90 kcal beside it',
+    refused('a start 90 kcal beside it',
         (b) => (b['base']['rows'] as List)[0]['estimated_calories'] = 560);
-    ignored('a total that is not where the numbers came from',
+    refused('a total that is not where the numbers came from',
         (b) => b['base']['totals']['total_calories'] = 9999);
-    ignored('a total 40 kcal beside it',
+    refused('a total 40 kcal beside it',
         (b) => b['base']['totals']['total_calories'] = 800);
-    ignored('a start that is no number',
+    refused('a start that is no number',
         (b) => (b['base']['rows'] as List)[0]['fat_g'] = {});
-    ignored('a food with no start',
+    refused('a food with no start',
         (b) => (b['base']['rows'] as List)[0] = null);
-    ignored('no totals', (b) => b['base']['totals'] = [760, 32, 66, 39.5]);
+    refused('no totals', (b) => b['base']['totals'] = [760, 32, 66, 39.5]);
+
+    test('a stamp too short: that food is a newer one, and stays', () {
+      final light = _stored(_tap(_dinner(), oil: 0.5));
+      final rows = light[kMealCheckKey]['applied']['rows'] as List;
+      (rows[0] as List).removeLast();
+      expect(_read(light).oil!.grams, 2);
+      final normal = _tap(light, oil: 1);
+      expect(_row(normal, 0), _row(light, 0));
+      expect(normal['total_calories'], 670);
+    });
 
     test('a choice stays in reach when its amount would not be asked about '
         'today', () {
@@ -838,6 +866,7 @@ void main() {
             'rows': [
               [369, 10, 40, 16.5],
             ],
+            'names': ['Omelette'],
             'totals': {
               'total_calories': 369,
               'total_protein_g': 10,
@@ -876,6 +905,7 @@ void main() {
                 'rows': [
                   for (final _ in foods) [500, 0, 0, 20]
                 ],
+                'names': [for (final _ in foods) 'Toast'],
                 'totals': totals,
               },
             },
@@ -909,10 +939,11 @@ void main() {
       ]) {
         final half = _stored(_tap(_dinner(), share: 0.5));
         half['leftover']['original'] = original;
-        final c = _read(half);
-        expect(c.share, 1, reason: '$original');
-        expect(withMealCheck(half, share: 1, now: _now), isNull);
-        expect(_tap(half, share: 0.5)['total_calories'], 190);
+        expect(_read(half).offered, isFalse, reason: '$original');
+        for (final share in kMealCheckShares) {
+          expect(withMealCheck(half, share: share, now: _now), isNull,
+              reason: 'the numbers are a part already');
+        }
       }
     });
   });
@@ -926,6 +957,8 @@ void main() {
           {'text': 'spicy', 'at': '2026-12-21T17:00:00.000Z'}
         ];
       final half = _tap(m, share: 0.5)..[kUserNotesKey] = [note];
+      expect(half['leftover']['original'], isNot(contains(kUserNotesKey)),
+          reason: 'a removed note is gone from the whole row');
       expect(_tap(half, share: 1)[kUserNotesKey], [note]);
       expect(_tap(half, share: 0.75)[kUserNotesKey], [note]);
       expect(_tap(half, oil: 0)[kUserNotesKey], [note]);

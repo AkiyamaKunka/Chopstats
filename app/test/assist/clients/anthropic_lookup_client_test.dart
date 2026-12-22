@@ -3,8 +3,8 @@
 import 'dart:async';
 import 'dart:convert';
 
+import 'package:calorie_tracker/core/restaurant_assist_logic.dart';
 import 'package:calorie_tracker/services/assist/clients/anthropic_lookup_client.dart';
-import 'package:calorie_tracker/services/assist/clients/citation_check.dart';
 import 'package:calorie_tracker/services/assist/clients/lookup_client.dart';
 import 'package:calorie_tracker/services/assist/clients/lookup_contract_adapter.dart';
 import 'package:calorie_tracker/services/assist/clients/lookup_cost.dart';
@@ -154,8 +154,8 @@ void main() {
       expect(o.model, 'claude-haiku-5-5');
       final r = o.result!;
       expect(r.status, 'found');
-      expect(r.matches.single.menuItem, 'Big Mac');
-      expect(r.matches.single.publishedCalories, 590);
+      expect(onlyMatch(r)['menu_item'], 'Big Mac');
+      expect(onlyOption(r)['calories'], 590);
       expect(r.sourceUrl, _bigMac);
       expect(o.citedUrls, [
         _bigMac,
@@ -175,13 +175,10 @@ void main() {
       expect(raw.contains('signature'), isFalse);
       expect(raw.contains('web_search_result'), isTrue);
 
-      final check = checkSource(
-          sourceUrl: r.sourceUrl,
-          citedUrls: o.citedUrls,
-          evidence: o.evidence,
-          chainDomains: mcdDomains,
-          figures: r.matches.single.allFigures);
-      expect(check.passes, isTrue, reason: check.reason);
+      final d = decide(o);
+      expect(d.outcome, AssistOutcome.apply, reason: d.reason);
+      expect(d.source!.cited && d.source!.official, isTrue);
+      expect(d.grounded, isTrue);
     });
 
     test('cost: tokens at haiku rates plus \$10 per 1,000 searches', () async {
@@ -219,7 +216,7 @@ void main() {
       // Citations from the second reply, results from the first.
       expect(o.citedUrls.first, _bigMac);
       expect(o.evidence, isNotEmpty);
-      expect(o.result!.matches.single.publishedCalories, 590);
+      expect(onlyOption(o.result!)['calories'], 590);
       expect(o.cost.httpCalls, 2);
       expect(o.cost.searches, 1);
     });
@@ -261,7 +258,7 @@ void main() {
         'content': _pausedWithCallPending()['content'],
       });
       expect(o.searches, 2, reason: 'the refused call is not a search');
-      expect(o.result!.matches.single.publishedCalories, 590);
+      expect(onlyOption(o.result!)['calories'], 590);
       expect(o.evidence, isNotEmpty);
     });
 
@@ -435,24 +432,20 @@ void main() {
       final s = ScriptedClient([(_) => fixture200('anthropic_max_uses.json')]);
       final o = await _client(s).submit(bigMacRequest);
       expect(o.kind, LookupOutcomeKind.done, reason: '${o.failure}');
-      expect(o.result!.matches.single.publishedCalories, 590);
+      expect(onlyOption(o.result!)['calories'], 590);
     });
 
-    test('a source the search never returned is flagged, not trusted',
+    test('a source the search never returned is flagged, not applied',
         () async {
       final s =
           ScriptedClient([(_) => fixture200('anthropic_uncited_source.json')]);
       final o = await _client(s).submit(bigMacRequest);
       expect(o.isDone, isTrue);
-      final c = checkSource(
-          sourceUrl: o.result!.sourceUrl,
-          citedUrls: o.citedUrls,
-          evidence: o.evidence,
-          chainDomains: mcdDomains,
-          figures: o.result!.matches.single.allFigures);
-      expect(c.official, isTrue, reason: 'right domain…');
-      expect(c.cited, isFalse, reason: '…but a made-up page');
-      expect(c.passes, isFalse);
+      final d = decide(o);
+      expect(d.source!.official, isTrue, reason: 'right domain…');
+      expect(d.source!.cited, isFalse, reason: '…but a made-up page');
+      expect(d.outcome, AssistOutcome.suggest);
+      expect(d.reason, AssistReason.sourceNotCited);
     });
 
     test('an answer without citations is not grounded', () async {
@@ -461,30 +454,25 @@ void main() {
       final o = await _client(s).submit(bigMacRequest);
       expect(o.isDone, isTrue);
       expect(o.evidence, isEmpty);
-      final c = checkSource(
-          sourceUrl: o.result!.sourceUrl,
-          citedUrls: o.citedUrls,
-          evidence: o.evidence,
-          chainDomains: mcdDomains,
-          figures: o.result!.matches.single.allFigures);
-      expect(c.cited, isTrue);
-      expect(c.reason, 'figure_not_grounded');
+      final d = decide(o);
+      expect(d.source!.cited, isTrue);
+      expect(d.grounded, isFalse);
+      expect(d.outcome, AssistOutcome.suggest);
+      expect(d.reason, AssistReason.notGrounded);
     });
 
     test('a third-party database page is cited but not official', () async {
       final s =
           ScriptedClient([(_) => fixture200('anthropic_third_party.json')]);
       final o = await _client(s).submit(bigMacRequest);
-      expect(o.result!.sourceType, 'third_party_db');
-      final c = checkSource(
-          sourceUrl: o.result!.sourceUrl,
-          citedUrls: o.citedUrls,
-          evidence: o.evidence,
-          chainDomains: mcdDomains,
-          figures: o.result!.matches.single.allFigures);
-      expect(c.cited, isTrue);
-      expect(c.official, isFalse);
-      expect(c.groundedFigures, [563]);
+      expect(o.result!.json['source_type'], 'third_party_db');
+      final d = decide(o);
+      expect(d.source!.cited, isTrue);
+      expect(d.source!.official, isFalse);
+      expect(d.items.single.pick.kcal, 563);
+      expect(d.grounded, isTrue, reason: 'the page does say 563');
+      expect(d.outcome, AssistOutcome.suggest);
+      expect(d.reason, AssistReason.sourceNotOfficial);
     });
 
     test('refusal, max_tokens, malformed answers', () async {

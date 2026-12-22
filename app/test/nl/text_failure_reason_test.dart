@@ -189,6 +189,37 @@ void main() {
           contains('accepts images'));
     });
 
+    // Sent again, the same words are billed again and most likely end the
+    // same way.
+    test('an answer cut off or declined says so in both text paths, never '
+        '"请重试"', () async {
+      for (final (error, zhLine, enLine) in [
+        (
+          "The AI's answer was too long and was cut off.",
+          '❌ AI 的回答太长，被截断了。请一次少记几样食物。',
+          "❌ The AI's answer was too long and was cut off. Try fewer foods "
+              'at a time.',
+        ),
+        (
+          'Anthropic declined to analyze this text.',
+          '❌ 服务拒绝回答，请换个说法。',
+          '❌ The provider declined to answer. Try other words.',
+        ),
+        (
+          'Gemini declined to analyze this photo.',
+          '❌ 服务拒绝回答，请换个说法。',
+          '❌ The provider declined to answer. Try other words.',
+        ),
+      ]) {
+        analyzer
+          ..next = null
+          ..nextError = error;
+        expect((await zh().handleText('x')).single.text, zhLine);
+        expect((await zh().describeMeal('一碗米饭')).error, zhLine);
+        expect((await en().handleText('x')).single.text, enLine);
+      }
+    });
+
     test('an empty provider balance says "top up", never "请重试"', () async {
       // A retry cannot refill an account; the chat used to say 联系 AI
       // 失败，请重试 to a friend whose DeepSeek balance hit zero (2026-10-12).
@@ -206,6 +237,27 @@ void main() {
       expect((await en().handleText('x')).single.text,
           "❌ The provider account is out of balance or credits — top it up "
           "in the provider's console.");
+    });
+
+    test('a project or an account the provider keeps out says what to do '
+        'there, never "请重试" or a new key', () async {
+      analyzer
+        ..next = null
+        ..nextError = 'Gemini does not let this project use the API: verify '
+            'it or turn on billing in Google AI Studio. A new key in the '
+            'same project does not help.';
+      for (final line in [
+        (await zh().handleText('x')).single.text,
+        (await zh().describeMeal('一碗米饭')).error,
+      ]) {
+        expect(line, '❌ ${AppLocalizationsZh().errProjectBlocked}');
+      }
+      expect((await en().handleText('x')).single.text,
+          '❌ ${AppLocalizationsEn().errProjectBlocked}');
+      analyzer.nextError = 'Doubao does not let this account use the model '
+          "yet: activate it in the provider's console.";
+      expect((await zh().handleText('x')).single.text,
+          '❌ ${AppLocalizationsZh().errBadModelDoubao}');
     });
 
     test('the plan refusing the model for credits says "switch model"',

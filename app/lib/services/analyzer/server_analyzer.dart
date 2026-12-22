@@ -321,27 +321,43 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
     };
   }
 
+  static const String _notSetUpMessage =
+      'No server address or upload key is set — add them in Settings.';
+
+  /// Why nothing can be sent to the saved server right now, in the photo
+  /// path's words; null when something can.
+  String? get _unsendableMessage {
+    if ((apiKey ?? '').trim().isEmpty || settings.serverBaseUrl.isEmpty) {
+      return _notSetUpMessage;
+    }
+    if (_refused) return kServerNeedsHttpsMessage;
+    if (!_addressUsable) return _badAddressMessage;
+    if (_keyElsewhere) return kServerKeyOtherHostMessage;
+    if (_keyUnsendable) return kServerKeyUnsendableMessage;
+    return null;
+  }
+
   @override
-  Future<Map<String, dynamic>?> leftoverIntent(
+  Future<LeftoverOutcome> leftoverOutcome(
       Uint8List originalBytes, String originalCompact) async {
     // Server path: ship the COMPACT ORIGINAL ANALYSIS, never a prompt —
     // the server re-sanitizes it and composes the leftover prompt from
     // its own shared/ copy (same posture as analyze_photo).
-    final key = (apiKey ?? '').trim();
-    if (key.isEmpty ||
-        settings.serverBaseUrl.isEmpty ||
-        _refused ||
-        _keyElsewhere ||
-        !serverKeySendable(key) ||
-        !_addressUsable) {
-      return null; // refused before the decode, not only at the client
+    final unsendable = _unsendableMessage;
+    if (unsendable != null) {
+      // Refused before the decode, not only at the client.
+      return LeftoverOutcome(null, error: unsendable);
     }
+    final key = (apiKey ?? '').trim();
     // The plan as the call starts, before the decode ([_callPlan]).
     final sentBackend = settings.serverBackend;
     final sendBytes = await _normalize(originalBytes) ??
         unprocessedFallback(originalBytes,
             maxBytes: _HttpVisionAnalyzer.maxOriginalFallbackBytes);
-    if (sendBytes == null) return null;
+    if (sendBytes == null) {
+      return LeftoverOutcome(null,
+          error: undecodablePhotoOutcome(originalBytes, Stopwatch()).error);
+    }
     final body = jsonEncode({
       'image_b64': base64Encode(sendBytes),
       'original_analysis': originalCompact,
@@ -351,15 +367,12 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
     try {
       http.Response resp;
       for (var attempt = 1;; attempt++) {
-        resp = await client
-            .post(_uri('/api/analyze_leftover'),
-                headers: {
-                  'content-type': 'application/json',
-                  'X-API-Key': key,
-                  'X-Client-Platform': 'app',
-                },
-                body: body)
-            .timeout(deadline);
+        final req = http.Request('POST', _uri('/api/analyze_leftover'))
+          ..headers['content-type'] = 'application/json'
+          ..headers['X-API-Key'] = key
+          ..headers['X-Client-Platform'] = 'app'
+          ..body = body;
+        resp = await client.send(req).then(readReply).timeout(deadline);
         // Same busy wait as textIntent: the server answers an instant 503
         // {reason, retry: true} while a photo run holds its CLI lock — the
         // auto-scan's run on every app open — and one attempt showed the
@@ -377,7 +390,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
         }
         break;
       }
-      if (resp.statusCode != 200) return null;
+      if (resp.statusCode != 200) _throwHttpFailure(resp.statusCode, resp.body);
       final decoded = jsonDecode(resp.body);
       if (decoded is Map && decoded['leftover'] is Map) {
         // Same receipt rule as the photo path: a pre-upgrade server
@@ -387,15 +400,33 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
         // asked for: a plan switched meanwhile is not a wrong payer.
         final paidBy = decoded['analyzed_by'];
         if (paidBy is String && paidBy != sentBackend) {
-          return null;
+          throw _wrongPayer(paidBy, sentBackend);
         }
-        return (decoded['leftover'] as Map).cast<String, dynamic>();
+        return LeftoverOutcome(
+            (decoded['leftover'] as Map).cast<String, dynamic>());
       }
+      return const LeftoverOutcome(null); // an answer without an estimate
+    } on _ProviderException catch (e) {
+      return LeftoverOutcome(null, error: e.userMessage);
+    } on ServerHandshakeException catch (e) {
+      return LeftoverOutcome(null, error: e.message);
     } catch (_) {
-      // null = "couldn't estimate" — the flow surfaces a friendly error.
+      // No connection, the deadline, or a page in the server's place: the
+      // photo path's line for a request that did not get through.
+      return LeftoverOutcome(null,
+          error: const _ProviderException('connection error', transient: true)
+              .userMessage);
     }
-    return null;
   }
+
+  /// The refusal of a reply another plan than [sent] paid for.
+  static _ProviderException _wrongPayer(String by, String sent) =>
+      _ProviderException(
+          'The server analyzed with "$by", not the selected '
+          '"$sent" — update the server so it '
+          'understands backend selection.',
+          transient: false,
+          verbatimMessage: true);
 
   @override
   http.Request buildRequest(String key,
@@ -492,12 +523,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
     // again and discard the result again).
     final by = body['analyzed_by'];
     if (by is String && by.isNotEmpty && by != sent) {
-      throw _ProviderException(
-          'The server analyzed with "$by", not the selected '
-          '"$sent" — update the server so it '
-          'understands backend selection.',
-          transient: false,
-          verbatimMessage: true);
+      throw _wrongPayer(by, sent);
     }
     final payload = body['analysis'] ?? body['result'];
     if (payload == null) throw const FormatException('no payload');
@@ -537,7 +563,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
       // after the headers left Connect Claude spinning (review 171, C27).
       final resp = await client
           .send(req)
-          .then(http.Response.fromStream)
+          .then(readReply)
           .timeout(deadline);
       final body = _jsonObjectOf(resp.body);
       final link = body?['url'];
@@ -571,7 +597,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
         ..body = jsonEncode({'code': code.trim()});
       final resp = await client
           .send(req)
-          .then(http.Response.fromStream)
+          .then(readReply)
           .timeout(deadline);
       if (resp.statusCode == 200) return null;
       return _connectFailure(resp.statusCode, _jsonObjectOf(resp.body));
@@ -694,7 +720,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
       // "checking…" for the whole deadline (seen on the simulator).
       final resp = await client
           .send(req)
-          .then(http.Response.fromStream)
+          .then(readReply)
           .timeout(const Duration(seconds: 8));
       if (resp.statusCode == 401 || resp.statusCode == 403) {
         return isJsonObjectBody(resp.body) ? 'rejected' : 'unreachable';
@@ -735,7 +761,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
       // and the 5-minute analysis deadline would leave it spinning.
       final resp = await client
           .send(req)
-          .then(http.Response.fromStream)
+          .then(readReply)
           .timeout(const Duration(seconds: 8));
       if (resp.statusCode != 200) return null;
       final Object? decoded;
@@ -798,7 +824,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
       // otherwise hang the Test-connection button forever.
       final resp = await client
           .send(req)
-          .then(http.Response.fromStream)
+          .then(readReply)
           .timeout(deadline);
       final status = resp.statusCode;
       if (status >= 300 && status < 400) {

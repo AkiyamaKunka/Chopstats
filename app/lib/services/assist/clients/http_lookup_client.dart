@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 
 import '../../../core/coerce.dart' show parseAiJson;
 import '../../analyzer/api_key_chars.dart';
+import '../../http_reply.dart';
 import 'citation_check.dart';
 import 'http_failure.dart';
 import 'lookup_client.dart';
@@ -376,7 +377,7 @@ abstract class HttpLookupClient implements LookupClient {
     void chargeUnanswered() => run.add(LookupCost(estimatedUsd: worstCaseUsd));
     final http.Response resp;
     try {
-      final send = client.send(req).then(http.Response.fromStream);
+      final send = client.send(req).then(readReply);
       resp = await Future.any<http.Response>([
         send,
         if (cancel != null)
@@ -434,9 +435,8 @@ abstract class HttpLookupClient implements LookupClient {
   }
 
   /// [text] parsed as a §5 result, or a malformed-reply abort.
-  LookupResult parseResult(String text, LookupRequest request) {
-    final r = LookupResult.parse(decodeAnswerJson(text),
-        itemCount: request.items.length.clamp(0, kLookupMaxItems));
+  LookupResult parseResult(String text) {
+    final r = LookupResult.parse(decodeAnswerJson(text));
     if (r == null) {
       throw const LookupAbort(LookupFailure(LookupFailureCode.malformedReply,
           transient: false, message: 'answer is not a lookup result'));

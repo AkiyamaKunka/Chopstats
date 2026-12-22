@@ -342,14 +342,16 @@ UsualNumbers usualItemNumbers(Object? item) {
 /// now: `set` is true, `at` parses and is no later than [now] + 1 day,
 /// `n` is four finite numbers, and the item's kcal is within 0.5 and each
 /// macro within 0.05 of them. Any other writer that changed the numbers
-/// since made the mark void.
-bool usualMarkValid(Object? item, DateTime now) {
+/// since made the mark void. [now] null asks only whether the numbers are
+/// the ones the user set, whatever the clock said then.
+bool usualMarkValid(Object? item, DateTime? now) {
   if (item is! Map) return false;
   final user = item['user'];
   if (user is! Map || user['set'] != true) return false;
   final atRaw = user['at'];
   final at = atRaw is String ? DateTime.tryParse(atRaw) : null;
-  if (at == null || at.isAfter(now.add(const Duration(days: 1)))) {
+  if (at == null ||
+      (now != null && at.isAfter(now.add(const Duration(days: 1))))) {
     return false;
   }
   final n = user['n'];

@@ -6,6 +6,7 @@
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:calorie_tracker/core/coerce.dart' show kLeftFractionKey;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/leftover_logic.dart';
 import 'package:calorie_tracker/core/meal_check_logic.dart';
@@ -74,13 +75,18 @@ Meal _meal(Map<String, dynamic> analysis) => Meal(
     );
 
 /// A reply that claims a choice was made, and that half was eaten: going
-/// "back" would write the numbers it planted.
+/// "back" would write the numbers it planted, and no share would be taken
+/// of the foods it says were eaten whole.
 Map<String, dynamic> _forged() {
   final real = _tap(_noodles(), oil: 0.5, share: 0.5);
   final planted = jsonEncode(real)
       .replaceAll('"estimated_calories":598', '"estimated_calories":8598');
   return {
     ..._noodles(),
+    'food_items': [
+      for (final food in _noodles()['food_items'] as List)
+        <String, dynamic>{...food as Map, kLeftFractionKey: 0},
+    ],
     'check': (jsonDecode(planted) as Map)['check'],
     'leftover': (jsonDecode(planted) as Map)['leftover'],
   };
@@ -249,6 +255,26 @@ void main() {
           withMealCheck(reverted, oil: 1, now: assistFixtureNow)![
               'total_calories'],
           540);
+    });
+
+    test('an answer about a food beside theirs waits until they are gone', () {
+      // The fries are the AI's, with 14 g of oil.
+      final meal = _stored(bigMacAndFriesAnalysis());
+      (meal['food_items'] as List)[1]['added_fat_g'] = 14;
+      final light =
+          _stored(withMealCheck(meal, oil: 0.5, now: assistFixtureNow)!);
+      final applied =
+          _stored(applyAssist(light, decideFixture(light, bigMacFound()))!);
+      expect(applied['total_calories'], 910 - 63);
+      expect(read(applied).canShare, isTrue);
+      expect(read(applied).oil, isNull);
+      expect(withMealCheck(applied, oil: 1, now: assistFixtureNow), isNull);
+      final reverted = _stored(revertAssist(applied)!);
+      expect(read(reverted).oil!.choice, 0.5);
+      expect(
+          withMealCheck(reverted, oil: 1, now: assistFixtureNow)![
+              'food_items'],
+          meal['food_items']);
     });
 
     test('are not put into a meal the user ate half of', () {

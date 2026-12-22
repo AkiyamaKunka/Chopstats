@@ -12,6 +12,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/l10n/app_localizations.dart';
+import 'package:calorie_tracker/services/settings/app_language_sync.dart'
+    show PhoneSettings;
 import 'package:calorie_tracker/ui/theme/app_theme.dart';
 import 'package:calorie_tracker/ui/widgets/pickers.dart';
 import 'package:flutter/material.dart';
@@ -353,6 +355,127 @@ void main() {
               reason: 'still a headline');
           expect(tester.takeException(), isNull);
         }, skip: lang == 'zh' && !_haveCjk);
+      }
+    }
+  });
+
+  // The app's English is American. Its date form reads the 03/12/2026 a
+  // British user types for 3 December as 12 March, and the meal goes there.
+  group('the date form of the phone\'s region, in English', () {
+    tearDown(PhoneSettings.reset);
+
+    /// Opens the picker on a phone in [region] and types [typed] into its
+    /// input form. The dialog is still open.
+    Future<Future<DateTime?>> typeOn(
+        WidgetTester tester, String region, String typed,
+        {Locale locale = const Locale('en')}) async {
+      PhoneSettings.locales = [region];
+      late Future<DateTime?> picked;
+      await _pump(tester, const Size(390, 760), 1.0,
+          locale: locale,
+          open: (context) => picked = showAppDatePicker(
+                context: context,
+                initialDate: DateTime(2026, 12, 21),
+                firstDate: DateTime(2020),
+                lastDate: DateTime(2027, 12, 31),
+                currentDate: DateTime(2026, 12, 21),
+              ));
+      await tester.tap(find.byIcon(Icons.edit_outlined));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), typed);
+      await tester.pump();
+      return picked;
+    }
+
+    MaterialLocalizations wordsOf(WidgetTester tester) =>
+        MaterialLocalizations.of(
+            tester.element(find.byType(DatePickerDialog)));
+
+    String? hintOf(WidgetTester tester) => tester
+        .widget<TextField>(find.byType(TextField))
+        .decoration!
+        .hintText;
+
+    for (final (region, filled, firstDay) in const [
+      ('en-GB', '21/12/2026', 1),
+      ('en-IE', '21/12/2026', 1),
+      ('en-AU', '21/12/2026', 1),
+      ('en-NZ', '21/12/2026', 1),
+      ('en-IN', '21/12/2026', 0),
+      ('en-SG', '21/12/2026', 0),
+    ]) {
+      testWidgets('$region: the day first, as the form says and shows it',
+          (tester) async {
+        final picked = await typeOn(tester, region, '03/12/2026');
+        final l = wordsOf(tester);
+        expect(hintOf(tester), 'dd/mm/yyyy');
+        expect(l.formatCompactDate(DateTime(2026, 12, 21)), filled);
+        expect(l.firstDayOfWeekIndex, firstDay);
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        expect(await picked, DateTime(2026, 12, 3));
+      });
+    }
+
+    // Flutter's forms for Canada and South Africa read another order than
+    // their own hint asks for, so those stay American too.
+    for (final region in const [
+      'en-US',
+      'en-CA',
+      'en-ZA',
+      'en-PH',
+      'en-DE',
+      'en',
+    ]) {
+      testWidgets('$region: the month first, as the form says',
+          (tester) async {
+        final picked = await typeOn(tester, region, '03/12/2026');
+        expect(hintOf(tester), 'mm/dd/yyyy');
+        expect(wordsOf(tester).firstDayOfWeekIndex, 0);
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        expect(await picked, DateTime(2026, 3, 12));
+      });
+    }
+
+    testWidgets('the app in Chinese keeps its own form on a British phone',
+        (tester) async {
+      final picked = await typeOn(tester, 'en-GB', '2026/12/3',
+          locale: const Locale('zh'));
+      expect(wordsOf(tester).formatCompactDate(DateTime(2026, 12, 21)),
+          '2026/12/21');
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+      expect(await picked, DateTime(2026, 12, 3));
+    });
+
+    // 'Wed, 30 Sept' is longer than any American date: the header measures
+    // the form it shows.
+    for (final region in const ['en-GB', 'en-AU', 'en-IN']) {
+      for (final width in const [320.0, 345.6, 360.0, 411.0]) {
+        for (final scale in const [1.0, 1.3, 2.0]) {
+          testWidgets('$region at $width dp, font $scale: the longest date '
+              'is whole in the header', (tester) async {
+            PhoneSettings.locales = [region];
+            final date = DateTime(2026, 9, 30);
+            await _pump(tester, Size(width, 760), scale,
+                textScaler: scale == 2.0 ? const _Android14FontSize2() : null,
+                open: (context) => showAppDatePicker(
+                      context: context,
+                      initialDate: date,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime(2027, 12, 31),
+                      currentDate: date,
+                    ));
+            final title = find.text(wordsOf(tester).formatMediumDate(date));
+            expect(title, findsOneWidget);
+            expect(tester.widget<Text>(title).data, contains('30 Sept'));
+            expect(
+                _firstParagraph(tester.renderObject(title)).didExceedMaxLines,
+                isFalse);
+            expect(tester.takeException(), isNull);
+          });
+        }
       }
     }
   });

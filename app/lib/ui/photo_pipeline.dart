@@ -17,6 +17,7 @@ import '../core/near_copy.dart';
 import '../core/outcome_kind.dart';
 import '../core/leftover_logic.dart';
 import '../core/restaurant_assist_logic.dart' show dropAssistClaims;
+import '../data/db.dart' show isStorageFull;
 import '../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../services/analyzer/platform_decode.dart';
 import '../services/photo/background_time.dart';
@@ -33,6 +34,7 @@ import '../services/photo/glasses_check.dart'
     show GlassesCheckEntry, GlassesCheckOutcome;
 import '../services/photo/near_print.dart' show NearLooks, NearOther;
 import '../services/photo/photo_hash.dart' show originalBytesMd5;
+import '../services/photo/same_photo.dart';
 import '../services/photo/scan_status.dart'
     show PhotoScanStatus, ScanVerdict;
 import 'format.dart';
@@ -232,6 +234,10 @@ const String settledElsewhereReason = 'settled_elsewhere';
 /// is never shown; outcome_text.dart says a fixed sentence instead.
 const String intakeFailedReason = 'intake_failed';
 
+/// [intakeFailedReason] when the phone's storage is full, which the
+/// sentence then says too.
+const String intakeStorageFullReason = 'intake_storage_full';
+
 /// The Glasses check card's outcome (glasses_check.dart) for [o], or null
 /// for a verdict that is not this photo's own: already logged, being
 /// analyzed by another run, a deliberate duplicate of minutes ago.
@@ -414,11 +420,40 @@ PhotoOutcome pickedOutcomeToSay(PhotoOutcome o, {int unsent = 0}) {
 /// NEXT photo cannot succeed either, and it would lose its own row in the
 /// ledger for the try. A rejected key is permanent for a deliberate photo,
 /// yet refuses the next ones just the same, and so does every other refusal
-/// that is not about the photo ([PhotoPipeline._refusesEveryPhoto]): stop
-/// there too rather than upload them all for the same verdict.
+/// that is not about the photo ([PhotoPipeline._refusesEveryPhoto]), a model
+/// the provider does not have among them: stop there too rather than upload
+/// them all for the same verdict. A phone whose storage is full ends it as
+/// well: the next photo would be sent for a meal that cannot be saved.
 bool endsPhotoRun(PhotoOutcome o) =>
     o.kind == PhotoOutcomeKind.failed &&
-    (o.retryable || PhotoPipeline._refusesEveryPhoto(o.errorKind));
+    (o.retryable ||
+        isModelMissing(o.message) ||
+        o.reason == intakeStorageFullReason ||
+        PhotoPipeline._refusesEveryPhoto(o.errorKind));
+
+/// A photo picked on Recent photos through [process], the app's pipeline.
+///
+/// One sent as a meal of its own ([IntakePhoto.separateMeal]) and let go by a
+/// try that failed: its ledger row goes back to 'skipped', as the verdict the
+/// user did not accept had left it. With no row, the scan of the library
+/// would send it with the day's meals, and the same wrong leftover verdict
+/// would cut the meal again with nobody there to undo it. Retry, another pick
+/// and Log manually still take it.
+Future<PhotoOutcome> processPicked(IntakePhoto photo,
+    {required Future<PhotoOutcome> Function(IntakePhoto photo) process,
+    required MealsDao dao,
+    required Future<String> Function(Uint8List original) hashPhoto}) async {
+  final outcome = await process(photo);
+  if (photo.separateMeal && outcome.retryable) {
+    try {
+      final hash = await hashPhoto(photo.bytes);
+      if (await dao.photoStatus(hash) == null) {
+        await dao.markPhotoHash(hash, IngestionStatus.skipped);
+      }
+    } catch (_) {}
+  }
+  return outcome;
+}
 
 /// The persisted automatic-analysis latch (AppSettings.isAnalysisBlocked),
 /// as the pipeline sees it. A rejected key or a blocked region refuses
@@ -454,9 +489,11 @@ class AutoScanLatch {
   /// emulator, 2026-10-12). Null (tests) trusts [blockedKind] as is.
   final Future<void> Function()? refresh;
 
-  /// The armed latch's kind ([AnalysisErrorKind.rejectedKey],
+  /// The armed latch's kind ([AnalysisErrorKind.badModel],
+  /// [AnalysisErrorKind.rejectedKey],
   /// [AnalysisErrorKind.unsendableKey], [AnalysisErrorKind.regionBlocked],
-  /// [AnalysisErrorKind.billing], or [AnalysisErrorKind.profileTooLong] or
+  /// [AnalysisErrorKind.billing], [AnalysisErrorKind.accountBlocked], or
+  /// [AnalysisErrorKind.profileTooLong] or
   /// [AnalysisErrorKind.modelRefused] once the store knows it); null
   /// while automatic analysis may run. Read right after [block] to learn
   /// whether the arm held.
@@ -766,6 +803,13 @@ class PhotoPipeline {
   /// can make it hang or throw.
   final Future<Uint8List?> Function(Uint8List original) _thumb;
 
+  /// The rule that one photo in two files is one meal (same_photo.dart).
+  late final _samePhoto = SamePhotoMeals(
+      dao,
+      (original) => deferUndecodable
+          ? orNullAfter(_thumb(original), thumbnailTimeout)
+          : _thumb(original));
+
   /// How long a saved meal may wait for its thumbnail in the iOS background
   /// run (the one [deferUndecodable] marks). The meal is already committed,
   /// but process() has not returned: its notification card and the
@@ -773,11 +817,11 @@ class PhotoPipeline {
   /// thumb that is not ready by then is skipped (the meal shows without
   /// one), never waited on.
   ///
-  /// Every other run awaits the thumb to the end, as before: platform_decode
-  /// bounds its own native and engine steps, and the pure-Dart step always
-  /// finishes. Abandoning that step (a 50 MP JPEG on a slow Android phone)
-  /// would leave its full decode running in the isolate while the next
-  /// photo's starts — the memory the serialized pipeline exists to save.
+  /// Every other run awaits the thumb to the end: platform_decode bounds each
+  /// of its steps, and stops the pure-Dart one at its own deadline. Leaving
+  /// that step earlier (a 50 MP JPEG on a slow Android phone) would keep its
+  /// full decode running in the isolate while the next photo's starts — the
+  /// memory the serialized pipeline exists to save.
   static const thumbnailTimeout = Duration(seconds: 8);
 
   /// How long the pipeline waits on [foodCheck] (the native check gives up
@@ -813,12 +857,15 @@ class PhotoPipeline {
   /// server's plan refuses for good (it needs usage credits, r4contract-1):
   /// the same, and a closed-app run burned the backlog in silence. And a
   /// key with a character no request can carry, which the app itself
-  /// refuses: nothing is sent for any photo until the key is changed.
+  /// refuses: nothing is sent for any photo until the key is changed. And an
+  /// account or project the provider does not let use the API or the model:
+  /// all are refused until that is settled in its console.
   static bool _refusesEveryPhoto(AnalysisErrorKind k) =>
       k == AnalysisErrorKind.rejectedKey ||
       k == AnalysisErrorKind.unsendableKey ||
       k == AnalysisErrorKind.regionBlocked ||
       k == AnalysisErrorKind.billing ||
+      k == AnalysisErrorKind.accountBlocked ||
       k == AnalysisErrorKind.profileTooLong ||
       k == AnalysisErrorKind.modelRefused;
 
@@ -1003,11 +1050,6 @@ class PhotoPipeline {
         now;
   }
 
-  /// How many days either side of a photo's own day the duplicate-capture
-  /// guard looks for a meal of the same shutter press: the two files may
-  /// have been dated differently (one by its import time).
-  static const int sameShotWindowDays = 2;
-
   /// How far a meal's clock may run ahead of the photo's and the meal still
   /// ride along to the leftover check: the two are not read off one clock
   /// (a meal typed by hand, another camera's EXIF).
@@ -1042,12 +1084,7 @@ class PhotoPipeline {
   /// the guard must never cost a photo.
   Future<bool> _sameShotLogged(String key, DateTime clock) async {
     try {
-      final from = isoDate(
-          DateTime(clock.year, clock.month, clock.day - sameShotWindowDays));
-      final to = isoDate(
-          DateTime(clock.year, clock.month, clock.day + sameShotWindowDays));
-      final ids = await dao.mealIdsWithShutterKey(key, from, to);
-      return ids.isNotEmpty;
+      return (await mealsOfShot(dao, key, clock)).isNotEmpty;
     } catch (_) {
       return false;
     }
@@ -1419,7 +1456,7 @@ class PhotoPipeline {
       // HERE, before the reservation and without the model; the photo is
       // tombstoned 'skipped' below once its reservation is ours. The meal
       // clock it needs is read now only for such a photo: the EXIF scan
-      // behind it is not repeated for the already-logged photos every
+      // behind it is not repeated for the already-logged photos a
       // catch-up re-offers.
       final shotKey = _guardedShutterKey(photo);
       final shotClock = shotKey == null ? null : _mealClock(photo);
@@ -1427,10 +1464,13 @@ class PhotoPipeline {
           shotKey != null && await _sameShotLogged(shotKey, shotClock!);
       hash = normalizeImageHash(await _hash(photo.bytes));
       _hashed = hash;
+      try {
+        photo.onHashed?.call(hash);
+      } catch (_) {}
       // A glasses preview copy (< 2 MP) waits once for its full-size
       // version: released with no ledger row and nothing sent. Only a
-      // photo no run has settled waits. Every catch-up offers the photos
-      // of the lookback window again, and one the ledger already holds a
+      // photo no run has settled waits. A catch-up can offer a photo of
+      // the lookback window again, and one the ledger already holds a
       // verdict for goes on to the reservation, which answers "already
       // logged" as for any photo. Asked about its hold first, such a photo
       // was released as retryable — the frontier stopped in front of a
@@ -1541,6 +1581,20 @@ class PhotoPipeline {
 
       // The day this photo belongs to ([_mealClock]).
       final when = shotClock ?? _mealClock(photo);
+      // The same photo in another file is a meal already (same_photo.dart:
+      // an iPhone's HEIC and the JPEG copy of it that was shared). This
+      // file is ledgered as that meal's, as an edited copy is: Photo
+      // Coverage counts it as logged, and deleting the meal settles it.
+      // After the near-copy check, which has noted the photo by now: a
+      // second shot of it is still compared with it.
+      final sameAs = await _samePhoto.mealOf(photo, when);
+      if (_abandoned) return await _whenAbandoned();
+      if (sameAs != null) {
+        await dao.markPhotoHash(hash, IngestionStatus.saved,
+            mealId: sameAs, ownerStamp: stamp);
+        _held = null;
+        return _alreadyTracked;
+      }
       // AUTOMATIC leftover check (2026-08-05): the meals of the day the
       // photo was TAKEN ride along as compacts; the model may answer
       // leftover_of instead of a new meal. The SNAPSHOT is captured here —
@@ -1715,7 +1769,9 @@ class PhotoPipeline {
       final failed = PhotoOutcome(
           PhotoOutcomeKind.failed, 'Photo intake failed: $e',
           retryable: !reserved, errorKind: AnalysisErrorKind.unknown,
-          detail: '$e', reason: intakeFailedReason);
+          detail: '$e',
+          reason:
+              isStorageFull(e) ? intakeStorageFullReason : intakeFailedReason);
       // Burned to failed under our reservation: a permanent failure, which
       // process() announces like every other (unannouncedOutcome leaves
       // those to it). Unsaid, a meal the automatic scan could not
@@ -1783,13 +1839,18 @@ class PhotoPipeline {
   }) async {
     final why = outcome.error ?? 'Analysis failed.';
     final errorKind = classifyAnalysisError(outcome.error);
+    // A model the provider does not have refuses every automatic photo, as
+    // the kinds of [_refusesEveryPhoto] do: each was uploaded, burned to
+    // 'failed' and announced, one by one.
+    final missingModel = isModelMissing(outcome.error);
     // A profile too long for the own server is let go only once the latch
     // holds it, so the latch is armed first. Let go with nothing to hold
     // the next scan back, each photo would be uploaded again on every
     // catch-up; a latch that cannot hold the kind leaves the photo the
     // permanent verdict below, the one it always got. So is a model the
-    // own server's plan refuses for good (r4contract-1).
-    final latchFirst = errorKind == AnalysisErrorKind.profileTooLong ||
+    // own server's plan refuses for good (r4contract-1), and a missing one.
+    final latchFirst = missingModel ||
+        errorKind == AnalysisErrorKind.profileTooLong ||
         errorKind == AnalysisErrorKind.modelRefused;
     final firstArm = latchFirst && !photo.deliberate
         ? await _armLatch(errorKind, revision)
@@ -1807,7 +1868,7 @@ class PhotoPipeline {
           retryable: true, errorKind: errorKind, detail: why);
     }
     if (!photo.deliberate &&
-        _refusesEveryPhoto(errorKind) &&
+        (missingModel || _refusesEveryPhoto(errorKind)) &&
         (!latchFirst || firstArm!.holds)) {
       // A rejected key (or a region the provider does not serve) is
       // the USER's state, like a missing key: every photo of the
@@ -1922,7 +1983,7 @@ class PhotoPipeline {
     for (var attempt = 0; attempt < 2 && cut == null; attempt++) {
       final snap = await dao.mealSnapshot(candidate.id);
       if (snap == null) break;
-      final applied = applyLeftover(snap.meal.analysis, analysis,
+      final applied = applyFoundLeftover(snap.meal.analysis, analysis,
           leftoverPhotoMd5: hash, appliedAtIso: appliedAt);
       if (applied == null) {
         unusable = true;
@@ -2004,7 +2065,7 @@ class PhotoPipeline {
     // Backdating: a valid capturedAt (validated by the intake module,
     // spec §6.3) sets date/time; timestamp stays now (spec §2.2).
     // When BOTH §6.3 sources failed (share-sheet photo, no timestamp in
-    // the filename), the JPEG's own EXIF shutter time is the last truth
+    // the filename), the photo's own EXIF shutter time is the last truth
     // before intake-time dating — same validation window (§9 app-only,
     // 2026-07-31). This is what keeps a 23:50 photo shared after
     // midnight on YESTERDAY's total.

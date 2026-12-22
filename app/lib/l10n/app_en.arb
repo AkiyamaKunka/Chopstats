@@ -90,6 +90,14 @@
   },
   "todayEmptyTitle": "No meals logged yet today.",
   "todayEmptyHint": "Tap \"Log\" below to add one from a photo, a description or by hand — or turn on \"Watch Camera Roll\" in Settings and new food photos log themselves.",
+  "todayEmptyHintNoAi": "Set up an AI service once, and it estimates meals from a photo or a description. Or tap \"Log\" below to enter one by hand.",
+  "@todayEmptyHintNoAi": {
+    "description": "Today with no meal yet, instead of todayEmptyHint (and of todayEmptyHintPlay), while no AI service is set up: no API key, or no address or upload key for the user's own server. The setUpAi button stands under it. Uses fabLog."
+  },
+  "setUpAi": "Set up AI",
+  "@setUpAi": {
+    "description": "Button that opens the settings page where the missing API key (or the own server's address and upload key) goes: under todayEmptyHintNoAi on Today, and in the picked-photo dialog titled outcomeNotSetUp, where the photo is analyzed after the user comes back."
+  },
   "fabLog": "Log",
   "shareDayTooltip": "Share today as an image",
   "shareDayFailed": "Couldn't share today as an image. Try again.",
@@ -104,6 +112,10 @@
       }
     }
   },
+  "historyAverageWithoutToday": "Doesn't include today yet.",
+  "@historyAverageWithoutToday": {
+    "description": "History: under historyAverage at the top of the card, while today has meals that are left out of that average because the day is not over. Also on the page of this week or month."
+  },
   "historyNoMeals": "no meals logged",
   "historyEmpty": "No meals logged in the past {days} days.",
   "@historyEmpty": {
@@ -115,15 +127,28 @@
   },
   "historyRangeAll": "All",
   "@historyRangeAll": {
-    "description": "History: the last of the four ranges above the card (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays."
+    "description": "History, and Body's weight chart: the last of the four ranges above it (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays."
   },
   "historyBarsWeekly": "Each bar is one week's daily average.",
   "@historyBarsWeekly": {
-    "description": "History: under the calorie chart when a bar stands for a week: the average of that week's days with meals."
+    "description": "History: under the calorie chart when a bar stands for a week: the average of that week's days with meals, without today while it is not over."
   },
   "historyBarsMonthly": "Each bar is one month's daily average.",
   "@historyBarsMonthly": {
     "description": "historyBarsWeekly for a bar that stands for a month."
+  },
+  "historySearch": "Search meals",
+  "@historySearch": {
+    "description": "Finds logged meals by name: the title of the page, the hint in its search field, and the tooltip of the button in History's title bar that opens it."
+  },
+  "historySearchNone": "No meals match “{query}”.",
+  "@historySearchNone": {
+    "description": "Under the search field, in place of the list, when no logged meal has the words typed. query is what is typed.",
+    "placeholders": {
+      "query": {
+        "type": "String"
+      }
+    }
   },
   "retry": "Retry",
   "bodyWeightHeader": "Weight",
@@ -147,6 +172,41 @@
     }
   },
   "bodyNoChange": "no change",
+  "bodyAverage": "7-day average: {average}",
+  "@bodyAverage": {
+    "description": "Body: on the weight card, under the latest weight. The average of the last 7 days up to today; shown with three or more weights in them.",
+    "placeholders": {
+      "average": {
+        "type": "String",
+        "example": "78.4 kg"
+      }
+    }
+  },
+  "bodyAverageChange": "{direction, select, up{up {change} from the 7 days before} down{down {change} from the 7 days before} other{the same as the 7 days before}}",
+  "@bodyAverageChange": {
+    "description": "Body: right after bodyAverage or on the line under it, the change from the average of the 7 days before; shown when they have three weights too. It is a plain fact: neither direction is praised.",
+    "placeholders": {
+      "direction": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String",
+        "example": "0.4 kg"
+      }
+    }
+  },
+  "bodyRangeFew": "{count, plural, =0{No weight logged in the past {days} days.} other{Only one weight logged in the past {days} days.}}",
+  "@bodyRangeFew": {
+    "description": "Body: in place of the weight chart when the range chosen above it (7, 30 or 90 days) holds no weight, or one, which is not enough for a line. count is 0 or 1.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
   "bodyWaist": "Waist",
   "bodyChest": "Chest",
   "bodyHip": "Hip",
@@ -251,7 +311,7 @@
       }
     }
   },
-  "settingsAiFooter": "Photos are analyzed by the provider you pick. Its key is stored only on this phone and sent only to that provider.",
+  "settingsAiFooter": "Photos are analyzed by the provider you pick. Its key is stored on this phone and sent only to that provider.",
   "settingsRowAiProvider": "AI Provider",
   "settingsSectionPhotos": "Photos",
   "settingsPhotosFooter": "The watcher logs new food photos automatically; the lookback window decides how far back catch-up scans reach. While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last {days, plural, =1{day} other{{days} days}} — are sent to the AI service you chose.",
@@ -511,7 +571,7 @@
   },
   "providerPageTitle": "AI Provider",
   "connectionTypeHeader": "Connection type",
-  "connectionTypeFooter": "An API key stays on this phone. Some providers have a free tier; others charge your account for each request. Your own server analyzes photos with the AI configured on it; this phone keeps only its address and upload key.",
+  "connectionTypeFooter": "An API key is stored on this phone. Some providers have a free tier; others charge your account for each request. Your own server analyzes photos with the AI configured on it; this phone keeps only its address and upload key.",
   "typeApiKey": "API Key",
   "typeSubscription": "Your own server",
   "@typeSubscription": {
@@ -521,7 +581,7 @@
   "testProviderFooter": "The test names exactly what is broken: configuration, network, key, account credit, reply format, or quota.",
   "apiPageTitle": "API Key",
   "apiProviderHeader": "Provider",
-  "apiProviderFooter": "The key stays on this phone. Some providers have a free tier; others charge for each request.",
+  "apiProviderFooter": "The key is stored on this phone. Some providers have a free tier; others charge for each request.",
   "noteVpn": "",
   "noteFreeTierVpn": "free tier",
   "noteDirect": "",
@@ -540,16 +600,16 @@
       }
     }
   },
-  "apiKeyFooterDefault": "The key saves as you type. Stored securely on this device only.",
-  "apiKeyFooterGemini": "From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this device only.",
-  "apiKeyFooterOpenai": "From platform.openai.com/api-keys. Pay as you go. Stored securely on this device only.",
-  "apiKeyFooterAnthropic": "From console.anthropic.com (API keys). Pay as you go. Stored securely on this device only.",
-  "apiKeyFooterQwen": "From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this device only.",
-  "apiKeyFooterDoubao": "From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this device only.",
-  "apiKeyFooterGlm": "From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this device only.",
-  "apiKeyFooterDeepseek": "From platform.deepseek.com (API keys). Pay as you go. Stored securely on this device only.",
-  "apiKeyFooterXai": "From console.x.ai (API keys). Pay as you go. Stored securely on this device only.",
-  "apiKeyFooterOpenrouter": "From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this device only.",
+  "apiKeyFooterDefault": "The key saves as you type. Stored securely on this phone.",
+  "apiKeyFooterGemini": "From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this phone.",
+  "apiKeyFooterOpenai": "From platform.openai.com/api-keys. Pay as you go. Stored securely on this phone.",
+  "apiKeyFooterAnthropic": "From console.anthropic.com (API keys). Pay as you go. Stored securely on this phone.",
+  "apiKeyFooterQwen": "From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.",
+  "apiKeyFooterDoubao": "From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this phone.",
+  "apiKeyFooterGlm": "From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this phone.",
+  "apiKeyFooterDeepseek": "From platform.deepseek.com (API keys). Pay as you go. Stored securely on this phone.",
+  "apiKeyFooterXai": "From console.x.ai (API keys). Pay as you go. Stored securely on this phone.",
+  "apiKeyFooterOpenrouter": "From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this phone.",
   "modelHeader": "Model",
   "modelCustomRow": "Custom — type a model name…",
   "modelCustomLabel": "Custom model name",
@@ -561,7 +621,7 @@
       }
     }
   },
-  "modelHelperQwen": "Default: {model}. Doubles as the cheap tier — qwen3-vl-plus is the stronger paid model.",
+  "modelHelperQwen": "Default: {model}. It is the cheap one — qwen3.7-plus is stronger and costs more.",
   "@modelHelperQwen": {
     "placeholders": {
       "model": {
@@ -634,7 +694,7 @@
   "@connectNeedsServer": {
     "description": "Snackbar when Connect Claude is tapped on the Your own server page while the server address or the upload key is empty: nothing is sent, and the user is pointed at the two fields above the button."
   },
-  "subInactiveFooter": "An API key is currently active. This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.",
+  "subInactiveFooter": "This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.",
   "connectDialogTitle": "Finish connecting Claude",
   "connectDialogBody": "Sign in on the Anthropic page that just opened. It will show you a code — paste it here.",
   "connectCodeLabel": "Authorization code",
@@ -666,7 +726,8 @@
   "@reportMeals": {
     "placeholders": {
       "count": {
-        "type": "int"
+        "type": "int",
+        "format": "decimalPattern"
       }
     }
   },
@@ -947,6 +1008,10 @@
   "diagFixWaitRateLimit": "Wait a minute and re-run; photos are kept and retried automatically meanwhile.",
   "diagKeyRejected": "The key was not accepted.",
   "diagFixRecopyKey": "Re-copy the key from the provider console, and check that it belongs to this provider (keys are not interchangeable).",
+  "diagKeyCheckUnclear": "The provider answered the key check with an error that is not about the key. The checks below show what works.",
+  "@diagKeyCheckUnclear": {
+    "description": "The key row of Test AI provider when the provider refused the short check request for a reason that says nothing about the key; what it answered is the line under this one. The text and photo checks follow."
+  },
   "diagModelNotFound": "The key works, but the model \"{model}\" was not found.",
   "@diagModelNotFound": {
     "placeholders": {
@@ -1015,9 +1080,9 @@
       }
     }
   },
-  "diagBgRunAlreadyLogged": "Already logged, not read again: {count}",
+  "diagBgRunAlreadyLogged": "Already checked, not read again: {count}",
   "@diagBgRunAlreadyLogged": {
-    "description": "Diagnostics › Recent background scans, under the counts line (diagBgRunCounts), only when the number is above 0: photos the scan listed and did not read again because a meal already has each one as its photo. iPhone only.",
+    "description": "Diagnostics › Recent background scans, under the counts line (diagBgRunCounts), only when the number is above 0: photos the scan listed and did not read again because an earlier scan had already checked each one (it is a meal, or is not food, and so on).",
     "placeholders": {
       "count": {
         "type": "int"
@@ -1443,6 +1508,14 @@
   "errBilling": "The provider account is out of balance or credits — top it up in the provider's console. After topping up you can analyze this photo again.",
   "errBillingText": "The provider account is out of balance or credits — top it up in the provider's console.",
   "errBadResponse": "The AI answered in a form the app could not use.",
+  "errAnswerCutOff": "The AI's answer was too long and was cut off. Try fewer foods at a time.",
+  "@errAnswerCutOff": {
+    "description": "A photo was not logged, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the AI's answer reached its length limit before it was complete. The provider bills the request, so nothing is sent again by itself. Keep it short: it is also the {reason} of outcomeFailedKeptMsg, in a snackbar."
+  },
+  "errDeclinedText": "The provider declined to answer. Try other words.",
+  "@errDeclinedText": {
+    "description": "A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that the AI provider refused to answer, in place of nlErrorContactingAi. errContentBlocked is the same for a photo."
+  },
   "errBadPhoto": "This photo could not be processed (it could not be decoded).",
   "errLeftoverUnsure": "It looks like the leftovers of an earlier meal, but the AI wasn't sure which one, so nothing was logged or deducted. Use Leftovers to deduct them.",
   "@errLeftoverUnsure": {
@@ -2084,6 +2157,24 @@
       }
     }
   },
+  "setupLinkReplacesAi": "This replaces {provider}, which you use now. Its key stays saved.",
+  "@setupLinkReplacesAi": {
+    "description": "Paragraph of the setup-link dialog, only while another AI service is in use: {provider} is its name (Gemini, OpenAI, …). Its key stays in Settings.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "setupLinkReplacesServer": "This replaces your server, {host}, and its upload key.",
+  "@setupLinkReplacesServer": {
+    "description": "Paragraph of the setup-link dialog, only when the app holds the upload key of another server: {host} is that server's name or IP address. The link's address and key are saved over it.",
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
   "setupLinkConfirm": "Use this server",
   "setupLinkDone": "Server configured — your server will analyze the photos.",
   "setupLinkInvalid": "That setup link is not valid.",
@@ -2192,7 +2283,11 @@
       }
     }
   },
-  "errContentBlocked": "Gemini declined to analyze this photo — you can log it manually.",
+  "errContentBlocked": "The provider declined to analyze this photo — you can log it manually.",
+  "errProjectBlocked": "The key is fine, but Google does not let this project use the API. Open AI Studio to verify it or turn on billing; a new key in the same project does not help.",
+  "@errProjectBlocked": {
+    "description": "The failure line for a photo or a chat message that Gemini refused because of the Google Cloud project the key belongs to, and the key row of Test AI provider for the same: Google wants the project verified, does not offer it the free tier, or denied it access. Never says the key was rejected: re-copying or replacing it changes nothing."
+  },
   "reasonRegionBlocked": "{provider} is not available from this network region",
   "@reasonRegionBlocked": {
     "placeholders": {
@@ -2251,6 +2346,18 @@
   },
   "autoScanPausedBilling": "Watch Camera Roll is paused: the {provider} account is out of balance or credits. Photos are kept — after topping up, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).",
   "@autoScanPausedBilling": {
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "autoScanPausedAccount": "Watch Camera Roll is paused: the key is fine, but {provider} does not let your account use the service yet. Photos are kept — once that is settled in the provider's console, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).",
+  "@autoScanPausedAccount": {
+    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the provider refuses the key's account or project (errProjectBlocked says it for one photo): a Google project to verify or bill, a Volcengine model that is not activated. Test This Provider names the reason.",
     "placeholders": {
       "provider": {
         "type": "String"
@@ -2762,7 +2869,7 @@
   "@restaurantConsentBrandOnly": {
     "description": "Consent sheet bullet (iPhone): what the Brand only button means."
   },
-  "restaurantConsentHttps": "Chain names found from the photo's location go to your server only over https. With an http address, lookups use printed brands only.",
+  "restaurantConsentHttps": "Chain names found from the photo's location go to your server only over https.",
   "@restaurantConsentHttps": {
     "description": "Consent sheet bullet (iPhone, Claude Plan): the https rule for the own server."
   },
@@ -2916,6 +3023,10 @@
   "@assistContextOnly": {
     "description": "A lookup found nothing usable. Names no restaurant."
   },
+  "assistContextFar": "Published numbers found, but too far from the AI's estimate to use — AI estimate kept",
+  "@assistContextFar": {
+    "description": "Shown in place of assistContextOnly when a lookup did find published numbers, all under 0.4 or over 2.5 times the AI's estimate (reason ratio_implausible), so none is offered. Names no restaurant."
+  },
   "assistPickerTitle": "Which restaurant?",
   "@assistPickerTitle": {
     "description": "Title of the chain search after 'Wrong restaurant'. Lists only chains from the app's own table."
@@ -2992,6 +3103,31 @@
   "assistWhyUnits": "The published serving may not match the amount in the photo.",
   "@assistWhyUnits": {
     "description": "Source card line under a suggestion not applied because the published unit differs from the photographed amount (reason unit_mismatch)."
+  },
+  "assistWhySizeChoose": "The photo doesn't show which size. Choose the one you had.",
+  "@assistWhySizeChoose": {
+    "description": "Line in the confirmation of 'Use published numbers' above the chain's published sizes of one food, each to choose with its kcal, the app's guess chosen first. In place of assistWhySize, which the source card shows."
+  },
+  "assistWhyFar": "Far from the AI's estimate for this food. Check that it is the same dish and amount.",
+  "@assistWhyFar": {
+    "description": "Source card and confirmation line about one food of a restaurant suggestion whose published number is under 0.6 or over 1.7 times the AI's estimate (reason ratio_out_of_band)."
+  },
+  "assistWhyForeign": "This is the chain's page for another country. Portions and recipes may differ.",
+  "@assistWhyForeign": {
+    "description": "Source card and confirmation line under a restaurant suggestion whose source is the chain's own page or file for a country other than the US (reason source_foreign)."
+  },
+  "assistWhyOld": "This page is from {year}. The numbers may have changed.",
+  "@assistWhyOld": {
+    "description": "Source card and confirmation line under a restaurant suggestion whose source is more than two years old (reason source_old). {year} is the oldest year the page shows, such as 2016.",
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
+  "assistWhyOverlap": "Part of a dish here is also listed as its own food, so it would count twice.",
+  "@assistWhyOverlap": {
+    "description": "Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap)."
   },
   "assistWhyDeclined": "You turned these numbers down before, so they were not used by themselves.",
   "@assistWhyDeclined": {
@@ -3774,6 +3910,18 @@
   "@bodyDeleteFailed": {
     "description": "Body tab: deleting a day's weight or measurements failed. Shown under the Log body sheet's fields when its Delete failed (the sheet stays open), else in a snackbar after a history row's swipe or its screen-reader Delete action (the row stays). The raw error goes to the debug log only (its type)."
   },
+  "errStorageFull": "Your phone's storage is full. Free some space, then try again.",
+  "@errStorageFull": {
+    "description": "In the place of a failed write's own sentence (editorSaveFailed, editorDeleteFailed, bodySaveFailed, bodyDeleteFailed, leftoverSaveFailed, usualLogFailed, importFailed, errPhotoNotSaved) when the phone's storage is full: until there is room, trying again ends the same way. Also after outcomeFailedKeptMsg and inside covStoppedBecause and covStoppedLast."
+  },
+  "reasonStorageFull": "your phone's storage is full",
+  "@reasonStorageFull": {
+    "description": "The short why of errStorageFull, inside the parentheses of outcomeRetryLaterMsg, outcomeShareRetryMsg and outcomePickRetryMsg, as reasonPhotoNotSaved is for any other failure on the phone. Lower case, no full stop."
+  },
+  "startStorageFull": "Your phone's storage is full, so Chopstats can't open your food log. Your meals are still on this phone. Free some space, then tap Retry.",
+  "@startStorageFull": {
+    "description": "The startup error screen, under its headline and in the place of the raw error, when the food log cannot be opened because the phone's storage is full. The screen has a Retry button and also tries again when the user comes back to the app."
+  },
   "serverHttpConsentNote": "This server's address starts with http://, so what Chopstats sends, and your upload key, cross the network unencrypted.",
   "@serverHttpConsentNote": {
     "description": "AI consent dialog, own server only, added after the consent text when the https switch is OFF (core/server_transport.dart kRequireHttpsServer = false) and the saved server address starts with http://. Not shown while the switch is on."
@@ -4494,7 +4642,7 @@
   "@mealNoteRemoveLabel": {
     "description": "What the button beside a note kept on a meal was called beside every note, before each was named by its note (mealNoteRemoveNamed, C33). No screen shows it now: docs/SUPPORT.md quotes it for the App Store version, and copy_consistency_test checks the page against it, until a version with mealNoteRemoveNamed is live; then the page names the button as mealNoteRemoveNamed does, and this key can go."
   },
-  "aiConsentUpdateLeadMealNote": "New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal's description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.",
+  "aiConsentUpdateLeadMealNote": "New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal's description, foods and numbers and its earlier notes, and only when you tap Correct with AI or Estimate again. Not now sends no note.",
   "@aiConsentUpdateLeadMealNote": {
     "description": "First paragraph (after aiConsentUpdateLead for a version-1 grant) of the aiConsentUpdateTitle dialog for a grant given before consent text version 3 (core/ai_consent.dart aiConsentMealNoteVersion): asked at the first note sent in Edit meal (ui/ai_consent.dart ensureMealNoteConsent), and in the app shell's question to a version-1 grant. Must stay true to mealNoteFooter and to aiConsentNotNow's label in both places: Not now sends no note. At launch Not now keeps the older grant (photos go on as before), so the line must not say that Not now sends nothing."
   },
@@ -4527,6 +4675,31 @@
         "type": "String"
       },
       "item": {
+        "type": "String"
+      }
+    }
+  },
+  "editorOldNumbers": "Still the numbers for {name}.",
+  "@editorOldNumbers": {
+    "description": "Edit meal, under a food whose name was changed to another food's while its numbers were not: whose numbers they still are. {name} is the old name without its portion (Grilled chicken breast). Gone once a number is typed, the old name is put back or the AI's answer fills the row.",
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "editorEstimateAgain": "Estimate again",
+  "@editorEstimateAgain": {
+    "description": "Edit meal, the button under editorOldNumbers: asks the AI for the numbers of the food the row now names, by the path of a note (mealNoteSend), with editorRenamedNote as the note. A screen reader hears the new name after it. Named in aiConsentUpdateLeadMealNote."
+  },
+  "editorRenamedNote": "{before} was actually {after}",
+  "@editorRenamedNote": {
+    "description": "The note editorEstimateAgain sends to the AI, also kept with the meal like a note the user typed and shown on the changes card (mealNoteYourNote). {before} is the food's old name (Grilled chicken breast), {after} the name typed over it, with its portion (Roast duck (~140 g)).",
+    "placeholders": {
+      "before": {
+        "type": "String"
+      },
+      "after": {
         "type": "String"
       }
     }
@@ -4568,9 +4741,9 @@
       }
     }
   },
-  "autoScanPausedModel": "Watch Camera Roll is paused: your server cannot use the selected model. Photos are kept — choosing another model in AI Provider resumes it now (next try: {time}).",
+  "autoScanPausedModel": "Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider resumes it now (next try: {time}).",
   "@autoScanPausedModel": {
-    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server refused the selected Claude-plan model for good (it needs usage credits the plan does not include: the server's 503 claude_unavailable with retry false, r4contract-1). Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider's key check is not offered: it never runs the model.",
+    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because of the selected model: the provider does not have it (a wrong name, or one it switched off), or the user's own server refused it for good (the Claude plan needs usage credits for it: the server's 503 claude_unavailable with retry false, r4contract-1). Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider is not offered: the own server's key check never runs the model.",
     "placeholders": {
       "time": {
         "type": "String"
@@ -4610,6 +4783,10 @@
   "connectCodeRejected": "The code was not accepted. Tap Connect Claude to sign in again, and paste the whole code.",
   "@connectCodeRejected": {
     "description": "Settings › AI Provider › Your own server › Connect Claude: the snackbar when the pasted code was refused. Each sign-in takes one code, so the user starts again. 'Connect Claude' is the button's label (connectClaude)."
+  },
+  "connectNotAnthropic": "Your server sent a sign-in address that is not Anthropic's, so it was not opened.",
+  "@connectNotAnthropic": {
+    "description": "Settings › AI Provider › Your own server › Connect Claude: the snackbar when the sign-in address the server sent is not an https address of Anthropic (claude.ai, claude.com, anthropic.com). Nothing was opened, and no code is asked for."
   },
   "connectCertificateFailed": "Your server's https certificate could not be verified. Check the server's https setup.",
   "@connectCertificateFailed": {

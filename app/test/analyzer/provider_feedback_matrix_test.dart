@@ -165,6 +165,14 @@ void main() {
             '"message": "You exceeded your current quota. Please migrate '
             'to a paid tier. Quota exceeded for metric: '
             'GenerateRequestsPerDayPerProjectPerModel-FreeTier, limit: 20"}}'),
+        // The status word of a rate limit, but no retry gets past it.
+        Scenario.billing: const Fx(
+            402,
+            '{"error": {"code": 402, "message": "Your prepayment credits are '
+            'depleted. Please go to AI Studio at https://ai.studio/projects '
+            'to manage your project and billing.", "status": '
+            '"RESOURCE_EXHAUSTED"}}',
+            expectCalls: 1),
         Scenario.overloaded: const Fx(
             503,
             '{"error": {"code": 503, "message": "The model is overloaded. '

@@ -304,6 +304,15 @@ void main() {
       'a dietary profile that is too long':
           _failed(AnalysisErrorKind.profileTooLong),
       'a model the plan refuses': _failed(AnalysisErrorKind.modelRefused),
+      'a model the provider does not have': const PhotoOutcome(
+          PhotoOutcomeKind.failed,
+          'OpenAI model "gpt-4o-mini" not found (unknown or retired) — check '
+          'the model name in Settings.',
+          errorKind: AnalysisErrorKind.badModel),
+      'a phone whose storage is full': const PhotoOutcome(
+          PhotoOutcomeKind.failed, 'Photo intake failed: disk is full',
+          errorKind: AnalysisErrorKind.unknown,
+          reason: intakeStorageFullReason),
     };
     for (final MapEntry(key: what, value: outcome) in ends.entries) {
       test('$what: the photos behind it are not sent; Retry goes on with the '
@@ -737,6 +746,50 @@ void main() {
     await settle();
     await w.answer('b', _notFood);
     expect(calls, ['reset', 'begin', 'end', 'begin', 'end']);
+  });
+
+  group('a try that failed', () {
+    // The scan of the library takes what the ledger has no row for: with the
+    // day's meals, so the same wrong leftover verdict, and nobody there to
+    // undo it.
+    test('a photo sent as a meal of its own is settled for the scan again, '
+        'and any other is let go', () async {
+      final own = IntakePhoto(Uint8List.fromList([1]), 'a', '')
+          .asSeparateMeal();
+      final other = IntakePhoto(Uint8List.fromList([2]), 'b', '');
+      for (final (photo, outcome, status) in [
+        (own, _offline, IngestionStatus.skipped),
+        (other, _offline, null),
+        // The pipeline's own word stands.
+        (own, _failed(AnalysisErrorKind.badPhoto), null),
+        (own, _saved(11), null),
+      ]) {
+        final dao = FakeDao();
+        final answer = await processPicked(photo,
+            process: (sent) async {
+              expect(sent, same(photo));
+              return outcome;
+            },
+            dao: dao,
+            hashPhoto: (bytes) async => 'hash ${bytes.single}');
+        expect(answer, same(outcome));
+        expect(dao.ledger, status == null ? isEmpty : {'hash 1': status});
+      }
+    });
+
+    test('a row that is there by now is left alone, and a hash that cannot '
+        'be computed costs nothing', () async {
+      final own = IntakePhoto(Uint8List.fromList([1]), 'a', '')
+          .asSeparateMeal();
+      final dao = FakeDao()..ledger['hash'] = IngestionStatus.processing;
+      Future<PhotoOutcome> answer(Future<String> Function(Uint8List) hash) =>
+          processPicked(own,
+              process: (_) async => _offline, dao: dao, hashPhoto: hash);
+      expect(await answer((_) async => 'hash'), same(_offline));
+      expect(dao.ledger, {'hash': IngestionStatus.processing});
+      expect(await answer((_) async => throw StateError('no memory')),
+          same(_offline));
+    });
   });
 
   group('what waits for the end of the line', () {

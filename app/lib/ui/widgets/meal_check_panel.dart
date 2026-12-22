@@ -18,6 +18,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../core/coerce.dart' show safeNumber;
 import '../../core/contracts.dart' show MealSnapshot;
+import '../../core/leftover_logic.dart' show rowNumber;
 import '../../core/meal_check_logic.dart';
 import '../format.dart' show formatKcal;
 import '../l10n.dart';
@@ -54,7 +55,9 @@ class MealCheckPanel extends StatelessWidget {
     this.now,
   });
 
-  /// The meal as the screen shows it now.
+  /// The meal as the screen shows it now: one the AI read from a photo. A
+  /// meal typed by hand already says what went into it, and an old one does
+  /// not mark its numbers as the user's.
   final MealSnapshot shown;
 
   /// Stores the whole analysis [shown] should have instead, only while the
@@ -171,7 +174,9 @@ class _CardState extends State<_Card> {
               : context.l10n.editorSaveConflict;
           break;
         }
-        before ??= safeNumber(shown.meal.analysis['total_calories']);
+        // As the numbers were worked out from it: a quoted "700" is 700.
+        // Null for a meal with no total, and there is no change to tell of.
+        before ??= rowNumber(shown.meal.analysis['total_calories']);
         after = safeNumber(next['total_calories']);
         _open.removeWhere((row, answer) => sent[row] == answer);
       }
@@ -317,17 +322,24 @@ class _CardState extends State<_Card> {
 class _Question {
   const _Question(this.row, this.name,
       {required this.answers, required this.selected})
-      : counted = null;
+      : counted = null,
+        longest = null;
 
   _Question.about(AppLocalizations l, this.row, this.name,
       MealCheckAmount amount, this.answers)
       : selected = amount.choice ?? 1,
-        counted = l.mealCheckCounted(
-            '${amount.grams.round()}', formatKcal(amount.kcal));
+        counted = _countedText(l, amount.grams, amount.kcal),
+        longest = _countedText(l, amount.mostGrams, amount.mostKcal);
+
+  static String _countedText(AppLocalizations l, double grams, double kcal) =>
+      l.mealCheckCounted('${grams.round()}', formatKcal(kcal));
 
   final MealCheckRow row;
   final String name;
-  final String? counted;
+
+  /// What the AI counted, for the answers in use; and with the most any
+  /// answer gives, which no other answer has more digits than.
+  final String? counted, longest;
 
   /// Each answer's value, as it is drawn, and as it is spoken.
   final List<(double, String, String)> answers;
@@ -349,6 +361,10 @@ const double _kLeastSize = 0.75;
 /// one of them fits so, or each above its answers. Answers a little too wide
 /// for their segments are drawn smaller, all by as much; those that would
 /// shrink below [_kLeastSize] stand under each other instead.
+///
+/// What a question says the AI counted changes with every answer, and the
+/// layout never does: it is made for the longest text there can be, so no
+/// answer moves another from under the finger.
 class _Questions extends StatelessWidget {
   const _Questions(this.questions, {required this.onAnswer});
 
@@ -365,19 +381,28 @@ class _Questions extends StatelessWidget {
     final muted = text.bodySmall?.copyWith(color: colors.secondaryLabel);
     final tap = AppSpace.tapHeightOf(context);
 
-    double widest(Iterable<(String, TextStyle?)> texts) => texts
-        .map((t) => _widthOf(context, t.$1, t.$2))
-        .fold(0.0, math.max);
-    final asked = widest([
-      for (final q in questions) ...[
-        (q.name, name),
-        if (q.counted case final counted?) (counted, muted),
-      ],
-    ]);
+    double widthOf(String text, TextStyle? style) =>
+        _sizeOf(context, text, style).width;
+    final digit = _widestDigit(context, muted);
+    // The most each question can say was counted, as it is drawn.
+    final longest = [
+      for (final q in questions)
+        if (q.longest case final longest?)
+          drawnUnits(
+              context.l10n, longest.replaceAll(RegExp('[0-9]'), digit))
+        else
+          null,
+    ];
+    final names = [for (final q in questions) widthOf(q.name, name)];
+    final counts = [
+      for (final t in longest) t == null ? 0.0 : widthOf(t, muted),
+    ];
+    final asked = [...names, ...counts].fold(0.0, math.max);
     // Of each question, its widest answer: the segments are all as wide.
     final answers = [
       for (final q in questions)
-        widest([for (final (_, drawn, _) in q.answers) (drawn, text.labelLarge)]),
+        [for (final (_, drawn, _) in q.answers) widthOf(drawn, text.labelLarge)]
+            .fold(0.0, math.max),
     ];
     final most = questions.map((q) => q.answers.length).fold(0, math.max);
 
@@ -387,6 +412,41 @@ class _Questions extends StatelessWidget {
       final fits = questions.indexed.every((e) =>
           e.$2.answers.length * math.max(tap, answers[e.$1] + 2 * _kSegmentPad) <=
           beside);
+
+      // A question's name with what the AI counted: under it, or, over the
+      // full width of the card, on its line where the longest text fits
+      // there too. It has the room of the longest text in both.
+      Widget ask(int i, _Question q) {
+        final asked = Text(q.name, style: name);
+        final counted = q.counted, most = longest[i];
+        if (counted == null || most == null) return asked;
+        final told = unitText(context.l10n, counted, style: muted);
+        if (!fits && names[i] + AppSpace.s12 + counts[i] <= box.maxWidth) {
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              Expanded(child: asked),
+              const SizedBox(width: AppSpace.s12),
+              told,
+            ],
+          );
+        }
+        final room = _sizeOf(context, most, muted,
+            maxWidth: fits
+                ? box.maxWidth - beside - AppSpace.s12
+                : box.maxWidth);
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            asked,
+            ConstrainedBox(
+              constraints: BoxConstraints(minHeight: room.height),
+              child: told,
+            ),
+          ],
+        );
+      }
+
       return Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -395,13 +455,13 @@ class _Questions extends StatelessWidget {
             const SizedBox(height: AppSpace.s12),
             if (fits)
               Row(children: [
-                Expanded(child: _asked(context, q, name, muted)),
+                Expanded(child: MergeSemantics(child: ask(i, q))),
                 const SizedBox(width: AppSpace.s12),
                 SizedBox(
                     width: beside, child: _answers(context, q, answers[i])),
               ])
             else ...[
-              _asked(context, q, name, muted, wide: true),
+              MergeSemantics(child: ask(i, q)),
               const SizedBox(height: AppSpace.s4),
               _answers(context, q, answers[i],
                   under: box.maxWidth / q.answers.length <
@@ -411,25 +471,6 @@ class _Questions extends StatelessWidget {
         ],
       );
     });
-  }
-
-  /// [q]'s name and what the AI counted: under each other, or, over the full
-  /// width of the card ([wide]), on one line where both fit.
-  Widget _asked(BuildContext context, _Question q, TextStyle? name,
-      TextStyle? muted, {bool wide = false}) {
-    final counted = q.counted;
-    return MergeSemantics(
-      child: Wrap(
-        alignment:
-            wide ? WrapAlignment.spaceBetween : WrapAlignment.start,
-        crossAxisAlignment: WrapCrossAlignment.end,
-        spacing: AppSpace.s12,
-        children: [
-          Text(q.name, style: name),
-          if (counted != null) unitText(context.l10n, counted, style: muted),
-        ],
-      ),
-    );
   }
 
   /// The control with [q]'s answers, the widest of them [widest]: all in
@@ -442,8 +483,11 @@ class _Questions extends StatelessWidget {
     final selected = q.selected;
     return SegmentedButton<double>(
       key: Key('mealCheck_${q.row.name}'),
+      // As wide as its box, which both layouts give a fixed width. Not by
+      // expandedInsets: a control that turns from beside each other to
+      // under each other while it is on screen keeps that, and is then
+      // laid out without end.
       direction: under ? Axis.vertical : Axis.horizontal,
-      expandedInsets: under ? null : EdgeInsets.zero,
       showSelectedIcon: false,
       style: mealCheckSegmentStyle(
           context.colors, Theme.of(context).textTheme),
@@ -482,18 +526,34 @@ class _Questions extends StatelessWidget {
     );
   }
 
-  static double _widthOf(BuildContext context, String text, TextStyle? style) {
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: style),
-      textDirection: Directionality.of(context),
-      textScaler: MediaQuery.textScalerOf(context),
-      locale: Localizations.maybeLocaleOf(context),
-      maxLines: 1,
-    )..layout();
-    final width = painter.width;
-    painter.dispose();
-    return width;
+  /// The digit that takes the most room in [style].
+  static String _widestDigit(BuildContext context, TextStyle? style) {
+    var widest = '0', most = 0.0;
+    for (var d = 0; d < 10; d++) {
+      final width = _sizeOf(context, '$d', style).width;
+      if (width > most) (widest, most) = ('$d', width);
+    }
+    return widest;
   }
+}
+
+/// The room [text] takes as a [Text] in [style], at the size and weight the
+/// user set.
+Size _sizeOf(BuildContext context, String text, TextStyle? style,
+    {double maxWidth = double.infinity}) {
+  final painter = TextPainter(
+    text: TextSpan(
+        text: text,
+        style: MediaQuery.boldTextOf(context)
+            ? style?.copyWith(fontWeight: FontWeight.bold)
+            : style),
+    textDirection: Directionality.of(context),
+    textScaler: MediaQuery.textScalerOf(context),
+    locale: Localizations.maybeLocaleOf(context),
+  )..layout(maxWidth: maxWidth);
+  final size = painter.size;
+  painter.dispose();
+  return size;
 }
 
 /// The answers' look: the one in use in the app's accent and heavier, the

@@ -27,6 +27,7 @@ import '../../core/server_transport.dart'
         serverKeyShownAt;
 import '../../core/shared_generated.dart';
 import '../analyzer/api_key_chars.dart' show apiKeySendable;
+import 'retired_models.dart';
 
 /// Narrow seam over the secure-storage plugin so tests can substitute an
 /// in-memory store (the platform channel is unavailable in unit tests).
@@ -426,6 +427,9 @@ class AppSettings extends ChangeNotifier {
   static const String _kDeepseekModel = 'settings.deepseek_model';
   static const String _kXaiModel = 'settings.xai_model';
   static const String _kOpenrouterModel = 'settings.openrouter_model';
+  // The retired models this phone was moved off ([load]): each is moved
+  // once, so one typed again afterwards stays.
+  static const String _kRetiredModelsLeft = 'settings.retired_models_left';
   static const String _kMealLogged = 'settings.meal_logged';
 
   /// Spec §8: Gemini model default (config.py:26), from shared/.
@@ -458,13 +462,15 @@ class AppSettings extends ChangeNotifier {
   static const String defaultXaiModel = 'grok-4.7';
   static const String defaultOpenrouterModel = '~google/gemini-flash-latest';
   /// China-provider defaults, verified against provider docs 2026-07-29.
-  /// qwen3-vl-flash: ¥0.15/M input — a food photo costs well under a fen.
+  /// qwen3.8-flash: the low-cost one of the Qwen models Alibaba recommends
+  /// for photos, ¥0.8/M input and ¥2.7/M output. It thinks unless told
+  /// not to (createQwenAnalyzer).
   /// Doubao REQUIRES the exact versioned ID (undated names 404); the
   /// seed-1.6/1.8 family is flagged retiring, so pin the 2.0 generation.
   /// glm-4.6v-flash is Zhipu's PERMANENTLY FREE vision tier — the right
   /// default for a personal tracker's few photos a day (stricter
   /// concurrency caps than paid glm-4.6v, which the user can type in).
-  static const String defaultQwenModel = 'qwen3-vl-flash';
+  static const String defaultQwenModel = 'qwen3.8-flash';
   static const String defaultDoubaoModel = 'doubao-seed-2-0-mini-260428';
   static const String defaultGlmModel = 'glm-4.6v-flash';
 
@@ -506,6 +512,7 @@ class AppSettings extends ChangeNotifier {
   String _reportTime = defaultReportTime;
   String _appLanguage = 'system'; // 'system' | 'en' | 'zh'
   String _units = 'metric'; // 'metric' | 'imperial'
+  bool _firstLaunch = false; // [load] found no preferences at all
   String _serverModel = ''; // '' = server default | opus/sonnet/haiku
   String _serverEffort = ''; // '' = server default | low/medium/high
   int _calorieGoal = 0; // 0 = unset -> the daily summary uses the median
@@ -529,10 +536,17 @@ class AppSettings extends ChangeNotifier {
   /// engine), so the app engine is the one engine that moves an upload key
   /// an earlier version stored ([_loadServerKey]), and the two can never
   /// race on that move.
+  ///
+  /// A stored model its maker has switched off (retired_models.dart) gives
+  /// way to the provider's default. Both engines use the default from
+  /// their next load on; only the app engine changes what is stored
+  /// ([_leaveRetiredModels]), as the background engine's preferences can
+  /// be older than the model just picked in the app. [now] is a test seam.
   static Future<AppSettings> load(
       {SharedPreferences? prefs,
       SecureKeyStore? keyStore,
-      bool readOnlyKeys = false}) async {
+      bool readOnlyKeys = false,
+      DateTime? now}) async {
     final p = prefs ?? await SharedPreferences.getInstance();
     final k = keyStore ?? platformKeyStore();
     final s = AppSettings._(p, k);
@@ -546,7 +560,7 @@ class AppSettings extends ChangeNotifier {
     // background engine records its run before it loads, and runs only
     // once the app has scheduled it. An iPhone reinstall lands here with
     // its keychain items kept ([_loadServerKey]).
-    final firstLaunch = p.getKeys().isEmpty;
+    final firstLaunch = s._firstLaunch = p.getKeys().isEmpty;
     final storedKey = (await k.read(_kApiKey))?.trim();
     s._geminiApiKey = (storedKey == null || storedKey.isEmpty) ? null : storedKey;
     final oaKey = (await k.read(_kOpenaiKey))?.trim();
@@ -582,10 +596,24 @@ class AppSettings extends ChangeNotifier {
         (v) => v.name == (p.getString(_kProvider) ?? ''),
         orElse: () => AiProvider.gemini);
     s._model = _modelOr(p.getString(_kModel), defaultModel);
-    s._openaiModel = _modelOr(p.getString(_kOpenaiModel), defaultOpenaiModel);
+    final retired = <AiProvider, (String prefsKey, String model)>{};
+    final leftBefore =
+        p.getStringList(_kRetiredModelsLeft) ?? const <String>[];
+    String served(AiProvider owner, String prefsKey, String fallback) {
+      final model = _modelOr(p.getString(prefsKey), fallback);
+      if (leftBefore.contains(model) ||
+          !isRetiredModel(model, now ?? DateTime.now())) {
+        return model;
+      }
+      retired[owner] = (prefsKey, model);
+      return fallback;
+    }
+
+    s._openaiModel =
+        served(AiProvider.openai, _kOpenaiModel, defaultOpenaiModel);
     s._anthropicModel =
         _modelOr(p.getString(_kAnthropicModel), defaultAnthropicModel);
-    s._qwenModel = _modelOr(p.getString(_kQwenModel), defaultQwenModel);
+    s._qwenModel = served(AiProvider.qwen, _kQwenModel, defaultQwenModel);
     s._doubaoModel = _modelOr(p.getString(_kDoubaoModel), defaultDoubaoModel);
     s._glmModel = _modelOr(p.getString(_kGlmModel), defaultGlmModel);
     s._deepseekModel =
@@ -638,8 +666,39 @@ class AppSettings extends ChangeNotifier {
     s._quotaPauseUntil =
         DateTime.tryParse(p.getString(_kQuotaPauseUntil) ?? '')?.toLocal();
     s._readAnalysisBlock();
+    // Nothing is stored for a phone that never chose a Qwen model, but it
+    // asked for the first default all the same, and Alibaba's refusal of
+    // that model reads as a rejected key: the pause it left ends as well.
+    if (s._provider == AiProvider.qwen &&
+        s._analysisBlockedKind == 'rejectedKey' &&
+        (p.getString(_kQwenModel) ?? '').trim().isEmpty &&
+        !leftBefore.any((model) => model.startsWith('qwen'))) {
+      retired[AiProvider.qwen] = (_kQwenModel, firstQwenDefault);
+    }
+    if (!readOnlyKeys && retired.isNotEmpty) {
+      await s._leaveRetiredModels(retired, leftBefore);
+    }
     await s._loadAiConsent();
     return s;
+  }
+
+  /// Makes [load]'s move off the [retired] models last. The stored names
+  /// go, so that a later version's default reaches this phone as it does
+  /// one that never chose a model. They are noted as left ([before] and
+  /// these) only after that: a launch cut short in between moves them
+  /// again. The automatic scan's pause belongs to the model it was refused
+  /// with, so the active provider's ends here, as at any model edit.
+  Future<void> _leaveRetiredModels(
+      Map<AiProvider, (String prefsKey, String model)> retired,
+      List<String> before) async {
+    for (final (prefsKey, _) in retired.values) {
+      await _prefs.remove(prefsKey);
+    }
+    await _prefs.setStringList(_kRetiredModelsLeft, [
+      ...before,
+      for (final (_, model) in retired.values) model,
+    ]);
+    if (retired.containsKey(_provider)) await _credentialsEdited();
   }
 
   /// User's Gemini API key; null until the user supplies one.
@@ -671,8 +730,17 @@ class AppSettings extends ChangeNotifier {
   String get model => _model;
 
   /// Blank resets to [defaultModel] (spec §8: user-editable model string).
-  Future<void> setModel(String value) =>
-      _setProviderModel(value, _kModel, defaultModel, (v) => _model = v);
+  /// Another model ends the daily-quota pause: Google counts each model's
+  /// requests on its own (aistudio.google.com/docs/rate-limits), so the new
+  /// one may have some left.
+  Future<void> setModel(String value) async {
+    if (_modelOr(value, defaultModel) != _model && _quotaPauseUntil != null) {
+      _quotaPauseUntil = null;
+      await _prefs.remove(_kQuotaPauseUntil);
+    }
+    await _setProviderModel(
+        value, _kModel, defaultModel, (v) => _model = v);
+  }
 
   /// The provider all analyses route through (delegated per call — no
   /// restart needed). Switching clears the quota-pause latch: it belongs
@@ -1516,6 +1584,7 @@ class AppSettings extends ChangeNotifier {
   /// Body-data unit system for DISPLAY ('metric' | 'imperial'). Storage
   /// stays metric everywhere; the Chinese UI ignores this and renders
   /// metric regardless (user decision 2026-08-03). App-only (spec §9).
+  /// Metric until set, but for a new install in the US ([startUnits]).
   String get units => _units;
 
   /// Daily calorie goal for the coach notification; 0 = unset, and the
@@ -1580,6 +1649,20 @@ class AppSettings extends ChangeNotifier {
     _serverEffort = v;
     await _prefs.setString(_kServerEffort, v);
     notifyListeners();
+  }
+
+  /// The units a new install starts in, at its first launch: pounds and
+  /// inches on a phone set to the US ([region], the phone's) with the app
+  /// in English, metric on every other. An American who types 165 at the
+  /// first weigh-in means pounds, and nothing on the way there asks.
+  ///
+  /// It does nothing at any later launch, so an install updated to this
+  /// version keeps what it shows. It is a step of its own because [load]
+  /// writes no preference at a first launch
+  /// (settleNotificationAskAtLaunch).
+  Future<void> startUnits(String? region) async {
+    if (!_firstLaunch || region != 'US' || repliesInChinese) return;
+    await setUnits('imperial');
   }
 
   Future<void> setUnits(String value) async {
@@ -2052,10 +2135,11 @@ class AppSettings extends ChangeNotifier {
   /// How long a refusal parks the automatic scan. A rejected key stays
   /// rejected until the user edits it (which clears the latch at once);
   /// a region block lifts with the VPN node, and an empty balance with a
-  /// top-up at the provider's console — neither edits anything here, so
-  /// both are re-tried sooner (a passing Test This Provider or a
-  /// deliberate add resumes them at once). Not shorter: each re-arm by a
-  /// background run posts the paused notice again.
+  /// top-up at the provider's console ('billing'), as an account or project
+  /// it does not let use the service yet does there ('accountBlocked') —
+  /// none edits anything here, so they are re-tried sooner (a passing Test
+  /// This Provider or a deliberate add resumes them at once). Not shorter:
+  /// each re-arm by a background run posts the paused notice again.
   static const Duration rejectedKeyBlockTtl = Duration(hours: 24);
   static const Duration regionBlockTtl = Duration(hours: 2);
   static const Duration billingBlockTtl = Duration(hours: 2);
@@ -2077,8 +2161,9 @@ class AppSettings extends ChangeNotifier {
 
   /// Automatic-analysis latch (2026-10-12): armed when an AUTOMATIC photo
   /// came back 'rejectedKey', 'regionBlocked', (run 7) 'billing',
-  /// (r171 C22) 'profileTooLong', the own server's refusal of the dietary
-  /// profile, or 'unsendableKey', a key no request can carry. Without it,
+  /// 'accountBlocked', (r171 C22) 'profileTooLong', the own server's refusal
+  /// of the dietary profile, or 'unsendableKey', a key no request can carry.
+  /// Without it,
   /// every scan — Android's 30-minute job, each launch/resume/library
   /// change, iOS's refresh — re-uploaded the whole lookback window against
   /// a key, region or profile that refuses each photo. Stores the KIND and
@@ -2102,9 +2187,10 @@ class AppSettings extends ChangeNotifier {
     return owner != null && owner == _provider.name;
   }
 
+  /// 'badModel' (a model the provider does not have) |
   /// 'rejectedKey' | 'unsendableKey' | 'regionBlocked' | 'billing' |
-  /// 'profileTooLong' | 'modelRefused' while [isAnalysisBlocked], else
-  /// null.
+  /// 'accountBlocked' | 'profileTooLong' | 'modelRefused' while
+  /// [isAnalysisBlocked], else null.
   ///
   /// 'unsendableKey' is stored as 'rejectedKey', a word every version
   /// knows: an older one takes a stored kind it does not know for no pause
@@ -2166,9 +2252,10 @@ class AppSettings extends ChangeNotifier {
   int get _newestCredentialRevision =>
       max(_prefs.getInt(_kCredentialRevision) ?? 0, _credentialRevision);
 
-  /// Arm the latch for [kind] ('rejectedKey' | 'unsendableKey' |
-  /// 'regionBlocked' | 'billing' | 'profileTooLong' | 'modelRefused';
-  /// anything else is ignored), for that kind's TTL. [revision] stale =
+  /// Arm the latch for [kind] ('rejectedKey' | 'unsendableKey' | 'badModel' |
+  /// 'regionBlocked' | 'billing' | 'accountBlocked' | 'profileTooLong' |
+  /// 'modelRefused'; anything else is ignored), for that kind's TTL.
+  /// [revision] stale =
   /// dropped: compared against the revision ON DISK (or this engine's own
   /// later edit, [_newestCredentialRevision]), before and after the write,
   /// because the edit that made it stale may have happened in the other
@@ -2211,9 +2298,11 @@ class AppSettings extends ChangeNotifier {
   }
 
   static Duration? _analysisBlockTtl(String? kind) => switch (kind) {
-        'rejectedKey' => rejectedKeyBlockTtl,
+        // A model the provider does not have ('badModel') is like a rejected
+        // key: refused until the user chooses another, which lifts the pause.
+        'rejectedKey' || 'badModel' => rejectedKeyBlockTtl,
         'regionBlocked' => regionBlockTtl,
-        'billing' => billingBlockTtl,
+        'billing' || 'accountBlocked' => billingBlockTtl,
         'profileTooLong' => profileTooLongBlockTtl,
         'modelRefused' => modelRefusedBlockTtl,
         _ => null,
@@ -2234,11 +2323,11 @@ class AppSettings extends ChangeNotifier {
   }
 
   /// Something proved the ACTIVE provider's credentials work (测试 AI 服务's
-  /// key probe answered OK): lift a 'rejectedKey' or 'billing' pause it
-  /// owns, and a 'regionBlocked' or 'profileTooLong' one only when
-  /// [reachedGeneration] — the probe went through the provider's
-  /// generation endpoint, which is where a region is refused (the server's
-  /// probe is its auth check, which is not). For the own server only the
+  /// key probe answered OK): lift a 'rejectedKey', 'billing' or
+  /// 'accountBlocked' pause it owns, and a 'regionBlocked' or
+  /// 'profileTooLong' one only when [reachedGeneration] — the probe went
+  /// through the provider's generation endpoint, which is where a region is
+  /// refused (the server's probe is its auth check, which is not). For the own server only the
   /// photo round-trip passes it, and only a photo carries the dietary
   /// profile: its key check never sends it, so a pass there would lift a
   /// profile pause only for the next catch-up to upload a photo for the

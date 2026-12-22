@@ -102,7 +102,8 @@
 ///
 /// Jobs and retries (R6c): a pending Claude Plan job is polled every 10 s
 /// for 4 minutes while the app is in the foreground ([kAssistPollWindow]:
-/// longer than the server's 180 s limit for one lookup), later on the next
+/// longer than the server's 180 s limit for one lookup; the editor's own
+/// lookup every 3 s, [kAssistEditorPollInterval]), later on the next
 /// sweep — past the daily cap too. A job the server lost is submitted
 /// again, except at the cap: then it waits as a retry (the editor's own
 /// lookup ends). Busy, rate limited (not the daily cap), a timeout or a
@@ -224,6 +225,12 @@ const Duration kAssistTransientBackoff = Duration(minutes: 5);
 /// foreground, for [kAssistPollWindow] after it was submitted; after that,
 /// on the next sweep (design R6c).
 const Duration kAssistPollInterval = Duration(seconds: 10);
+
+/// The meal editor asks about its own lookup this often instead: the user
+/// is watching 'Looking up…', and a finished answer waits on the server
+/// until the next ask. A poll reads one job from the server's memory and
+/// counts nothing against the daily cap ([LookupClient.poll]).
+const Duration kAssistEditorPollInterval = Duration(seconds: 3);
 
 /// How long after it was submitted a pending job is polled by itself; the
 /// editor's manual lookup keeps asking for as long
@@ -887,12 +894,12 @@ class MealAssist {
   /// Apple Maps throttled: no location is read before this.
   DateTime? _placesHoldUntil;
 
-  /// The last pass that took the learned places past their time off the
-  /// phone ([_pruneLearnedPlaces]).
-  Future<void> _placesPruned = Future<void>.value();
+  /// The last pass that took what is past its time off the phone
+  /// ([_prune]).
+  Future<void> _pruned = Future<void>.value();
 
   @visibleForTesting
-  Future<void> get placesPruned => _placesPruned;
+  Future<void> get pruned => _pruned;
   bool _started = false;
   bool _disposed = false;
   bool _ownSignal = false;
@@ -958,12 +965,12 @@ class MealAssist {
 
   /// Starts listening: meals-changed (a sweep 5 s later), settings (Off
   /// cancels, on sweeps), and — with [observeLifecycle] — the app coming
-  /// back to the foreground. Takes the learned places past their time off
-  /// the phone. Idempotent.
+  /// back to the foreground. Takes what is past its time off the phone.
+  /// Idempotent.
   void start({bool observeLifecycle = true}) {
     if (_started || _disposed) return;
     _started = true;
-    _pruneLearnedPlaces();
+    _prune();
     final s = _readSettings();
     _lastMode = s.mode;
     _lastConsent = _consentKey(s);
@@ -1005,21 +1012,24 @@ class MealAssist {
 
   /// The app came back to the foreground.
   void onResumed() {
-    _pruneLearnedPlaces();
+    _prune();
     _schedule(settleDelay);
   }
 
-  /// Learned places past their 180 days (or over a cap) leave the
-  /// document itself (AssistPlacesStore.prune), in every mode: Off and
-  /// Brand only never run the location path, whose read would otherwise
-  /// be the only one, so docs/PRIVACY.md's "for up to 180 days" holds from
-  /// the next launch or return to the foreground. Reads no location and
-  /// sends nothing. Never throws.
-  void _pruneLearnedPlaces() {
-    final store = _placesStore;
-    if (store == null || _disposed) return;
+  /// What is past its time leaves the documents themselves: saved answers
+  /// and the marks beside them (AssistLocalState.prune), and learned places
+  /// past their 180 days or over a cap (AssistPlacesStore.prune). In every
+  /// mode, because the writes and the location path that would do it may
+  /// never come again once lookups are off or set to Brand only:
+  /// docs/PRIVACY.md's "for up to" holds from the next launch or return to
+  /// the foreground. Reads no location and sends nothing. Never throws.
+  void _prune() {
+    if (_disposed) return;
     try {
-      _placesPruned = store.prune().then<void>((_) {}, onError: (Object _) {});
+      _pruned = Future.wait([
+        _state.prune(),
+        ?_placesStore?.prune(),
+      ]).then<void>((_) {}, onError: (Object _) {});
     } catch (_) {}
   }
 
@@ -2670,12 +2680,15 @@ class MealAssist {
   /// a restaurant' still teach the spot when stale stamps leave nothing to
   /// revert. Use AI estimate, Wrong restaurant and Not from a restaurant
   /// mark the cached answer for these items at this chain declined; Use
-  /// published numbers and Correct unmark it. One decision-log entry
-  /// (codes and kcal only). Never throws.
+  /// published numbers and Correct unmark it. [sizes]: the size the user
+  /// chose for a food, with 'Use published numbers'
+  /// ([acceptAssistSuggestion]). One decision-log entry (codes and kcal
+  /// only). Never throws.
   Future<AssistActionResult> act(
     int mealId,
     AssistUserAction action, {
     required String expectedRaw,
+    Map<int, int> sizes = const {},
   }) async {
     try {
       final snap = await _dao.mealSnapshot(mealId);
@@ -2703,7 +2716,7 @@ class MealAssist {
           AssistReason.userReverted,
         ),
         AssistUserAction.acceptSuggestion => (
-          acceptAssistSuggestion(analysis, now: _clock()),
+          acceptAssistSuggestion(analysis, now: _clock(), sizes: sizes),
           AssistReason.userAccepted,
         ),
         AssistUserAction.wrongRestaurant => (

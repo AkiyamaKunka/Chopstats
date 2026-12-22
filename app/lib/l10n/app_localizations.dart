@@ -210,6 +210,18 @@ abstract class AppLocalizations {
   /// **'Tap \"Log\" below to add one from a photo, a description or by hand — or turn on \"Watch Camera Roll\" in Settings and new food photos log themselves.'**
   String get todayEmptyHint;
 
+  /// Today with no meal yet, instead of todayEmptyHint (and of todayEmptyHintPlay), while no AI service is set up: no API key, or no address or upload key for the user's own server. The setUpAi button stands under it. Uses fabLog.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up an AI service once, and it estimates meals from a photo or a description. Or tap \"Log\" below to enter one by hand.'**
+  String get todayEmptyHintNoAi;
+
+  /// Button that opens the settings page where the missing API key (or the own server's address and upload key) goes: under todayEmptyHintNoAi on Today, and in the picked-photo dialog titled outcomeNotSetUp, where the photo is analyzed after the user comes back.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up AI'**
+  String get setUpAi;
+
   /// No description provided for @fabLog.
   ///
   /// In en, this message translates to:
@@ -234,6 +246,12 @@ abstract class AppLocalizations {
   /// **'Average: ~{kcal} kcal / day'**
   String historyAverage(String kcal);
 
+  /// History: under historyAverage at the top of the card, while today has meals that are left out of that average because the day is not over. Also on the page of this week or month.
+  ///
+  /// In en, this message translates to:
+  /// **'Doesn\'t include today yet.'**
+  String get historyAverageWithoutToday;
+
   /// No description provided for @historyNoMeals.
   ///
   /// In en, this message translates to:
@@ -246,13 +264,13 @@ abstract class AppLocalizations {
   /// **'No meals logged in the past {days} days.'**
   String historyEmpty(int days);
 
-  /// History: the last of the four ranges above the card (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays.
+  /// History, and Body's weight chart: the last of the four ranges above it (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays.
   ///
   /// In en, this message translates to:
   /// **'All'**
   String get historyRangeAll;
 
-  /// History: under the calorie chart when a bar stands for a week: the average of that week's days with meals.
+  /// History: under the calorie chart when a bar stands for a week: the average of that week's days with meals, without today while it is not over.
   ///
   /// In en, this message translates to:
   /// **'Each bar is one week\'s daily average.'**
@@ -263,6 +281,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Each bar is one month\'s daily average.'**
   String get historyBarsMonthly;
+
+  /// Finds logged meals by name: the title of the page, the hint in its search field, and the tooltip of the button in History's title bar that opens it.
+  ///
+  /// In en, this message translates to:
+  /// **'Search meals'**
+  String get historySearch;
+
+  /// Under the search field, in place of the list, when no logged meal has the words typed. query is what is typed.
+  ///
+  /// In en, this message translates to:
+  /// **'No meals match “{query}”.'**
+  String historySearchNone(String query);
 
   /// No description provided for @retry.
   ///
@@ -305,6 +335,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'no change'**
   String get bodyNoChange;
+
+  /// Body: on the weight card, under the latest weight. The average of the last 7 days up to today; shown with three or more weights in them.
+  ///
+  /// In en, this message translates to:
+  /// **'7-day average: {average}'**
+  String bodyAverage(String average);
+
+  /// Body: right after bodyAverage or on the line under it, the change from the average of the 7 days before; shown when they have three weights too. It is a plain fact: neither direction is praised.
+  ///
+  /// In en, this message translates to:
+  /// **'{direction, select, up{up {change} from the 7 days before} down{down {change} from the 7 days before} other{the same as the 7 days before}}'**
+  String bodyAverageChange(String direction, String change);
+
+  /// Body: in place of the weight chart when the range chosen above it (7, 30 or 90 days) holds no weight, or one, which is not enough for a line. count is 0 or 1.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No weight logged in the past {days} days.} other{Only one weight logged in the past {days} days.}}'**
+  String bodyRangeFew(int count, int days);
 
   /// No description provided for @bodyWaist.
   ///
@@ -513,7 +561,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsAiFooter.
   ///
   /// In en, this message translates to:
-  /// **'Photos are analyzed by the provider you pick. Its key is stored only on this phone and sent only to that provider.'**
+  /// **'Photos are analyzed by the provider you pick. Its key is stored on this phone and sent only to that provider.'**
   String get settingsAiFooter;
 
   /// No description provided for @settingsRowAiProvider.
@@ -927,7 +975,7 @@ abstract class AppLocalizations {
   /// No description provided for @connectionTypeFooter.
   ///
   /// In en, this message translates to:
-  /// **'An API key stays on this phone. Some providers have a free tier; others charge your account for each request. Your own server analyzes photos with the AI configured on it; this phone keeps only its address and upload key.'**
+  /// **'An API key is stored on this phone. Some providers have a free tier; others charge your account for each request. Your own server analyzes photos with the AI configured on it; this phone keeps only its address and upload key.'**
   String get connectionTypeFooter;
 
   /// No description provided for @typeApiKey.
@@ -969,7 +1017,7 @@ abstract class AppLocalizations {
   /// No description provided for @apiProviderFooter.
   ///
   /// In en, this message translates to:
-  /// **'The key stays on this phone. Some providers have a free tier; others charge for each request.'**
+  /// **'The key is stored on this phone. Some providers have a free tier; others charge for each request.'**
   String get apiProviderFooter;
 
   /// No description provided for @noteVpn.
@@ -1023,61 +1071,61 @@ abstract class AppLocalizations {
   /// No description provided for @apiKeyFooterDefault.
   ///
   /// In en, this message translates to:
-  /// **'The key saves as you type. Stored securely on this device only.'**
+  /// **'The key saves as you type. Stored securely on this phone.'**
   String get apiKeyFooterDefault;
 
   /// No description provided for @apiKeyFooterGemini.
   ///
   /// In en, this message translates to:
-  /// **'From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this device only.'**
+  /// **'From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this phone.'**
   String get apiKeyFooterGemini;
 
   /// No description provided for @apiKeyFooterOpenai.
   ///
   /// In en, this message translates to:
-  /// **'From platform.openai.com/api-keys. Pay as you go. Stored securely on this device only.'**
+  /// **'From platform.openai.com/api-keys. Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterOpenai;
 
   /// No description provided for @apiKeyFooterAnthropic.
   ///
   /// In en, this message translates to:
-  /// **'From console.anthropic.com (API keys). Pay as you go. Stored securely on this device only.'**
+  /// **'From console.anthropic.com (API keys). Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterAnthropic;
 
   /// No description provided for @apiKeyFooterQwen.
   ///
   /// In en, this message translates to:
-  /// **'From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this device only.'**
+  /// **'From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.'**
   String get apiKeyFooterQwen;
 
   /// No description provided for @apiKeyFooterDoubao.
   ///
   /// In en, this message translates to:
-  /// **'From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this device only.'**
+  /// **'From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this phone.'**
   String get apiKeyFooterDoubao;
 
   /// No description provided for @apiKeyFooterGlm.
   ///
   /// In en, this message translates to:
-  /// **'From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this device only.'**
+  /// **'From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this phone.'**
   String get apiKeyFooterGlm;
 
   /// No description provided for @apiKeyFooterDeepseek.
   ///
   /// In en, this message translates to:
-  /// **'From platform.deepseek.com (API keys). Pay as you go. Stored securely on this device only.'**
+  /// **'From platform.deepseek.com (API keys). Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterDeepseek;
 
   /// No description provided for @apiKeyFooterXai.
   ///
   /// In en, this message translates to:
-  /// **'From console.x.ai (API keys). Pay as you go. Stored securely on this device only.'**
+  /// **'From console.x.ai (API keys). Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterXai;
 
   /// No description provided for @apiKeyFooterOpenrouter.
   ///
   /// In en, this message translates to:
-  /// **'From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this device only.'**
+  /// **'From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this phone.'**
   String get apiKeyFooterOpenrouter;
 
   /// No description provided for @modelHeader.
@@ -1107,7 +1155,7 @@ abstract class AppLocalizations {
   /// No description provided for @modelHelperQwen.
   ///
   /// In en, this message translates to:
-  /// **'Default: {model}. Doubles as the cheap tier — qwen3-vl-plus is the stronger paid model.'**
+  /// **'Default: {model}. It is the cheap one — qwen3.7-plus is stronger and costs more.'**
   String modelHelperQwen(String model);
 
   /// No description provided for @modelHelperDoubao.
@@ -1281,7 +1329,7 @@ abstract class AppLocalizations {
   /// No description provided for @subInactiveFooter.
   ///
   /// In en, this message translates to:
-  /// **'An API key is currently active. This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.'**
+  /// **'This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.'**
   String get subInactiveFooter;
 
   /// No description provided for @connectDialogTitle.
@@ -2112,6 +2160,12 @@ abstract class AppLocalizations {
   /// **'Re-copy the key from the provider console, and check that it belongs to this provider (keys are not interchangeable).'**
   String get diagFixRecopyKey;
 
+  /// The key row of Test AI provider when the provider refused the short check request for a reason that says nothing about the key; what it answered is the line under this one. The text and photo checks follow.
+  ///
+  /// In en, this message translates to:
+  /// **'The provider answered the key check with an error that is not about the key. The checks below show what works.'**
+  String get diagKeyCheckUnclear;
+
   /// No description provided for @diagModelNotFound.
   ///
   /// In en, this message translates to:
@@ -2268,10 +2322,10 @@ abstract class AppLocalizations {
     int later,
   );
 
-  /// Diagnostics › Recent background scans, under the counts line (diagBgRunCounts), only when the number is above 0: photos the scan listed and did not read again because a meal already has each one as its photo. iPhone only.
+  /// Diagnostics › Recent background scans, under the counts line (diagBgRunCounts), only when the number is above 0: photos the scan listed and did not read again because an earlier scan had already checked each one (it is a meal, or is not food, and so on).
   ///
   /// In en, this message translates to:
-  /// **'Already logged, not read again: {count}'**
+  /// **'Already checked, not read again: {count}'**
   String diagBgRunAlreadyLogged(int count);
 
   /// Diagnostics › Recent background scans, under the counts line of a scan that left photos for later (the 'left for later' number of diagBgRunCounts). {reasons} is one or more of the diagBgLeft* phrases, each with its count, joined by diagBgLeftJoin.
@@ -2981,6 +3035,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The AI answered in a form the app could not use.'**
   String get errBadResponse;
+
+  /// A photo was not logged, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the AI's answer reached its length limit before it was complete. The provider bills the request, so nothing is sent again by itself. Keep it short: it is also the {reason} of outcomeFailedKeptMsg, in a snackbar.
+  ///
+  /// In en, this message translates to:
+  /// **'The AI\'s answer was too long and was cut off. Try fewer foods at a time.'**
+  String get errAnswerCutOff;
+
+  /// A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that the AI provider refused to answer, in place of nlErrorContactingAi. errContentBlocked is the same for a photo.
+  ///
+  /// In en, this message translates to:
+  /// **'The provider declined to answer. Try other words.'**
+  String get errDeclinedText;
 
   /// No description provided for @errBadPhoto.
   ///
@@ -3742,6 +3808,18 @@ abstract class AppLocalizations {
   /// **'Server: {server}\nAI: {backend}\nUpload key: ••••{keyTail}\n\nYour meal photos will be sent to this server for analysis. Confirm only if it is yours.'**
   String setupLinkBody(String server, String backend, String keyTail);
 
+  /// Paragraph of the setup-link dialog, only while another AI service is in use: {provider} is its name (Gemini, OpenAI, …). Its key stays in Settings.
+  ///
+  /// In en, this message translates to:
+  /// **'This replaces {provider}, which you use now. Its key stays saved.'**
+  String setupLinkReplacesAi(String provider);
+
+  /// Paragraph of the setup-link dialog, only when the app holds the upload key of another server: {host} is that server's name or IP address. The link's address and key are saved over it.
+  ///
+  /// In en, this message translates to:
+  /// **'This replaces your server, {host}, and its upload key.'**
+  String setupLinkReplacesServer(String host);
+
   /// No description provided for @setupLinkConfirm.
   ///
   /// In en, this message translates to:
@@ -3937,8 +4015,14 @@ abstract class AppLocalizations {
   /// No description provided for @errContentBlocked.
   ///
   /// In en, this message translates to:
-  /// **'Gemini declined to analyze this photo — you can log it manually.'**
+  /// **'The provider declined to analyze this photo — you can log it manually.'**
   String get errContentBlocked;
+
+  /// The failure line for a photo or a chat message that Gemini refused because of the Google Cloud project the key belongs to, and the key row of Test AI provider for the same: Google wants the project verified, does not offer it the free tier, or denied it access. Never says the key was rejected: re-copying or replacing it changes nothing.
+  ///
+  /// In en, this message translates to:
+  /// **'The key is fine, but Google does not let this project use the API. Open AI Studio to verify it or turn on billing; a new key in the same project does not help.'**
+  String get errProjectBlocked;
 
   /// No description provided for @reasonRegionBlocked.
   ///
@@ -4005,6 +4089,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Watch Camera Roll is paused: the {provider} account is out of balance or credits. Photos are kept — after topping up, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).'**
   String autoScanPausedBilling(String provider, String time);
+
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because the provider refuses the key's account or project (errProjectBlocked says it for one photo): a Google project to verify or bill, a Volcengine model that is not activated. Test This Provider names the reason.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is paused: the key is fine, but {provider} does not let your account use the service yet. Photos are kept — once that is settled in the provider\'s console, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).'**
+  String autoScanPausedAccount(String provider, String time);
 
   /// No description provided for @autoScanPausedTitle.
   ///
@@ -4620,7 +4710,7 @@ abstract class AppLocalizations {
   /// Consent sheet bullet (iPhone, Claude Plan): the https rule for the own server.
   ///
   /// In en, this message translates to:
-  /// **'Chain names found from the photo\'s location go to your server only over https. With an http address, lookups use printed brands only.'**
+  /// **'Chain names found from the photo\'s location go to your server only over https.'**
   String get restaurantConsentHttps;
 
   /// Consent sheet bullet (Anthropic, OpenRouter): when numbers change by themselves.
@@ -4797,6 +4887,12 @@ abstract class AppLocalizations {
   /// **'No published nutrition found — AI estimate kept'**
   String get assistContextOnly;
 
+  /// Shown in place of assistContextOnly when a lookup did find published numbers, all under 0.4 or over 2.5 times the AI's estimate (reason ratio_implausible), so none is offered. Names no restaurant.
+  ///
+  /// In en, this message translates to:
+  /// **'Published numbers found, but too far from the AI\'s estimate to use — AI estimate kept'**
+  String get assistContextFar;
+
   /// Title of the chain search after 'Wrong restaurant'. Lists only chains from the app's own table.
   ///
   /// In en, this message translates to:
@@ -4904,6 +5000,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The published serving may not match the amount in the photo.'**
   String get assistWhyUnits;
+
+  /// Line in the confirmation of 'Use published numbers' above the chain's published sizes of one food, each to choose with its kcal, the app's guess chosen first. In place of assistWhySize, which the source card shows.
+  ///
+  /// In en, this message translates to:
+  /// **'The photo doesn\'t show which size. Choose the one you had.'**
+  String get assistWhySizeChoose;
+
+  /// Source card and confirmation line about one food of a restaurant suggestion whose published number is under 0.6 or over 1.7 times the AI's estimate (reason ratio_out_of_band).
+  ///
+  /// In en, this message translates to:
+  /// **'Far from the AI\'s estimate for this food. Check that it is the same dish and amount.'**
+  String get assistWhyFar;
+
+  /// Source card and confirmation line under a restaurant suggestion whose source is the chain's own page or file for a country other than the US (reason source_foreign).
+  ///
+  /// In en, this message translates to:
+  /// **'This is the chain\'s page for another country. Portions and recipes may differ.'**
+  String get assistWhyForeign;
+
+  /// Source card and confirmation line under a restaurant suggestion whose source is more than two years old (reason source_old). {year} is the oldest year the page shows, such as 2016.
+  ///
+  /// In en, this message translates to:
+  /// **'This page is from {year}. The numbers may have changed.'**
+  String assistWhyOld(String year);
+
+  /// Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap).
+  ///
+  /// In en, this message translates to:
+  /// **'Part of a dish here is also listed as its own food, so it would count twice.'**
+  String get assistWhyOverlap;
 
   /// Source card line under a suggestion not applied because the user undid or rejected the same published numbers for the same items before (reason declined_before).
   ///
@@ -5739,6 +5865,24 @@ abstract class AppLocalizations {
   /// **'Couldn\'t delete. Try again.'**
   String get bodyDeleteFailed;
 
+  /// In the place of a failed write's own sentence (editorSaveFailed, editorDeleteFailed, bodySaveFailed, bodyDeleteFailed, leftoverSaveFailed, usualLogFailed, importFailed, errPhotoNotSaved) when the phone's storage is full: until there is room, trying again ends the same way. Also after outcomeFailedKeptMsg and inside covStoppedBecause and covStoppedLast.
+  ///
+  /// In en, this message translates to:
+  /// **'Your phone\'s storage is full. Free some space, then try again.'**
+  String get errStorageFull;
+
+  /// The short why of errStorageFull, inside the parentheses of outcomeRetryLaterMsg, outcomeShareRetryMsg and outcomePickRetryMsg, as reasonPhotoNotSaved is for any other failure on the phone. Lower case, no full stop.
+  ///
+  /// In en, this message translates to:
+  /// **'your phone\'s storage is full'**
+  String get reasonStorageFull;
+
+  /// The startup error screen, under its headline and in the place of the raw error, when the food log cannot be opened because the phone's storage is full. The screen has a Retry button and also tries again when the user comes back to the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Your phone\'s storage is full, so Chopstats can\'t open your food log. Your meals are still on this phone. Free some space, then tap Retry.'**
+  String get startStorageFull;
+
   /// AI consent dialog, own server only, added after the consent text when the https switch is OFF (core/server_transport.dart kRequireHttpsServer = false) and the saved server address starts with http://. Not shown while the switch is on.
   ///
   /// In en, this message translates to:
@@ -6437,7 +6581,7 @@ abstract class AppLocalizations {
   /// First paragraph (after aiConsentUpdateLead for a version-1 grant) of the aiConsentUpdateTitle dialog for a grant given before consent text version 3 (core/ai_consent.dart aiConsentMealNoteVersion): asked at the first note sent in Edit meal (ui/ai_consent.dart ensureMealNoteConsent), and in the app shell's question to a version-1 grant. Must stay true to mealNoteFooter and to aiConsentNotNow's label in both places: Not now sends no note. At launch Not now keeps the older grant (photos go on as before), so the line must not say that Not now sends nothing.
   ///
   /// In en, this message translates to:
-  /// **'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.'**
+  /// **'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI or Estimate again. Not now sends no note.'**
   String get aiConsentUpdateLeadMealNote;
 
   /// Edit meal, an open item row: the tooltip and screen-reader label of its Remove button (a minus in a ring), naming the item as the form shows it, as editorItemShowMacros does. With no name yet, editorRemoveItemNth. It was one 'Remove item' in every row, so a Remove reached by touch did not say which food it takes out.
@@ -6457,6 +6601,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{label}, {field, select, calories{calories} protein{protein} carbs{carbs} other{fat}} for {item}'**
   String editorItemFieldNamed(String label, String field, String item);
+
+  /// Edit meal, under a food whose name was changed to another food's while its numbers were not: whose numbers they still are. {name} is the old name without its portion (Grilled chicken breast). Gone once a number is typed, the old name is put back or the AI's answer fills the row.
+  ///
+  /// In en, this message translates to:
+  /// **'Still the numbers for {name}.'**
+  String editorOldNumbers(String name);
+
+  /// Edit meal, the button under editorOldNumbers: asks the AI for the numbers of the food the row now names, by the path of a note (mealNoteSend), with editorRenamedNote as the note. A screen reader hears the new name after it. Named in aiConsentUpdateLeadMealNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimate again'**
+  String get editorEstimateAgain;
+
+  /// The note editorEstimateAgain sends to the AI, also kept with the meal like a note the user typed and shown on the changes card (mealNoteYourNote). {before} is the food's old name (Grilled chicken breast), {after} the name typed over it, with its portion (Roast duck (~140 g)).
+  ///
+  /// In en, this message translates to:
+  /// **'{before} was actually {after}'**
+  String editorRenamedNote(String before, String after);
 
   /// Edit meal, an item row's Portion field: what a screen reader calls it (never drawn). It starts with the field's visible label (editorPortionLabel), because Voice Control users say what they see, then says for which item, by its name as the form shows it, as editorItemFieldNamed does. With no name yet, editorItemFieldPortion.
   ///
@@ -6482,10 +6644,10 @@ abstract class AppLocalizations {
   /// **'Watch Camera Roll is paused: your dietary profile is too long for your server. Photos are kept — after shortening it in Settings › Dietary Profile, add one photo via Log › From recent photos to resume now (next try: {time}).'**
   String autoScanPausedProfile(String time);
 
-  /// The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server refused the selected Claude-plan model for good (it needs usage credits the plan does not include: the server's 503 claude_unavailable with retry false, r4contract-1). Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider's key check is not offered: it never runs the model.
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because of the selected model: the provider does not have it (a wrong name, or one it switched off), or the user's own server refused it for good (the Claude plan needs usage credits for it: the server's 503 claude_unavailable with retry false, r4contract-1). Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider is not offered: the own server's key check never runs the model.
   ///
   /// In en, this message translates to:
-  /// **'Watch Camera Roll is paused: your server cannot use the selected model. Photos are kept — choosing another model in AI Provider resumes it now (next try: {time}).'**
+  /// **'Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider resumes it now (next try: {time}).'**
   String autoScanPausedModel(String time);
 
   /// Settings › AI Provider › Your own server: the line under the address field, and the snackbar of Connect Claude or a plan pick, for an edit the field refuses, which is not saved (core/server_transport.dart serverAddressFieldRefuses: a path naming the API such as /api or /api/auth_check — the docs' curl URL pasted —, a query ?…, a fragment #…, or an address that does not parse, e.g. a letter O in the port). The app appends /api/… itself. Shown too under such an address saved before. The example is the field's hint text, not translated.
@@ -6529,6 +6691,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The code was not accepted. Tap Connect Claude to sign in again, and paste the whole code.'**
   String get connectCodeRejected;
+
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the sign-in address the server sent is not an https address of Anthropic (claude.ai, claude.com, anthropic.com). Nothing was opened, and no code is asked for.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server sent a sign-in address that is not Anthropic\'s, so it was not opened.'**
+  String get connectNotAnthropic;
 
   /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server's https certificate failed verification (expired, or not from an authority the phone trusts). Nothing was sent.
   ///

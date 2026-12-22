@@ -19,12 +19,13 @@ import 'package:flutter_test/flutter_test.dart';
 import 'support/source_code.dart';
 
 /// The calls (and tear-offs) that hand meal data, a photo or a key to an
-/// AI service: the AnalyzerService and TextIntentExplainer methods, the NL
-/// executor's entry points, the meal-note corrector, and the restaurant
-/// assist's LookupClient submit and poll.
+/// AI service: the AnalyzerService, TextIntentExplainer and LeftoverExplainer
+/// methods, the NL executor's entry points, the meal-note corrector, and the
+/// restaurant assist's LookupClient submit and poll.
 final _send = RegExp(r'\.(analyzePhoto|textIntent|textIntentOutcome|'
-    r'leftoverIntent|probeKey|validateKey|describeMeal|handleText|'
-    r'correctMeal|submit|poll)\b|\b(askTextIntent)\b');
+    r'leftoverIntent|leftoverOutcome|probeKey|validateKey|describeMeal|'
+    r'handleText|correctMeal|submit|poll)\b|'
+    r'\b(askTextIntent|askLeftover)\b');
 
 /// The transports and the contracts themselves: what they do is the send.
 const _transports = [
@@ -47,7 +48,7 @@ const _expectedSends = {
   // Fix meals: ensureAiConsent first (below).
   'lib/ui/screens/fix_meal_screen.dart': ['handleText'],
   // Leftovers: ensureAiConsent first (below).
-  'lib/ui/screens/leftover_flow.dart': ['leftoverIntent'],
+  'lib/ui/screens/leftover_flow.dart': ['askLeftover'],
   // Edit meal's note: ensureMealNoteConsent first (below).
   'lib/ui/screens/meal_editor_screen.dart': ['correctMeal'],
   // The NL executor's three prompts (describe, fix, note): reached only
@@ -72,7 +73,8 @@ const _expectedSends = {
 
 /// The only files in lib/ that open an HTTP client: the AI transports,
 /// the restaurant lookup clients, the user's own server, Garmin via that
-/// server, the background run's client, and the connectivity probe.
+/// server, the background run's client, and the connectivity probe; and
+/// the reader of their replies, which sends nothing.
 const _httpFiles = {
   'lib/services/analyzer/gemini_analyzer.dart',
   'lib/services/analyzer/provider_analyzers.dart',
@@ -80,6 +82,7 @@ const _httpFiles = {
   'lib/services/assist/clients/lookup_clients.dart',
   'lib/services/assist/clients/server_lookup_client.dart',
   'lib/services/garmin_client.dart',
+  'lib/services/http_reply.dart',
   'lib/services/photo/run_traffic.dart',
   'lib/services/server_http_client.dart',
   'lib/ui/background_glue.dart',
@@ -184,8 +187,7 @@ void main() {
     final lib = _libCode();
     _expectGated(lib, 'lib/ui/screens/add_flow.dart', '.describeMeal');
     _expectGated(lib, 'lib/ui/screens/fix_meal_screen.dart', '.handleText');
-    _expectGated(
-        lib, 'lib/ui/screens/leftover_flow.dart', '.leftoverIntent');
+    _expectGated(lib, 'lib/ui/screens/leftover_flow.dart', 'askLeftover(');
     _expectGated(lib, 'lib/ui/screens/meal_editor_screen.dart', '.correctMeal',
         gate: 'ensureMealNoteConsent');
   });

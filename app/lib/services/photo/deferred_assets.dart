@@ -200,8 +200,9 @@ class DeferredAssets {
 /// list is nearly always empty, and this runs for every verdict. A shared
 /// photo has no asset id and was never deferred. A copy too old to know an
 /// entry leaves it behind, which is harmless: the photo now has a verdict,
-/// so a background run passing it over, or meeting it as already logged
-/// (which forgets it), changes nothing.
+/// so a background run that passes it over, meets it as already logged
+/// (which forgets it) or does not read it again (LibraryPhotoIntake
+/// .photoHashes) changes nothing.
 Future<void> clearDeferredAsset(String assetId,
     {Future<SharedPreferences> Function()? loadPrefs}) async {
   if (assetId.isEmpty) return;

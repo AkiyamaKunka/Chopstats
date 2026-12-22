@@ -185,6 +185,43 @@ void main() {
       });
     });
 
+    // The default model thinks before it answers. With room for one token
+    // OpenAI is reported to refuse such a model's request: the body is the
+    // one posted in github.com/nesszer/Win-CodexBar issue 524, where 16
+    // tokens were enough. Test AI provider then called a good key "not
+    // accepted".
+    group('the key check of a thinking model', () {
+      http.Response thinking(http.Request r) =>
+          ((jsonDecode(r.body) as Map)['max_completion_tokens'] as int) < 16
+              ? http.Response(
+                  '{ "error": { "message": "Could not finish the message '
+                  'because max_tokens or model output limit was reached. '
+                  'Please try again with higher max_tokens.", "type": '
+                  '"invalid_request_error", "param": null, "code": null } }',
+                  400)
+              : _openaiOk('pong');
+
+      test('leaves it room to answer', () async {
+        final a = OpenAiAnalyzer(await settingsWith(),
+            client: MockClient((r) async => thinking(r)));
+        expect((await a.probeKey('sk-oa')).result, KeyProbeResult.ok);
+        expect(await a.validateKey('sk-oa'), isNull);
+      });
+
+      test('a refusal that is not about the key says what OpenAI answered, '
+          'without the key', () async {
+        final a = OpenAiAnalyzer(await settingsWith(),
+            client: MockClient((r) async => http.Response(
+                '{"error": {"message": "Unsupported value for sk-oa", '
+                '"type": "invalid_request_error"}}',
+                400)));
+        final probe = await a.probeKey('sk-oa');
+        expect(probe.result, KeyProbeResult.unclear);
+        expect(probe.message, 'Provider request failed: HTTP 400 — '
+            'Unsupported value for …');
+      });
+    });
+
     test('429 insufficient_quota surfaces a billing message, stays retryable',
         () async {
       final s = await settingsWith();
@@ -382,6 +419,173 @@ void main() {
           sleep: (_) async {},
           normalizer: (b) async => b);
 
+  // A model that stops before its answer is whole says why in the HTTP 200:
+  // the replies below are the ones each provider documents. All of them are
+  // billed, so each is one request and fails for good, in a line of its own.
+  group('an answer cut off or declined', () {
+    const cutOff = "The AI's answer was too long and was cut off.";
+    final halfJson = _foodJson.substring(0, _foodJson.length - 30);
+    const thinking = {'type': 'thinking', 'thinking': 'Two bowls, one cup'};
+
+    Future<AnalyzerService> analyzerOf(
+        String provider, http.Client client) async {
+      final s = await settingsWith(
+          provider: provider, qwenKey: 'k', doubaoKey: 'k', glmKey: 'k');
+      await s.setDeepseekApiKey('k');
+      await s.setXaiApiKey('k');
+      await s.setOpenrouterApiKey('k');
+      Future<void> sleep(Duration _) async {}
+      Future<Uint8List?> same(Uint8List b) async => b;
+      return switch (provider) {
+        'openai' => OpenAiAnalyzer(s,
+            client: client, sleep: sleep, normalizer: same),
+        'anthropic' => AnthropicAnalyzer(s,
+            client: client, sleep: sleep, normalizer: same),
+        'qwen' => fromConfig(createQwenAnalyzer(s), s, client),
+        'doubao' => fromConfig(createDoubaoAnalyzer(s), s, client),
+        'glm' => fromConfig(createGlmAnalyzer(s), s, client),
+        'deepseek' => fromConfig(createDeepseekAnalyzer(s), s, client),
+        'xai' => fromConfig(createXaiAnalyzer(s), s, client),
+        _ => fromConfig(createOpenRouterAnalyzer(s), s, client),
+      };
+    }
+
+    Map<String, Object?> claude(String stop, List<Object?> content) =>
+        {'content': content, 'stop_reason': stop};
+    Map<String, Object?> text(String t) => {'type': 'text', 'text': t};
+    Map<String, Object?> chat(String finish, Object? content,
+            {String? refusal}) =>
+        {
+          'choices': [
+            {
+              'finish_reason': finish,
+              'message': {
+                'role': 'assistant',
+                'content': content,
+                'refusal': refusal,
+              },
+            }
+          ]
+        };
+
+    test('says so, after one request, for photos, text and leftovers',
+        () async {
+      for (final (provider, reply, declinedBy) in [
+        ('anthropic', claude('max_tokens', [thinking, text(halfJson)]), null),
+        ('anthropic', claude('max_tokens', [thinking]), null),
+        ('anthropic', claude('refusal', []), 'Anthropic'),
+        ('anthropic', claude('refusal', [text(halfJson)]), 'Anthropic'),
+        ('openai', chat('length', halfJson), null),
+        ('openai', chat('length', ''), null),
+        ('openai', chat('content_filter', null), 'OpenAI'),
+        ('openai', chat('stop', null, refusal: 'I cannot help.'), 'OpenAI'),
+        ('openrouter', chat('length', ''), null),
+        ('openrouter', chat('content_filter', null, refusal: 'I cannot help.'),
+            'OpenRouter'),
+        ('deepseek', chat('length', halfJson), null),
+        ('deepseek', chat('content_filter', ''), 'DeepSeek'),
+        ('doubao', chat('content_filter', ''), 'Doubao'),
+        ('glm', chat('sensitive', ''), 'GLM'),
+        ('qwen', chat('length', halfJson), null),
+        ('xai', chat('length', null), null),
+      ]) {
+        var calls = 0;
+        final a = await analyzerOf(provider, MockClient((r) async {
+          calls++;
+          return http.Response(jsonEncode(reply), 200);
+        }));
+        final why = '$provider ${jsonEncode(reply)}';
+        final out = await a.analyzePhoto(photo);
+        expect(
+            out.error,
+            declinedBy == null
+                ? cutOff
+                : '$declinedBy declined to analyze this photo.',
+            reason: why);
+        expect((out.analysis, out.retryable, calls), (null, false, 1),
+            reason: why);
+
+        final said = await askTextIntent(a, 'two bowls of rice');
+        expect(
+            said.error,
+            declinedBy == null
+                ? cutOff
+                : '$declinedBy declined to analyze this text.',
+            reason: why);
+        expect((said.json, calls), (null, 2), reason: why);
+
+        expect(await a.leftoverIntent(photo, '{}'), isNull, reason: why);
+        expect(calls, 3, reason: why);
+      }
+    });
+
+    test('a refusal because the model used up the cap reads the same',
+        () async {
+      const openRouter = '{"error": {"code": 400, "message": "Provider '
+          'returned error", "metadata": {"error_type": '
+          '"max_tokens_exceeded"}}}';
+      for (final (provider, status, body) in [
+        ('openai', 400,
+            '{"error": {"message": "Could not finish the message because '
+            'max_tokens or model output limit was reached. Please try again '
+            'with higher max_tokens.", "type": "invalid_request_error", '
+            '"param": null, "code": null}}'),
+        ('openrouter', 400, openRouter),
+        // After the model started, OpenRouter reports inside a 200.
+        ('openrouter', 200, openRouter),
+      ]) {
+        var calls = 0;
+        final a = await analyzerOf(provider, MockClient((r) async {
+          calls++;
+          return http.Response(body, status);
+        }));
+        final why = '$provider $status';
+        final out = await a.analyzePhoto(photo);
+        expect((out.error, out.retryable, calls), (cutOff, false, 1),
+            reason: why);
+        final said = await askTextIntent(a, 'two bowls of rice');
+        expect((said.error, calls), (cutOff, 2), reason: why);
+        // A key check asks for next to no answer: nothing was cut off there.
+        expect(await a.validateKey('k'), isNot(cutOff), reason: why);
+      }
+    });
+
+    test('a readable answer is used, whatever ended it', () async {
+      for (final (provider, reply) in [
+        ('anthropic',
+            claude('max_tokens', [text('$_foodJson\n\nThe broth is')])),
+        ('openai', chat('length', '$_foodJson\n\nThe broth is')),
+        ('glm', chat('sensitive', _foodJson)),
+      ]) {
+        final a = await analyzerOf(provider,
+            MockClient((r) async => http.Response(jsonEncode(reply), 200)));
+        final out = await a.analyzePhoto(photo);
+        expect(out.error, isNull, reason: provider);
+        expect(out.analysis!['total_calories'], 500, reason: provider);
+      }
+    });
+
+    test('an answer has room for 6,000 tokens, thinking included', () async {
+      for (final provider in [
+        'openai', 'anthropic', 'openrouter', 'deepseek', //
+        'qwen', 'doubao', 'glm', 'xai',
+      ]) {
+        final caps = <Object?>[];
+        final a = await analyzerOf(provider, MockClient((r) async {
+          final body = jsonDecode(r.body) as Map<String, dynamic>;
+          caps.add(body['max_tokens'] ?? body['max_completion_tokens']);
+          return provider == 'anthropic'
+              ? _anthropicOk(_foodJson)
+              : _openaiOk(_foodJson);
+        }));
+        await a.analyzePhoto(photo);
+        await a.textIntent('two bowls of rice');
+        await a.leftoverIntent(photo, '{}');
+        expect(caps, [6000, 6000, 6000], reason: provider);
+      }
+    });
+  });
+
   group('OpenAiCompatAnalyzer (mainland-China providers)', () {
     test('Qwen request shape: DashScope compat endpoint, bearer, data-URI, '
         'classic max_tokens', () async {
@@ -403,19 +607,59 @@ void main() {
           '/chat/completions');
       expect(req.headers['Authorization'], 'Bearer sk-qw');
       final body = jsonDecode(req.body) as Map<String, dynamic>;
-      expect(body['model'], 'qwen3-vl-flash');
+      expect(body['model'], 'qwen3.8-flash');
       expect(body['response_format'], {'type': 'json_object'});
       // The compat layers accept the CLASSIC field; several reject the
       // newer max_completion_tokens with 400 — the opposite of OpenAI.
       expect(body['max_tokens'], isA<int>());
       expect(body.containsKey('max_completion_tokens'), isFalse);
-      // qwen3-vl defaults to thinking OFF in compat mode — sending a
-      // thinking field is unnecessary surface.
+      // The model thinks unless told not to. Qwen's switch is a top-level
+      // enable_thinking; `thinking` is Doubao's and GLM's.
+      expect(body['enable_thinking'], isFalse);
       expect(body.containsKey('thinking'), isFalse);
       final content = ((body['messages'] as List).first
           as Map<String, dynamic>)['content'] as List;
       expect((content[1] as Map)['image_url']['url'],
           startsWith('data:image/jpeg;base64,'));
+    });
+
+    test('Qwen: the switch goes only to a model that has it', () async {
+      for (final (model, sent) in const [
+        ('qwen3.8-flash', true),
+        ('qwen3.7-plus', true),
+        ('qwen3.7-plus-2026-05-26', true),
+        ('qwen3.5-flash', true),
+        ('qwen4-max', true),
+        // These always think, and refuse the field with a 400.
+        ('qwen3.7-max-preview', false),
+        ('qwen3.7-max-2026-05-17', false),
+        ('qwen3.8-2.4t-a95b', false),
+        ('qwen3-vl-8b-thinking', false),
+        ('glm-5.3', false),
+        // Does not think by default, and a name of the user's own.
+        ('qwen3-vl-plus', false),
+        ('my-own-deployment', false),
+      ]) {
+        final s = await settingsWith(provider: 'qwen', qwenKey: 'sk-qw');
+        await s.setQwenModel(model);
+        final bodies = <Map<String, dynamic>>[];
+        final direct = fromConfig(
+            createQwenAnalyzer(s),
+            s,
+            MockClient((r) async {
+              bodies.add(jsonDecode(r.body) as Map<String, dynamic>);
+              return _openaiOk(_foodJson);
+            }));
+        await direct.analyzePhoto(photo);
+        await direct.textIntent('what did I eat');
+        await direct.probeKey('sk-qw');
+        expect(bodies, hasLength(3));
+        for (final body in bodies) {
+          expect(body['model'], model);
+          expect(body.containsKey('enable_thinking'), sent, reason: model);
+          if (sent) expect(body['enable_thinking'], isFalse, reason: model);
+        }
+      }
     });
 
     test('each FACTORY reads its own key and model slot — cross-wiring '
@@ -508,8 +752,8 @@ void main() {
       expect((content.single as Map)['type'], 'text');
     });
 
-    test('factory config: GLM has NO json mode; Doubao and GLM disable '
-        'thinking; endpoints and labels pinned', () async {
+    test('factory config: GLM has NO json mode; all three switch thinking '
+        'off; endpoints and labels pinned', () async {
       final s = await settingsWith(provider: 'qwen');
       final qwen = createQwenAnalyzer(s);
       final doubao = createDoubaoAnalyzer(s);
@@ -535,7 +779,8 @@ void main() {
       };
       expect(doubao.extraBody, off);
       expect(glm.extraBody, off);
-      expect(qwen.extraBody, isEmpty);
+      // Qwen's models do as well; its switch has another name.
+      expect(qwen.extraBody, {'enable_thinking': false});
     });
 
     test('GLM-config vision request: no response_format, thinking disabled',
@@ -1084,11 +1329,11 @@ void main() {
       await s.setQwenApiKey('qk');
       await s.setDoubaoApiKey('dk');
       await s.setGlmApiKey('zk');
-      await s.setQwenModel('qwen-vl-max');
+      await s.setQwenModel('qwen3.7-plus');
 
       await s.setProvider(AiProvider.qwen);
       expect(s.activeApiKey, 'qk');
-      expect(s.activeModel, 'qwen-vl-max');
+      expect(s.activeModel, 'qwen3.7-plus');
       await s.setProvider(AiProvider.doubao);
       expect(s.activeApiKey, 'dk');
       expect(s.activeModel, AppSettings.defaultDoubaoModel);
@@ -1098,14 +1343,14 @@ void main() {
 
       // Keys live in SECURE storage, never shared_preferences.
       expect(keys.data['qwen_api_key'], 'qk');
-      expect(prefs.getString('settings.qwen_model'), 'qwen-vl-max');
+      expect(prefs.getString('settings.qwen_model'), 'qwen3.7-plus');
       expect(prefs.getKeys().where((k) => k.contains('key')), isEmpty);
 
       final again = await AppSettings.load(prefs: prefs, keyStore: keys);
       expect(again.qwenApiKey, 'qk');
       expect(again.doubaoApiKey, 'dk');
       expect(again.glmApiKey, 'zk');
-      expect(again.qwenModel, 'qwen-vl-max');
+      expect(again.qwenModel, 'qwen3.7-plus');
     });
 
     test('a latch armed FOR gemini never pauses another provider', () async {

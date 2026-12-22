@@ -17,13 +17,23 @@ samples that overlapped another chain are flagged "concurrent" — their
 FIFO pairing is a best guess and they are excluded from the headline
 distribution (reported separately).
 
+The runs of the Claude CLI need no pairing: the server writes one line for
+each photo, leftover and typed message, with the numbers in it
+(claude_analyzer._run_numbers). They are printed per model and effort,
+and the CLI's start-up time once more by how long the server was quiet
+before the run.
+
+The journal's short form names no year. --year is the year of the first
+line, and January after December is the next one.
+
 Usage:
     python3 scripts/journal_latency_report.py JOURNAL_FILE [--year 2026]
 """
 
 import argparse
+import calendar
 import re
-from datetime import datetime
+from datetime import datetime, timedelta
 
 MONTHS = {m: i + 1 for i, m in enumerate(
     "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split())}
@@ -56,10 +66,51 @@ TEXT_ENDS = (
 )
 
 
+# "✅ Photo analyzed by Claude (subscription) in 9.0s (start=600ms ...)."
+# "Claude text intent ok in 6.0s (start=700ms ...)."
+CLI_RUN_RE = re.compile(
+    r"(?P<what>Photo analyzed by|Claude text intent ok)\b.*?"
+    r" in (?P<wall>[0-9.]+)s \((?P<numbers>[^()]*)\)")
+CLI_WAITED_RE = re.compile(r"Claude CLI busy .* waited ([0-9.]+) s for it")
+CLI_REFUSED_RE = re.compile(r"Claude CLI busy .* request refused ")
+CLI_TO_GEMINI = "falling back to Gemini"
+CLI_FROM_MEMORY = "Answered from memory"
+# How long the server was quiet before a run, in seconds: below which bound.
+QUIET_BANDS = (
+    ("less than a minute", 60),
+    ("1 to 10 minutes", 600),
+    ("10 minutes to an hour", 3600),
+    ("more than an hour", float("inf")),
+)
+
+
 def parse_ts(m, year):
     return datetime(year, MONTHS[m.group("mon")], int(m.group("day")),
                     *map(int, m.group("time")[:8].split(":")),
                     int(m.group("time")[9:]))
+
+
+class JournalClock:
+    """The time of each line, asked for in the order of the file.
+
+    A line names no year. One that reads more than half a year earlier than
+    the line before it is from the next year: January after December. And
+    February 29 is in a leap year, whatever year was given."""
+
+    def __init__(self, year):
+        self.year = year
+        self.last = None
+
+    def read(self, m):
+        if m.group("mon") == "Feb" and int(m.group("day")) == 29:
+            while not calendar.isleap(self.year):
+                self.year += 1
+        ts = parse_ts(m, self.year)
+        if self.last is not None and self.last - ts > timedelta(days=183):
+            self.year += 1
+            ts = parse_ts(m, self.year)
+        self.last = ts
+        return ts
 
 
 def pctl(sorted_vals, p):
@@ -88,13 +139,14 @@ def analyze(path, year):
     open_text = {}        # pid -> start ts
     pending_boot = None   # ts of last systemd Started
     last_pid_seen = None
+    clock = JournalClock(year)
 
     with open(path, encoding="utf-8", errors="replace") as f:
         for raw in f:
             m = LINE_RE.match(raw.rstrip("\n"))
             if not m:
                 continue
-            ts, pid, msg = parse_ts(m, year), m.group("pid"), m.group("msg")
+            ts, pid, msg = clock.read(m), m.group("pid"), m.group("msg")
 
             if "systemd" in m.group("unit"):
                 if BOOT_STARTED in msg:
@@ -141,6 +193,102 @@ def analyze(path, year):
                     texts.append((open_text.pop(pid), ts, msg.strip()[:60]))
 
     return boots, chains, texts
+
+
+def _cli_numbers(text):
+    """{name: value} of "start=600ms cli=8400ms ... image=303KB": times in
+    seconds, counts as they are, None for a number the CLI did not send."""
+    found = dict(part.split("=", 1) for part in text.split() if "=" in part)
+    out = {}
+    for name in ("start", "cli", "api", "ttft"):
+        m = re.fullmatch(r"(\d+)ms", found.get(name, ""))
+        out[name] = int(m.group(1)) / 1000 if m else None
+    for name in ("out", "think", "cached", "wrote"):
+        value = found.get(name, "")
+        out[name] = int(value) if value.isdigit() else None
+    m = re.fullmatch(r"(\d+)KB", found.get("image", ""))
+    out["image"] = int(m.group(1)) if m else None
+    for name in ("model", "effort"):
+        value = found.get(name, "-")
+        out[name] = None if value == "-" else value
+    return out
+
+
+def cli_lines(path, year):
+    """The Claude CLI's runs, one dict each, and what became of requests
+    that met a busy CLI or were answered from memory.
+
+    "quiet" is the time from the end of the run before to the start of this
+    one, None where that is not known. A run that failed and a restaurant
+    lookup write no such line, so after one of those it reads too long."""
+    runs = []
+    met = {"waited": [], "refused": 0, "to Gemini": 0, "from memory": 0}
+    last_end = None
+    clock = JournalClock(year)
+    with open(path, encoding="utf-8", errors="replace") as f:
+        for raw in f:
+            m = LINE_RE.match(raw.rstrip("\n"))
+            if not m:
+                continue
+            ts, msg = clock.read(m), m.group("msg")
+            run = CLI_RUN_RE.search(msg)
+            if run:
+                wall = float(run.group("wall"))
+                row = _cli_numbers(run.group("numbers"))
+                row.update(
+                    kind="photo" if "Photo" in run.group("what") else "text",
+                    end=ts, wall=wall, quiet=None)
+                if row["start"] is None and row["cli"] is not None:
+                    row["start"] = max(0.0, wall - row["cli"])
+                # A run that ended before the one above it did comes from
+                # another dump, joined on here: nobody knows what ran
+                # before it.
+                if last_end is not None and ts >= last_end:
+                    row["quiet"] = max(
+                        0.0, (ts - last_end).total_seconds() - wall)
+                last_end = ts
+                runs.append(row)
+                continue
+            waited = CLI_WAITED_RE.search(msg)
+            if waited:
+                met["waited"].append(float(waited.group(1)))
+            elif CLI_REFUSED_RE.search(msg):
+                met["refused"] += 1
+            elif "Claude CLI busy" in msg and CLI_TO_GEMINI in msg:
+                met["to Gemini"] += 1
+            elif CLI_FROM_MEMORY in msg:
+                met["from memory"] += 1
+    return runs, met
+
+
+def print_cli_report(runs, met):
+    print("\n== Claude CLI runs, from the server's own line for each ==")
+    groups = {}
+    for r in runs:
+        key = (r["kind"], r["model"] or "?", r["effort"] or "?")
+        groups.setdefault(key, []).append(r)
+    for (kind, model, effort), rows in sorted(groups.items()):
+        print(f"  {kind}  model={model} effort={effort}")
+        for name in ("wall", "start", "ttft", "api"):
+            print(f"    {name:6s} s      "
+                  + fmt_dist([r[name] for r in rows if r[name] is not None]))
+        for name in ("out", "think", "cached"):
+            vals = [r[name] for r in rows if r[name] is not None]
+            if vals:
+                print(f"    {name:6s} tokens " + fmt_dist(vals))
+    print("\n== start of the CLI, by the quiet time before the run (s) ==")
+    low = 0.0
+    for label, bound in QUIET_BANDS:
+        vals = [r["start"] for r in runs
+                if r["start"] is not None and r["quiet"] is not None
+                and low <= r["quiet"] < bound]
+        print(f"  {label:22s} " + fmt_dist(vals))
+        low = bound
+    print("\n== requests that met a busy CLI ==")
+    print(f"  waited {len(met['waited'])}  refused {met['refused']}  "
+          f"to Gemini {met['to Gemini']}  from memory {met['from memory']}")
+    if met["waited"]:
+        print("  the wait, s: " + fmt_dist(met["waited"]))
 
 
 def fmt_dist(vals):
@@ -207,6 +355,8 @@ def main():
     if args.samples:
         for s, e, mk in texts:
             print(f"    {s}  {(e - s).total_seconds():6.2f}s  {mk}")
+
+    print_cli_report(*cli_lines(args.journal, args.year))
 
 
 if __name__ == "__main__":

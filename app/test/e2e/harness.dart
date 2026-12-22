@@ -175,7 +175,7 @@ const LookupSupport claudePlanSupport = LookupSupport(
 LookupOutcome planAnswer(Map<String, dynamic> json) => LookupOutcome(
       kind: LookupOutcomeKind.done,
       provider: LookupRecipient.claudePlan,
-      result: LookupResult.parse(json, itemCount: 12),
+      result: LookupResult.parse(json),
       citedUrls: const [assistMcdUrl],
       evidence: const [
         LookupEvidence(

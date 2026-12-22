@@ -214,8 +214,8 @@ def test_generate_report_totals_and_delta_carry_no_float_noise(monkeypatch):
 
 
 def test_report_number_drops_only_float_noise():
-    """The report's number cleaner (utils.report_number), pinned with the
-    same values as the app's reportNumber (builders_test.dart)."""
+    """The report's number cleaner (utils.report_number): a float loses the
+    noise of its sum and keeps its decimals, an int stays as it is."""
     from utils import report_number
     assert repr(report_number(23.7 + 69.4 + 14.9)) == "108.0"
     assert repr(report_number(0.1 + 0.2)) == "0.3"
@@ -1383,3 +1383,95 @@ def test_sync_garmin_primary_activity_appearing_does_not_double_count(monkeypatc
     report = daily_report.generate_report("2026-07-14")
     assert "🔥 Active burn: ~640 kcal" in report
     assert "~760" not in report                               # 120+640 never summed
+
+
+# ─── A day with no meals ───────────────────────────────────────────
+
+def test_the_report_of_an_empty_day_names_no_bot(monkeypatch):
+    """It told every server's owner to send food photos to one fixed bot,
+    which is a stranger's to all but one of them. The same text goes to
+    WeChat, so "this chat" would be wrong too."""
+    monkeypatch.setattr(daily_report, "CHAT_ID", "12345")
+    report = daily_report.generate_report("2026-12-20")
+    assert "No meals logged today" in report
+    assert "your own Telegram bot" in report
+    assert "@" not in report
+
+
+@pytest.fixture
+def night(monkeypatch, tmp_path):
+    """Run main() as cron does at 23:30 on 2026-12-20, or with arguments as
+    by hand -> (exit code, where the report went, the ledger's record)."""
+    health = tmp_path / "health.json"
+    sent = []
+    monkeypatch.setattr(daily_report, "SERVICE_HEALTH_PATH", health)
+    monkeypatch.setattr(daily_report, "REPORTS_DIR", tmp_path / "reports")
+    monkeypatch.setattr(daily_report, "CHAT_ID", "12345")
+    monkeypatch.setattr(daily_report, "get_local_time",
+                        lambda tz_str: datetime(2026, 12, 20, 23, 30))
+    monkeypatch.setattr(daily_report, "_sync_garmin_activity",
+                        lambda target_date: None)
+    monkeypatch.setattr(daily_report, "send_telegram",
+                        lambda text: sent.append("telegram") or True)
+    monkeypatch.setattr(daily_report, "send_wechat",
+                        lambda text, target_date: sent.append("wechat"))
+
+    def run(*arguments):
+        monkeypatch.setattr(daily_report.sys, "argv",
+                            ["daily_report.py", *arguments])
+        code = daily_report.main()
+        return code, sent, json.loads(health.read_text())["daily_report"]
+
+    return run
+
+
+def _log_meal(is_food=True):
+    daily_report.database.save_meal(
+        12345, "2026-12-20", "12:30 PM", "2026-12-20T12:30:00", "telegram_photo",
+        "", "", {"is_food": is_food, "meal_description": "Lunch",
+                 "total_calories": 600})
+
+
+@pytest.mark.parametrize("log", [lambda: None, lambda: _log_meal(is_food=False)],
+                         ids=["nothing stored", "only a photo of no food"])
+def test_an_empty_day_sends_nothing_while_the_chat_bot_is_off(
+        night, monkeypatch, capsys, log):
+    """With TELEGRAM_POLLING=0 the server serves the app, which keeps its
+    meals on the phone: "No meals logged today" came every night, whatever
+    was eaten. The run still counts as done."""
+    monkeypatch.setenv("TELEGRAM_POLLING", "0")
+    log()
+    code, sent, record = night()
+    assert (code, sent) == (0, [])
+    assert "[SKIP]" in capsys.readouterr().out
+    assert (record["last_ok"], record["last_source"],
+            record["last_target_date"]) == (True, "cron", "2026-12-20")
+
+
+@pytest.mark.parametrize("polling, arguments, log", [
+    ("1", (), lambda: None),
+    ("0", ("2026-12-20",), lambda: None),
+    ("0", (), _log_meal),
+    ("0", (), lambda: daily_report.database.save_activity(
+        12345, "2026-12-20", source="garmin", active_calories=300)),
+    ("0", (), lambda: daily_report.database.save_workout(
+        12345, "2026-12-20", muscle_groups="legs")),
+], ids=["the chat bot is on", "asked for by hand", "a meal", "an activity",
+        "a workout"])
+def test_every_other_report_is_sent(night, monkeypatch, polling, arguments, log):
+    monkeypatch.setenv("TELEGRAM_POLLING", polling)
+    log()
+    code, sent, record = night(*arguments)
+    assert (code, sent, record["last_ok"]) == (0, ["telegram", "wechat"], True)
+
+
+@pytest.mark.parametrize("chat_id", ["", "my-chat"])
+def test_a_report_with_no_chat_to_go_to_is_still_an_error(
+        night, monkeypatch, capsys, chat_id):
+    """Whoever schedules the report without a right TELEGRAM_CHAT_ID is
+    told what is wrong; an empty day must not hide it."""
+    monkeypatch.setenv("TELEGRAM_POLLING", "0")
+    monkeypatch.setattr(daily_report, "CHAT_ID", chat_id)
+    code, sent, record = night()
+    assert (code, sent, record["last_ok"]) == (1, [], False)
+    assert "[ERROR] TELEGRAM_CHAT_ID is not" in capsys.readouterr().out

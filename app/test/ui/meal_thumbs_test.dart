@@ -354,6 +354,8 @@ void main() {
         'library: null, with nothing asked', () async {
       expect(await resolver.viewFor(photoMeal(3, fileId: '')), isNull);
       expect(await resolver.viewFor(textMeal(4)), isNull);
+      expect(await resolver.viewFor(photoMeal(5, fileId: iosId, hash: '')),
+          isNull);
       final none = MealThumbResolver(
           dao: dao,
           access: () async {

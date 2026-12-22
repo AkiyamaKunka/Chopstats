@@ -35,6 +35,7 @@ import '../widgets/usual_offer_card.dart'
         showUsualSnack,
         usualMacrosSpoken,
         usualUndoPersists;
+import '../write_failure_text.dart';
 
 /// The Log sheet's row for this screen (in the first section, right after
 /// Add from photos); the sheet pops 'usual'. Its badge is the neutral grey
@@ -50,9 +51,14 @@ GroupedRow usualFoodsRow(BuildContext ctx) => GroupedRow(
     );
 
 class UsualFoodsScreen extends StatefulWidget {
-  const UsualFoodsScreen({super.key, required this.usual, this.now});
+  const UsualFoodsScreen(
+      {super.key, required this.usual, this.now, this.onLogged});
 
   final UsualFoods usual;
+
+  /// Told the id of each meal logged here. Undo takes that meal out of the
+  /// log again and tells nobody.
+  final void Function(int mealId)? onLogged;
 
   /// The clock the day labels read; null is the device's (tests inject).
   final DateTime Function()? now;
@@ -150,15 +156,16 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
       final UsualLogResult? done;
       try {
         done = await usual.logAgain(m);
-      } catch (_) {
+      } catch (e) {
         showUsualSnack(
             messenger,
             SnackBar(
                 key: const Key('usualLogFailed'),
-                content: Text(l.usualLogFailed)));
+                content: Text(writeFailedText(l, e, l.usualLogFailed))));
         return;
       }
       if (done == null) return; // another log was still running
+      widget.onLogged?.call(done.mealId);
       if (mounted) setState(() => _logged.add(m.key));
       showUsualSnack(messenger, SnackBar(
         key: const Key('usualLoggedSnack'),

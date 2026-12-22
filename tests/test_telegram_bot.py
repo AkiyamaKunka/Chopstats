@@ -4,7 +4,10 @@ import hashlib
 import io
 import service_health
 import json
+import logging
 import pytest
+import socket
+import sqlite3
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
@@ -4225,6 +4228,81 @@ def test_process_update_rejects_unauthorized_chat(monkeypatch, tmp_path):
     assert "not authorized" in bot.sent[-1]["text"]
 
 
+def _message_from(chat_id, text="hi"):
+    return {"update_id": 1, "message": {
+        "chat": {"id": chat_id}, "from": {"first_name": "Name"}, "text": text}}
+
+
+@pytest.fixture
+def day_clock(monkeypatch):
+    """The owner is chat 12345, and clock[0] is the monotonic time."""
+    clock = [5000.0]
+    monkeypatch.setattr(telegram_bot, "ALLOWED_CHAT_ID", 12345)
+    monkeypatch.setattr(telegram_bot.time, "monotonic", lambda: clock[0])
+    return clock
+
+
+DAY = 24 * 60 * 60
+
+
+def test_a_stranger_gets_one_reply_a_day(day_clock, caplog):
+    """Every message used to be answered from the poll loop, so a burst of
+    them held up the owner's next message for the time of all the replies."""
+    bot = FakeBot()
+    with caplog.at_level(logging.WARNING):
+        for _ in range(99):
+            telegram_bot._process_update(None, bot, _message_from(777))
+            day_clock[0] += 1
+    (reply,) = bot.sent
+    assert reply["chat_id"] == 777 and "not authorized" in reply["text"]
+    assert caplog.text.count("Unauthorized access attempt") == 1
+
+    # Another chat has a reply of its own.
+    telegram_bot._process_update(None, bot, _message_from(-888))
+    assert [m["chat_id"] for m in bot.sent] == [777, -888]
+
+    day_clock[0] = 5000.0 + DAY - 1
+    telegram_bot._process_update(None, bot, _message_from(777))
+    assert len(bot.sent) == 2
+    day_clock[0] += 1
+    telegram_bot._process_update(None, bot, _message_from(777))
+    assert [m["chat_id"] for m in bot.sent] == [777, -888, 777]
+
+
+def test_the_replies_to_many_strangers_are_bounded_too(day_clock):
+    bot = FakeBot()
+    most = telegram_bot.STRANGER_REPLY_MAX_CHATS
+    assert most == 32  # docs/SERVER.md, "Failure Modes"
+    for chat_id in range(1000, 1000 + most + 50):
+        telegram_bot._process_update(None, bot, _message_from(chat_id))
+    assert [m["chat_id"] for m in bot.sent] == list(range(1000, 1000 + most))
+    assert len(telegram_bot._stranger_replied_at) == most
+
+    # A day later there is room again, and the old ones are forgotten.
+    day_clock[0] += DAY
+    telegram_bot._process_update(None, bot, _message_from(1000 + most))
+    assert bot.sent[-1]["chat_id"] == 1000 + most
+    assert len(telegram_bot._stranger_replied_at) == 1
+
+
+def test_the_owners_chat_is_never_limited(day_clock):
+    bot = FakeBot()
+    for chat_id in range(1000, 1400):
+        telegram_bot._process_update(None, bot, _message_from(chat_id))
+    bot.sent.clear()
+    for _ in range(20):
+        telegram_bot._process_update(None, bot, _message_from(12345, "/help"))
+    assert [m["text"] for m in bot.sent] == [telegram_bot.HELP_TEXT] * 20
+    assert 12345 not in telegram_bot._stranger_replied_at
+
+
+@pytest.mark.parametrize("chat_id", [[1], {"id": 1}], ids=["list", "object"])
+def test_a_chat_id_that_is_no_id_is_ignored(day_clock, chat_id):
+    bot = FakeBot()
+    telegram_bot._process_update(None, bot, _message_from(chat_id))
+    assert bot.sent == []
+
+
 # ═══ HTML-injection & formatting audit at the send boundary (hunter 4) ═══
 
 import re as _re_h4
@@ -5236,8 +5314,9 @@ def _build_shape_corpus(seed, n):
 def test_update_shape_fuzz_realistic_shapes_hold_invariants(mock_db, monkeypatch, tmp_path):
     """Seeded fuzz over realistic Telegram update shapes. Invariants:
     (1) _process_update never raises for shapes the real API can send;
-    (2) an unauthorized chat gets exactly the not-authorized reply and its
-        text/photos never reach the NL handler or the database;
+    (2) an unauthorized chat gets exactly the not-authorized reply, once
+        (the corpus has one outsider), and its text/photos never reach the
+        NL handler or the database;
     (3) every authorized photo-bearing message produces at least one reply
         (processed, duplicate notice, or already-logged notice);
     (4) every callback query is answered exactly once;
@@ -5247,6 +5326,7 @@ def test_update_shape_fuzz_realistic_shapes_hold_invariants(mock_db, monkeypatch
     monkeypatch.setattr(telegram_bot, "clear_failed_uploads",
                         lambda selector, confirmed=False: "cleared (fuzz stub)")
     corpus = _build_shape_corpus(seed, n)
+    outsider_replies = 0
     for i, (update, meta) in enumerate(corpus):
         bot = ShapeBot()
         calls_before = len(text_calls)
@@ -5262,7 +5342,9 @@ def test_update_shape_fuzz_realistic_shapes_hold_invariants(mock_db, monkeypatch
             assert bot.sent == [] and bot.answered == [], context
             assert len(text_calls) == calls_before, context
         elif not meta["authorized"]:
-            assert len(bot.sent) == 1 and "not authorized" in bot.sent[0]["text"], context
+            outsider_replies += len(bot.sent)
+            assert outsider_replies == 1, context
+            assert all("not authorized" in m["text"] for m in bot.sent), context
             assert len(text_calls) == calls_before, context
         elif meta["photo_bearing"]:
             assert bot.sent, context
@@ -6506,6 +6588,24 @@ class _FirstPollStops:
         raise KeyboardInterrupt
 
 
+def _stub_one_round(monkeypatch, polling):
+    """_stub_main_boot, with main() ending in the first round of its loop,
+    whichever TELEGRAM_POLLING picks -> the messages it sends."""
+    sent = []
+
+    class Bot(_FirstPollStops):
+        def send_message(self, chat_id, text, **kwargs):
+            sent.append(text)
+
+    def stop():
+        raise KeyboardInterrupt
+
+    _stub_main_boot(monkeypatch, Bot)
+    monkeypatch.setattr(telegram_bot, "_api_only_idle_loop", stop)
+    monkeypatch.setenv("TELEGRAM_POLLING", polling)
+    return sent
+
+
 @pytest.mark.parametrize("bind_env, host", [
     (None, "0.0.0.0"), ("127.0.0.1", "127.0.0.1")])
 def test_main_serves_the_api_through_serve_api_on_port_5000(
@@ -6528,6 +6628,89 @@ def test_main_serves_the_api_through_serve_api_on_port_5000(
 
     assert served.done.wait(5), "main() did not start the API"
     assert served.calls == [(app, host, 5000)]
+
+
+@pytest.mark.parametrize("polling", ["1", "0"])
+def test_a_start_names_a_chat_command_only_while_the_chat_is_answered(
+        mock_db, monkeypatch, tmp_path, polling):
+    """A start can send three messages that name a command: the crash
+    alert, the summary of the uploads it recovered, and the notice about
+    saved uploads. With TELEGRAM_POLLING=0 nobody answers a command."""
+    real = {name: getattr(telegram_bot, name) for name in (
+        "_record_boot_and_maybe_alert", "_sweep_stranded_pending_uploads",
+        "_failed_upload_items")}
+    sent = _stub_one_round(monkeypatch, polling)
+    for name, function in real.items():
+        monkeypatch.setattr(telegram_bot, name, function)
+    pending = tmp_path / "pending"
+    pending.mkdir()
+    (pending / "20261220_120000_0123456789ab.jpg").write_bytes(b"a photo")
+    monkeypatch.setattr(telegram_bot, "API_UPLOAD_PENDING_DIR", pending)
+    monkeypatch.setattr(telegram_bot, "API_UPLOAD_FAILED_DIR", tmp_path / "failed")
+    now = datetime.now().isoformat(timespec="seconds")
+    health = tmp_path / "health.json"
+    health.write_text(json.dumps({"recent_crash_boots": [now, now]}))
+    monkeypatch.setattr(telegram_bot, "SERVICE_HEALTH_PATH", health)
+
+    telegram_bot.main()
+
+    alert, recovered, saved = sent
+    assert "crash-restarted 3 times" in alert
+    assert "Recovered 1 upload(s)" in recovered
+    assert "1 saved upload(s) on disk" in saved
+    assert ["<code>/" in text for text in sent] == [polling == "1"] * 3
+
+
+@pytest.mark.parametrize("polling", ["1", "0"])
+def test_a_port_that_cannot_be_opened_is_not_called_started(
+        monkeypatch, caplog, polling):
+    """werkzeug prints the reason and ends the thread it runs on. That was
+    a thread of the API's own: the journal said "started on port 5000",
+    systemd saw a healthy service, and the phone got no answer. A server
+    for the app only now fails; a chat bot goes on and tells its owner."""
+    serve, make = telegram_bot._serve_api, telegram_bot._make_api_server
+    sent = _stub_one_round(monkeypatch, polling)
+    monkeypatch.setattr(telegram_bot, "_serve_api", serve)
+    with socket.socket() as other_program:
+        other_program.bind(("127.0.0.1", 0))
+        other_program.listen()
+        taken = other_program.getsockname()[1]
+        monkeypatch.setattr(telegram_bot, "_make_api_server",
+                            lambda app, host, port: make(app, "127.0.0.1", taken))
+        with caplog.at_level(logging.INFO, logger="calorie_bot"):
+            if polling == "1":
+                telegram_bot.main()
+            else:
+                with pytest.raises(SystemExit) as stopped:
+                    telegram_bot.main()
+                assert stopped.value.code == 1
+    assert "The phone API is not running" in caplog.text
+    assert "started on port 5000" not in caplog.text
+    assert ["Port 5000" in text for text in sent] == [True] * (polling == "1")
+
+
+@pytest.mark.parametrize("polling", ["1", "0"])
+def test_a_start_without_its_database(monkeypatch, caplog, polling):
+    """The chat bot cannot work without it: main() fails, after the crash
+    alert has counted the start. The app never uses it and is served."""
+    steps = []
+    _stub_one_round(monkeypatch, polling)
+    monkeypatch.setattr(database, "init_error",
+                        sqlite3.DatabaseError("file is not a database"))
+    for name, step in {"_record_boot_and_maybe_alert": "counted",
+                       "_sweep_stranded_pending_uploads": "swept",
+                       "_serve_api": "served"}.items():
+        monkeypatch.setattr(telegram_bot, name,
+                            lambda *_, step=step: steps.append(step))
+    with caplog.at_level(logging.ERROR, logger="calorie_bot"):
+        if polling == "1":
+            with pytest.raises(SystemExit) as stopped:
+                telegram_bot.main()
+            assert stopped.value.code == 1
+        else:
+            telegram_bot.main()
+    assert steps == ["counted"] + ["served"] * (polling == "0")
+    assert "file is not a database" in caplog.text
 
 
 def _run_main_for_ticks(monkeypatch, ticks):
