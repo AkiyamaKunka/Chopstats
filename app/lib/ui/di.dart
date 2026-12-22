@@ -724,7 +724,10 @@ class AppServices {
       analysisKeepAlive: keepAlive,
       photoLibrary: photoLibraryInBuild ? photoLibrary : null,
       startClaudeAuth: serverAnalyzer.startClaudeAuth,
-      completeClaudeAuth: serverAnalyzer.completeClaudeAuth,
+      completeClaudeAuth: connectClaudeThenLook(
+          serverAnalyzer.completeClaudeAuth,
+          settings: settings,
+          look: retryPhotoScan),
       serverLoginState: serverAnalyzer.serverLoginState,
       // One-click setup links (bitewise://setup?...), see setup_link.dart.
       // The plugin answers every initial-link read with the first link it
@@ -986,6 +989,26 @@ Future<bool> Function() otherEngineLookFor({
       return watcherEnabled()
           ? meals.check(force: true)
           : Future<bool>.value(false);
+    };
+
+/// Connect Claude's last step ([complete]) for every page that offers it.
+/// Once the server has the new sign-in, the photos that wait are looked for
+/// at once ([look], Retry's): they were refused for the old one, which had
+/// expired, or whose plan could not answer. The page does not wait for it.
+@visibleForTesting
+Future<String?> Function(String code) connectClaudeThenLook(
+        Future<String?> Function(String code) complete,
+        {required AppSettings settings,
+        required Future<void> Function() look}) =>
+    (code) async {
+      final error = await complete(code);
+      if (error == null) {
+        unawaited(settings
+            .claudeSignedIn()
+            .then((_) => look())
+            .then((_) {}, onError: (Object _) {}));
+      }
+      return error;
     };
 
 /// Test seam for the adapter below: it is the ONLY production code that

@@ -3,19 +3,25 @@
 // pipeline, the real settings and the background run, on a clock the test
 // sets: how many photos are sent, that the others wait unread and are taken
 // in the same order later, what Today says, and what ends the wait.
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
+import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart'
+    show ServerAnalyzer;
 import 'package:calorie_tracker/services/photo/background_runs.dart';
 import 'package:calorie_tracker/services/photo/scan_wait.dart'
     show LookAgainTimer;
 import 'package:calorie_tracker/services/photo/watcher.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/background_glue.dart';
-import 'package:calorie_tracker/ui/di.dart' show createSettingsStore;
+import 'package:calorie_tracker/ui/di.dart'
+    show connectClaudeThenLook, createSettingsStore;
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:http/http.dart' as http;
+import 'package:http/testing.dart' show MockClient;
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../support/photo_scan_rig.dart';
@@ -311,6 +317,61 @@ void main() {
     await tester.pump(const Duration(hours: 1));
     expect(looks, 1);
   });
+
+  // Why the photos were refused goes with the old sign-in: the new one can be
+  // another account's, with a plan of its own.
+  for (final (what, refusal) in [
+    ('the old sign-in had expired', _notNow()),
+    ('its usage window is closed', _notNow(named: const Duration(minutes: 10))),
+    (
+      'its plan lacks the model',
+      const AnalysisOutcome(
+          error: 'The server cannot use the selected model: it requires usage '
+              'credits.',
+          wall: Duration.zero)
+    ),
+  ]) {
+    test('Connect Claude: the photos that waited are looked for as soon as the '
+        'server has the new sign-in ($what); a refused code starts nothing',
+        () async {
+      final s = await onServer();
+      var signedIn = false;
+      final rig = app(
+          s, 4, (n) => signedIn ? foodReply('Meal $n', 100.0 + n) : refusal);
+      Future<void> look() =>
+          rig.catchUp(shouldContinue: () => s.canAutoAnalyze);
+      await look();
+      final server = ServerAnalyzer(s, client: MockClient((req) async {
+        expect(req.url.path, '/api/claude_auth/complete');
+        signedIn = (jsonDecode(req.body) as Map)['code'] == 'good#state';
+        return signedIn
+            ? http.Response('{"ok": true}', 200)
+            : http.Response(
+                '{"error": "complete_failed", "reason": "no"}', 502);
+      }));
+      // As AppServices.init hands it to the pages (production_wiring_test);
+      // the look is Retry's.
+      final connect = connectClaudeThenLook(server.completeClaudeAuth,
+          settings: s, look: () async {
+        await s.endScanWait();
+        await look();
+      });
+
+      rig.analyzer.sent.clear();
+      expect(await connect('bad#state'), isNotNull);
+      await pumpEventQueue();
+      expect(rig.analyzer.sent, isEmpty);
+      expect(s.canAutoAnalyze, isFalse);
+
+      expect(await connect('good#state'), isNull);
+      await pumpEventQueue();
+      expect(rig.analyzer.sent, [1, 2, 3, 4]);
+      expect(rig.dao.meals, hasLength(4));
+      expect(rig.row.last, 'idle');
+      expect((await engine()).canAutoAnalyze, isTrue,
+          reason: 'a background run may look too');
+    });
+  }
 
   test('a refusal under a key that was replaced meanwhile counts for nothing',
       () async {
