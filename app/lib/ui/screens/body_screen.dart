@@ -85,10 +85,6 @@ class BodyScreenState extends State<BodyScreen> {
   /// data it may not have, and no Log button (see build).
   bool _loadFailed = false;
 
-  /// The weight chart's range, null until one is chosen. The choice stays
-  /// while the app is open, as History's does.
-  HistoryRange? _range;
-
   /// What the log check says; null: nothing.
   LogCheck? _logCheck;
 
@@ -96,6 +92,10 @@ class BodyScreenState extends State<BodyScreen> {
   /// that also reads the meals, for the log check, can end after a newer one
   /// that did not have to.
   int _loads = 0, _shownLoad = 0;
+
+  /// The weight chart's range, null until one is chosen. The choice stays
+  /// while the app is open, as History's does.
+  HistoryRange? _range;
 
   DateTime get _now => (widget.clock ?? DateTime.now)();
 
