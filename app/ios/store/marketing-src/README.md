@@ -29,7 +29,7 @@ the 1.9.0 set:
 - `01`, `02`, `03` and `08` keep their layout. Macro shares now add up to
   100 %, and in Chinese the macro chips are written out (蛋白, 碳水, 脂肪).
 
-**On the store** since @@LIVE@@ is this set, in both size classes and en-US
+**On the store** since 2026-12-22 is this set, in both size classes and en-US
 only: the eight PNGs of `../screenshots-marketing/en-US/` (6.9-inch, 1320×2868)
 and the eight of `../screenshots-marketing-medium/en-US/` (6.3-inch, 1206×2622,
 made the `--medium` way from the same PNGs), in file order. They went to the
