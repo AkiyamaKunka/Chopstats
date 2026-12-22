@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -11,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/silent_client.dart';
 import '../ui/fakes.dart' show FakeDao;
 
 class MemoryKeyStore implements SecureKeyStore {
@@ -220,6 +222,41 @@ void main() {
       final out = await h.analyzer.analyzePhoto(photo);
       expect(out.error, isNotNull);
       expect(h.requests, hasLength(3));
+    });
+
+    testWidgets('no answer within the deadline: the photo is sent once, its '
+        'request is closed, and the photo stays for a later scan',
+        (tester) async {
+      final s = await freshSettings();
+      final client = SilentClient();
+      final sleeps = <Duration>[];
+      final analyzer = GeminiAnalyzer(s,
+          client: client,
+          sleep: (d) async => sleeps.add(d),
+          normalizer: (b) async => b);
+      AnalysisOutcome? out;
+      unawaited(analyzer.analyzePhoto(photo).then((o) => out = o));
+      await tester.pump(const Duration(seconds: 89));
+      expect(out, isNull);
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(seconds: 91));
+      }
+      expect(client.sent, 1);
+      expect(client.closed, 1);
+      expect(sleeps, isEmpty);
+      expect(out!.retryable, isTrue);
+      expect(classifyAnalysisError(out!.error), AnalysisErrorKind.network);
+    });
+
+    test('Google itself answering 504 is still tried again', () async {
+      final s = await freshSettings();
+      final h = Harness(s, [
+        http.Response(
+            '{"error":{"code":504,"status":"DEADLINE_EXCEEDED"}}', 504),
+        ok(foodJson),
+      ]);
+      expect((await h.analyzer.analyzePhoto(photo)).isFood, isTrue);
+      expect(h.requests, hasLength(2));
     });
 
     test('429 honors the server retryDelay hint', () async {

@@ -110,6 +110,10 @@ void main() {
     'The server cannot use the selected model, so it cannot analyze right '
             'now: Fable 5 requires usage credits..':
         AnalysisErrorKind.modelRefused,
+    // ServerAnalyzer's line for a server that cannot run its AI at all.
+    'The server cannot run its AI, so it cannot analyze right now: no key '
+            '(GLM_PLAN_KEY).':
+        AnalysisErrorKind.serverNotReady,
     'Provider request failed: something odd': AnalysisErrorKind.unknown,
   };
 

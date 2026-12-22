@@ -14,6 +14,7 @@ import 'package:calorie_tracker/core/ai_consent.dart'
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/meal_correction.dart'
     show MealCorrectionInput, MealNoChange;
+import 'package:calorie_tracker/core/outcome_kind.dart' show AnalysisErrorKind;
 import 'package:calorie_tracker/core/server_transport.dart'
     show
         serverAddressRefused,
@@ -183,6 +184,7 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
   bool get canAutoAnalyze =>
       canAnalyze &&
       autoScanBlockedKind == null &&
+      autoScanRestUntil == null &&
       // As AppSettings.autoAnalysisNeedsHttps.
       !(provider == 'server' && serverAddressRefused(serverBaseUrl)) &&
       // As AppSettings.autoAnalysisBadAddress.
@@ -197,6 +199,17 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
   int reloadAutoScanBlockCalls = 0;
   @override
   Future<void> reloadAutoScanBlock() async => reloadAutoScanBlockCalls++;
+  @override
+  AnalysisErrorKind? autoScanRestKind;
+  @override
+  DateTime? autoScanRestUntil;
+  @override
+  Future<void> endAutoScanRest() async {
+    autoScanRestKind = null;
+    autoScanRestUntil = null;
+    notifyListeners();
+  }
+
   /// One entry per [credentialsProven] call: its reachedGeneration.
   final List<bool> credentialsProvenCalls = [];
   @override

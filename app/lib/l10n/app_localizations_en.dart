@@ -4766,6 +4766,27 @@ class AppLocalizationsEn extends AppLocalizations {
       'Couldn\'t load the updated meal, so your note wasn\'t sent. Try again.';
 
   @override
+  String errServerNotReady(String gap, String setting) {
+    String _temp0 = intl.Intl.selectLogic(gap, {
+      'off': 'AI analysis is switched off on it',
+      'cli': 'it has no claude command',
+      'npx': 'it has no npx command (part of Node.js)',
+      'other': '$setting is not set on it',
+    });
+    return 'Your server cannot run its AI: $_temp0.';
+  }
+
+  @override
+  String autoScanPausedServer(String time) {
+    return 'Watch Camera Roll is paused: your server cannot run its AI. Photos are kept — once that is fixed on the server, a passing Test This Provider resumes it now (next try: $time).';
+  }
+
+  @override
+  String autoScanWaiting(String reason, String time) {
+    return 'Watch Camera Roll is waiting ($reason). Photos are kept; next try: $time.';
+  }
+
+  @override
   String get mealCheckTitle => 'Quick check';
 
   @override

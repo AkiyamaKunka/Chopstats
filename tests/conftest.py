@@ -171,6 +171,16 @@ def _no_glm_blind_cooldown():
     claude_analyzer.clear_glm_blind_cooldown()
 
 
+@pytest.fixture(autouse=True)
+def _no_closed_window():
+    """A refusal by the Claude plan's closed usage window is kept in the
+    module for the next app photos: never for the next test's."""
+    import claude_analyzer
+    claude_analyzer.forget_closed_windows()
+    yield
+    claude_analyzer.forget_closed_windows()
+
+
 # ─── Shared app-API test harness (moved from test_api_analyze_endpoints.py:
 # fixtures in conftest need no imports, which keeps ruff F811 quiet in every
 # suite that uses them) ───
