@@ -291,8 +291,13 @@ class ProviderDiagnostics {
               l.diagStageAuth, DiagStatus.warn, l.diagServerKeyNotChecked,
               detail: probe.message, fix: l.diagFixServerUnreachable);
         } else {
-          yield DiagResult(
-              l.diagStageAuth, DiagStatus.warn, l.diagRateLimited,
+          // The same for every other service: no answer, or a failure of its
+          // own, judged no key. A wrong key was said to work.
+          final notChecked = !isServer &&
+              classifyAnalysisError(probe.message) ==
+                  AnalysisErrorKind.network;
+          yield DiagResult(l.diagStageAuth, DiagStatus.warn,
+              notChecked ? l.diagKeyNotChecked : l.diagRateLimited,
               detail: probe.message,
               fix: keepsPhotos
                   ? l.diagFixWaitRateLimit

@@ -93,6 +93,40 @@ void main() {
     expect(row.waitingCount, 0);
   });
 
+  test('while a pause holds, the photo that met it waits with those left '
+      'unread, and one logged before does not; a Retry could do nothing', () {
+    AnalysisErrorKind? held;
+    final row = PhotoScanStatus(held: () => held);
+    var told = 0;
+    row.addListener(() => told++);
+    final scan = row.begin(expected: ['a', 'b', 'c'], wholeWindow: true);
+    row.checking('a');
+    held = AnalysisErrorKind.quotaPaused;
+    row
+      ..finished('a', ScanVerdict.none, kind: AnalysisErrorKind.quotaPaused)
+      ..finished('b', ScanVerdict.none, kind: AnalysisErrorKind.none)
+      ..passed('c');
+    scan.end();
+    expect(row.phase, PhotoScanPhase.waiting);
+    expect(row.waitingCount, 2);
+    expect(row.waitingKind, AnalysisErrorKind.quotaPaused);
+    expect(row.canRetry, isFalse);
+
+    // The pause is over: heard at the next look, once.
+    held = null;
+    told = 0;
+    row
+      ..refresh()
+      ..refresh();
+    expect(told, 1);
+    expect(row.canRetry, isTrue);
+
+    // A setting to correct, with no word of its own here.
+    held = AnalysisErrorKind.none;
+    expect(row.waitingKind, isNull);
+    expect(row.canRetry, isFalse);
+  });
+
   test('the row appears when the first unchecked photo is sent, counts as '
       'photos finish, and goes when the scan ends', () {
     final scan = status.begin(expected: ['a', 'b', 'c']);

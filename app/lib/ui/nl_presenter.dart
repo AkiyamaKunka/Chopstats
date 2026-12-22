@@ -11,6 +11,7 @@ import 'unit_text.dart';
 import 'theme/app_dialog.dart';
 import 'theme/app_theme.dart' show AppButtonStyles;
 import 'theme/tokens.dart';
+import 'widgets/message_bar.dart';
 
 /// Present each reply in order. Delete confirmations block on the modal;
 /// plain replies use a snackbar (short) or dialog (long).
@@ -39,8 +40,7 @@ Future<bool> presentNlReplies(
     } else if (!reply.applied && onNotApplied != null) {
       onNotApplied(reply);
     } else if (reply.text.length <= 120) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: unitText(context.l10n, reply.text)));
+      ScaffoldMessenger.of(context).showSnackBar(messageBar(reply.text));
     } else {
       await showDialog<void>(
         context: context,
@@ -124,7 +124,7 @@ Future<bool> showDeleteConfirmation(
   if (confirmed != true) return false;
   final result = await executor.confirmPendingDelete(reply.pendingDeleteIds);
   if (context.mounted) {
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(result)));
+    ScaffoldMessenger.of(context).showSnackBar(messageBar(result));
   }
   // confirmPendingDelete with no ids deletes nothing (it answers
   // "cancelled"); the executor never stages an empty set, but stay honest.

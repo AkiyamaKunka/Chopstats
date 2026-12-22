@@ -202,11 +202,15 @@ void main() {
       expect(library.queriedCutoffs.single, mark);
     });
 
-    test('since BEFORE the window cutoff is ignored (never widens §8 clamp)',
-        () async {
-      await intake.backfillScan(
-          lookbackDays: 2, since: DateTime(2026, 7, 1));
-      expect(library.queriedCutoffs.single, DateTime(2026, 7, 16));
+    test('since BEFORE the window cutoff starts the scan there (photos that '
+        'had to wait), never earlier than the widest window', () async {
+      final waited = DateTime(2026, 7, 14, 12);
+      await intake.backfillScan(lookbackDays: 2, since: waited);
+      expect(library.queriedCutoffs.single, waited);
+      library.queriedCutoffs.clear();
+      await intake.backfillScan(lookbackDays: 2, since: DateTime(2026, 6, 1));
+      expect(library.queriedCutoffs.single, DateTime(2026, 6, 18),
+          reason: '30 days, today included');
     });
 
     test('a capped result set emits everything, then signals truncation',

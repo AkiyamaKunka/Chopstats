@@ -82,7 +82,7 @@ void main() {
       {'intent': 'correction', 'meal_index': 1, 'reason': '第二顿改为烧鸭饭', 'analysis': roastDuckAnalysis},
     ], '第二顿是烧鸭饭', snapshot);
     final text = replies.single.text;
-    expect(text, startsWith('✏️ 已修正第 2 顿餐！\n📅 2026-07-17 12:30\n'),
+    expect(text, startsWith('✏️ 已修正这一餐！\n📅 2026-07-17 12:30\n'),
         reason: 'the rewritten row\'s date and 24-hour clock');
     expect(text, contains('面条 → 烧鸭饭'));
     expect(text, contains('🔥 550 千卡 → 780 千卡（+230）'));
@@ -228,7 +228,8 @@ void main() {
           reason: 'a blank name is no name, as in the delete line');
 
       for (final text in [renamed, kept, done, added]) {
-        expect(text, isNot(contains('Meal')));
+        expect(text.replaceFirst(l10n.nlCorrectedMeal, ''),
+            isNot(contains('Meal')));
       }
     });
 
@@ -474,7 +475,7 @@ void main() {
     final bad = await exec.executeParsed(
         [{'intent': 'correction', 'meal_index': 7, 'analysis': roastDuckAnalysis}],
         'x', snapshot);
-    expect(bad.single.text, '❌ 餐次编号无效（7）。你最近有 1 顿餐。');
+    expect(bad.single.text, '❌ 没弄清你说的是哪一餐。请说出食物名，例如「那碗面」。');
 
     final noFood = await exec.executeParsed(
         [{'intent': 'new_meal', 'analysis': {'is_food': false}}], 'x', snapshot);
@@ -638,15 +639,15 @@ void main() {
     final action = [{'intent': 'correction', 'meal_index': 9, 'analysis': roastDuckAnalysis}];
     await settings.setAppLanguage('en');
     expect((await live.executeParsed(action, 'x', snapshot)).single.text,
-        '❌ Invalid meal index (9). You have 1 recent meal.');
+        AppLocalizationsEn().nlInvalidMealIndex);
     await settings.setAppLanguage('zh'); // switched at runtime, same executor
     expect((await live.executeParsed(action, 'x', snapshot)).single.text,
-        '❌ 餐次编号无效（9）。你最近有 1 顿餐。');
+        AppLocalizationsZh().nlInvalidMealIndex);
   });
   test('delete refusals are Chinese: no meals, no indices, no match', () async {
     final noMeals = await exec.executeParsed(
         [{'intent': 'delete', 'meal_indices': [0]}], '删除', const []);
-    expect(noMeals.single.text, '❌ 最近没有记录任何餐，无法删除。');
+    expect(noMeals.single.text, '❌ 最近 7 天没有可以删除的餐。');
 
     dao.seed('白粥', 150);
     final snapshot = await dao.recentMeals();
@@ -665,14 +666,14 @@ void main() {
     final noMeals = await exec.executeParsed(
         [{'intent': 'correction', 'meal_index': 0, 'analysis': roastDuckAnalysis}],
         '改', const []);
-    expect(noMeals.single.text, '❌ 最近没有记录任何餐，无法修正。');
+    expect(noMeals.single.text, '❌ 最近 7 天没有可以修改的餐。');
 
     dao.seed('白粥', 150);
     final snapshot = await dao.recentMeals();
     final guarded = await exec.executeParsed(
         [{'intent': 'correction', 'meal_index': 0, 'analysis': {'is_food': false}}],
         '改', snapshot);
-    expect(guarded.single.text, startsWith('❌ 这次修正没有给出可用的新分析'));
+    expect(guarded.single.text, startsWith('❌ AI 的回答无法使用，所以这一餐没有修改。'));
     expect(guarded.single.text, contains('780 千卡'));
     expect(guarded.single.text, isNot(contains('kcal')));
     expect(dao.updates, isEmpty, reason: 'the guard refuses, it does not write');

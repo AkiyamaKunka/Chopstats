@@ -206,7 +206,9 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   /// web address, an upload key saved for another address, or a key with a
   /// character no request can carry, is named too, as the photo path names
   /// it. So is an answer that was cut off or declined: the same words sent
-  /// again are billed again and most likely end the same way.
+  /// again are billed again and most likely end the same way. And Gemini's
+  /// daily limit, for the request that meets it and so starts the pause: the
+  /// ones after it are not sent and get [quotaPauseMessage].
   String _textFailure(String? error) {
     final reason = error == null ? null : serverReason(error);
     return switch (classifyAnalysisError(error)) {
@@ -224,6 +226,8 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       AnalysisErrorKind.answerCutOff => '❌ ${_l.errAnswerCutOff}',
       AnalysisErrorKind.contentBlocked => '❌ ${_l.errDeclinedText}',
       AnalysisErrorKind.billing => '❌ ${_l.errBillingText}',
+      AnalysisErrorKind.quotaPaused when settings.isQuotaPaused =>
+        '❌ ${_l.errQuotaPausedText(dayTimeLabel(_l, settings.quotaPauseUntil!.toLocal()))}',
       AnalysisErrorKind.accountBlocked =>
         '❌ ${accountBlockedText(_l, error)}',
       AnalysisErrorKind.regionBlocked =>
@@ -454,11 +458,9 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       return NlReply(_l.nlCannotCorrectNoMeals);
     }
     if (mealIndex == null || mealIndex < 0 || mealIndex >= meals.length) {
-      // meal_index is raw model output: truncate to 40 chars so hallucinated
-      // markup cannot flood the reply (spec §4.4.2; app renders plain text).
-      var shown = '${action['meal_index']}';
-      if (shown.length > 40) shown = shown.substring(0, 40);
-      return NlReply(_l.nlInvalidMealIndex(shown, meals.length));
+      // meal_index is raw model output, and no screen numbers the meals:
+      // the reply asks which meal instead of showing it (spec §4.4.2).
+      return NlReply(_l.nlInvalidMealIndex);
     }
 
     // Silent-delete guard (spec §4.4.3): an empty or non-food analysis would
@@ -601,7 +603,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     ownWrites[target.id] = sanitized;
 
     final lines = <String>[
-      _l.nlCorrectedMeal(mealIndex + 1),
+      _l.nlCorrectedMeal,
       '📅 $when',
       '',
       '$oldDesc → $newDesc',

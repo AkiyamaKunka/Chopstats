@@ -9,14 +9,16 @@
 // malformed, plus leftover blocks, assist blocks and published rows.
 //
 // The oracles restate the spec (§3.1-§3.3, §4.2) in their own words: what
-// a valid mark is, which rows teach, which renames are confirmed. They
-// share no helper with core/usual_foods_logic.dart except the name key,
-// which usual_names_fuzz_test.dart tests on its own.
+// a valid mark is, which rows teach, which renames are confirmed, which
+// amount goes with the user's numbers. They share no helper with core/
+// usual_foods_logic.dart except the name key, which
+// usual_names_fuzz_test.dart tests on its own.
 import 'dart:math';
 
 import 'package:calorie_tracker/core/coerce.dart'
     show EstimateConfidence, PortionState, cleanShortText, mealContextFields;
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/name_portion.dart' show readNamePortion;
 import 'package:calorie_tracker/core/restaurant_assist_logic.dart'
     show assistStampValid, kAssistVersion;
 import 'package:calorie_tracker/core/restaurant_lookup_contract.dart'
@@ -265,6 +267,10 @@ final class Teach {
   final String atRaw;
   final ONumbers numbers;
 
+  /// The row that says for how much of the food these numbers are, as
+  /// [oGiveAmounts] finds it: this one, another, or null for none.
+  Teach? given;
+
   bool get kcalOnly =>
       numbers.kcal >= 50 && numbers.p == 0 && numbers.c == 0 && numbers.f == 0;
 
@@ -395,16 +401,97 @@ Map<String, String> oAliases(List<Teach> rows) {
 }
 
 /// Spec §3.2 pass 2: an item's key in My usual foods — its own when the
-/// user renamed the row, else read through a confirmed alias.
+/// user renamed the row (another amount is no other name), else read
+/// through a confirmed alias.
 String? oCanonical(Object? item, Map<String, String> aliases) {
   final m = item is Map ? item : const {};
   final k = usualNameKey(m['name']);
   if (k == null) return null;
   final user = m['user'];
   final aiName = user is Map ? user['ai_name'] : null;
-  if (aiName is String && aiName.trim().isNotEmpty) return k;
+  if (aiName is String &&
+      aiName.trim().isNotEmpty &&
+      usualNameKey(aiName) != k) {
+    return k;
+  }
   return aliases[k] ?? k;
 }
+
+// ─── The amount in a name: the oracle ──────────────────────────────────
+
+/// How much of what the names in [kFoods] state: a weight in grams, a
+/// volume in ml, or a count of its own word. Null for none.
+(double, String)? oAmount(Object? name) {
+  if (name is! String) return null;
+  final p = readNamePortion(name);
+  if (p.implied) return null;
+  return switch (p.unit) {
+    'g' || '克' => (p.value, 'g'),
+    'ml' => (p.value, 'ml'),
+    'fl oz' => (p.value * 29.57, 'ml'),
+    final word => (p.value, word.replaceFirst(RegExp(r's$'), '')),
+  };
+}
+
+/// Whether the user gave [name] its amount: it is not the one the AI's name
+/// had, or that name is there again whole.
+bool oGiven(String name, Object? aiName) {
+  if (aiName is! String || aiName.trim().isEmpty) return false;
+  final own = oAmount(name), ai = oAmount(aiName);
+  if (own == null) return false;
+  String plain(String s) => cleanShortText(s, 80);
+  return plain(name) == plain(aiName) ||
+      ai == null ||
+      own.$2 != ai.$2 ||
+      (own.$1 / ai.$1 - 1).abs() > .005;
+}
+
+/// Finds the row with the amount ([Teach.given]) for each of [latest]: itself
+/// where the user gave the food one there, else the latest of [rows] where
+/// they did for the same numbers of that food, under its own key or the one
+/// it reads through.
+void oGiveAmounts(
+  List<Teach> rows,
+  Map<String, Teach> latest,
+  Map<String, String> aliases,
+) {
+  for (final t in latest.values) {
+    final same = oLatest([
+      for (final r in rows)
+        if (r.numbers == t.numbers && oGiven(r.name, r.aiName)) r,
+    ]);
+    t.given = oGiven(t.name, t.aiName)
+        ? t
+        : same[t.key] ?? same[aliases[t.key]];
+  }
+}
+
+/// Whether the numbers of [t] can be for a food the AI calls [name]: neither
+/// its portion there nor the one where the user gave the amount is another.
+bool oFits(Object? name, Teach t) => [t, ?t.given].every(
+  (r) => usualPortionsCompatible(
+    usualPortion(name),
+    usualPortion(r.aiName ?? r.name),
+  ),
+);
+
+/// The amount [name] gets with the numbers of [t], in grams, ml or its own
+/// word: where the user gave one with those numbers or to this food
+/// ([aiName]), and both names state one of the same kind. The calories of a
+/// kcal-only row are for no amount beside macros that are not theirs
+/// ([here]). Null: the name stays as it is.
+double? oAmountWith(Teach t, Object? name, Object? aiName, ONumbers here) {
+  final mine = oAmount((t.given ?? t).name), now = oAmount(name);
+  if (mine == null || now == null || mine.$2 != now.$2) return null;
+  if (t.kcalOnly && (here.p, here.c, here.f) != (0, 0, 0)) return null;
+  return t.given != null || oGiven(name as String, aiName) ? mine.$1 : null;
+}
+
+/// What a name says besides the number of its amount.
+String oBesidesAmount(Object? name) => '$name'
+    .replaceAll(RegExp(r'[\d.]+'), '')
+    .replaceAll('slices', 'slice')
+    .replaceAll('pcs', 'pc');
 
 /// Spec §4.2 "Meal key".
 String? oMealKey(Map analysis, Map<String, String> aliases) {
@@ -497,12 +584,7 @@ OPick? oItemPick(
   if ((composeLookupItem(item)['brand'] as String).isNotEmpty) return null;
   if (item['published'] == true) return null;
   if (oQty(item) != 1) return null;
-  if (!usualPortionsCompatible(
-    usualPortion(item['name']),
-    usualPortion(row.aiName ?? row.name),
-  )) {
-    return null;
-  }
+  if (!oFits(item['name'], row)) return null;
   final ai = oNumbers(item);
   final ONumbers mine = row.kcalOnly
       ? (kcal: row.numbers.kcal, p: ai.p, c: ai.c, f: ai.f)
@@ -536,7 +618,14 @@ final class OGroup {
   late final bool hidden;
   late final String title;
 
+  /// Last eaten yesterday or today.
+  late final bool fresh;
+
   bool get listable => dates.length >= 2 && template != null;
+
+  /// What the Hidden foods sheet counts when it is hidden: a usual food, or
+  /// one of "Since yesterday".
+  bool get offered => (dates.length >= 2 || fresh) && template != null;
 }
 
 /// Later in the log: by date, clock, then id.
@@ -579,6 +668,7 @@ Map<String, OGroup> oGroups(
       if (min(d, 1440 - d) <= 120) g.around.add(m.date);
     }
     g.newest = g.meals.reduce((a, b) => oNewer(a, b) >= 0 ? a : b);
+    g.fresh = g.newest.date.compareTo(dayIso(now, -1)) >= 0;
     final usable = [
       for (final m in g.meals)
         if (m.analysis['leftover'] is! Map && oItems(m.analysis).length <= 40)
@@ -597,6 +687,19 @@ Map<String, OGroup> oGroups(
   }
   return groups;
 }
+
+/// "Since yesterday": the groups last eaten yesterday or today that
+/// [shown], the keys of the two other lists, does not have, the newest
+/// first.
+List<OGroup> oRecent(Map<String, OGroup> groups, Set<String> shown) => [
+  for (final g in groups.values)
+    if (g.fresh && g.template != null && !g.hidden && !shown.contains(g.key)) g,
+]..sort((a, b) {
+  final day = b.newest.date.compareTo(a.newest.date);
+  if (day != 0) return day;
+  final clock = oClock(b.newest.time).compareTo(oClock(a.newest.time));
+  return clock != 0 ? clock : a.title.compareTo(b.title);
+});
 
 // ─── The generator ─────────────────────────────────────────────────────
 

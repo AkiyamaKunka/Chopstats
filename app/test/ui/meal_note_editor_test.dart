@@ -807,6 +807,34 @@ void main() {
       expect(analysis[kUserNotesKey], hasLength(1));
     });
 
+    testWidgets('an amount typed for the food it changed is the user\'s, and '
+        'kept beside the AI\'s name for that food', (tester) async {
+      final rig = await _open(tester);
+      rig.executor.nextNoteOutcome = _halfRice;
+      await _type(tester, 'only half the rice');
+      await _send(tester);
+      await openItemRow(tester, 0);
+      await tester.enterText(_key('itemPortion0'), '120');
+      await tester.pump();
+      await _save(tester);
+      final rice = (rig.dao.fieldUpdates.single.$2!['food_items'] as List)[0];
+      expect(rice, {
+        'name': 'Steamed rice (~120 g)',
+        'estimated_calories': 156,
+        'protein_g': 3,
+        'carbs_g': 34.2,
+        'fat_g': 0.4,
+        'user': {
+          'set': true,
+          'at': _sentAt,
+          'n': [156, 3, 34.2, 0.4],
+          'by': 'portion',
+          'qty': 1,
+          'ai_name': 'Steamed rice (~100 g)',
+        },
+      });
+    });
+
     testWidgets('an added food, and a meal with only totals', (tester) async {
       var rig = await _open(tester);
       rig.executor.nextNoteOutcome = _egg;

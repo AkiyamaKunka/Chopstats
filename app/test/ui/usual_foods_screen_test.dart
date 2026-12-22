@@ -537,6 +537,150 @@ void main() {
     expect(find.byKey(const Key('usualHiddenRow')), findsNothing);
   });
 
+  group('Since yesterday', () {
+    /// [usualDao], a stew eaten once last night and a muffin eaten once
+    /// this morning.
+    FakeDao onceDao({bool usual = true}) => (usual ? usualDao() : FakeDao())
+      ..seed(foodMeal(
+          id: 30,
+          date: '2026-11-06',
+          time: '07:10 PM',
+          description: 'Lamb stew',
+          items: [foodItem('Lamb stew', 640, p: 38, c: 42, f: 30)]))
+      ..seed(foodMeal(
+          id: 31,
+          date: '2026-11-07',
+          time: '08:05 AM',
+          description: 'Blueberry muffin',
+          items: [foodItem('Blueberry muffin', 420, p: 6, c: 60, f: 17)]));
+
+    /// The section headers and the hint on screen, from the top.
+    List<String> headings(WidgetTester tester) => [
+          for (final e in find.byType(Text).evaluate())
+            if ((e.widget as Text).data case final t?
+                when const {
+                  'Around this time',
+                  'Since yesterday',
+                  'More',
+                  'Tap a food to log it now with these numbers. No photo, '
+                      'no AI.',
+                }.contains(t))
+              t,
+        ];
+
+    testWidgets('last night\'s dinner, eaten once, is listed between Around '
+        'this time and More, and one tap logs it now', (tester) async {
+      final dao = onceDao();
+      final usual = await makeUsualFoods(dao, clock: clock);
+      await pump(tester, usual);
+      expect(headings(tester), [
+        'Around this time',
+        'Since yesterday',
+        'More',
+        'Tap a food to log it now with these numbers. No photo, no AI.',
+      ]);
+      double top(String text) => tester.getTopLeft(find.text(text)).dy;
+      expect(top('Since yesterday'), greaterThan(top('Chicken salad')));
+      expect(top('Blueberry muffin'), greaterThan(top('Since yesterday')));
+      expect(top('Lamb stew'), greaterThan(top('Blueberry muffin')),
+          reason: 'the newest first');
+      expect(top('More'), greaterThan(top('Lamb stew')));
+      Finder inStew(Finder f) =>
+          find.descendant(of: row('Lamb stew'), matching: f);
+      expect(inStew(find.text('640 kcal · P: 38g · C: 42g · F: 30g')),
+          findsOneWidget);
+      expect(inStew(find.text('Yesterday 7:10 PM')), findsOneWidget);
+      expect(
+          find.descendant(
+              of: row('Blueberry muffin'),
+              matching: find.text('Logged today at 8:05 AM')),
+          findsOneWidget);
+      // No ⋯ on these rows: they go by themselves.
+      expect(find.byIcon(Icons.more_horiz), findsNWidgets(2));
+      expect(inStew(find.byIcon(Icons.more_horiz)), findsNothing);
+
+      await tester.tap(find.text('Lamb stew'));
+      await tester.pumpAndSettle();
+      final again = relogs(dao).single;
+      expect((again.date, again.time), ('2026-11-07', '12:30 PM'));
+      expect(again.analysis['total_calories'], 640);
+      expect(find.text('Logged Lamb stew · 640 kcal'), findsOneWidget);
+      expect(inStew(find.byKey(const Key('usualLoggedCheck'))),
+          findsOneWidget);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(relogs(dao), isEmpty);
+      expect(find.byKey(const Key('usualLoggedCheck')), findsNothing);
+    });
+
+    testWidgets('a meal of the last 3 hours asks "Log it again?" first',
+        (tester) async {
+      final dao = FakeDao()
+        ..seed(foodMeal(
+            id: 1,
+            date: '2026-11-07',
+            time: '11:30 AM',
+            description: 'Lamb stew',
+            items: [foodItem('Lamb stew', 640)]));
+      await pump(tester, await makeUsualFoods(dao, clock: clock));
+      await tester.tap(find.text('Lamb stew'));
+      await tester.pumpAndSettle();
+      expect(find.text('You logged Lamb stew at 11:30 AM.'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('usualAgainCancel')));
+      await tester.pumpAndSettle();
+      expect(relogs(dao), isEmpty);
+      await tester.tap(find.text('Lamb stew'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('usualAgainConfirm')));
+      await tester.pumpAndSettle();
+      expect(relogs(dao), hasLength(1));
+    });
+
+    testWidgets('alone on the page, it has the hint; More has its header '
+        'under it', (tester) async {
+      const hint =
+          'Tap a food to log it now with these numbers. No photo, no AI.';
+      await pump(tester,
+          await makeUsualFoods(onceDao(usual: false), clock: clock));
+      expect(headings(tester), ['Since yesterday', hint]);
+      expect(find.byKey(const Key('usualEmpty')), findsNothing);
+      // At 5 PM no food is around this time.
+      await pump(
+          tester,
+          await makeUsualFoods(onceDao(),
+              clock: () => DateTime(2026, 11, 7, 17)));
+      expect(headings(tester), ['Since yesterday', 'More', hint]);
+    });
+
+    testWidgets('zh', (tester) async {
+      await tester.pumpWidget(MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: UsualFoodsScreen(
+            usual: await makeUsualFoods(onceDao(usual: false), clock: clock),
+            now: clock),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('昨天和今天'), findsOneWidget);
+      expect(find.text('昨天 19:10'), findsOneWidget);
+      expect(find.text('今天 08:05 已记录'), findsOneWidget);
+      await tester.pumpWidget(MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: UsualFoodsScreen(
+            key: UniqueKey(),
+            usual: await makeUsualFoods(FakeDao(), clock: clock),
+            now: clock),
+      ));
+      await tester.pumpAndSettle();
+      expect(
+          find.text('昨天和今天记的餐，以及最近 90 天里至少有 2 天记过的食物，会出现在这里。照常记录就好。'),
+          findsOneWidget);
+    });
+  });
+
   testWidgets('the four states: loading, failed with Retry, empty, all '
       'hidden', (tester) async {
     SharedPreferences.setMockInitialValues({});
@@ -566,8 +710,8 @@ void main() {
 
     // Empty, nothing hidden.
     expect(
-      find.text('Foods you log on at least 2 of the last 90 days show up '
-          'here. Keep logging as usual.'),
+      find.text('Meals since yesterday, and foods you log on at least 2 of '
+          'the last 90 days, show up here. Keep logging as usual.'),
       findsOneWidget,
     );
     expect(find.byKey(const Key('usualHiddenRow')), findsNothing);

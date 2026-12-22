@@ -7,6 +7,7 @@ import 'dart:async';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
+import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/usual/usual_foods.dart';
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/l10n.dart';
@@ -15,7 +16,7 @@ import 'package:calorie_tracker/ui/screens/today_screen.dart';
 import 'package:calorie_tracker/ui/widgets/meal_card.dart';
 import 'package:calorie_tracker/ui/widgets/usual_chip.dart';
 import 'package:calorie_tracker/ui/widgets/usual_offer_card.dart'
-    show kUsualUndoSnackDuration, usualItemText;
+    show kUsualUndoSnackDuration, usualItemSpoken, usualItemText;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -314,6 +315,73 @@ void main() {
         usualItemText(AppLocalizationsEn(), item, 'Oatmeal'),
         'Oatmeal: AI P 10.5g · C 50g · F 14g → your usual '
         'P 25g · C 40.3g · F 10g');
+  });
+
+  test('the line ends with the amount the numbers are for when Use writes '
+      'that too, but not with a bare count', () {
+    UsualOfferItem at(String? name, {bool macros = false}) => UsualOfferItem(
+          index: 0,
+          name: 'Chicken',
+          key: 'chicken',
+          learnedName: 'Chicken',
+          viaAlias: false,
+          ai: (kcal: macros ? 321 : 225, p: 42, c: 0, f: 5),
+          mine: (kcal: 321, p: 60, c: 0, f: 7),
+          kcalOnly: false,
+          mineAt: DateTime(2026, 11, 5),
+          fromMealId: 2,
+          fromDate: '2026-11-05',
+          nameAtMine: name,
+        );
+    final en = AppLocalizationsEn(), zh = AppLocalizationsZh();
+    const line = 'Chicken: AI 225 → your usual 321 kcal';
+    expect(usualItemText(en, at('Chicken (~200 g)'), 'Chicken'),
+        '$line (200 g)');
+    expect(usualItemText(en, at('Chicken (3 pieces, ~200 g)'), 'Chicken'),
+        '$line (200 g)');
+    expect(usualItemText(en, at('Chicken (1.5 servings)'), 'Chicken'),
+        '$line (1.5 servings)');
+    expect(usualItemText(en, at('Chicken (10)'), 'Chicken'), line);
+    expect(usualItemText(en, at(null), 'Chicken'), line);
+    expect(usualItemText(zh, at('鸡胸肉（约200克）'), '鸡胸肉'),
+        '鸡胸肉：AI 225 → 你平时的 321 千卡（200 克）');
+    // An offer on the macros alone, drawn and read aloud.
+    final macros = at('Chicken (~200 g)', macros: true);
+    expect(usualItemText(en, macros, 'Chicken'),
+        endsWith('your usual P 60g · C 0g · F 7g (200 g)'));
+    expect(usualItemSpoken(en, macros, 'Chicken'),
+        endsWith('your usual Protein 60 g · Carbs 0 g · Fat 7 g (200 g)'));
+  });
+
+  testWidgets('a portion corrected before: the chip says its amount, Use '
+      'writes it into the name, and Undo takes it back', (tester) async {
+    final corrected = {
+      ...foodItem('Oatmeal (~400 g)', 480, p: 16, c: 72, f: 12.8),
+      'user': {
+        'set': true,
+        'at': '${daysAgo(2)}T08:00:00.000Z',
+        'n': [480, 16, 72, 12.8],
+        'qty': 1,
+        'ai_name': 'Oatmeal (~250 g)',
+      },
+    };
+    final dao = FakeDao()
+      ..seed(foodMeal(
+          id: 2, date: daysAgo(2), corrected: true, items: [corrected]))
+      ..seed(photo([aiOatmeal(), foodItem('Toast', 120)]));
+    final before = dao.byId(1).analysis;
+    final usual = await makeUsualFoods(dao, clock: DateTime.now);
+    await pump(tester, dao, usual: usual);
+    expect(find.text('Oatmeal: AI 300 → your usual 480 kcal (400 g)'),
+        findsOneWidget);
+    await tester.tap(find.byKey(const Key('usualChipUse')));
+    await tester.pumpAndSettle();
+    final food = (dao.byId(1).analysis['food_items'] as List).first as Map;
+    expect(food['name'], 'Oatmeal (~400 g)');
+    expect(food['estimated_calories'], 480);
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(dao.byId(1).analysis, before);
   });
 
   testWidgets('a kcal change under the threshold names the macros too, and '

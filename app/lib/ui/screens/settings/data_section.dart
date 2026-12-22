@@ -31,6 +31,7 @@ import '../../overflow_scroll_physics.dart';
 import '../../theme/app_dialog.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/grouped.dart';
+import '../../widgets/message_bar.dart';
 import '../../widgets/small_spinner.dart';
 import '../../write_failure_text.dart';
 
@@ -299,20 +300,20 @@ class _DataSectionState extends State<DataSection> {
       final summary = await widget.dao.importJson(payload);
       if (!mounted) return;
       _imported(summary);
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(importSummaryText(l10n, summary))));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(messageBar(importSummaryText(l10n, summary)));
     } on FormatException catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(_refusalText(l10n, e))));
+          .showSnackBar(messageBar(_refusalText(l10n, e)));
     } catch (e) {
       // One translated sentence (L4). The log gets the error's type, never
       // its text: sqflite's carries the statement's arguments, the rows
       // being imported.
       debugPrint('Import: failed (${e.runtimeType})');
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(writeFailedText(l10n, e, l10n.importFailed))));
+      ScaffoldMessenger.of(context).showSnackBar(
+          messageBar(writeFailedText(l10n, e, l10n.importFailed)));
     } finally {
       if (mounted) setState(() => _importing = false);
     }
@@ -356,12 +357,12 @@ class _DataSectionState extends State<DataSection> {
     // clipboard carries (r2native-2).
     if (picked.busy) {
       ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(l10n.exportSaveBusy)));
+          .showSnackBar(messageBar(l10n.exportSaveBusy));
       return;
     }
     if (picked.unavailable) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(l10n.importPickUnavailable)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(messageBar(l10n.importPickUnavailable));
       return;
     }
     if (picked.cancelled ||
@@ -421,8 +422,7 @@ class _DataSectionState extends State<DataSection> {
       if (picked.failed > 0) l10n.importPickUnavailable,
     ];
     if (lines.isEmpty) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(lines.join(' '))));
+    ScaffoldMessenger.of(context).showSnackBar(messageBar(lines.join(' ')));
   }
 
   /// A chosen file's text. File.readAsString wraps a file that is not
@@ -451,10 +451,12 @@ class _DataSectionState extends State<DataSection> {
     }
     return switch (e.refusal) {
       ExportRefusal.notJson => l10n.importErrNotJson,
-      ExportRefusal.notExport => l10n.importErrNotExport,
-      ExportRefusal.wrongFormatTag => l10n.importErrWrongFormatTag,
-      ExportRefusal.badVersion => l10n.importErrBadVersion,
-      ExportRefusal.noTables => l10n.importErrNoTables,
+      ExportRefusal.notExport ||
+      ExportRefusal.wrongFormatTag =>
+        l10n.importErrNotExport,
+      ExportRefusal.badVersion ||
+      ExportRefusal.noTables =>
+        l10n.importErrDamaged,
     };
   }
 
@@ -520,8 +522,7 @@ class _DataSectionState extends State<DataSection> {
     _deleteQuietly(file);
     final line = saveStatusLine(l10n, status);
     if (line != null && mounted) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(line)));
+      ScaffoldMessenger.of(context).showSnackBar(messageBar(line));
     }
   }
 
@@ -608,7 +609,7 @@ class _DataSectionState extends State<DataSection> {
       debugPrint('Export: failed (${e.runtimeType})');
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(SnackBar(content: Text(l10n.exportFailed)));
+            .showSnackBar(messageBar(l10n.exportFailed));
       }
     } finally {
       if (mounted) setState(() => _exporting = false);
@@ -714,8 +715,7 @@ class _DataSectionState extends State<DataSection> {
 
   void _say(String text) {
     if (!mounted) return;
-    ScaffoldMessenger.of(context)
-        .showSnackBar(SnackBar(content: Text(text)));
+    ScaffoldMessenger.of(context).showSnackBar(messageBar(text));
   }
 
   Future<int> _localMeals() async => (await widget.dao.backupCounts()).meals;
