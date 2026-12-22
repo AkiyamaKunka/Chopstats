@@ -688,7 +688,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String modelHelperQwen(String model) {
-    return 'Default: $model. Doubles as the cheap tier — qwen3-vl-plus is the stronger paid model.';
+    return 'Default: $model. It is the cheap one — qwen3.7-plus is stronger and costs more.';
   }
 
   @override
@@ -1853,6 +1853,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'The AI answered in a form the app could not use.';
 
   @override
+  String get errAnswerCutOff =>
+      'The AI\'s answer was too long and was cut off. Try fewer foods at a time.';
+
+  @override
+  String get errDeclinedText =>
+      'The provider declined to answer. Try other words.';
+
+  @override
   String get errBadPhoto =>
       'This photo could not be processed (it could not be decoded).';
 
@@ -2610,7 +2618,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errContentBlocked =>
-      'Gemini declined to analyze this photo — you can log it manually.';
+      'The provider declined to analyze this photo — you can log it manually.';
 
   @override
   String reasonRegionBlocked(String provider) {
@@ -4507,7 +4515,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String autoScanPausedModel(String time) {
-    return 'Watch Camera Roll is paused: your server cannot use the selected model. Photos are kept — choosing another model in AI Provider resumes it now (next try: $time).';
+    return 'Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider resumes it now (next try: $time).';
   }
 
   @override

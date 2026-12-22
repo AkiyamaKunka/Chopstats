@@ -192,7 +192,7 @@
   "modelCustomRow": "自定义 — 输入模型名…",
   "modelCustomLabel": "自定义模型名",
   "modelHelperDefault": "默认：{model}",
-  "modelHelperQwen": "默认：{model}。它也是便宜档 — qwen3-vl-plus 是更强的付费模型。",
+  "modelHelperQwen": "默认：{model}。它是便宜档 — qwen3.7-plus 更强，价格也更高。",
   "modelHelperDoubao": "默认：{model}。豆包需要方舟模型列表里带日期的完整模型 ID — 不带日期的名称会被拒绝。",
   "modelHelperGlm": "默认：{model}（免费档）。glm-4.6v 是更强的付费模型。",
   "modelFreeMark": "FREE 免费",
@@ -503,6 +503,8 @@
   "errBilling": "账户余额或额度已用完 —— 请到服务商控制台充值。充值后可以重新分析这张照片。",
   "errBillingText": "账户余额或额度已用完 —— 请到服务商控制台充值。",
   "errBadResponse": "AI 返回的内容应用无法使用。",
+  "errAnswerCutOff": "AI 的回答太长，被截断了。请一次少记几样食物。",
+  "errDeclinedText": "服务拒绝回答，请换个说法。",
   "errBadPhoto": "无法处理这张照片（解码失败）。",
   "errLeftoverUnsure": "这张像是之前某一餐的剩菜，但 AI 不确定是哪一餐，所以没有记录，也没有扣除。可以用「记录剩菜」来扣除。",
   "errServerBusy": "你的服务器正在处理另一张照片 —— 照片已保留，稍后会自动重试。",
@@ -709,7 +711,7 @@
       }
     }
   },
-  "errContentBlocked": "Gemini 拒绝分析这张照片 —— 可以手动记录。",
+  "errContentBlocked": "服务拒绝分析这张照片 —— 可以手动记录。",
   "reasonRegionBlocked": "{provider} 在当前网络地区不可用",
   "@reasonRegionBlocked": {
     "placeholders": {
@@ -1180,7 +1182,7 @@
   "editorItemFieldNth": "{label}，第 {n} 项食物的{field, select, calories{热量} protein{蛋白质} carbs{碳水} other{脂肪}}",
   "errProfileTooLong": "你的饮食偏好太长，你的服务器不接受：请在「设置 › 饮食偏好」里缩短后，再重试这张照片。",
   "autoScanPausedProfile": "监控相册已暂停：你的饮食偏好太长，你的服务器不接受。照片都会保留 —— 在「设置 › 饮食偏好」里缩短后，在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（{time} 自动再试）。",
-  "autoScanPausedModel": "监控相册已暂停：你的服务器无法使用所选模型。照片都会保留 —— 在 AI 服务里换一个模型即可立即恢复（{time} 自动再试）。",
+  "autoScanPausedModel": "监控相册已暂停：所选模型无法使用。照片都会保留 —— 在 AI 服务里换一个模型即可立即恢复（{time} 自动再试）。",
   "serverAddressInvalidField": "只填写服务器地址，例如 https://your.server，后面不要加 /api 等内容",
   "connectUnreachable": "连不上你的服务器。请检查地址，并确认服务器正在运行。",
   "connectServerAnswered": "无法使用你的服务器的回应（HTTP {status}）。请确认它正在运行，并且已经更新。",

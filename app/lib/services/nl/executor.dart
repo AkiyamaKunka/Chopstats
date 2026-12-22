@@ -203,7 +203,8 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   /// server address that is not https:// (nothing is sent to it) or not a
   /// web address, an upload key saved for another address, or a key with a
   /// character no request can carry, is named too, as the photo path names
-  /// it.
+  /// it. So is an answer that was cut off or declined: the same words sent
+  /// again are billed again and most likely end the same way.
   String _textFailure(String? error) {
     final reason = error == null ? null : serverReason(error);
     return switch (classifyAnalysisError(error)) {
@@ -218,6 +219,8 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       AnalysisErrorKind.rejectedKey => '❌ ${_l.errRejectedKey}',
       AnalysisErrorKind.unsendableKey => '❌ ${_l.errKeyUnsendable}',
       AnalysisErrorKind.badModel => '❌ ${badModelText(_l, error)}',
+      AnalysisErrorKind.answerCutOff => '❌ ${_l.errAnswerCutOff}',
+      AnalysisErrorKind.contentBlocked => '❌ ${_l.errDeclinedText}',
       AnalysisErrorKind.billing => '❌ ${_l.errBillingText}',
       AnalysisErrorKind.regionBlocked =>
         '❌ ${joinCjkSpaces(_l.errRegionBlocked(regionProvider(_l, error)))}',

@@ -243,14 +243,15 @@ class _CoverageScreenState extends State<CoverageScreen> {
             // means the NEXT photo cannot succeed either — and its
             // reservation was released, not burned, so this photo's
             // tombstone is already gone. Cap the damage at one row. A
-            // rejected key is permanent for a deliberate photo, yet refuses
-            // photos 2..N just the same: stop there too rather than upload
+            // rejected key or missing model is permanent for a picked photo,
+            // yet refuses photos 2..N just the same: stop rather than upload
             // every one of them for the same verdict. So is a key no
             // request can carry (nothing is sent with it), a dietary profile
             // too long for the own server (r171 C22), and a model the own
             // server's plan refuses for good (r4contract-1).
             if (outcome.retryable ||
                 outcome.errorKind == AnalysisErrorKind.rejectedKey ||
+                isModelMissing(outcome.message) ||
                 outcome.errorKind == AnalysisErrorKind.unsendableKey ||
                 outcome.errorKind == AnalysisErrorKind.profileTooLong ||
                 outcome.errorKind == AnalysisErrorKind.modelRefused) {

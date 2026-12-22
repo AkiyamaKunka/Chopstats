@@ -582,7 +582,7 @@
       }
     }
   },
-  "modelHelperQwen": "Default: {model}. Doubles as the cheap tier — qwen3-vl-plus is the stronger paid model.",
+  "modelHelperQwen": "Default: {model}. It is the cheap one — qwen3.7-plus is stronger and costs more.",
   "@modelHelperQwen": {
     "placeholders": {
       "model": {
@@ -1461,6 +1461,14 @@
   "errBilling": "The provider account is out of balance or credits — top it up in the provider's console. After topping up you can analyze this photo again.",
   "errBillingText": "The provider account is out of balance or credits — top it up in the provider's console.",
   "errBadResponse": "The AI answered in a form the app could not use.",
+  "errAnswerCutOff": "The AI's answer was too long and was cut off. Try fewer foods at a time.",
+  "@errAnswerCutOff": {
+    "description": "A photo was not logged, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the AI's answer reached its length limit before it was complete. The provider bills the request, so nothing is sent again by itself. Keep it short: it is also the {reason} of outcomeFailedKeptMsg, in a snackbar."
+  },
+  "errDeclinedText": "The provider declined to answer. Try other words.",
+  "@errDeclinedText": {
+    "description": "A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that the AI provider refused to answer, in place of nlErrorContactingAi. errContentBlocked is the same for a photo."
+  },
   "errBadPhoto": "This photo could not be processed (it could not be decoded).",
   "errLeftoverUnsure": "It looks like the leftovers of an earlier meal, but the AI wasn't sure which one, so nothing was logged or deducted. Use Leftovers to deduct them.",
   "@errLeftoverUnsure": {
@@ -2216,7 +2224,7 @@
       }
     }
   },
-  "errContentBlocked": "Gemini declined to analyze this photo — you can log it manually.",
+  "errContentBlocked": "The provider declined to analyze this photo — you can log it manually.",
   "reasonRegionBlocked": "{provider} is not available from this network region",
   "@reasonRegionBlocked": {
     "placeholders": {
@@ -4592,9 +4600,9 @@
       }
     }
   },
-  "autoScanPausedModel": "Watch Camera Roll is paused: your server cannot use the selected model. Photos are kept — choosing another model in AI Provider resumes it now (next try: {time}).",
+  "autoScanPausedModel": "Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider resumes it now (next try: {time}).",
   "@autoScanPausedModel": {
-    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server refused the selected Claude-plan model for good (it needs usage credits the plan does not include: the server's 503 claude_unavailable with retry false, r4contract-1). Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider's key check is not offered: it never runs the model.",
+    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because of the selected model: the provider does not have it (a wrong name, or one it switched off), or the user's own server refused it for good (the Claude plan needs usage credits for it: the server's 503 claude_unavailable with retry false, r4contract-1). Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider is not offered: the own server's key check never runs the model.",
     "placeholders": {
       "time": {
         "type": "String"

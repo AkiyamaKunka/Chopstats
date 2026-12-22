@@ -433,7 +433,7 @@ void main() {
       const withheld = PhotoOutcome(PhotoOutcomeKind.failed, 'x',
           errorKind: AnalysisErrorKind.contentBlocked, detail: 'x');
       expect(outcomeBody(zh, withheld, deliberate: true),
-          'Gemini 拒绝分析这张照片 —— 可以手动记录。');
+          '服务拒绝分析这张照片 —— 可以手动记录。');
     });
 
     test('a region refusal names the provider that refused, not always '

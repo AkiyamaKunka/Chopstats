@@ -280,6 +280,39 @@ void main() {
     expect(find.textContaining('stopped after 1 of 2'), findsOneWidget);
   });
 
+  testWidgets('a model the provider does not have stops it after ONE photo',
+      (tester) async {
+    library.assets = [
+      FakeAsset('m1', 'M1.jpg', DateTime(2026, 7, 26, 8), bytesOf(1)),
+      FakeAsset('m2', 'M2.jpg', DateTime(2026, 7, 26, 9), bytesOf(2)),
+    ];
+    dao.ledger['h1'] = IngestionStatus.skipped;
+    dao.ledger['h2'] = IngestionStatus.skipped;
+    await tester.pumpWidget(MaterialApp(
+      home: CoverageScreen(
+        auditor: auditor,
+        processPhoto: (photo) async {
+          processed.add(photo);
+          return const PhotoOutcome(PhotoOutcomeKind.failed,
+              'Qwen model not found — check the model name in Settings.',
+              errorKind: AnalysisErrorKind.badModel);
+        },
+        requestPhotoPermission: () async => true,
+        initialLookbackDays: 2,
+        ensureConsent: _allowed,
+        library: library,
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('runCoverageCheck')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('reanalyzeAllSkipped')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirmBulkAction')));
+    await tester.pumpAndSettle();
+    expect(processed, hasLength(1));
+    expect(find.textContaining('stopped after 1 of 2'), findsOneWidget);
+  });
+
   // A key with a character no request can carry is refused on the phone
   // for every photo alike, and for good for a deliberate one, as a key the
   // provider rejects is.

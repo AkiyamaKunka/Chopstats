@@ -426,7 +426,8 @@ class AutoScanLatch {
   /// emulator, 2026-10-12). Null (tests) trusts [blockedKind] as is.
   final Future<void> Function()? refresh;
 
-  /// The armed latch's kind ([AnalysisErrorKind.rejectedKey],
+  /// The armed latch's kind ([AnalysisErrorKind.badModel],
+  /// [AnalysisErrorKind.rejectedKey],
   /// [AnalysisErrorKind.unsendableKey], [AnalysisErrorKind.regionBlocked],
   /// [AnalysisErrorKind.billing], or [AnalysisErrorKind.profileTooLong] or
   /// [AnalysisErrorKind.modelRefused] once the store knows it); null
@@ -1758,13 +1759,18 @@ class PhotoPipeline {
   }) async {
     final why = outcome.error ?? 'Analysis failed.';
     final errorKind = classifyAnalysisError(outcome.error);
+    // A model the provider does not have refuses every automatic photo, as
+    // the kinds of [_refusesEveryPhoto] do: each was uploaded, burned to
+    // 'failed' and announced, one by one.
+    final missingModel = isModelMissing(outcome.error);
     // A profile too long for the own server is let go only once the latch
     // holds it, so the latch is armed first. Let go with nothing to hold
     // the next scan back, each photo would be uploaded again on every
     // catch-up; a latch that cannot hold the kind leaves the photo the
     // permanent verdict below, the one it always got. So is a model the
-    // own server's plan refuses for good (r4contract-1).
-    final latchFirst = errorKind == AnalysisErrorKind.profileTooLong ||
+    // own server's plan refuses for good (r4contract-1), and a missing one.
+    final latchFirst = missingModel ||
+        errorKind == AnalysisErrorKind.profileTooLong ||
         errorKind == AnalysisErrorKind.modelRefused;
     final firstArm = latchFirst && !photo.deliberate
         ? await _armLatch(errorKind, revision)
@@ -1782,7 +1788,7 @@ class PhotoPipeline {
           retryable: true, errorKind: errorKind, detail: why);
     }
     if (!photo.deliberate &&
-        _refusesEveryPhoto(errorKind) &&
+        (missingModel || _refusesEveryPhoto(errorKind)) &&
         (!latchFirst || firstArm!.holds)) {
       // A rejected key (or a region the provider does not serve) is
       // the USER's state, like a missing key: every photo of the
