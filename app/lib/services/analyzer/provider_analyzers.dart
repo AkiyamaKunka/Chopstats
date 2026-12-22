@@ -64,6 +64,7 @@ import '../assist/clients/server_lookup_client.dart';
 import '../http_reply.dart';
 import '../settings/app_settings.dart';
 import 'api_key_chars.dart';
+import 'consent_watch.dart';
 import 'gemini_analyzer.dart' show createAnalyzer;
 import 'model_reply.dart';
 import 'platform_decode.dart';
@@ -496,6 +497,7 @@ abstract class _HttpVisionAnalyzer
   Future<AnalysisOutcome> analyzePhoto(Uint8List originalBytes,
       {List<Map<String, dynamic>>? recentMeals}) async {
     final sw = Stopwatch()..start();
+    final consent = ConsentWatch(settings);
     final recent = recentMeals ?? const <Map<String, dynamic>>[];
     if (settings.isQuotaPaused) {
       return AnalysisOutcome(
@@ -520,6 +522,10 @@ abstract class _HttpVisionAnalyzer
     final prompt = _withReplyLanguage(
         withDietaryProfile(foodDetectionPrompt, settings.dietaryProfile) +
             formatRecentMealsBlock(recent));
+    if (!await consent.stillGiven()) {
+      return AnalysisOutcome(
+          error: sendNotAllowedMessage, retryable: true, wall: sw.elapsed);
+    }
     for (var attempt = 1;; attempt++) {
       String text;
       try {
@@ -531,7 +537,7 @@ abstract class _HttpVisionAnalyzer
             e.retryInPlace &&
             !e.quotaClass) {
           await _sleep(Duration(seconds: 5 * attempt));
-          continue;
+          if (await consent.stillGiven()) continue;
         }
         return AnalysisOutcome(
             error: e.userMessage,
@@ -557,6 +563,7 @@ abstract class _HttpVisionAnalyzer
   @override
   Future<TextIntentOutcome> textIntentOutcome(String prompt) async {
     String text;
+    final consent = ConsentWatch(settings);
     final sent = _withReplyLanguage(prompt);
     for (var attempt = 1;; attempt++) {
       try {
@@ -571,7 +578,7 @@ abstract class _HttpVisionAnalyzer
         // step 4: the text handler surfaces errors directly).
         if (e.serverBusy && attempt < textBusyAttempts) {
           await _sleep(Duration(seconds: 5 * attempt));
-          continue;
+          if (await consent.stillGiven()) continue;
         }
         return TextIntentOutcome(null, error: e.userMessage);
       }
@@ -585,10 +592,13 @@ abstract class _HttpVisionAnalyzer
       (await leftoverOutcome(originalBytes, originalCompact)).json;
 
   /// [leftoverIntent] plus the failure's [_ProviderException.userMessage],
-  /// with the tries [analyzePhoto] gives a busy service.
+  /// with the tries [analyzePhoto] gives a busy service, for as long as
+  /// [stillWanted] says so.
   @override
   Future<LeftoverOutcome> leftoverOutcome(
-      Uint8List originalBytes, String originalCompact) async {
+      Uint8List originalBytes, String originalCompact,
+      {bool Function()? stillWanted}) async {
+    final consent = ConsentWatch(settings);
     // Direct-API path: the leftover prompt is composed HERE from the
     // shared template — the server provider overrides this and ships the
     // compact analysis instead (its prompt is composed server-side).
@@ -599,6 +609,10 @@ abstract class _HttpVisionAnalyzer
           error: undecodablePhotoOutcome(originalBytes, Stopwatch()).error);
     }
     final prompt = sharedLeftoverPrompt(originalAnalysis: originalCompact);
+    // Left, or stopped in Settings, while the photo was decoded.
+    if (stillWanted?.call() == false || !await consent.stillGiven()) {
+      return const LeftoverOutcome(null);
+    }
     for (var attempt = 1;; attempt++) {
       try {
         return LeftoverOutcome(leftoverFromReply(
@@ -612,7 +626,9 @@ abstract class _HttpVisionAnalyzer
             // screen, and has done so for a minute and a half.
             e.message != 'client deadline hit') {
           await _sleep(Duration(seconds: 5 * attempt));
-          continue;
+          if (stillWanted?.call() != false && await consent.stillGiven()) {
+            continue;
+          }
         }
         // An answer without any text is an answer that cannot be used.
         if (e.message == 'unexpected response shape') {
@@ -1016,8 +1032,10 @@ class MultiProviderAnalyzer
   /// Forwarded, as [textIntentOutcome].
   @override
   Future<LeftoverOutcome> leftoverOutcome(
-          Uint8List originalBytes, String originalCompact) =>
-      _counted(() => askLeftover(_active, originalBytes, originalCompact));
+          Uint8List originalBytes, String originalCompact,
+          {bool Function()? stillWanted}) =>
+      _counted(() => askLeftover(_active, originalBytes, originalCompact,
+          stillWanted: stillWanted));
 
   @override
   Future<String?> validateKey(String apiKey) => _active.validateKey(apiKey);

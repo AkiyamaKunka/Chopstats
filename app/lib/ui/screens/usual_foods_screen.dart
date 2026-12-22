@@ -323,6 +323,7 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       builder: (_) => StatefulBuilder(
         builder: (ctx, setSheet) => GroupedSheet(
           key: const Key('usualHiddenSheet'),

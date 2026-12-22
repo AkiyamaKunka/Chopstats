@@ -789,17 +789,20 @@ Future<bool> headlessBackfillWith({
   // guard above), by this run or by the app's own engine: the background
   // has no snackbar, and without a word the scan just stops for up to a
   // day. One notice per arm: every later run is guarded out above until
-  // the pause lifts. Not for a pause the open app said on screen, in its
-  // snackbar ([AppSettings.analysisBlockSaid]): a card on top announced
-  // it twice (h4 r4scan-3). One the app's engine armed in the background
-  // (Android analyzes there) is still said here: its snackbar waits for
-  // the user's return and dies with the process. Re-read from disk first:
-  // a key edited in the foreground during this run has already lifted the
-  // pause there, and a notice about it would be stale.
+  // the pause lifts. One a day at most for the same thing: an empty balance
+  // is tried and refused again every two hours
+  // ([AppSettings.analysisBlockCardDue]), and a run without a card for that
+  // reason ends as paused all the same. Not for a pause the open app said on
+  // screen, in its snackbar ([AppSettings.analysisBlockSaid]): a card on top
+  // announced it twice (h4 r4scan-3). One the app's engine armed in the
+  // background (Android analyzes there) is still said here: its snackbar
+  // waits for the user's return and dies with the process. Re-read from disk
+  // first: a key edited in the foreground during this run has already lifted
+  // the pause there, and a notice about it would be stale.
   await settings.reloadAnalysisBlock();
   final blockedUntil = settings.analysisBlockedUntil;
   final pausedUntil = settings.analysisBlockSaid ? null : blockedUntil;
-  if (pausedUntil != null) {
+  if (pausedUntil != null && settings.analysisBlockCardDue()) {
     final l = localizationsFor(settings.appLanguage);
     final line = autoScanPausedLine(l,
         kind: settings.analysisBlockedKind,
@@ -809,6 +812,7 @@ Future<bool> headlessBackfillWith({
     if (line != null) {
       try {
         await showMealCard(l.autoScanPausedTitle, line);
+        await settings.markAnalysisBlockCard();
       } catch (_) {}
     }
   }

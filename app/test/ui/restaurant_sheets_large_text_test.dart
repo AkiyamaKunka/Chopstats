@@ -343,7 +343,13 @@ void main() {
     ]) {
       testWidgets('accept dialog, $lang, ${phone.$1}: the new total can be '
           'read and the confirm button is on screen', (tester) async {
-        final dao = FakeDao()..seed(assistMeal(suggestedFriesSizes()));
+        // Two lines to check, and a count in every size.
+        final dao = FakeDao()
+          ..seed(
+            assistMeal(
+              suggestedFriesSizes(qty: 2, kcal: 474, unit: 'carton'),
+            ),
+          );
         await pumpAt(
           tester,
           lang,

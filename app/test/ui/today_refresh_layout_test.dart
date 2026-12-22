@@ -572,5 +572,17 @@ void main() {
       await tester.pumpWidget(ring(1900, reduceMotion: true));
       expect(tester.hasRunningAnimations, isFalse);
     });
+
+    // The iPhone's switch does not reach MediaQuery.disableAnimations, which
+    // is Android's Remove animations: iOS sends a flag of its own.
+    testWidgets("is instant under the iPhone's Reduce Motion", (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(reduceMotion: true);
+      addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await tester.pumpWidget(ring(800));
+      await tester.pumpWidget(ring(1500));
+      expect(tester.hasRunningAnimations, isFalse);
+    });
   });
 }
