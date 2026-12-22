@@ -171,6 +171,39 @@ def _weekly_weight_slope(weights):
     return round((numerator / denominator) * 7, 2)
 
 
+def prior_day_totals(meals) -> dict:
+    """Food-meal calories per day, for the 7-day average. A meal whose total
+    is no number, zero, negative or absurd is left out, and a day with only
+    such meals does not count."""
+    totals = {}
+    for m in meals:
+        analysis = m.get("analysis", {})
+        if not analysis.get("is_food"):
+            continue
+        # Bounds-check before accumulating: hallucinated totals like a
+        # 400-digit int or 1e400 (json.loads -> inf) would blow up the
+        # average arithmetic (OverflowError) or poison it. Note: not
+        # math.isfinite — that itself raises OverflowError on huge ints.
+        cal = analysis.get("total_calories") or 0
+        if not (
+            isinstance(cal, (int, float))
+            and not isinstance(cal, bool)
+            and 0 < cal < 1e9
+        ):
+            continue
+        day = m.get("date")
+        totals[day] = totals.get(day, 0) + cal
+    return totals
+
+
+def seven_day_average(day_totals: dict) -> Optional[int]:
+    """The mean of the day totals, rounded (a half goes to the even number),
+    or None under two logged days."""
+    if len(day_totals) < 2:
+        return None
+    return round(sum(day_totals.values()) / len(day_totals))
+
+
 def _section_diet_targets(lines, chat_id, target_date, profile, anchor_weight):
     """Append the Diet Targets block — only when a diet_mode is configured."""
     diet_mode = (profile or {}).get("diet_mode")
@@ -455,26 +488,9 @@ def generate_report(target_date: str) -> str:
     # ─── 7-day average comparison ──────────────────────────────
     prior_start = (dt - timedelta(days=7)).date().isoformat()
     prior_end = (dt - timedelta(days=1)).date().isoformat()
-    prior_day_totals = {}
-    for m in database.get_meals(chat_id, prior_start, prior_end):
-        prior_analysis = m.get("analysis", {})
-        if not prior_analysis.get("is_food"):
-            continue
-        # Bounds-check before accumulating: hallucinated totals like a
-        # 400-digit int or 1e400 (json.loads -> inf) would blow up the
-        # average arithmetic (OverflowError) or poison it. Note: not
-        # math.isfinite — that itself raises OverflowError on huge ints.
-        cal = prior_analysis.get("total_calories") or 0
-        if not (
-            isinstance(cal, (int, float))
-            and not isinstance(cal, bool)
-            and 0 < cal < 1e9
-        ):
-            continue
-        day = m.get("date")
-        prior_day_totals[day] = prior_day_totals.get(day, 0) + cal
-    if len(prior_day_totals) >= 2:
-        avg = round(sum(prior_day_totals.values()) / len(prior_day_totals))
+    avg = seven_day_average(
+        prior_day_totals(database.get_meals(chat_id, prior_start, prior_end)))
+    if avg is not None:
         lines.append(f"📈 <b>7-day avg:</b> ~{avg:,} kcal")
         delta = grand_cal - avg
         delta_line = f"    Today vs avg: {report_number(delta):+,} kcal"

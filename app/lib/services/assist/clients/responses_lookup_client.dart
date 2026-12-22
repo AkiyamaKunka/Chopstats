@@ -171,7 +171,7 @@ abstract class _ResponsesLookupClient extends HttpLookupClient {
     final raw = texts.join('\n');
     var text = raw;
     if (decodeAnswerJson(text) is! Map) text = stripCitationMarkup(raw);
-    final result = parseResult(text, request);
+    final result = parseResult(text);
     return LookupAnswer(
         result: result,
         text: raw,

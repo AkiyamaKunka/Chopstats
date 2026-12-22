@@ -1,7 +1,7 @@
 # CalorieTracker — Flutter App Port Specification
 
 **Status**: authoritative implementation spec for the on-device Flutter (iOS + Android) port.
-**Extracted from**: the production Python stack at commit `4f9020a` (main). Every rule cites `file:line`.
+**Extracted from**: the production Python stack at commit `c5a0345f` (2026-07-17). Every rule cites `file:line`. The line numbers, here and in the comments of the app's code, are those of that commit (`git show c5a0345f:telegram_bot.py`); in today's code, search for the name of the function or constant.
 **Architecture delta**: the app keeps its DATA on one device — local SQLite, on-device photo
 detection, no Telegram and no Termux watcher process. Where the Python stack defends against
 multi-process races, this spec states the honest single-process simplification (with one exception:

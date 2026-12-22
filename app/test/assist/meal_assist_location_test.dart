@@ -206,7 +206,7 @@ LookupOutcome _done({
   kind: LookupOutcomeKind.done,
   provider: provider,
   jobId: jobId,
-  result: LookupResult.parse(json ?? _found(), itemCount: 12),
+  result: LookupResult.parse(json ?? _found()),
   citedUrls: const [_url, 'https://example.com/unrelated'],
   evidence: [
     LookupEvidence(url: _url, text: _evidenceText, verbatim: verbatim),
