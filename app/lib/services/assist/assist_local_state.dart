@@ -10,7 +10,9 @@
 ///     LookupBudget), so the cap counts what was really sent, whichever
 ///     provider sent it.
 ///   * the backup-excluded F1 store (services/local_store.dart) — the rest,
-///     each a small document with a TTL and a cap:
+///     each a small document with a TTL and a cap. Reads leave out what is
+///     past its TTL; [AssistLocalState.prune], run when the app starts or
+///     comes back in every mode, takes it off the phone:
 ///       - 'assist_unseen'    {meals: [{id, at}]}: meals an automatic
 ///         apply changed that the user has not opened since (the card's
 ///         dot, R7b); 30 d, newest 100;
@@ -701,6 +703,59 @@ class AssistLocalState {
     return pruneByTtl(doc[list], stampField, ttl, now: _clock());
   }
 
+  // ── What is past its life ──
+
+  /// Removes from the documents themselves what the reads skip, by the
+  /// reads' own rules: unseen meals, misses, waiting lookups and saved
+  /// answers past their life, and an answer that can no longer be read. The
+  /// next write to a document does that too, but none may ever come once
+  /// lookups are off. True when nothing of it is left. Never throws.
+  Future<bool> prune() => _serial(() async {
+    final now = _clock();
+    final done = [
+      await _pruneList(
+        assistUnseenDocument,
+        'meals',
+        (e) => pruneByTtl(e, 'at', assistUnseenTtl, now: now),
+      ),
+      await _pruneList(
+        assistMissDocument,
+        'misses',
+        (e) => pruneByTtl(e, 'at', assistMissTtl, now: now),
+      ),
+      await _pruneList(
+        assistJobsDocument,
+        'jobs',
+        (e) => pruneByTtl(e, 'at', assistJobTtl, now: now),
+      ),
+      await _pruneList(
+        assistCacheDocument,
+        'entries',
+        (e) => [for (final a in _aliveAnswers(e, now)) a.toJson()],
+      ),
+    ];
+    return !done.contains(false);
+  }, false);
+
+  /// Leaves in [document]'s [list] what [alive] keeps of it. A document that
+  /// loses nothing is not written again, one with nothing left is deleted,
+  /// and a missing, corrupt or other-version one is not touched.
+  Future<bool> _pruneList(
+    String document,
+    String list,
+    List<Map<String, Object?>> Function(Object?) alive,
+  ) async {
+    final stored = (await _store.read(
+      document,
+      version: assistLocalVersion,
+    ))[list];
+    if (stored is! List) return true;
+    final kept = alive(stored);
+    if (kept.length == stored.length) return true;
+    if (kept.isEmpty) return _store.delete(document);
+    return _store.write(document, {list: kept}, version: assistLocalVersion);
+  }
+
   // ── Unseen ──
 
   /// Meals an automatic apply changed that were not opened since.
@@ -965,18 +1020,23 @@ class AssistLocalState {
 
   // ── The lookup cache ──
 
-  /// Every readable entry still alive: a found answer up to
-  /// [assistCacheFoundTtl] after its fetch, any other up to
-  /// [assistCacheTtl] (both measured from `at`, never from `used_at`).
   Future<List<AssistCachedLookup>> _cacheEntries() async {
-    final now = _clock();
-    final out = <AssistCachedLookup>[];
-    for (final e in await _entries(
+    final doc = await _store.read(
       assistCacheDocument,
-      'entries',
-      'at',
-      assistCacheFoundTtl,
-    )) {
+      version: assistLocalVersion,
+    );
+    return _aliveAnswers(doc['entries'], _clock());
+  }
+
+  /// Every readable one of [entries] still alive at [now]: a found answer up
+  /// to [assistCacheFoundTtl] after its fetch, any other up to
+  /// [assistCacheTtl] (both measured from `at`, never from `used_at`).
+  static List<AssistCachedLookup> _aliveAnswers(
+    Object? entries,
+    DateTime now,
+  ) {
+    final out = <AssistCachedLookup>[];
+    for (final e in pruneByTtl(entries, 'at', assistCacheFoundTtl, now: now)) {
       final entry = AssistCachedLookup.fromJson(e, now: now);
       if (entry == null) continue;
       if (!entry.found && now.difference(entry.at) > assistCacheTtl) continue;

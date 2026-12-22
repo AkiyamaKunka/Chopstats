@@ -2416,7 +2416,7 @@ void main() {
       );
       h.now = _now.add(assistPlacesTtl + const Duration(days: 1));
       h.assist.start(observeLifecycle: false);
-      await h.assist.placesPruned;
+      await h.assist.pruned;
       expect(placesFile().existsSync(), isFalse);
 
       // Brand only, back in the foreground 181 days after the next answer.
@@ -2430,7 +2430,7 @@ void main() {
       );
       h.now = h.now.add(assistPlacesTtl + const Duration(days: 1));
       h.assist.onResumed();
-      await h.assist.placesPruned;
+      await h.assist.pruned;
       expect(placesFile().existsSync(), isFalse);
 
       expect(h.source.asked, isEmpty, reason: 'no position read');
