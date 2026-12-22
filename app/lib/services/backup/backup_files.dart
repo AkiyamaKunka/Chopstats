@@ -7,8 +7,9 @@
 /// over exactly the bytes written, so the Swift writer can check the file
 /// it is about to put in iCloud is the one Dart made.
 ///
-/// Pictures go through [stripThumbnailJpeg]; one that cannot be cleaned is
-/// left out and counted in `thumbs_skipped`.
+/// Pictures go through [stripThumbnailJpeg]; one that cannot be cleaned, or
+/// that an import would refuse, is left out and counted in
+/// `thumbs_skipped`.
 ///
 /// The writers run on the UI isolate (iCloud Backup, Settings › Export), so
 /// the records are encoded a turn's share at a time ([_kTurnRows],
@@ -22,6 +23,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 
 import '../../core/contracts.dart';
+import '../../core/picture_header.dart' show isThumbJpeg;
 import '../../data/db.dart' show kExportTables;
 import '../../data/meals_logic.dart' show exportEncodable;
 import 'backup_format.dart';
@@ -256,7 +258,12 @@ class BackupFileWriter {
   static String? _thumbRow(BackupThumb t) {
     if (t.imageHash.isEmpty) return null;
     final clean = stripThumbnailJpeg(t.jpeg);
-    if (clean == null || clean.length > kMaxThumbBytes) return null;
+    // An import would refuse the rest.
+    if (clean == null ||
+        clean.length > kMaxThumbBytes ||
+        !isThumbJpeg(clean)) {
+      return null;
+    }
     return jsonEncode({
       'chat_id': t.chatId,
       'image_hash': t.imageHash,

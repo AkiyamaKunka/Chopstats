@@ -15,6 +15,7 @@ import 'package:http/http.dart' as http;
 import '../core/ai_consent.dart' show aiConsentRoute;
 import '../core/coerce.dart' show safeNumber;
 import '../core/server_transport.dart' show serverAddressUnusable;
+import 'http_reply.dart';
 import 'server_http_client.dart' show HttpsOnlyServerClient;
 import 'settings/app_settings.dart';
 
@@ -65,13 +66,13 @@ GarminDailyFetch makeGarminDailyFetch(AppSettings settings,
       return null;
     }
     try {
+      final req = http.Request('POST', Uri.parse('$base/api/garmin_daily'))
+        ..headers['Content-Type'] = 'application/json'
+        ..headers['X-API-Key'] = key
+        ..body = jsonEncode({'date': date});
       final resp = await c
-          .post(Uri.parse('$base/api/garmin_daily'),
-              headers: {
-                'Content-Type': 'application/json',
-                'X-API-Key': key,
-              },
-              body: jsonEncode({'date': date}))
+          .send(req)
+          .then(readReply)
           .timeout(const Duration(seconds: 8));
       return parseGarminDailyBody(resp.statusCode, resp.body);
     } catch (_) {

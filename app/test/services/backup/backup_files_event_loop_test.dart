@@ -21,6 +21,8 @@ import 'package:calorie_tracker/services/backup/backup_files.dart';
 import 'package:crypto/crypto.dart' show sha256;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../../support/declared_pictures.dart';
+
 const _me = '0123456789abcdef0123456789abcdef';
 
 int _turn = 0;
@@ -215,8 +217,8 @@ class _CountingThumb implements BackupThumb {
 /// A JPEG of about 30 KB the strip keeps whole: a frame, then a scan of
 /// entropy-coded bytes (none of them 0xFF).
 Uint8List _picture(int tag) => Uint8List.fromList([
-      0xFF, 0xD8, 0xFF, 0xDB, 0x00, 0x04, 1, 1, 0xFF, 0xC0, 0x00, 0x04, //
-      1, 1, 0xFF, 0xDA, 0x00, 0x04, 0, 0,
+      0xFF, 0xD8, 0xFF, 0xDB, 0x00, 0x04, 1, 1, //
+      ...jpegFrame(160, 120), 0xFF, 0xDA, 0x00, 0x04, 0, 0,
       for (var i = 0; i < 30 * 1024; i++) (i * 7 + tag) % 0xFF,
       0xFF, 0xD9,
     ]);

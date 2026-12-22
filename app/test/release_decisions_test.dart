@@ -215,7 +215,7 @@ bool _githubTagMatches(String pattern, String tag) {
 /// "Effective date:" line must say the same. Whoever merges a branch that
 /// changes the policy sets both to the merge date (docs/RELEASING.md § 6.8);
 /// this pin can only check that they agree, not that the date is new.
-const kPolicyEffectiveDate = '2026-11-30';
+const kPolicyEffectiveDate = '2026-12-21';
 
 /// x.y.z against x.y.z, number by number (1.10.0 is above 1.9.0).
 int _compareVersions(String a, String b) {
@@ -932,7 +932,9 @@ void main() {
       // sent once, what is kept on the phone to recognize them (45 days, no
       // picture), what the comparison reads and the switch that turns it
       // off, in both halves; if it merges on a later day, set both to that
-      // day too.
+      // day too. That an iPhone's own backups hold the API keys changed it
+      // again, in both halves; if that merges on a later day, set both to
+      // that day too.
       expect(
           RegExp(r'^Effective date: (\S+)$', multiLine: true)
               .allMatches(policy)
