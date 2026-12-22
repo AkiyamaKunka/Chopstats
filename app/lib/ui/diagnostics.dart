@@ -19,8 +19,7 @@ import '../core/cjk_spacing.dart';
 import '../core/coerce.dart'
     show EstimateConfidence, isFoodTruthy, mealContextFields;
 import '../core/contracts.dart';
-import '../core/outcome_kind.dart'
-    show AnalysisErrorKind, classifyAnalysisError;
+import '../core/outcome_kind.dart' show AnalysisErrorKind, classifyAnalysisError;
 import '../core/server_transport.dart'
     show
         isServerKeyCheckedMessage,
