@@ -498,6 +498,9 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       return NlReply(_l.nlCorrectionMealChanged);
     }
     final current = snap.meal.analysis;
+    // The app's own blocks are none of the model's: what it wrote there is
+    // dropped first, then the stored meal's are carried over.
+    dropAssistClaims(sanitized);
     // How the photo was taken (analysis.capture, design G2a) is the
     // intake's reading of the photo's own bytes, never a model's: the chat
     // model never even sees it (buildMealsList leaves it out). So the
@@ -521,7 +524,6 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     // record's original still applies after this correction.
     // finiteAnalysis is a deep copy that never throws: an imported row
     // can hold 1e999, which jsonEncode refuses.
-    sanitized.remove('leftover');
     final leftover = current['leftover'];
     if (leftover is Map) sanitized['leftover'] = finiteAnalysis(leftover);
     // The restaurant assist's block (design R6a), likewise never shown to
@@ -529,7 +531,6 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     // is dropped, and the stored block is kept as provenance — an applied
     // or suggested one marked 'superseded', since its stamps describe
     // numbers this correction replaces.
-    dropAssistClaims(sanitized);
     final assist = supersedeAssist(current['assist']);
     if (assist != null) sanitized['assist'] = assist;
     // The notes the user corrected this meal with in Edit meal
