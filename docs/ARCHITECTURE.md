@@ -471,6 +471,29 @@ checked yet and why, with Retry, which starts the catch-up again. A photo that
 is not food is a photo checked and says nothing. The row is fed by
 `app/lib/services/photo/scan_status.dart`.
 
+When the AI service cannot answer one photo it will hardly answer the next,
+and each costs its own upload, up to three times. So two automatic photos in a
+row that end in "not now" (service busy, over its limit, failing or out of
+reach) end the round (`app/lib/services/photo/scan_wait.dart`). The others stay
+unread and unmarked, and the next round takes them in the same order. It waits
+5 minutes, then 10, 20 and at most 30 while nothing is answered, or as long as
+the service's `Retry-After` header says (1 to 30 minutes).
+
+- With the app open, the app looks again by itself when the wait is over.
+- Opening the app shortens a wait that the service did not name to 5 minutes
+  after the last refusal, and such a wait never holds a background run: that
+  may be the last one for hours, and it asks about two photos. Runs are half
+  an hour apart as it is.
+- An answer about any photo, a change of the AI settings, Retry on Today and
+  switching Watch Camera Roll on end the wait. Photos added by hand, shared or
+  sent from Photo Coverage never ask for it.
+- Two photos that the service can never answer for do not block the ones behind
+  them: each round asks about the oldest photo and then about one not asked
+  about before.
+
+Today counts the photos that wait, and Settings says why and until when. Both
+engines read the same record.
+
 ### Tests and CI
 
 Both suites run in CI on every pull request and on every push to `main`: more

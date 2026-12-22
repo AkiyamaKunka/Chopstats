@@ -1542,8 +1542,8 @@ class MealAssist {
       if (chainKey != null && chainByKey(chainKey) == null) {
         return const AssistRun(AssistSkip.error);
       }
-      // Foreground only (a backgrounded editor's poll loop, say): the job
-      // stays, and the sweep collects it when the app is back.
+      // Foreground only: a job the server runs stays, for the editor's next
+      // ask or, once the editor is closed, for the sweep.
       if (!_foreground()) return const AssistRun(AssistSkip.background);
       final s = _readSettings();
       final support = _support();

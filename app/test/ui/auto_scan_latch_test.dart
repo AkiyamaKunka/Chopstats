@@ -666,6 +666,8 @@ void main() {
         ('profileTooLong', false),
         ('rejectedKey', true),
         ('billing', true),
+        // The own server's key check says whether its AI can run.
+        ('serverNotReady', true),
       ]) {
         await s.blockAutomaticAnalysis(kind, revision: s.credentialRevision);
         await s.credentialsProven(reachedGeneration: false);

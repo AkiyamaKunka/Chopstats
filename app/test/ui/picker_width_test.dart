@@ -96,6 +96,7 @@ Future<void> _pump(WidgetTester tester, Size size, double scale,
     {Locale locale = const Locale('en'),
     bool cjkFont = false,
     TextScaler? textScaler,
+    bool clock24 = false,
     required Future<void> Function(BuildContext) open}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -109,8 +110,9 @@ Future<void> _pump(WidgetTester tester, Size size, double scale,
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     builder: (context, child) => MediaQuery(
-      data: MediaQuery.of(context)
-          .copyWith(textScaler: textScaler ?? TextScaler.linear(scale)),
+      data: MediaQuery.of(context).copyWith(
+          textScaler: textScaler ?? TextScaler.linear(scale),
+          alwaysUse24HourFormat: clock24),
       child: child!,
     ),
     home: Scaffold(
@@ -487,5 +489,54 @@ void main() {
     final dialog = tester.element(find.byType(TimePickerDialog));
     expect(MediaQuery.textScalerOf(dialog).scale(1), kPickerMaxTextScale);
     expect(tester.takeException(), isNull);
+  });
+
+  // The picker opens from a row that reads '21:30' in Chinese on every
+  // phone (AppFormats.time), so it is on the same clock: Chinese always
+  // 24-hour, English as the phone's 24-Hour Time switch.
+  group('the time picker is on the clock of the row it opens from', () {
+    Future<void> open(WidgetTester tester, String lang,
+            {required bool clock24, Size size = const Size(390, 760),
+            double scale = 1.0}) =>
+        _pump(tester, size, scale,
+            locale: Locale(lang),
+            cjkFont: true,
+            clock24: clock24,
+            open: (c) => showAppTimePicker(
+                context: c, initialTime: const TimeOfDay(hour: 21, minute: 30)));
+
+    for (final (lang, clock24, hour, halves) in [
+      ('zh', false, '21', false),
+      ('zh', true, '21', false),
+      ('en', false, '9', true),
+      ('en', true, '21', false),
+    ]) {
+      testWidgets('$lang on a ${clock24 ? 24 : 12}-hour phone', (tester) async {
+        await open(tester, lang, clock24: clock24);
+        final dialog = find.byType(TimePickerDialog);
+        final l = MaterialLocalizations.of(tester.element(dialog));
+        for (final half in [
+          l.anteMeridiemAbbreviation,
+          l.postMeridiemAbbreviation,
+        ]) {
+          expect(find.descendant(of: dialog, matching: find.text(half)),
+              halves ? findsOneWidget : findsNothing,
+              reason: half);
+        }
+        expect(find.descendant(of: dialog, matching: find.text(hour)),
+            findsWidgets);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('the 24-hour dial fits a 320-dp phone at font size 2.0',
+        (tester) async {
+      await open(tester, 'zh',
+          clock24: false, size: const Size(320, 640), scale: 2.0);
+      final dialog = tester.element(find.byType(TimePickerDialog));
+      expect(MediaQuery.alwaysUse24HourFormatOf(dialog), isTrue);
+      expect(MediaQuery.textScalerOf(dialog).scale(1), kPickerMaxTextScale);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

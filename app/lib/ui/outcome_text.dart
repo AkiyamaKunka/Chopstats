@@ -28,7 +28,8 @@ import '../core/server_transport.dart'
         isServerCertificateMessage,
         isServerKeyOtherHostMessage,
         isServerKeyUnsendableMessage,
-        isServerNeedsHttpsMessage;
+        isServerNeedsHttpsMessage,
+        serverSetupGap;
 import '../l10n/app_localizations.dart';
 import '../services/assist/meal_assist.dart' show AssistAppliedNotice;
 import 'format.dart'
@@ -73,7 +74,8 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
       // These lines promise nothing and name the fix.
       AnalysisErrorKind.noApiKey ||
       AnalysisErrorKind.noServerKey ||
-      AnalysisErrorKind.regionBlocked =>
+      AnalysisErrorKind.regionBlocked ||
+      AnalysisErrorKind.serverNotReady =>
         null,
       _ => retryReason(l, o),
     };
@@ -175,6 +177,7 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
         // words and where to choose another.
         AnalysisErrorKind.modelRefused =>
           l.errServerModelRefused(serverReason(o.message) ?? _bare(o.message)),
+        AnalysisErrorKind.serverNotReady => serverNotReadyText(l, o.message),
         AnalysisErrorKind.none || AnalysisErrorKind.unknown => o.message,
       };
   }
@@ -452,7 +455,9 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
             ? l.reasonServerNotHttps
             : l.reasonNetwork,
     AnalysisErrorKind.serverBusy => l.reasonServerBusy,
-    AnalysisErrorKind.serverError => l.reasonServerFailed,
+    AnalysisErrorKind.serverError ||
+    AnalysisErrorKind.serverNotReady =>
+      l.reasonServerFailed,
     AnalysisErrorKind.noApiKey => l.reasonNoApiKey,
     AnalysisErrorKind.noServerKey => isServerKeyOtherHostMessage(o.message)
         ? l.reasonServerKeyOtherHost
@@ -603,6 +608,16 @@ String serverReasonText(AppLocalizations l, String message) {
   return reason;
 }
 
+/// What the own server is missing before it can run its AI
+/// (core/server_transport.dart serverSetupGap), out of [message]; [message]
+/// itself when it names nothing known.
+String serverNotReadyText(AppLocalizations l, String message) {
+  final missing = serverSetupGap(message);
+  return missing == null
+      ? message
+      : l.errServerNotReady(missing.gap, missing.name);
+}
+
 /// The bad-model line, keeping the provider-specific remedy where the
 /// analyzer's 404 hint has one: Doubao needs the versioned id AND the model
 /// activated (开通管理); OpenRouter needs the full slug of a model that
@@ -696,5 +711,8 @@ String? autoScanPausedLine(AppLocalizations l,
       'badModel' ||
       'modelRefused' =>
         l.autoScanPausedModel(dayTimeLabel(l, until, now: now)),
+      // The own server's AI is off, or something it needs is missing there.
+      'serverNotReady' =>
+        l.autoScanPausedServer(dayTimeLabel(l, until, now: now)),
       _ => null,
     };

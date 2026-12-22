@@ -31,7 +31,8 @@ import 'fakes.dart';
 
 /// The picker as the screens see it: [broad] is the full-access answer,
 /// [replies] the picks in order (cancelled once they run out); [held]
-/// keeps a pick open until completed.
+/// keeps a pick open until completed. [picks] holds each pick's maximum,
+/// [forLog] whether it was for a photo to log.
 class FakeSystemPicker implements SystemPhotoPicker {
   FakeSystemPicker({this.broad = false, List<SystemPick>? replies})
       : replies = replies ?? [];
@@ -40,6 +41,7 @@ class FakeSystemPicker implements SystemPhotoPicker {
   Completer<SystemPick>? held;
   int broadAsks = 0;
   final List<int> picks = [];
+  final List<bool> forLog = [];
 
   @override
   Future<bool> hasBroadAccess() async {
@@ -48,8 +50,9 @@ class FakeSystemPicker implements SystemPhotoPicker {
   }
 
   @override
-  Future<SystemPick> pick({int max = 1}) async {
+  Future<SystemPick> pick({int max = 1, bool forLog = false}) async {
     picks.add(max);
+    this.forLog.add(forLog);
     final h = held;
     if (h != null) return h.future;
     return replies.isEmpty
@@ -175,6 +178,9 @@ void main() {
           AddPhotoScreen(services: w.services, systemPicker: system));
 
       expect(system.picks, [1], reason: 'one photo, picked at once');
+      expect(system.forLog, [true],
+          reason: 'Android may close the app behind the picker: the photo '
+              'is then logged when it comes back (MainActivity)');
       w.expectNoPermissionAsked();
       expect(find.byKey(const Key('photoPermissionDenied')), findsNothing);
       expect(w.processed, hasLength(1));

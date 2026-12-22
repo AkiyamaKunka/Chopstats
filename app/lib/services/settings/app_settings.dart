@@ -18,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/ai_consent.dart';
 import '../../core/app_locales.dart' show systemAppLanguage;
+import '../../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../../core/server_transport.dart'
     show
         serverAddressRefused,
@@ -27,6 +28,7 @@ import '../../core/server_transport.dart'
         serverKeyShownAt;
 import '../../core/shared_generated.dart';
 import '../analyzer/api_key_chars.dart' show apiKeySendable;
+import '../photo/scan_wait.dart' show ScanWait;
 import 'retired_models.dart';
 
 /// Narrow seam over the secure-storage plugin so tests can substitute an
@@ -395,6 +397,7 @@ class AppSettings extends ChangeNotifier {
   static const String _kAnalysisBlockedProvider =
       'settings.analysis_blocked_provider';
   static const String _kAnalysisBlockedSaid = 'settings.analysis_blocked_said';
+  static const String _kScanWait = 'settings.scan_wait';
   static const String _kCredentialRevision = 'settings.credential_revision';
   static const String _kAiConsentRoutes = 'settings.ai_consent_routes';
   // `route=version` entries: the consent text each grant was given under,
@@ -529,6 +532,7 @@ class AppSettings extends ChangeNotifier {
   DateTime? _quotaPauseUntil;
   DateTime? _analysisBlockedUntil;
   String? _analysisBlockedKind;
+  ScanWait _scanWait = ScanWait.none;
   bool _mealLogged = false;
   int _credentialRevision = 0;
 
@@ -678,6 +682,7 @@ class AppSettings extends ChangeNotifier {
     if (!readOnlyKeys && retired.isNotEmpty) {
       await s._leaveRetiredModels(retired, leftBefore);
     }
+    s._readScanWait();
     await s._loadAiConsent();
     return s;
   }
@@ -2099,7 +2104,9 @@ class AppSettings extends ChangeNotifier {
 
   /// [canAnalyze] for the AUTOMATIC scan (watcher, launch/resume catch-up,
   /// background run): also false while the automatic-analysis latch below
-  /// is armed, while [autoAnalysisNeedsHttps] or [autoAnalysisBadAddress],
+  /// is armed, while the scan rests because the AI service cannot answer
+  /// ([autoScanRests]), while [autoAnalysisNeedsHttps] or
+  /// [autoAnalysisBadAddress],
   /// and while the upload key was saved for another address
   /// ([serverKeyForOtherAddress]: each photo would be read only to be
   /// refused, as for an http:// address). Deliberate adds (picker, share,
@@ -2108,6 +2115,7 @@ class AppSettings extends ChangeNotifier {
   bool get canAutoAnalyze =>
       canAnalyze &&
       !isAnalysisBlocked &&
+      !autoScanRests &&
       !autoAnalysisNeedsHttps &&
       !autoAnalysisBadAddress &&
       !serverKeyForOtherAddress;
@@ -2159,6 +2167,13 @@ class AppSettings extends ChangeNotifier {
   /// round-trip, resumes the scan then.
   static const Duration modelRefusedBlockTtl = Duration(hours: 24);
 
+  /// An own server that cannot run its AI (switched off, or a command or
+  /// the plan's key missing on it) is fixed on the server, which edits
+  /// nothing here: tried again as soon as a region block. Its free key
+  /// check says whether it is fixed, so Test This Provider, like a
+  /// deliberate add, resumes the scan at once ([credentialsProven]).
+  static const Duration serverNotReadyBlockTtl = Duration(hours: 2);
+
   /// Automatic-analysis latch (2026-10-12): armed when an AUTOMATIC photo
   /// came back 'rejectedKey', 'regionBlocked', (run 7) 'billing',
   /// 'accountBlocked', (r171 C22) 'profileTooLong', the own server's refusal
@@ -2189,7 +2204,8 @@ class AppSettings extends ChangeNotifier {
 
   /// 'badModel' (a model the provider does not have) |
   /// 'rejectedKey' | 'unsendableKey' | 'regionBlocked' | 'billing' |
-  /// 'accountBlocked' | 'profileTooLong' | 'modelRefused' while
+  /// 'accountBlocked' | 'profileTooLong' | 'modelRefused' |
+  /// 'serverNotReady' while
   /// [isAnalysisBlocked], else null.
   ///
   /// 'unsendableKey' is stored as 'rejectedKey', a word every version
@@ -2254,8 +2270,8 @@ class AppSettings extends ChangeNotifier {
 
   /// Arm the latch for [kind] ('rejectedKey' | 'unsendableKey' | 'badModel' |
   /// 'regionBlocked' | 'billing' | 'accountBlocked' | 'profileTooLong' |
-  /// 'modelRefused'; anything else is ignored), for that kind's TTL.
-  /// [revision] stale =
+  /// 'modelRefused' | 'serverNotReady'; anything else is ignored), for that
+  /// kind's TTL. [revision] stale =
   /// dropped: compared against the revision ON DISK (or this engine's own
   /// later edit, [_newestCredentialRevision]), before and after the write,
   /// because the edit that made it stale may have happened in the other
@@ -2305,6 +2321,7 @@ class AppSettings extends ChangeNotifier {
         'billing' || 'accountBlocked' => billingBlockTtl,
         'profileTooLong' => profileTooLongBlockTtl,
         'modelRefused' => modelRefusedBlockTtl,
+        'serverNotReady' => serverNotReadyBlockTtl,
         _ => null,
       };
 
@@ -2335,6 +2352,8 @@ class AppSettings extends ChangeNotifier {
   /// the model, so a 'modelRefused' pause waits for the photo too.
   Future<void> credentialsProven({required bool reachedGeneration}) async {
     await reloadAnalysisBlock();
+    // The service itself answered: it can be asked about photos again.
+    if (reachedGeneration) await noteScanAnswered();
     final kind = _prefs.getString(_kAnalysisBlockedKind);
     if (kind == null) return;
     final owner = _prefs.getString(_kAnalysisBlockedProvider);
@@ -2423,17 +2442,21 @@ class AppSettings extends ChangeNotifier {
   /// C22). Never for the open app: its copy is the one its profile page
   /// writes, and a reload that overlaps a keystroke's write can read the
   /// older text back.
+  ///
+  /// The scan's rest ([autoScanRests]), which either engine notes, is read
+  /// with it.
   Future<void> reloadAnalysisBlock({bool dietaryProfile = false}) async {
-    final before = (_analysisBlockedUntil, _analysisBlockedKind);
+    Object state() =>
+        (_analysisBlockedUntil, _analysisBlockedKind, _scanWait.encode());
+    final before = state();
     await _prefs.reload();
     _readAnalysisBlock();
+    _readScanWait();
     if (dietaryProfile) {
       final profile = (_prefs.getString(_kDietaryProfile) ?? '').trim();
       _dietaryProfile = profile.isEmpty ? null : profile;
     }
-    if ((_analysisBlockedUntil, _analysisBlockedKind) != before) {
-      notifyListeners();
-    }
+    if (state() != before) notifyListeners();
   }
 
   void _readAnalysisBlock() {
@@ -2446,6 +2469,83 @@ class AppSettings extends ChangeNotifier {
     final known = _analysisBlockTtl(kind) != null;
     _analysisBlockedUntil = known ? until : null;
     _analysisBlockedKind = known && until != null ? kind : null;
+  }
+
+  /// The clock the scan's rest is judged by; a test hands in its own.
+  @visibleForTesting
+  DateTime Function() scanWaitClock = DateTime.now;
+
+  /// The automatic scan's rest while the AI service cannot answer
+  /// (services/photo/scan_wait.dart). One noted under other AI settings
+  /// says nothing about the ones in use.
+  ScanWait get _wait => _scanWait.revision == _newestCredentialRevision
+      ? _scanWait
+      : ScanWait.none;
+
+  void _readScanWait() =>
+      _scanWait = ScanWait.decode(_prefs.getString(_kScanWait));
+
+  /// Whether automatic photos are left unread for now; why, and until when.
+  bool get autoScanRests => _wait.holds(scanWaitClock());
+  AnalysisErrorKind? get autoScanRestKind => autoScanRests ? _wait.kind : null;
+  DateTime? get autoScanRestUntil => autoScanRests ? _wait.nextAt : null;
+
+  /// The photos it was refused for since the last answer.
+  List<String> get autoScanRefused =>
+      autoScanRests ? _wait.asked : const <String>[];
+
+  /// When the open app looks for photos again by itself (LookAgainTimer).
+  DateTime? get autoScanLookAt => _wait.nextAt;
+
+  /// Why the photo [assetId] leaves its turn to one the AI service was not
+  /// asked about yet ([ScanWait.passesOver]); null: it takes its turn.
+  AnalysisErrorKind? autoScanPassesOver(String assetId) =>
+      _wait.passesOver(assetId, scanWaitClock()) ? _wait.kind : null;
+
+  /// The AI service could not answer about the automatic photo [assetId],
+  /// sent under the credentials [revision]; [named]: how long it asked to
+  /// wait. Dropped when they were edited since.
+  Future<void> noteScanRefused(String assetId, AnalysisErrorKind kind,
+          {required int revision, Duration? named}) =>
+      _moveScanWait((wait) => revision == _newestCredentialRevision
+          ? wait.refused(assetId, kind, scanWaitClock(),
+              revision: revision, named: named)
+          : wait);
+
+  /// It answered about a photo, whoever added it.
+  Future<void> noteScanAnswered() async {
+    if (_prefs.getString(_kScanWait) == null) return;
+    await _moveScanWait((wait) => wait.answered(scanWaitClock()));
+  }
+
+  /// The user opened the app, or a [background] run starts
+  /// ([ScanWait.forVisit]).
+  Future<void> startScanVisit({bool background = false}) => _moveScanWait(
+      (wait) => wait.forVisit(scanWaitClock(), background: background));
+
+  /// The user asked for the photos to be looked at now.
+  Future<void> endScanWait() => _moveScanWait((_) => ScanWait.none);
+
+  /// [change] on top of what the other engine noted last. Never throws: a
+  /// store that cannot be read or written costs an upload too many, never
+  /// a scan.
+  Future<void> _moveScanWait(ScanWait Function(ScanWait wait) change) async {
+    try {
+      await _prefs.reload();
+      _readScanWait();
+    } catch (_) {}
+    final now = _wait, next = change(now);
+    if (identical(next, now)) return;
+    _scanWait = next;
+    final text = next.encode();
+    try {
+      if (text == null) {
+        await _prefs.remove(_kScanWait);
+      } else {
+        await _prefs.setString(_kScanWait, text);
+      }
+    } catch (_) {}
+    notifyListeners();
   }
 
   /// Every edit that can change whether a photo is accepted — a key, the
@@ -2468,6 +2568,8 @@ class AppSettings extends ChangeNotifier {
     _credentialRevision = next;
     await _prefs.setInt(_kCredentialRevision, next);
     await _removeAnalysisBlock();
+    _scanWait = ScanWait.none;
+    await _prefs.remove(_kScanWait);
     if (_quotaPauseUntil == null) await _prefs.remove(_kQuotaPauseUntil);
   }
 }

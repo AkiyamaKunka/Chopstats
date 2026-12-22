@@ -617,9 +617,8 @@ num _round1(num v) => (v * 10).round() / 10;
 
 /// [v] as a published calorie value: a whole number in
 /// [0, kAssistMaxPublishedKcal], else null. The one reading of a lookup
-/// answer's and a stored block's kcal (lookup_contract_adapter.dart and
-/// ui/assist_view.dart use it too), so they never disagree about what
-/// counts as published.
+/// answer's and a stored block's kcal (ui/assist_view.dart uses it too),
+/// so they never disagree about what counts as published.
 int? publishedKcal(Object? v) {
   if (v is bool || v is! num || !v.isFinite) return null;
   if (v < 0 || v > kAssistMaxPublishedKcal) return null;

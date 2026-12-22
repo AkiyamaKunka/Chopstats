@@ -526,6 +526,16 @@
   "@backgroundScanStuck": {
     "description": "Photos footer line in Settings when the recorded background runs keep starting but log nothing."
   },
+  "backgroundScanHeldBack": "No background scan since {date}. Your phone may be holding Chopstats back: in App info, set battery use to Unrestricted, and allow auto-start if your phone has that switch.",
+  "@backgroundScanHeldBack": {
+    "description": "Photos footer line in Settings, Android: Watch Camera Roll is on and no background scan has started for more than a day. A tap on the Background scan row opens App info. 'May', because a phone that was off or without a network shows it too; the names of the switches differ between makers, so no path is given.",
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "example": "Dec 19"
+      }
+    }
+  },
   "backgroundScanNotScheduled": "Not scheduled",
   "@backgroundScanNotScheduled": {
     "description": "iPhone, Settings › Photos: the Background scan row's value while iOS holds no request for the next background scan (it refused the last one the app made). Short: it shares the row with the title. The footer line under the group says why (backgroundScanNotScheduledUnavailable or backgroundScanNotScheduledRefused)."
@@ -2192,6 +2202,10 @@
         "type": "String"
       }
     }
+  },
+  "setupLinkAnother": "Another setup link came in. This question is about the first one. To use the other, cancel and open it again.",
+  "@setupLinkAnother": {
+    "description": "First paragraph of the setup-link dialog, only when another setup link arrived while this one was being asked about. The other link is not kept."
   },
   "setupLinkConfirm": "Use this server",
   "setupLinkDone": "Server configured — your server will analyze the photos.",
@@ -3990,6 +4004,14 @@
   "@exportSaveFailed": {
     "description": "Snackbar: Save to Device… could not write the file (the folder refused it, the disk is full, or the system screen could not run)."
   },
+  "latePickPhoto": "Android closed Chopstats while you were choosing. Choose the photo again.",
+  "@latePickPhoto": {
+    "description": "Android: snackbar at the app's start. Android closed the app while its photo picker was open for Leftovers, so the photo the user chose there cannot be used (a photo chosen to be logged is logged, and says nothing)."
+  },
+  "latePickFile": "Android closed Chopstats while you were choosing. Choose the file again.",
+  "@latePickFile": {
+    "description": "Android: the same snackbar as latePickPhoto, for a file chosen for Settings › Your Data › Import."
+  },
   "settingsHealthReminder": "Chopstats does not give medical advice. For decisions about your health or diet, consult a healthcare professional.",
   "@settingsHealthReminder": {
     "description": "Settings › Your Data, both platforms: a line under the section. Google Play's Health Content and Services policy asks apps to remind users to consult a healthcare professional. The policy's full not-a-medical-device disclaimer belongs in the store description, which the release lane writes; it is not part of this string."
@@ -5012,6 +5034,39 @@
   "mealNoteReloadFailed": "Couldn't load the updated meal, so your note wasn't sent. Try again.",
   "@mealNoteReloadFailed": {
     "description": "Edit meal's error card and snackbar when Correct with AI (mealNoteSend) found that the meal changed since the form was loaded (editorSaveConflict, typed over a newer meal) and reading the newer meal then failed (a database error): nothing was sent, the note stays in its field and the form still shows the older meal. Sending again shows the newer meal. Used there instead of editorSaveFailed, as Save was never tapped (the raw error goes to the debug log only, its type)."
+  },
+  "errServerNotReady": "Your server cannot run its AI: {gap, select, off{AI analysis is switched off on it} cli{it has no claude command} npx{it has no npx command (part of Node.js)} other{{setting} is not set on it}}.",
+  "@errServerNotReady": {
+    "description": "The user's own server is missing something it needs before it can run any analysis on the plan picked (the reason of its 503 without a retry, or the readiness its key check lists; core/server_transport.dart serverSetupGap). Shown as a photo's failure line, as the red result of the key stage in Test AI provider, and in the chat after an X. The fix is on the server. gap: off, cli or npx; anything else is a key that is not set there, named in setting (GLM_PLAN_KEY).",
+    "placeholders": {
+      "gap": {
+        "type": "String"
+      },
+      "setting": {
+        "type": "String"
+      }
+    }
+  },
+  "autoScanPausedServer": "Watch Camera Roll is paused: your server cannot run its AI. Photos are kept — once that is fixed on the server, a passing Test This Provider resumes it now (next try: {time}).",
+  "@autoScanPausedServer": {
+    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server cannot run its AI at all (errServerNotReady says what is missing). A photo added by hand whose analysis succeeds resumes it too.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "autoScanWaiting": "Watch Camera Roll is waiting ({reason}). Photos are kept; next try: {time}.",
+  "@autoScanWaiting": {
+    "description": "The Settings footer line while the automatic scan leaves its photos waiting for some minutes, after the AI service could not take two of them in a row (a rate limit, no connection, a busy server). reason is one of the short reason* lines Today's row shows for the same photos; time is like Today 9:30 PM.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
   },
   "mealCheckTitle": "Quick check",
   "@mealCheckTitle": {
