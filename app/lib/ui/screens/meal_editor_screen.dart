@@ -2,7 +2,7 @@
 ///
 /// Every rule lives in ui/meal_edit_logic.dart (parsing, bounds, the
 /// analysis merge) — this file is the form around it. Saving an EXISTING
-/// meal goes through updateMealFields (keeps the row id, the photo's ledger
+/// meal rewrites its row (keeps the row id, the photo's ledger
 /// provenance, and marks corrected=1). A NEW meal's provenance depends on
 /// how it arrived: MealSource.appManual (typed numbers, no photo, no hash),
 /// MealSource.manualText (describe-a-meal preview, no hash), or

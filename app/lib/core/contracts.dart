@@ -179,15 +179,6 @@ abstract class MealsDao {
   /// the difference: the user's typed numbers must not vanish silently.
   Future<MealSaveResult> saveMealWithOutcome(Meal meal,
       {IngestionStatus? markStatus, String? ownerStamp});
-  Future<void> updateMealAnalysis(int mealId, Map<String, dynamic> analysis);
-
-  /// Editor save (spec §9): rewrites the analysis AND optionally moves the
-  /// meal's local date/time — a mis-dated meal must be fixable in place
-  /// rather than by delete + re-add (which would burn the photo's ledger
-  /// row to 'deleted' and lose the original intake provenance). Sets
-  /// corrected=1 like [updateMealAnalysis].
-  Future<void> updateMealFields(int mealId,
-      {Map<String, dynamic>? analysis, String? date, String? time});
 
   /// The meal [mealId] as stored ([MealSnapshot]), or null when no such
   /// meal exists. Read-only.
@@ -203,16 +194,20 @@ abstract class MealsDao {
   Future<bool> applyAssist(int mealId,
       {required String expectedRaw, required Map<String, dynamic> analysis});
 
-  /// [updateMealAnalysis] as a compare-and-set: sets corrected=1 and writes
+  /// A correction, as a compare-and-set: sets corrected=1 and writes
   /// [analysis] only while the analysis column still holds exactly
   /// [expectedRaw]. False — nothing written — when the meal is gone or
   /// changed since.
   Future<bool> updateMealAnalysisIfUnchanged(int mealId,
       {required String expectedRaw, required Map<String, dynamic> analysis});
 
-  /// [updateMealFields] as a compare-and-set against [expectedRaw] (the
-  /// editor's save): false — nothing written — when the meal is gone or
-  /// its analysis changed since the editor loaded it.
+  /// The editor's save (spec §9), a compare-and-set against [expectedRaw]
+  /// too: sets corrected=1, rewrites the analysis and can move the meal's
+  /// local date/time — a mis-dated meal must be fixable in place rather
+  /// than by delete + re-add (which would burn the photo's ledger row to
+  /// 'deleted' and lose the original intake provenance). False — nothing
+  /// written — when the meal is gone or its analysis changed since the
+  /// editor loaded it.
   Future<bool> updateMealFieldsIfUnchanged(int mealId,
       {required String expectedRaw,
       Map<String, dynamic>? analysis,
@@ -263,7 +258,7 @@ abstract class MealsDao {
 
   /// An automatic leftover verdict, settled in ONE transaction: the
   /// [ownerStamp] check, the 'skipped' tombstone for [imageHash] and the
-  /// deduction written to meal [mealId] (as [updateMealAnalysis]). Two
+  /// deduction written to meal [mealId] (with corrected=1). Two
   /// separate writes lost the deduction silently when the app was killed,
   /// or the update threw, between them. [ReservationLost] as [markPhotoHash].
   /// With [ownerStamp] the tombstone yields as [markPhotoHash]'s held
@@ -1258,16 +1253,4 @@ abstract class PhotoIntake {
   Future<void> lateImportScan({bool Function()? shouldContinue}) async {}
   Future<void> start();
   Future<void> stop();
-}
-
-/// Report/summary formatters (spec §5), pure functions over DAO reads. No
-/// shipping code calls them; they are kept as the spec's parity surface
-/// (see NOTE ON REACH in services/report/builders.dart). The daily
-/// notification is built in services/report/daily_summary.dart and
-/// coach_summary.dart.
-abstract class ReportBuilder {
-  Future<String> todaySummary();
-  Future<String> history({int days = 30});
-  Future<String> dailyReport(String date);
-  Future<String> stats();
 }

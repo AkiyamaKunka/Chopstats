@@ -107,37 +107,6 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     });
   }
 
-  @override
-  Future<void> updateMealAnalysis(int mealId, Map<String, dynamic> analysis) async {
-    // Spec §2.4: rewrites analysis JSON and sets corrected=1 unconditionally
-    // (database.py:567-576), keyed by DB id + chat id.
-    await _db.update(
-      'meals',
-      {'analysis': jsonEncode(finiteAnalysis(analysis)), 'corrected': 1},
-      where: 'id = ? AND chat_id = ?',
-      whereArgs: [mealId, localChatId],
-    );
-  }
-
-  @override
-  Future<void> updateMealFields(int mealId,
-      {Map<String, dynamic>? analysis, String? date, String? time}) async {
-    final values = <String, Object?>{'corrected': 1};
-    if (analysis != null) {
-      values['analysis'] = jsonEncode(finiteAnalysis(analysis));
-    }
-    if (date != null) values['date'] = date;
-    if (time != null) values['time'] = time;
-    // timestamp is NOT touched: it records when the row was ingested, while
-    // date/time are the user-facing meal moment (spec §2.2).
-    await _db.update(
-      'meals',
-      values,
-      where: 'id = ? AND chat_id = ?',
-      whereArgs: [mealId, localChatId],
-    );
-  }
-
   // ------------------------------------------------- compare-and-set (R6a)
 
   @override
@@ -184,6 +153,8 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
   Future<bool> updateMealAnalysisIfUnchanged(int mealId,
       {required String expectedRaw,
       required Map<String, dynamic> analysis}) async {
+    // Spec §2.4: a correction rewrites the analysis JSON and sets
+    // corrected=1 (database.py:567-576).
     final updated = await _db.update(
       'meals',
       {'analysis': jsonEncode(finiteAnalysis(analysis)), 'corrected': 1},
@@ -205,6 +176,8 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     }
     if (date != null) values['date'] = date;
     if (time != null) values['time'] = time;
+    // timestamp is NOT touched: it records when the row was ingested, while
+    // date/time are the user-facing meal moment (spec §2.2).
     final updated = await _db.update(
       'meals',
       values,

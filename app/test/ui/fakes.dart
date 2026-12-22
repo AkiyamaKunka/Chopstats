@@ -39,7 +39,7 @@ import 'package:calorie_tracker/ui/services.dart';
 
 import '../support/fake_meals_dao.dart';
 
-export '../support/fake_meals_dao.dart' show BaseFakeDao;
+export '../support/fake_meals_dao.dart' show BaseFakeDao, MealWrites;
 
 /// The ui suite's DAO: everything from [BaseFakeDao] plus the cascade-style
 /// `seed(Meal)` these tests use. (The base deliberately declares no seed —

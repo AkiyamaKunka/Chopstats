@@ -1,5 +1,5 @@
-// Deliberate intake (spec §6, §2.3): share-sheet stream + pickFromRecent,
-// all deliberate=true; §6.1 extension filter; §8 25 MB cap.
+// Deliberate intake (spec §6, §2.3): the share-sheet stream, all
+// deliberate=true; §6.1 extension filter; §8 25 MB cap.
 import 'dart:async';
 import 'dart:convert' show base64Decode, jsonEncode;
 import 'dart:io';
@@ -23,7 +23,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 
 import '../ui/fakes.dart' show FakeAnalyzer, FakeDao, FakeSettings;
-import 'watcher_test.dart' show FakeAsset, FakePhotoLibrary;
 
 class FakeShareSource implements SharedMediaSource {
   final StreamController<List<String>> controller =
@@ -50,13 +49,11 @@ void main() {
 
   final cleaned = <String>[];
 
-  ShareIntake build(FakeShareSource source, FakePhotoLibrary library) =>
-      ShareIntake(
-          source: source,
-          library: library,
-          readBytes: readBytes,
-          cleanup: (path) async => cleaned.add(path),
-          clock: () => now);
+  ShareIntake build(FakeShareSource source) => ShareIntake(
+      source: source,
+      readBytes: readBytes,
+      cleanup: (path) async => cleaned.add(path),
+      clock: () => now);
 
   setUp(() {
     files.clear();
@@ -67,7 +64,7 @@ void main() {
     test('shared image becomes a deliberate IntakePhoto with filename date',
         () async {
       final source = FakeShareSource();
-      final intake = build(source, FakePhotoLibrary());
+      final intake = build(source);
       files['/shared/IMG_20260716_193042.jpg'] =
           Uint8List.fromList([1, 2, 3]);
 
@@ -94,7 +91,7 @@ void main() {
     test('rejected shares (bad extension / oversized) still clean up the copy',
         () async {
       final source = FakeShareSource();
-      final intake = build(source, FakePhotoLibrary());
+      final intake = build(source);
       files['/shared/notes.txt'] = Uint8List.fromList([1]);
       files['/shared/IMG_big.jpg'] =
           Uint8List.fromList(List.filled(maxPhotoBytes + 1, 0));
@@ -119,7 +116,7 @@ void main() {
       final source = FakeShareSource()
         ..initial = ['/shared/launch_meal.png'];
       files['/shared/launch_meal.png'] = Uint8List.fromList([9]);
-      final intake = build(source, FakePhotoLibrary());
+      final intake = build(source);
 
       final emitted = <IntakePhoto>[];
       final sub = intake.photos().listen(emitted.add);
@@ -134,7 +131,7 @@ void main() {
     test('unsupported extensions and unreadable/oversized files are skipped',
         () async {
       final source = FakeShareSource();
-      final intake = build(source, FakePhotoLibrary());
+      final intake = build(source);
       files['/shared/notes.txt'] = Uint8List.fromList([1]);
       files['/shared/huge.jpg'] = Uint8List(maxPhotoBytes + 1);
       // '/shared/gone.jpg' unreadable: not in the map.
@@ -201,7 +198,6 @@ void main() {
       final read = <String>[];
       final intake = ShareIntake(
           source: source,
-          library: FakePhotoLibrary(),
           readBytes: (path) async {
             read.add(path);
             return File(path).readAsBytes();
@@ -229,7 +225,6 @@ void main() {
       final read = <String>[];
       final intake = ShareIntake(
           source: source,
-          library: FakePhotoLibrary(),
           readBytes: (path) async {
             read.add(path);
             return File(path).readAsBytes();
@@ -393,7 +388,7 @@ void main() {
     test('a shared WebP and a shared GIF reach the pipeline; an AVIF is '
         'still dropped and its copy deleted', () async {
       final source = FakeShareSource();
-      final intake = build(source, FakePhotoLibrary());
+      final intake = build(source);
       files['/shared/IMG_1731500000000.webp'] = Uint8List.fromList([1]);
       files['/shared/lunch.gif'] = Uint8List.fromList([2]);
       files['/shared/scan.avif'] = Uint8List.fromList([3]);
@@ -438,47 +433,14 @@ void main() {
     });
   });
 
-  group('pickFromRecent', () {
-    test('returns deliberate photos, newest first, honoring the limit',
-        () async {
-      final library = FakePhotoLibrary()
-        ..assets = [
-          FakeAsset('p1', 'IMG_20260717_080000.jpg',
-              DateTime(2026, 7, 17, 8, 0), Uint8List.fromList([1])),
-          FakeAsset('p2', 'IMG_20260716_080000.jpg',
-              DateTime(2026, 7, 16, 8, 0), Uint8List.fromList([2])),
-          FakeAsset('p3', 'IMG_20260715_080000.jpg',
-              DateTime(2026, 7, 15, 8, 0), Uint8List.fromList([3])),
-        ];
-      final intake = build(FakeShareSource(), library);
-
-      final picked = await intake.pickFromRecent(2);
-      expect(picked.map((p) => p.assetId), ['p1', 'p2']);
-      expect(picked.every((p) => p.deliberate), isTrue); // §2.3 reclaim rule
-      expect(picked.first.capturedAt, DateTime(2026, 7, 17, 8, 0, 0));
-    });
-
-    test('permission denied → empty result', () async {
-      final library = FakePhotoLibrary()..permissionGranted = false;
-      final intake = build(FakeShareSource(), library);
-      expect(await intake.pickFromRecent(5), isEmpty);
-    });
-
-    test('non-positive limit → empty without touching the library', () async {
-      final library = FakePhotoLibrary();
-      final intake = build(FakeShareSource(), library);
-      expect(await intake.pickFromRecent(0), isEmpty);
-      expect(library.permissionRequests, 0);
-    });
-  });
-
-  // Design G2a: a shared or picked photo carries how it was taken, read
-  // from its own bytes — the badge works for those too.
+  // Design G2a: a shared photo carries how it was taken, read from its own
+  // bytes — the badge works for those too. (The photo picker's side:
+  // test/ui/recent_photo_picker_test.dart.)
   group('capture (G2a)', () {
     test('a shared glasses file: recognized by its name; no asset, so no '
         'creation date and no album', () async {
       final source = FakeShareSource();
-      final intake = build(source, FakePhotoLibrary());
+      final intake = build(source);
       const path = '/shared/photo-77_singular_display_fullPicture.HEIC';
       files[path] = Uint8List.fromList([1, 2, 3]);
       final emitted = <IntakePhoto>[];
@@ -490,18 +452,6 @@ void main() {
       expect(capture.signal, CaptureSignal.filename);
       expect(capture.createDate, isNull);
       await sub.cancel();
-    });
-
-    test('a picked photo keeps its creation date', () async {
-      final created = DateTime(2026, 7, 17, 8, 0);
-      final library = FakePhotoLibrary()
-        ..assets = [
-          FakeAsset('p1', 'IMG_1.HEIC', created, Uint8List.fromList([1])),
-        ];
-      final picked =
-          await build(FakeShareSource(), library).pickFromRecent(1);
-      expect(picked.single.capture!.createDate, created);
-      expect(picked.single.capture!.device, CaptureDevice.unknown);
     });
   });
 
@@ -519,7 +469,6 @@ void main() {
     // its own, may wait there for their turn.
     ShareIntake counting(FakeShareSource source) => ShareIntake(
         source: source,
-        library: FakePhotoLibrary(),
         readBytes: (path) async {
           reads.add(path);
           return held[path];
@@ -615,7 +564,6 @@ void main() {
       final paths = share(3);
       final intake = ShareIntake(
           source: source,
-          library: FakePhotoLibrary(),
           readBytes: (path) async {
             reads.add(path);
             if (path == paths[1]) throw const FileSystemException('gone');
@@ -656,7 +604,6 @@ void main() {
       final paths = share(4);
       final intake = ShareIntake(
           source: source,
-          library: FakePhotoLibrary(),
           readBytes: (path) async {
             reads.add(path);
             return held[path];
@@ -780,7 +727,6 @@ void main() {
 
     ShareIntake counting(FakeShareSource source) => ShareIntake(
         source: source,
-        library: FakePhotoLibrary(),
         readBytes: (path) async {
           reads.add(path);
           return held[path];
@@ -975,7 +921,6 @@ void main() {
 
     ShareIntake android(FakeShareSource source) => ShareIntake(
         source: source,
-        library: FakePhotoLibrary(),
         readBytes: (path) async {
           reads.add(path);
           return held[path];
@@ -1014,7 +959,6 @@ void main() {
       final source = FakeShareSource();
       final intake = ShareIntake(
           source: source,
-          library: FakePhotoLibrary(),
           readBytes: (p) async {
             reads.add(p);
             await reading.future;
@@ -1110,7 +1054,6 @@ void main() {
     ShareIntake android(FakeShareSource source, {bool iOS = false}) =>
         ShareIntake(
             source: source,
-            library: FakePhotoLibrary(),
             readBytes: (path) async {
               await readGates[path]?.future;
               return held[path];
@@ -1258,7 +1201,6 @@ void main() {
     ShareIntake android(FakeShareSource source, List<String> read) =>
         ShareIntake(
             source: source,
-            library: FakePhotoLibrary(),
             readBytes: (path) async {
               read.add(path);
               try {
@@ -1383,7 +1325,6 @@ void main() {
             thumbnailer: (_) async => null);
         final intake = ShareIntake(
             source: FakeShareSource(),
-            library: FakePhotoLibrary(),
             readBytes: (path) => File(path).readAsBytes(),
             sharedFolder: () async => folder,
             clock: DateTime.now);
@@ -1524,7 +1465,6 @@ void main() {
       final sub2 = SharedPhotoConsentGate(settings)
           .gate(ShareIntake(
                   source: FakeShareSource(),
-                  library: FakePhotoLibrary(),
                   readBytes: (path) => File(path).readAsBytes(),
                   sharedFolder: () async => folder,
                   clock: () => now.add(const Duration(minutes: 5)))
@@ -1613,7 +1553,6 @@ void main() {
       final read = <String>[];
       final sub = ShareIntake(
               source: FakeShareSource(),
-              library: FakePhotoLibrary(),
               readBytes: (p) async {
                 read.add(p);
                 return null;
@@ -1642,7 +1581,6 @@ void main() {
       source.controller.onListen = () => order.add('listen');
       final sub = ShareIntake(
               source: source,
-              library: FakePhotoLibrary(),
               readBytes: (_) async => null,
               sharedFolder: () async => folder,
               listening: () async => order.add('ready'),
@@ -1699,7 +1637,6 @@ void main() {
       final emitted = <String>[];
       final sub = ShareIntake(
               source: ReceiveSharingIntentSource(),
-              library: FakePhotoLibrary(),
               readBytes: (path) => File(path).readAsBytes(),
               sharedFolder: () async => folder,
               listening: androidShareIntakeReady,
@@ -1756,7 +1693,6 @@ void main() {
             {FileBytesReader? readBytes}) =>
         ShareIntake(
             source: source,
-            library: FakePhotoLibrary(),
             readBytes: readBytes ?? (path) => File(path).readAsBytes(),
             sharedFolder: () async => folder,
             recheckAfter: const Duration(milliseconds: 50),
