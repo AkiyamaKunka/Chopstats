@@ -3833,6 +3833,37 @@ void main() {
       expect(applyAssist(left, before), isNull);
     });
 
+    test('all of it eaten, with a leftovers photo named on the block: a whole '
+        'meal for the published numbers', () {
+      final a = analysis();
+      const at = '2026-10-23T13:00:00';
+      Map<String, dynamic> ate(double share) =>
+          withEatenShare(a, share, atIso: at, photoMd5: 'x');
+      final part = ate(0.5);
+      expect(decide(a: part).reason, AssistReason.hasLeftover);
+      expect(applyAssist(part, decide()), isNull);
+
+      final all = ate(1);
+      expect(all['leftover'], isA<Map>());
+      final d = decide(a: all);
+      expect(d.outcome, decide().outcome);
+      expect(d.reason, decide().reason);
+      final applied = applyAssist(all, d)!;
+      expect(applied['total_calories'],
+          applyAssist(a, decide())!['total_calories']);
+      expect(applied['leftover'], all['leftover']);
+      expect(assistStampValid(applied), isTrue);
+      expect(revertAssist(applied)!['total_calories'], a['total_calories']);
+      // And half of the published meal is half of the published number.
+      expect(withEatenShare(applied, 0.5, atIso: at)['total_calories'],
+          closeTo((applied['total_calories'] as num) / 2, 0.5));
+
+      final suggestion = decide(a: all, meal: mealOf(all, corrected: true));
+      expect(suggestion.outcome, AssistOutcome.suggest);
+      final suggested = recordAssistDecision(all, suggestion)!;
+      expect(assistSuggestionUsable(suggested), isTrue);
+    });
+
     test('revert after a leftover deduction → null', () {
       final applied = applyAssist(analysis(), decide())!;
       final left = applyLeftover(

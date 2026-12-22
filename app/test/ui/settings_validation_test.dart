@@ -277,7 +277,7 @@ void main() {
 
     expect(settings.watcherEnabled, isTrue, reason: 'the toggle still arms');
     expect(intake.started, isTrue);
-    expect(find.textContaining("won't be analyzed"), findsOneWidget);
+    expect(find.textContaining('nothing is logged until'), findsOneWidget);
     expect(intake.backfillScans, 0,
         reason: 'no key: reading photo bytes would be for nothing');
   });
@@ -297,8 +297,9 @@ void main() {
     )));
     await tester.tap(find.byKey(const Key('watcherToggle')));
     await tester.pumpAndSettle();
-    // The BANNER also says "daily quota" — assert the snackbar's own words.
-    expect(find.textContaining('new photos will wait'), findsOneWidget);
+    // The BANNER also says it is paused — assert the snackbar's own words.
+    expect(find.textContaining('New photos wait until it resets'),
+        findsOneWidget);
   });
 
   testWidgets('a healthy enable is silent and sweeps immediately',
@@ -317,7 +318,7 @@ void main() {
     )));
     await tester.tap(find.byKey(const Key('watcherToggle')));
     await tester.pumpAndSettle();
-    expect(find.textContaining("won't be analyzed"), findsNothing);
+    expect(find.byType(SnackBar), findsNothing);
     expect(intake.backfillScans, 1,
         reason: 'a healthy enable sweeps the window immediately');
   });
@@ -394,6 +395,34 @@ void main() {
     expect(settings.autoScanRestUntil, isNull);
     expect(intake.backfillScans, scans + 1);
     expect(waiting, findsNothing);
+  });
+
+  // The scan rests after a few photos without an answer, and one the user
+  // adds then meets the daily limit: the rest is over in a minute, and
+  // nothing is sent then.
+  testWidgets('the daily limit while the scan rests: the Photos footer gives '
+      'the limit and its end, not the next try of the rest', (tester) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final settings = FakeSettings(
+        apiKey: 'k', watcherEnabled: true, watcherDisclosureSeen: true)
+      ..autoScanRestKind = AnalysisErrorKind.network
+      ..autoScanRestUntil = DateTime(2026, 7, 31, 18, 5)
+      ..isQuotaPaused = true
+      ..quotaPauseUntil = DateTime(2026, 8, 1, 2, 5);
+    await tester.pumpWidget(_wrap(SettingsScreen(
+      settings: settings,
+      analyzer: FakeAnalyzer(),
+      dao: FakeDao(),
+      requestPhotoPermission: () async => true,
+    )));
+    await tester.pumpAndSettle();
+    expect(
+        find.textContaining('Watch Camera Roll is waiting (the daily quota '
+            'was hit). Photos are kept; next try: Aug 1'),
+        findsOneWidget);
+    expect(find.textContaining('next try: Jul 31'), findsNothing);
   });
 
   testWidgets('a latched automatic scan says why — in the Photos footer, '
@@ -628,7 +657,7 @@ void main() {
     expect(settings.watcherEnabled, isFalse);
     expect(
         find.text(
-            'Photo library permission is required for automatic intake.'),
+            'Chopstats needs access to your photos to log them automatically.'),
         findsOneWidget);
   });
 }
@@ -908,7 +937,7 @@ void importExportTests() {
     await tester.tap(find.byKey(const Key('importConfirm')));
     await tester.pumpAndSettle();
 
-    expect(find.textContaining('not JSON'), findsOneWidget);
+    expect(find.textContaining("Chopstats can't read this"), findsOneWidget);
   });
 
   testWidgets('import: cancelling after PASTING writes nothing', (tester) async {
@@ -1386,7 +1415,7 @@ void planTuningTests() {
       expect(find.textContaining('it can be hours'), findsOneWidget);
       expect(find.textContaining('app switcher'), findsOneWidget);
       // The generic watcher sentence is still there, in the same footer.
-      expect(find.textContaining('lookback window'), findsOneWidget);
+      expect(find.textContaining('checks earlier photos'), findsOneWidget);
       // Refresh off: the red 'Off' remedy is the explanation.
       await tester.pumpWidget(bg(last: () async => null, refreshOn: false));
       await tester.pumpAndSettle();
@@ -1397,7 +1426,7 @@ void planTuningTests() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('backgroundScanRow')), findsNothing);
       expect(find.textContaining('app switcher'), findsNothing);
-      expect(find.textContaining('lookback window'), findsOneWidget);
+      expect(find.textContaining('checks earlier photos'), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets('Android: no force-quit note — WorkManager survives a swipe',
@@ -1550,7 +1579,7 @@ void planTuningTests() {
         expect(find.text('Off'), findsNothing);
         // The row names and the generic footer stay as they were.
         expect(find.text('Backfill Lookback'), findsOneWidget);
-        expect(find.textContaining('lookback window'), findsOneWidget);
+        expect(find.textContaining('checks earlier photos'), findsOneWidget);
       }
       // Turning the watcher on brings both back.
       await tester.tap(find.byKey(const Key('watcherToggle')));
@@ -1644,8 +1673,9 @@ void planTuningTests() {
 
     testWidgets('an unanswered Android probe keeps the plain row',
         (tester) async {
-      // No channel (an older native build) → null: no remedy, no chevron,
-      // the last-run time still shows.
+      // No channel (an older native build) → null: no remedy, the last-run
+      // time still shows, and a tap opens what the scans did, not App info.
+      SharedPreferences.setMockInitialValues({});
       var opened = 0;
       await tester.pumpWidget(_wrap(SettingsScreen(
         key: UniqueKey(),
@@ -1661,8 +1691,9 @@ void planTuningTests() {
       expect(find.text('Not run yet'), findsOneWidget);
       expect(find.text('Restricted'), findsNothing);
       await tester.tap(find.byKey(const Key('backgroundScanRow')));
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(opened, 0);
+      expect(find.byKey(const Key('diagBackgroundRuns')), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
     testWidgets('nothing armed → "Not scheduled"; no probe → no row',

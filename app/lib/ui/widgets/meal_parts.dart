@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../core/leftover_logic.dart' show eatenShareOf;
 import '../../services/photo/glasses.dart' show isMetaGlassesAnalysis;
 import '../format.dart';
 import '../l10n.dart';
@@ -15,6 +16,7 @@ import '../large_text.dart';
 import '../theme/tokens.dart';
 import 'glasses_badge.dart';
 import 'macro_chart.dart' show MacroPalette;
+import 'meal_check_panel.dart' show mealShareSpoken, mealShareText;
 
 /// Thumbnail, title, clock and an optional chevron in one line.
 ///
@@ -214,22 +216,25 @@ class MealChip extends StatelessWidget {
 /// chips made Today color-blind). The total wears the solid accent so it
 /// stays the first thing read (see [MealChip]).
 ///
-/// The one-letter labels are for the eye: a screen reader hears each
-/// macro's full name and unit ('Protein 53 g'), as Today's macro trio
-/// reads. Read aloud, 'P: 53g' named nothing, and in Chinese 蛋 alone is
-/// 'egg' and 碳 'carbon' (C31).
+/// The short labels are for the eye: a screen reader hears each macro's
+/// full name and unit ('Protein 53 g'), as Today's macro trio reads. Read
+/// aloud, 'P: 53g' named nothing (C31).
 ///
 /// Drawn as the chat prints a macro (nlMacroAmount): 'P: 53g' in English,
-/// '蛋 53g' in Chinese, which had an ASCII colon glued onto the label here
-/// ('蛋: 53g').
+/// '蛋白 53g' in Chinese, with no ASCII colon after the label.
 class MealNumberChips extends StatelessWidget {
-  const MealNumberChips(this.analysis, {super.key});
+  const MealNumberChips(this.analysis, {super.key, this.showEaten = false});
 
   final Map<String, dynamic> analysis;
+
+  /// Also says which part of the meal the user ate, once they told Quick
+  /// check: these are that part's numbers.
+  final bool showEaten;
 
   @override
   Widget build(BuildContext context) {
     final a = analysis;
+    final eaten = showEaten ? eatenShareOf(a) ?? 1 : 1.0;
     return Wrap(
       spacing: 6,
       runSpacing: 4,
@@ -255,6 +260,14 @@ class MealNumberChips extends StatelessWidget {
                 displayMacro(a, 'total_fat_g')),
             spoken: '${context.l10n.macroFat} ${displayMacro(a, 'total_fat_g')} g',
             tint: MacroPalette.of(context).fat),
+        if (eaten < 1)
+          KeyedSubtree(
+            key: const Key('mealAteChip'),
+            child: _chip(context,
+                context.l10n.mealCardAte(mealShareText(context.l10n, eaten)),
+                spoken: context.l10n
+                    .mealCardAte(mealShareSpoken(context.l10n, eaten))),
+          ),
         // Taken with Meta glasses (design G2a): where the photo came from,
         // after what the meal holds.
         if (isMetaGlassesAnalysis(a))

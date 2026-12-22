@@ -10,11 +10,14 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show visibleForTesting;
+import 'package:shared_preferences/shared_preferences.dart'
+    show SharedPreferences;
 
 import '../../core/contracts.dart';
 import '../local_store.dart';
 import '../settings/app_settings.dart' show AppSettings;
 import 'background_time.dart' show appEngineInForeground;
+import 'catch_up_reach.dart' show ReachesBack, notePhotoAccess;
 import 'filename_dates.dart';
 import 'glasses.dart';
 import 'photo_changes.dart';
@@ -23,7 +26,9 @@ import 'photo_library.dart';
 import 'scan_status.dart';
 
 /// §8: SYNC_LOOKBACK_DAYS range 1–30.
-int clampLookbackDays(int days) => days < 1 ? 1 : (days > 30 ? 30 : days);
+const int widestLookbackDays = 30;
+int clampLookbackDays(int days) =>
+    days < 1 ? 1 : (days > widestLookbackDays ? widestLookbackDays : days);
 
 /// Backfill query cap. The library query returns the NEWEST assets first,
 /// so hitting the cap means the window's oldest photos were not seen.
@@ -123,6 +128,7 @@ PhotoIntake createPhotoIntake(AppSettings settings,
       liveHeld: liveHeld,
       scanStatus: scanStatus,
       checkedThrough: checkedThrough,
+      fullAccess: fullPhotoLibraryAccess,
       metaAlbumIds: changes == null
           ? null
           : (since) => metaAlbumAssetIds(changes, since: since),
@@ -205,7 +211,8 @@ class _EmitTally {
   final Set<String> skippedLogged = <String>{};
 }
 
-class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
+class LibraryPhotoIntake
+    implements PhotoIntake, ReportsPhotoScans, ReachesBack {
   LibraryPhotoIntake(
       {required this._lookbackDays,
       required this._library,
@@ -227,6 +234,7 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       this.ledgerStatus,
       this.scanStatus,
       this.checkedThrough,
+      this.fullAccess,
       this.metaAlbumIds,
       @visibleForTesting this.metaAlbumTimeout = metaAlbumLookupTimeout,
       this.assetAddedDate,
@@ -407,6 +415,11 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
   /// handled looks unchecked.
   final FutureOr<DateTime?> Function()? checkedThrough;
 
+  /// Whether the app may read every photo of the library, for
+  /// [hasFullAccess] (photo_library.dart fullPhotoLibraryAccess). Null
+  /// (tests): not known.
+  final Future<bool?> Function()? fullAccess;
+
   /// [liveHeld] as a read gate for [_emit] (null when there is none).
   bool Function()? get _liveReads {
     final held = liveHeld;
@@ -504,9 +517,14 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
     // screen while Photos' question waits, and the user switches the
     // watcher off) is the last word: nothing is started behind it.
     final generation = _generation;
+    // Before the phone's own question and after it: what the app could not
+    // see until the user gave the access back is not sent by itself.
+    await _noteAccess();
+    if (_generation != generation) return;
     // §6 permission flow: denial is not an error — share/picker intake still
     // works; the watcher just stays silent.
     if (!await _library.requestPermission()) return;
+    await _noteAccess();
     if (_generation != generation) return;
     _incrementalCutoff = _clock();
     await _library.startChangeNotify(_onLibraryChange);
@@ -719,18 +737,33 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       Future<void> Function(DateTime safeFrontier)? onCovered,
       bool newestDayFirst = false,
       RecentFirst? recentFirst}) async {
+    _leftUnread = true; // until this scan has come to its end
     // 0 (unset) → the configured §8 default from settings.
     final days = lookbackDays > 0 ? lookbackDays : _lookbackDays();
     final scanStart = _clock();
     var cutoff = lookbackCutoff(scanStart, days);
-    // A watermark can only NARROW the window, never widen it past §8's
-    // lookback clamp.
+    // [since] is where the scan starts: later than the window (the
+    // background run's watermark), or earlier, when photos had to wait
+    // since before it (catch_up_reach.dart), but never earlier than §8's
+    // widest window.
     final narrowed = since != null && since.isAfter(cutoff);
-    if (narrowed) cutoff = since;
+    if (since != null) {
+      final widest = lookbackCutoff(scanStart, widestLookbackDays);
+      cutoff = since.isBefore(widest) ? widest : since;
+    }
     // The switch as it stands before this scan's first wait: a stop() while
     // the library is being listed ends the scan before it reads a photo,
     // as one during a pass does (below, where the passes begin).
     final generation = _generation;
+    // Fewer days set while this scan runs: the photos from before the
+    // window as it is now are given up, neither read nor sent, as if the
+    // scan had begun with those days. A window the caller named stays.
+    bool givenUp(LibraryAsset asset) {
+      final now = lookbackDays > 0 ? days : _lookbackDays();
+      return now < days &&
+          asset.createDateTime.isBefore(lookbackCutoff(_clock(), now));
+    }
+
     // §6.4: EVERY photo in the window is offered downstream; the status
     // ledger (saved/skipped/failed/deleted incl. tombstones) is what makes
     // the re-scan idempotent — keep the window small. The raised limit
@@ -859,13 +892,25 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
     photoHashes?.reload(); // the other engine may have read photos since
     try {
       if (recentFirst != null) {
-        for (final pass in recent) {
+        // This run has time for about two photos. When it starts before the
+        // look-back window (catch_up_reach.dart), the window's photos go
+        // before the older ones too: today's meals would wait for hours
+        // behind them.
+        final windowStart = lookbackCutoff(scanStart, days);
+        final inWindow = !cutoff.isBefore(windowStart)
+            ? const <LibraryAsset>[]
+            : [
+                for (final a in assets)
+                  if (!a.createDateTime.isBefore(windowStart)) a,
+              ];
+        for (final pass in [...recent, if (inWindow.isNotEmpty) inWindow]) {
           await _emit(pass,
               reportFrontier: false,
               shouldContinue: shouldContinue,
               released: released,
               tally: tally,
               glassesQuota: quota,
+              givenUp: givenUp,
               generation: generation,
               unreadOnce: unreadOnce);
         }
@@ -891,6 +936,7 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
               released: released,
               tally: tally,
               glassesQuota: quota,
+              givenUp: givenUp,
               generation: generation);
         }
       }
@@ -901,12 +947,14 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
           released: released,
           tally: tally,
           glassesQuota: quota,
+          givenUp: givenUp,
           generation: generation,
           unreadOnce: unreadOnce);
     } finally {
       scan?.end();
       await photoHashes?.save();
     }
+    _leftUnread = tally.unread > 0 || tally.stopped;
     // Signal AFTER emitting: the caller processes what was seen, but a
     // watermark must not advance over the unseen tail.
     if (truncated) throw const BackfillWindowTruncated();
@@ -961,10 +1009,96 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
     }
   }
 
+  @override
+  DateTime get windowStart => lookbackCutoff(_clock(), _lookbackDays());
+
+  @override
+  DateTime get widestStart => lookbackCutoff(_clock(), widestLookbackDays);
+
+  @override
+  bool get leftUnread => _leftUnread;
+  bool _leftUnread = false;
+
+  @override
+  Future<bool?> hasFullAccess() async {
+    try {
+      return await fullAccess?.call();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// [notePhotoAccess] with what the phone says now (catch_up_reach.dart).
+  /// Never throws: at worst the next catch-up notes it.
+  Future<void> _noteAccess() async {
+    final access = await hasFullAccess();
+    if (access == null) return;
+    try {
+      await notePhotoAccess(
+          await SharedPreferences.getInstance(), access, windowStart,
+          now: _clock());
+    } catch (_) {}
+  }
+
+  @override
+  bool Function(DateTime takenAt)? maySend;
+
+  /// [maySend] for [asset], now. A rule that throws holds the photo back:
+  /// it is about what the user has not agreed to.
+  bool _maySendNow(LibraryAsset asset) {
+    try {
+      return maySend?.call(asset.createDateTime) ?? true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// The estimate behind Today's row ([_unlogged]), for the photos a
+  /// catch-up may start with (catch_up_reach.dart), without the ones known
+  /// to have their verdict ([photoHashes]): behind one photo that fails each
+  /// time lie all the others taken since.
+  @override
+  Future<({int beforeWindow, int all, bool capped})> uncheckedSince(
+      DateTime from,
+      {DateTime? checkedThrough,
+      DateTime? before}) async {
+    final window = windowStart;
+    final listed =
+        await _library.imagesCreatedAfter(from, limit: backfillQueryLimit);
+    final unchecked = (await _unlogged([
+      for (final a in listed)
+        if (!_seenAssetIds.contains(a.id) &&
+            (checkedThrough == null ||
+                a.createDateTime.isAfter(checkedThrough)) &&
+            (before == null || a.createDateTime.isBefore(before)))
+          a.id,
+    ]))
+        .toSet();
+    photoHashes?.reload();
+    // A ledger that does not answer (the other engine holds it) is waited
+    // for once here, not once for each photo.
+    final asking = Stopwatch()..start();
+    var beforeWindow = 0, all = 0;
+    for (final a in listed) {
+      if (!unchecked.contains(a.id)) continue;
+      if (asking.elapsed < loggedTimeout && await _settledBefore(a)) continue;
+      all++;
+      if (a.createDateTime.isBefore(window)) beforeWindow++;
+    }
+    return (
+      beforeWindow: beforeWindow,
+      all: all,
+      capped: listedCount(listed) >= backfillQueryLimit,
+    );
+  }
+
   /// Those of [assets] a scan is about to read that look unchecked, for
   /// [scanStatus]: not handled by this session, taken after
   /// [checkedThrough] (or let go for a retry by this session, whatever
-  /// their date), and not a meal's photo already ([loggedAssetIds]).
+  /// their date), and neither a meal's photo already ([loggedAssetIds]) nor
+  /// one known to have another verdict (PhotoScanStatus.settledIds): a photo
+  /// that was read within seconds of being taken is not remembered
+  /// ([photoHashes]), and one the scan leaves unread was counted as waiting.
   /// [late]: a late-import pass's photos, whose dates say nothing (they lie
   /// behind every watermark) and which its cursor has already checked
   /// against the meals. An estimate: no byte is read for it, and the ledger
@@ -991,19 +1125,36 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
             a.id,
       ];
       if (ids.isEmpty) return ids;
-      Set<String> logged;
+      final waiting = await _unlogged(ids);
+      Set<String> settled;
       try {
-        logged = await loggedAssetIds?.call(ids) ?? const <String>{};
+        settled = await scanStatus?.settledIds?.call(ids) ?? const <String>{};
       } catch (_) {
-        logged = const <String>{};
+        settled = const <String>{};
       }
       return [
-        for (final id in ids)
-          if (!logged.contains(id)) id,
+        for (final id in waiting)
+          if (!settled.contains(id)) id,
       ];
     } catch (_) {
       return const <String>[];
     }
+  }
+
+  /// Those of [ids] that no meal names ([loggedAssetIds]); all of them when
+  /// that is not known.
+  Future<List<String>> _unlogged(List<String> ids) async {
+    if (ids.isEmpty) return ids;
+    Set<String> logged;
+    try {
+      logged = await loggedAssetIds?.call(ids) ?? const <String>{};
+    } catch (_) {
+      logged = const <String>{};
+    }
+    return [
+      for (final id in ids)
+        if (!logged.contains(id)) id,
+    ];
   }
 
   /// [recentFirst]'s pass over [assets], as the groups it offers in turn:
@@ -1119,6 +1270,9 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
   /// photo a meal already names covered without reading it, where
   /// [scanSkipsLogged] says so. Every pass does for a photo that was read
   /// before and has its verdict ([photoHashes]).
+  /// [givenUp]: a photo not handled yet that is no longer asked for (fewer
+  /// days were set since the scan began): passed by as if it had not been
+  /// listed, so it does not halt the frontier either.
   /// [unreadOnce]: a [RecentFirst] scan's photos left unread by its budget,
   /// shared by its passes: a photo one pass left unread is left unread by
   /// the next without asking [shouldContinue] again, and this pass adds
@@ -1133,6 +1287,7 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       _EmitTally? tally,
       DateTime? importPassAt,
       GlassesQuota? glassesQuota,
+      bool Function(LibraryAsset asset)? givenUp,
       int? generation,
       Set<String>? unreadOnce}) async {
     // §6: newest-LAST emission — oldest first, so downstream meal rows land
@@ -1266,6 +1421,11 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
         tally?.unread++;
         continue;
       }
+      if (givenUp != null &&
+          !_seenAssetIds.contains(asset.id) &&
+          givenUp(asset)) {
+        continue;
+      }
       if (passOver != null &&
           !_seenAssetIds.contains(asset.id) &&
           passOver!(asset.id)) {
@@ -1296,6 +1456,14 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
           if (tally != null) await _saySkipped();
           continue;
         }
+      }
+      // Left as if the scan had not come to it: the user has said something
+      // since the scan began that keeps it from going by itself
+      // (catch_up_reach.dart).
+      if (!_seenAssetIds.contains(asset.id) && !_maySendNow(asset)) {
+        halt(asset);
+        tally?.unread++;
+        continue;
       }
       // The caller's time budget, asked BEFORE the original is read: past
       // it, each remaining photo used to be read in full (multi-MB, an
@@ -1394,6 +1562,7 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
             glassesQuota: glassesQuota,
             onHashed: (hash) =>
                 photoHashes?.remember(asset, hash, readFrom: readFrom),
+            mayStillGo: () => _maySendNow(asset),
             screenshot: isScreenshotAsset(asset));
         final sink = _sink;
         if (sink != null) {

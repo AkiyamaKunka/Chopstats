@@ -7,6 +7,7 @@ import 'dart:io' show HandshakeException, OSError;
 import 'dart:math' as math;
 import 'dart:typed_data';
 
+import 'package:calorie_tracker/core/cjk_spacing.dart';
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/server_transport.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
@@ -22,6 +23,7 @@ import 'package:calorie_tracker/ui/provider_names.dart';
 import 'package:calorie_tracker/ui/restaurant_assist_controls.dart'
     show RestaurantLookupsDiagnostics;
 import 'package:calorie_tracker/ui/screens/diagnostics_screen.dart';
+import 'package:calorie_tracker/ui/screens/settings/background_scan_page.dart';
 import 'package:calorie_tracker/ui/theme/tokens.dart' show AppColors;
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -381,10 +383,36 @@ void main() {
       expect(endpoint.stage, l.diagStageEndpoint);
       expect(endpoint.status, DiagStatus.fail);
       expect(endpoint.summary,
-          l.diagEndpointUnreachable(l.diagTargetYourServer));
+          joinCjkSpaces(l.diagEndpointUnreachable(l.diagTargetYourServer)));
       expect(endpoint.fix, l.diagFixServerUnreachable);
     });
   }
+
+  test("the Chinese endpoint lines: a space beside a Latin name, none "
+      'inside Chinese', () async {
+    final zh = AppLocalizationsZh();
+    Future<String> line(FakeSettings settings, {required bool answers}) async {
+      final results = await _diag(
+        settings: settings,
+        l10n: zh,
+        client: MockClient((_) async => answers
+            ? http.Response('ok', 404)
+            : throw http.ClientException('Connection refused')),
+      ).run().toList();
+      return results
+          .singleWhere((r) => r.stage == zh.diagStageEndpoint)
+          .summary;
+    }
+
+    FakeSettings server() => FakeSettings()
+      ..provider = 'server'
+      ..apiKey = 'k'
+      ..serverBaseUrl = 'https://203.0.113.7';
+    expect(await line(FakeSettings(), answers: true), 'Gemini 的接口有响应。');
+    expect(await line(FakeSettings(), answers: false), '完全连不上 Gemini。');
+    expect(await line(server(), answers: true), '服务器的接口有响应。');
+    expect(await line(server(), answers: false), '完全连不上你的服务器。');
+  });
 
   test('a passing key probe tells the store the credentials work — the '
       'automatic-scan pause lifts without a key edit', () async {
@@ -441,6 +469,68 @@ void main() {
             'stages still tell the user what else works');
   });
 
+  // The daily quota of Gemini's free tier reaches the key check as
+  // outOfCredit, since no balance can run out there. The page told the user
+  // to add credit, showed the analyzer's English line with a raw time on
+  // the Chinese page too, and said to run the photo again in a minute.
+  for (final (locale, l) in <(String, AppLocalizations)>[
+    ('en', AppLocalizationsEn()),
+    ('zh', AppLocalizationsZh()),
+  ]) {
+    test("a used-up daily quota is named as one, with the quota's fix "
+        '($locale)', () async {
+      const paused = 'Gemini daily free-tier quota exhausted — analysis '
+          'paused until 2026-12-21T02:00:00.000 (~11h 59m left). Photos are '
+          'kept as failed and can be retried later.';
+      for (final watching in [true, false]) {
+        final results = await _diag(
+          settings: FakeSettings(watcherEnabled: watching)
+            ..isQuotaPaused = true,
+          analyzer: FakeAnalyzer()
+            ..onProbeKey = ((_) async => const KeyProbe(
+                KeyProbeResult.outOfCredit,
+                message: paused))
+            ..nextPhotoOutcome = const AnalysisOutcome(
+                error: paused, retryable: true, wall: Duration.zero),
+          l10n: l,
+        ).run().toList();
+        DiagResult row(String stage) =>
+            results.singleWhere((r) => r.stage == stage);
+        final fix = watching ? l.diagFixQuota : l.diagFixQuotaPlay;
+
+        final auth = row(l.diagStageAuth);
+        expect(auth.status, DiagStatus.warn);
+        expect(auth.summary, l.diagDailyQuotaUsed);
+        expect(auth.detail, isNull, reason: 'the summary says all of it');
+        expect(auth.fix, fix);
+
+        final photo = row(l.diagStagePhoto);
+        expect(photo.status, DiagStatus.fail);
+        expect(photo.summary, l.diagPhotoTempFail);
+        expect(photo.detail, l.diagQuotaPaused);
+        expect(photo.fix, fix);
+      }
+    });
+
+    // Control: an account that cannot pay keeps the top-up line, Gemini's
+    // included (its balance and its spending cap end in the same line as
+    // the other providers').
+    test('an empty balance keeps the top-up fix ($locale)', () async {
+      const empty = 'Provider balance or credits exhausted — check your '
+          'Gemini billing.';
+      final results = await _diag(
+        analyzer: _okAnalyzer()
+          ..onProbeKey = ((_) async =>
+              const KeyProbe(KeyProbeResult.outOfCredit, message: empty)),
+        l10n: l,
+      ).run().toList();
+      final auth = results.singleWhere((r) => r.stage == l.diagStageAuth);
+      expect(auth.summary, l.diagOutOfCredit);
+      expect(auth.detail, empty);
+      expect(auth.fix, l.diagFixTopUp);
+    });
+  }
+
   test('a rate-limited key warns differently from an empty account',
       () async {
     final limited = _okAnalyzer()
@@ -452,6 +542,43 @@ void main() {
     expect(auth.summary, contains('rate-limiting'));
     expect(auth.fix, contains('Wait'),
         reason: 'waiting fixes a rate limit; it never fixes a dead balance');
+  });
+
+  test('a key check without a usable answer says nothing good of the key: '
+      'nobody checked it', () async {
+    for (final (provider, message) in [
+      ('gemini', 'Error contacting Gemini (network or service issue).'),
+      ('openai', 'Error contacting the provider (network or service issue).'),
+    ]) {
+      for (final (l, said) in [
+        (
+          AppLocalizationsEn(),
+          'The key could not be checked: no usable answer came from the '
+              'provider.'
+        ),
+        (AppLocalizationsZh(), '无法检查 Key：没有从服务商得到可用的回应。'),
+      ]) {
+        final lost = _okAnalyzer()
+          ..onProbeKey = (_) async =>
+              KeyProbe(KeyProbeResult.rateLimited, message: message);
+        final results = await _diag(
+                settings: FakeSettings()
+                  ..provider = provider
+                  ..apiKey = 'k',
+                analyzer: lost,
+                l10n: l)
+            .run()
+            .toList();
+        final auth = results.firstWhere((r) => r.stage == l.diagStageAuth);
+        expect(auth.status, DiagStatus.warn);
+        expect(auth.summary, said, reason: provider);
+        expect(auth.detail, message);
+        // Trouble that passes, whichever of the two it is.
+        expect(auth.fix, l.diagFixWaitRateLimitPlay,
+            reason: 'Watch Camera Roll is off here');
+        expect(results, hasLength(6), reason: 'the other checks go on');
+      }
+    }
   });
 
   test('a wrong model id stops at Authentication naming the MODEL, never '
@@ -1447,6 +1574,59 @@ void main() {
       expect(signedClock(-725), '-12:05');
       expect(signedClock(3723), '+1:02:03');
       expect(signedClock(0), '+0:00');
+    });
+  });
+
+  // The sections above are one widget, shared with Settings › Photos ›
+  // Background scan (settings/background_scan_page.dart).
+  group('the automatic intake\'s sections together', () {
+    Widget screen({void Function()? onRead}) => DiagnosticsScreen(
+          diagnostics: _diag(),
+          loadBackgroundRuns: () async {
+            onRead?.call();
+            return const [];
+          },
+          loadLateImports: () async => null,
+          loadGlassesChecks: () async => const [],
+        );
+
+    testWidgets('each is a stop of its own for a screen reader',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      final l = AppLocalizationsEn();
+      await pumpApp(tester, screen());
+      final runs = tester.getSemantics(find.text(l.diagBgRunsTitle));
+      final glasses = tester.getSemantics(find.text(l.diagGlassesTitle));
+      expect(runs.label, contains(l.diagBgRunsNone));
+      expect(runs.label, isNot(contains(l.diagGlassesTitle)));
+      expect(glasses.label, contains(l.diagGlassesNone));
+      expect(glasses.label, isNot(contains(l.diagBgRunsTitle)));
+      handle.dispose();
+    });
+
+    // The page is a lazy list: what scrolls far out of sight is dropped.
+    // Read again on the way back, the sections would be gone for a moment
+    // and the list would jump.
+    testWidgets('scrolled out of sight and back, they are not read again',
+        (tester) async {
+      var reads = 0;
+      await pumpApp(tester, screen(onRead: () => reads++),
+          size: const Size(390, 300));
+      await tester.tap(find.byKey(const Key('runDiagnostics')));
+      await tester.pumpAndSettle();
+      final section = find.byKey(const Key('diagBackgroundRuns'));
+      final list = find.byType(Scrollable).first;
+      await tester.scrollUntilVisible(section, 150, scrollable: list);
+      await tester.pumpAndSettle();
+      expect(reads, 1);
+      await tester.scrollUntilVisible(
+          find.byKey(const Key('runDiagnostics')), -150,
+          scrollable: list);
+      await tester.pumpAndSettle();
+      expect(section, findsNothing, reason: 'out of sight');
+      await tester.scrollUntilVisible(section, 150, scrollable: list);
+      await tester.pumpAndSettle();
+      expect(reads, 1);
     });
   });
 

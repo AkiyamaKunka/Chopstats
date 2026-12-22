@@ -54,11 +54,11 @@ Go to **Settings > Apps > Meta AI** (设置 > App > Meta AI):
 ### 1.4 Bitewise (needed for Parts B and C only)
 - Claude installs the build. It is a free-team build, so it **expires 7 days after install**. Ask Claude for the exact expiry time. If Bitewise says "unavailable", the build has expired. After each new install, trust the developer again in **Settings > General > VPN & Device Management** (设置 > 通用 > VPN与设备管理).
 - **Settings > Apps > Bitewise**: set **Photos: Full Access**. With Limited access, new glasses photos are invisible to Bitewise. Also turn **Background App Refresh: ON**.
-- In Bitewise **Settings > Photos** (照片): turn **Watch Camera Roll** ON (监控相册), keep **Backfill Lookback** at 7 days (补扫回溯), and turn **Include Meta glasses photos** ON (包括 Meta 眼镜拍的照片). The last one is on by default in the new build.
+- In Bitewise **Settings > Photos** (照片): turn **Watch Camera Roll** ON (监控相册), keep **Backfill Lookback** at 7 days (补扫天数), and turn **Include Meta glasses photos** ON (包括 Meta 眼镜拍的照片). The last one is on by default in the new build.
 - **Bitewise never asks for Location permission.** It reads a photo's location through Photos access only. If a Bitewise location prompt ever appears, that is a bug. Tap "Don't Allow" and tell Claude.
 
 ### 1.5 Where Bitewise's diagnostics are
-In Bitewise, go to **Settings > AI Provider > Test This Provider** (AI 服务 > 测试当前服务). This opens the **Test AI provider** screen (测试 AI 服务). You do **not** need to tap "Run the checks", which spends two small AI calls. Scroll down to these sections:
+In Bitewise, go to **Settings > AI Provider > Test This Provider** (AI 服务 > 测试当前服务). This opens the **Test This Provider** screen (测试当前服务). You do **not** need to tap "Run the checks", which uses up to three small AI requests. Scroll down to these sections:
 - **Recent background scans** (最近的后台扫描), already in the app. Its first line, **Next scan** (下一次扫描), says whether iOS holds a request for the next background scan, and when the app last asked. Each scan lists its counts; a scan that left photos for later also says **Why they were left** (留待之后的原因), and a scan that passed over photos an earlier one had checked says **Already checked, not read again** (之前已检查，不再读取).
 - **Late imports (other apps, glasses)** (后导入的照片（其他 App、眼镜）), stage G1b.
 - **Glasses check** (眼镜检查), stage G3.
@@ -214,7 +214,7 @@ The card covers the last 20 glasses photos from the last 14 days. It never shows
 
 ### C2. Undo
 1. With a direct key only: tap **Undo** (撤销) on the snackbar. **Expected:** the kcal goes back to **exactly** the old number from the snackbar, and the chip disappears. On Claude Plan there is no automatic apply and no snackbar, so skip this step.
-2. Open the meal editor and tap **Look up restaurant nutrition** (查找餐厅营养) to run the lookup by hand. On Claude Plan it suggests again: accept it with **Use published numbers** (采用公布数值). With a direct key it applies or suggests again.
+2. Open the meal editor and tap **Look up restaurant nutrition** (查询餐厅营养) to run the lookup by hand. On Claude Plan it suggests again: accept it with **Use published numbers** (采用公布数值). With a direct key it applies or suggests again.
 3. Tap **Use AI estimate** (改用 AI 估算). **Expected:** the kcal goes back to **exactly** the AI's number from before the published numbers were used.
 
 ### C3. Location path, first visit (no logo in the photo)
@@ -242,7 +242,7 @@ Set **Restaurant nutrition lookup** back to what you want to keep: **When unsure
 
 ## 5. When something fails: triage per step
 
-**Send values, never pictures.** Typing the values is best. A screenshot of Bitewise's **Test AI provider** screen is fine, because it shows no photos, keys or locations.
+**Send values, never pictures.** Typing the values is best. A screenshot of Bitewise's **Test This Provider** screen is fine, because it shows no photos, keys or locations.
 
 **Never send:**
 - photos, or screenshots of Photos, the Meta AI gallery or a photo's info panel;

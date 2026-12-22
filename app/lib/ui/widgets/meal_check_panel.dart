@@ -17,11 +17,12 @@ import 'package:flutter/semantics.dart' show AccessibilityFocusBlockType;
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../core/coerce.dart' show safeNumber;
-import '../../core/contracts.dart' show MealSnapshot;
+import '../../core/contracts.dart' show MealSnapshot, MealsDao;
 import '../../core/leftover_logic.dart' show rowNumber;
 import '../../core/meal_check_logic.dart';
 import '../format.dart' show formatKcal;
 import '../l10n.dart';
+import '../refresh_signal.dart' show signalMealsChanged;
 import '../theme/tokens.dart';
 import '../unit_text.dart';
 import 'grouped.dart' show GroupedCard;
@@ -44,11 +45,34 @@ String mealShareSpoken(AppLocalizations l, double share) => switch (share) {
       _ => mealShareText(l, share),
     };
 
+/// The analysis a meal should have instead, with the answers tapped on the
+/// card; null when they change nothing.
+typedef MealCheckAnswers = Map<String, dynamic>? Function(
+    Map<String, dynamic> analysis);
+
+/// [MealCheckPanel.saveLate] for a meal of [dao]: worked out from the meal as
+/// it is stored now, and told to every screen.
+Future<void> saveMealCheckLate(
+    MealsDao dao, int mealId, MealCheckAnswers answers) async {
+  try {
+    final now = await dao.mealSnapshot(mealId);
+    final next = now == null ? null : answers(now.meal.analysis);
+    if (now == null || next == null) return;
+    if (await dao.updateMealAnalysisIfUnchanged(mealId,
+        expectedRaw: now.rawAnalysis, analysis: next)) {
+      signalMealsChanged();
+    }
+  } catch (e) {
+    debugPrint('Quick check: a late answer was not saved (${e.runtimeType})');
+  }
+}
+
 class MealCheckPanel extends StatelessWidget {
   const MealCheckPanel({
     super.key,
     required this.shown,
     required this.save,
+    required this.saveLate,
     this.enabled = true,
     this.editFirst = false,
     this.margin = EdgeInsets.zero,
@@ -66,11 +90,17 @@ class MealCheckPanel extends StatelessWidget {
   /// by then, because the next answer is worked out from that.
   final Future<bool> Function(Map<String, dynamic> next) save;
 
+  /// Stores the answers tapped while an earlier one was being stored, for a
+  /// user who left the screen before that ended ([saveMealCheckLate]). They
+  /// were drawn as selected, and no card is left to say they are not stored.
+  final Future<void> Function(MealCheckAnswers answers) saveLate;
+
   /// False while the screen is busy with the meal: no answer can be tapped.
   final bool enabled;
 
   /// The form has unsaved changes: the answers wait for a save, and the card
-  /// says so.
+  /// says so in its second line. It keeps its height: the form under it would
+  /// move with the first letter typed.
   final bool editFirst;
 
   /// Around the card; nothing is drawn, and no room taken, when there is
@@ -151,6 +181,10 @@ class _CardState extends State<_Card> {
     if (!_saving) _store();
   }
 
+  /// The screen is closing: it shows no newer meal any more. Read only while
+  /// [mounted].
+  bool get _leaving => !(ModalRoute.of(context)?.isActive ?? true);
+
   /// Stores the open answers, one save at a time. Those tapped while one
   /// runs wait for it and go together into the next, worked out from the
   /// meal as it is by then.
@@ -167,7 +201,11 @@ class _CardState extends State<_Card> {
         final saved = await widget.panel.save(next);
         // What the owner showed before it answered is here after this frame.
         await WidgetsBinding.instance.endOfFrame;
-        if (!mounted) return;
+        if (!mounted || _leaving) {
+          _open.removeWhere((row, answer) => sent[row] == answer);
+          if (saved && _open.isNotEmpty) await widget.panel.saveLate(_answered);
+          return;
+        }
         if (!saved) {
           problem = widget.panel.shown.rawAnalysis == shown.rawAnalysis
               ? context.l10n.editorSaveFailed
@@ -235,8 +273,17 @@ class _CardState extends State<_Card> {
                 style: text.titleMedium?.copyWith(color: colors.label)),
           ),
           const SizedBox(height: AppSpace.s2),
-          Semantics(
-              container: true, child: Text(l.mealCheckHint, style: muted)),
+          IndexedStack(
+            index: panel.editFirst ? 1 : 0,
+            children: [
+              Semantics(
+                  container: true, child: Text(l.mealCheckHint, style: muted)),
+              Semantics(
+                  container: true,
+                  child: Text(l.assistEditFirst,
+                      key: const Key('mealCheckEditFirst'), style: muted)),
+            ],
+          ),
           _Questions(
             [
               if (check.canShare)
@@ -274,11 +321,6 @@ class _CardState extends State<_Card> {
             ],
             onAnswer: panel.enabled && !panel.editFirst ? _tap : null,
           ),
-          if (panel.editFirst) ...[
-            const SizedBox(height: AppSpace.s12),
-            Text(l.assistEditFirst,
-                key: const Key('mealCheckEditFirst'), style: muted),
-          ],
           if (line != null) ...[
             const SizedBox(height: AppSpace.s12),
             // Drawn here too: the meal's own total may be scrolled off the

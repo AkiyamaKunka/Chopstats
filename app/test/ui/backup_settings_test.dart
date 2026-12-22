@@ -8,6 +8,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/backup/backup_coordinator.dart';
@@ -17,6 +18,8 @@ import 'package:calorie_tracker/services/backup/cloud_backup_channel.dart';
 import 'package:calorie_tracker/services/backup/file_pick_channel.dart';
 import 'package:calorie_tracker/ui/backup_sheets.dart';
 import 'package:calorie_tracker/ui/screens/settings/data_section.dart';
+import 'package:calorie_tracker/ui/screens/settings_screen.dart';
+import 'package:calorie_tracker/ui/widgets/grouped.dart' show GroupedSheet;
 import 'package:calorie_tracker/ui/widgets/small_spinner.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -89,7 +92,8 @@ void main() {
       {BackupCoordinator? b,
       bool android = false,
       FilePicker? picker,
-      String platform = 'ios'}) =>
+      String platform = 'ios',
+      Locale locale = const Locale('en')}) =>
       pumpApp(
           tester,
           Scaffold(
@@ -104,7 +108,8 @@ void main() {
               ),
             ]),
           ),
-          size: const Size(390, 1400));
+          size: const Size(390, 1400),
+          locale: locale);
 
   String footerOf(WidgetTester tester) => tester
       .widgetList<Text>(find.byType(Text))
@@ -454,6 +459,39 @@ void main() {
     await shown;
     expect(prefs.getStringList(BackupPrefs.kOffersAnswered), [_other]);
   });
+
+  // The AI reads the dietary profile with every photo, and it is a setting,
+  // which no backup holds: someone restoring on a new phone reads here that
+  // it has to be written again, by the name its Settings row has.
+  for (final l in <AppLocalizations>[_en, AppLocalizationsZh()]) {
+    testWidgets('the restore offer says the dietary profile is not in the '
+        'backup (${l.localeName})', (tester) async {
+      await pump(tester, locale: Locale(l.localeName));
+      final ctx = tester.element(find.byType(DataSection));
+      final h = BackupHeader(
+          kind: BackupKind.records, installId: _other, seq: 3, meals: 2,
+          exportedAt: '2026-11-01T08:00:00.000Z');
+      final shown = showRestoreOffer(
+          ctx, backup, BackupCandidate(kRecordsFileName, h), 0);
+      await tester.pumpAndSettle();
+      final offer = tester
+          .widgetList<Text>(find.descendant(
+              of: find.byType(GroupedSheet), matching: find.byType(Text)))
+          // zh draws a line with a date through a span (ui/unit_text.dart).
+          .map((t) => (t.data ?? t.textSpan!.toPlainText()).toLowerCase())
+          .join('\n');
+      for (final name in [
+        l.settingsRowDietaryProfile,
+        l.settingsRowUnits,
+        'API Key',
+      ]) {
+        expect(offer, contains(name.toLowerCase()), reason: name);
+      }
+      await tester.tap(find.byKey(const Key('backupNotNow')));
+      await tester.pumpAndSettle();
+      await shown;
+    });
+  }
 
   testWidgets('the restore offer says nothing about taking over when this '
       'iPhone already has its own backup', (tester) async {
@@ -870,6 +908,65 @@ void main() {
       expect(snackbar(tester), isNot(contains(_en.exportSaveBusy)));
     });
   });
+
+  // A restore keeps a meal the phone logged from a photo over the backup's
+  // own, maybe corrected, one: no scan may log photos while it is offered.
+  testWidgets('a longer look-back starts no scan while a restore is offered, '
+      'and an offer ends one that runs', (tester) async {
+    // With no look for a backup under way, which holds the photos too.
+    final held = BackupCoordinator(
+        dao: dao,
+        transport: cloud,
+        prefs: prefs,
+        tempDir: () async => Directory.systemTemp,
+        uiEngine: false);
+    final intake = FakeIntake();
+    await pumpApp(
+        tester,
+        Scaffold(
+          body: SettingsScreen(
+            settings: FakeSettings(apiKey: 'k', watcherEnabled: true),
+            analyzer: FakeAnalyzer(),
+            dao: dao,
+            photoIntake: intake,
+            requestPhotoPermission: () async => true,
+            cloudBackup: held,
+          ),
+        ),
+        size: const Size(390, 3600));
+    Future<void> setDays(int days) async {
+      await tester.tap(find.text(_en.settingsRowLookback));
+      await tester.pumpAndSettle();
+      tester
+          .widget<Slider>(find.byKey(const Key('lookbackSlider')))
+          .onChanged!(days.toDouble());
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('lookbackSetButton')));
+      await tester.pumpAndSettle();
+    }
+
+    final offer = RestoreOfferPrompt(
+        BackupCandidate(
+            kRecordsFileName,
+            BackupHeader(
+                kind: BackupKind.records,
+                installId: _other,
+                seq: 3,
+                meals: 412,
+                exportedAt: '2026-11-01T08:00:00.000Z')),
+        0);
+    held.prompt.value = offer;
+    await setDays(20);
+    expect(intake.backfillScans, 0,
+        reason: 'the end of the hold catches up on them');
+
+    held.prompt.value = null;
+    await setDays(30);
+    expect(intake.backfillScans, 1);
+    expect(intake.scanShouldContinue!(), isTrue);
+    held.prompt.value = offer;
+    expect(intake.scanShouldContinue!(), isFalse);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('the import dialog says to choose the file first, and to paste '
       'only as the other way, in English and Chinese', (tester) async {

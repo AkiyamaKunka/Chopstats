@@ -1,8 +1,8 @@
 // Android may close the app while its photo or file picker is up, to free
-// memory; it starts the app again for what the user chose, and the call
-// that opened the picker is gone. MainActivity logs a photo chosen for the
-// log (manifest_gate_test pins that). One chosen for Leftovers, or a file
-// chosen for Import, has to be chosen again, and the app says so once.
+// memory; it starts the app again, and the call that opened the picker is
+// gone. MainActivity logs a photo chosen for the log (manifest_gate_test
+// pins that). One chosen for Leftovers, or a file chosen for Import, has to
+// be chosen again, and the app says so once.
 import 'package:calorie_tracker/services/backup/file_pick_channel.dart';
 import 'package:calorie_tracker/ui/app.dart' show CalorieTrackerApp;
 import 'package:flutter/material.dart';
@@ -86,6 +86,37 @@ void main() {
         });
       }
     }
+
+    // The photo picker leaves some of the app in view, so Android starts
+    // the app again behind it as soon as the user is back at the picker:
+    // the ask at the start comes before anything is chosen.
+    testWidgets('chosen only after the app has started: said once, at the '
+        'return to the app', (tester) async {
+      LatePick? waiting; // MainActivity's, handed out once
+      await start(tester, () async {
+        final pick = waiting;
+        waiting = null;
+        return pick;
+      });
+      final line = find.textContaining('Choose the photo again');
+      void lifecycle(AppLifecycleState state) =>
+          tester.binding.handleAppLifecycleStateChanged(state);
+      // Behind the picker the app is in view, not in front.
+      lifecycle(AppLifecycleState.inactive);
+      await tester.pumpAndSettle();
+      expect(line, findsNothing);
+      waiting = LatePick.photo; // onActivityResult comes before onResume
+      lifecycle(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(line, findsOneWidget);
+      await tester.pump(const Duration(seconds: 5));
+      await tester.pumpAndSettle();
+      expect(line, findsNothing);
+      lifecycle(AppLifecycleState.inactive);
+      lifecycle(AppLifecycleState.resumed);
+      await tester.pumpAndSettle();
+      expect(line, findsNothing, reason: 'said once');
+    });
 
     testWidgets('nothing to tell, or a failed ask: nothing said',
         (tester) async {

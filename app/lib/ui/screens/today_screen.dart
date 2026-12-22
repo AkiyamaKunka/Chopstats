@@ -4,8 +4,7 @@
 /// 2026-07-31).
 library;
 
-import 'dart:async' show Timer;
-import 'dart:math' show max;
+import 'dart:async' show Timer, unawaited;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -13,7 +12,9 @@ import 'package:flutter/material.dart';
 import '../../core/app_channel.dart' show photoLibraryInBuild;
 import '../../core/coerce.dart' show addCalendarDays;
 import '../../core/contracts.dart';
+import '../../core/meal_check_logic.dart' show MealCheckRow, mealCheckForToday;
 import '../../services/garmin_client.dart';
+import '../../services/meal_checks_done.dart' show MealChecksDone;
 import '../../services/photo/scan_status.dart' show PhotoScanStatus;
 import '../format.dart';
 import 'dart:io' show Directory, File;
@@ -23,6 +24,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
 import '../ai_setup.dart' show aiSetUp;
+import '../auto_scan_paused.dart';
 import '../l10n.dart';
 import '../unit_text.dart';
 import '../widgets/calorie_ring.dart';
@@ -39,6 +41,7 @@ import '../widgets/usual_chip.dart';
 import '../widgets/usual_offer_card.dart'
     show showUsualSnack, showUsualUsedSnack;
 import '../widgets/meal_card.dart';
+import '../widgets/meal_check_chip.dart';
 import '../widgets/photo_scan_row.dart';
 import '../widgets/reveal_highlight.dart';
 import '../widgets/small_spinner.dart';
@@ -80,6 +83,14 @@ class TodayScreen extends StatefulWidget {
   /// Null (tests) shows neither.
   final UsualFoods? usual;
 
+  /// Quick check: the meals the user is done with today, and what opens it
+  /// on a meal as stored, completing once it has closed. Its chip stands on
+  /// the one photo meal of today with the most at stake. Null (tests) shows
+  /// none.
+  final MealChecksDone? mealChecksDone;
+  final Future<void> Function(BuildContext context, MealSnapshot stored)?
+      onMealCheck;
+
   /// Corrects a meal from a note typed in its editor (Edit meal's "Correct
   /// with a note"); null shows no note.
   final MealNoteCorrector? noteCorrector;
@@ -98,6 +109,10 @@ class TodayScreen extends StatefulWidget {
   /// over. Null shows no Retry.
   final Future<void> Function()? onRetryScan;
 
+  /// That row's Photo Coverage button, for photos no scan sends by itself.
+  /// Null shows no button.
+  final VoidCallback? onShowUncheckedPhotos;
+
   /// Edit meal's near-copies (similar_photos.dart); null shows none.
   final SimilarPhotos? similarPhotos;
   const TodayScreen(
@@ -111,9 +126,12 @@ class TodayScreen extends StatefulWidget {
       this.onSetUpAi,
       this.noteCorrector,
       this.usual,
+      this.mealChecksDone,
+      this.onMealCheck,
       this.now,
       this.scanStatus,
       this.onRetryScan,
+      this.onShowUncheckedPhotos,
       this.similarPhotos});
 
   @override
@@ -149,6 +167,15 @@ class TodayScreenState extends State<TodayScreen>
   int _usualGen = 0;
   final Set<int> _usualUsing = {};
 
+  /// The meals the last such reply was about: it had an offer for them or
+  /// had none.
+  Set<int> _usualAnswered = const {};
+
+  /// The meal Quick check's chip is for and what it asks, as of the last
+  /// read of the list; and whether a tap on it is opening the sheet, or has.
+  ({int mealId, MealCheckRow row, double grams})? _check;
+  bool _checking = false;
+
   /// The last [reload] started, and its run. Reloads overlap (a save's
   /// meals-changed signal, the return to the app, Retry, Use usual): one
   /// that finishes after a newer one started shows nothing, or it put back
@@ -180,13 +207,8 @@ class TodayScreenState extends State<TodayScreen>
   /// The app shell's + Log button floats over the end of the list, as tall
   /// as its label needs at the user's text size.
   @override
-  double get coveredBelow {
-    final label =
-        Theme.of(context).floatingActionButtonTheme.extendedTextStyle;
-    final size = MediaQuery.textScalerOf(context).scale(label?.fontSize ?? 0);
-    return kFloatingActionButtonMargin +
-        max(AppSpace.fabMinHeight, size * (label?.height ?? 1));
-  }
+  double get coveredBelow =>
+      kFloatingActionButtonMargin + AppSpace.fabHeightOf(context);
 
   /// Shows the meal [mealId] (the shared photo's View, a tap on a Logged
   /// meals card: ui/meal_reveal.dart): the list re-read, the meal's card
@@ -294,6 +316,7 @@ class TodayScreenState extends State<TodayScreen>
             if (!m.corrected && _usualOffers[m.id] != null)
               m.id: _usualOffers[m.id]!,
         };
+        _check = _checkFor(todayMeals, today, now);
       });
       _refreshUsual(todayMeals, today);
     } catch (e) {
@@ -316,20 +339,18 @@ class TodayScreenState extends State<TodayScreen>
     final usual = widget.usual;
     if (usual == null) return;
     final gen = ++_usualGen;
-    Future<Map<int, UsualOffer>> offers;
-    try {
-      offers = usual.offersFor(meals);
-    } catch (_) {
-      return;
-    }
-    offers.then((o) {
+    void show(Map<int, UsualOffer> offers) => setState(() {
+          _usualOffers = offers;
+          _usualAnswered = {for (final m in meals) m.id};
+        });
+    Future<Map<int, UsualOffer>>.sync(() => usual.offersFor(meals)).then((o) {
       if (!mounted || gen != _usualGen || isoDate(_now()) != today) {
         return;
       }
-      setState(() => _usualOffers = o);
+      show(o);
     }, onError: (Object _) {
       if (!mounted || gen != _usualGen) return;
-      setState(() => _usualOffers = const {});
+      show(const {});
     });
   }
 
@@ -398,6 +419,55 @@ class TodayScreenState extends State<TodayScreen>
     );
   }
 
+  /// The question for Quick check's chip, worked out from the list just
+  /// read; null for none, or without what the chip needs.
+  ({int mealId, MealCheckRow row, double grams})? _checkFor(
+      List<Meal> meals, String today, DateTime now) {
+    final done = widget.mealChecksDone;
+    if (done == null || widget.onMealCheck == null) return null;
+    return mealCheckForToday(meals, done: done.on(today), now: now);
+  }
+
+  /// Quick check's chip for [meal], or null. Not before the usual numbers
+  /// have answered about the meal: their chip has the place first, and would
+  /// take it from under a finger.
+  Widget? _checkChip(Meal meal) {
+    final check = _check;
+    if (check == null ||
+        check.mealId != meal.id ||
+        (widget.usual != null && !_usualAnswered.contains(meal.id))) {
+      return null;
+    }
+    return MealCheckChip(
+      row: check.row,
+      grams: check.grams,
+      onTap: () => _checkMeal(meal),
+    );
+  }
+
+  /// Quick check on [meal] as it is stored now. However it closes, the chip
+  /// has asked about that meal: after an answer the meal is the user's
+  /// (corrected), and without one the user is done with it for the day.
+  Future<void> _checkMeal(Meal meal) async {
+    final open = widget.onMealCheck, done = widget.mealChecksDone;
+    if (open == null || done == null || _checking) return;
+    _checking = true;
+    try {
+      final stored = await widget.dao.mealSnapshot(meal.id);
+      if (!mounted) return;
+      if (stored != null) {
+        await open(context, stored);
+        unawaited(done.add(meal.date, meal.id));
+      }
+    } catch (e) {
+      // The list read next says so when the log cannot be read.
+      debugPrint('Quick check: not opened (${e.runtimeType})');
+    } finally {
+      _checking = false;
+    }
+    if (mounted) await reload();
+  }
+
   /// Retry on the photo scan's row: the catch-up again, then the list as
   /// it stands (a photo another run of the app logged meanwhile is found
   /// already logged, and saves nothing here to reload for).
@@ -422,8 +492,9 @@ class TodayScreenState extends State<TodayScreen>
 
   /// Tap-through to the editor: correcting a number by hand is often faster
   /// than typing a sentence. Opening it costs no model call; only its
-  /// note's Correct with AI sends anything.
-  Future<void> _editMeal(Meal meal) async {
+  /// note's Correct with AI sends anything. A tap on the line of one food
+  /// opens it at that food ([food]: its place in the meal).
+  Future<void> _editMeal(Meal meal, {int? food}) async {
     // Opened: its dot goes now (the editor tells the assist too).
     if (_assistUnseen.contains(meal.id)) {
       setState(() => _assistUnseen = {..._assistUnseen}..remove(meal.id));
@@ -440,6 +511,10 @@ class TodayScreenState extends State<TodayScreen>
           mealsChanged: mealsChangedSignal,
           similarPhotos: widget.similarPhotos,
           thumbs: widget.thumbs,
+          openItem: food,
+          // A line is a small thing to hit: the keyboard waits for a tap on
+          // the field itself.
+          focusOpenItem: false,
           now: widget.now),
     ));
     widget.thumbs?.evict(meal.id); // deleted/re-dated: cache must not lie
@@ -645,7 +720,12 @@ class TodayScreenState extends State<TodayScreen>
           if (widget.scanStatus != null)
             PhotoScanRow(
                 status: widget.scanStatus!,
-                onRetry: widget.onRetryScan == null ? null : _retryScan),
+                onRetry: widget.onRetryScan == null ? null : _retryScan,
+                onShowUnchecked: widget.onShowUncheckedPhotos,
+                pausedText: switch (widget.settings) {
+                  null => null,
+                  final settings => (l) => autoScanPausedText(l, settings),
+                }),
           if (foodMeals.isEmpty)
             _empty(context)
           else
@@ -663,9 +743,11 @@ class TodayScreenState extends State<TodayScreen>
                   key: ValueKey('meal${meal.id}'),
                   meal: meal,
                   onTap: () => _editMeal(meal),
+                  onFoodTap: (food) => _editMeal(meal, food: food),
                   thumb: widget.thumbs?.thumbFor(meal),
                   assistUnseen: _assistUnseen.contains(meal.id),
                   usualChip: _usualChip(meal),
+                  checkChip: _checkChip(meal),
                 ),
               ),
           ]),
@@ -679,10 +761,12 @@ class TodayScreenState extends State<TodayScreen>
   /// setup.
   ///
   /// With no AI service set up, the photo and the description the usual hint
-  /// offers lead nowhere: this one says so, with the way to set one up. It
-  /// follows the settings, so it is right from the moment the user is back.
+  /// offers lead nowhere: this one says so, with the way to set one up. The
+  /// usual one advises turning on Watch Camera Roll only while that is off.
+  /// It follows the settings, so it is right from the moment the user is
+  /// back.
   Widget _empty(BuildContext context) {
-    EmptyState hint({required bool noAi}) {
+    EmptyState hint({bool noAi = false, bool watching = false}) {
       final l = context.l10n;
       return EmptyState(
         key: const Key('todayEmpty'),
@@ -692,19 +776,23 @@ class TodayScreenState extends State<TodayScreen>
             ? l.todayEmptyHintNoAi
             // The Play build has no Watch Camera Roll to point to
             // (core/app_channel.dart).
-            : photoLibraryInBuild
-                ? l.todayEmptyHint
-                : l.todayEmptyHintPlay,
+            : !photoLibraryInBuild
+                ? l.todayEmptyHintPlay
+                : watching
+                    ? l.todayEmptyHintWatching
+                    : l.todayEmptyHint,
         actionLabel: noAi ? l.setUpAi : null,
         onAction: noAi ? widget.onSetUpAi : null,
       );
     }
 
     final settings = widget.settings;
-    if (settings == null || widget.onSetUpAi == null) return hint(noAi: false);
+    if (settings == null) return hint();
     return ListenableBuilder(
       listenable: settings.changes,
-      builder: (_, _) => hint(noAi: !aiSetUp(settings)),
+      builder: (_, _) => hint(
+          noAi: widget.onSetUpAi != null && !aiSetUp(settings),
+          watching: settings.watcherEnabled),
     );
   }
 

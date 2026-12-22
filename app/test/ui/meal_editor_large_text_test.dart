@@ -74,9 +74,13 @@ List<({Rect field, Rect label, String text})> _fields(WidgetTester tester) {
   final out = <({Rect field, Rect label, String text})>[];
   for (final e in find.byType(InputDecorator).evaluate()) {
     // An item row's number field draws its label as a Text with its own
-    // screen-reader name (C33), the very Text a labelText would be.
+    // screen-reader name (C33), the very Text a labelText would be, made
+    // smaller where the field cannot hold it.
     final decoration = (e.widget as InputDecorator).decoration;
-    final drawn = decoration.label;
+    final drawn = switch (decoration.label) {
+      FittedBox(:final child) => child,
+      final label => label,
+    };
     final text = decoration.labelText ?? (drawn is Text ? drawn.data : null);
     if (text == null) continue;
     final label = find
@@ -623,7 +627,7 @@ void main() {
       await pumpApp(
         tester,
         MealEditorScreen(dao: dao, meal: dao.meals.first),
-        size: const Size(375, 4000),
+        size: const Size(375, 6000),
         locale: locale,
         scale: scale,
       );
@@ -670,7 +674,19 @@ void main() {
   testWidgets('zh at AX5 on an SE: the first label clears the app bar', (
     tester,
   ) async {
-    final dao = FakeDao()..seed(_meal());
+    // Described in words, the meal has no Quick check card: the description
+    // is the form's first line.
+    final m = _meal();
+    final dao = FakeDao()
+      ..seed(Meal(
+        id: m.id,
+        date: m.date,
+        time: m.time,
+        timestamp: m.timestamp,
+        source: MealSource.manualText,
+        imageHash: '',
+        analysis: m.analysis,
+      ));
     await pumpApp(
       tester,
       MealEditorScreen(dao: dao, meal: dao.meals.first),

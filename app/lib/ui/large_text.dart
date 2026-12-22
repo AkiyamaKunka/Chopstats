@@ -19,6 +19,35 @@ bool isLargeText(BuildContext context) =>
 /// in [context] (its fonts, text size, bold text and locale): what a layout
 /// needs to know before it cuts a label.
 double textWidth(BuildContext context, String text, TextStyle? style) {
+  final painter = _painter(context, text, style, maxLines: 1)..layout();
+  try {
+    return painter.maxIntrinsicWidth;
+  } finally {
+    painter.dispose();
+  }
+}
+
+/// What can be seen of [text] in a [Text] with [style] that is [width] wide,
+/// takes at most [maxLines] lines and ends in '…' when that is too little:
+/// all of [text] when it fits.
+String textShown(BuildContext context, String text, TextStyle? style,
+    {required double width, required int maxLines}) {
+  final painter =
+      _painter(context, text, style, maxLines: maxLines, ellipsis: '…')
+        ..layout(maxWidth: width);
+  try {
+    if (!painter.didExceedMaxLines) return text;
+    final end =
+        painter.getPositionForOffset(painter.size.bottomRight(Offset.zero));
+    return text.substring(0, end.offset);
+  } finally {
+    painter.dispose();
+  }
+}
+
+/// Lays [text] out as a [Text] with [style] does in [context].
+TextPainter _painter(BuildContext context, String text, TextStyle? style,
+    {required int maxLines, String? ellipsis}) {
   var resolved = DefaultTextStyle.of(context).style.merge(style);
   if (MediaQuery.boldTextOf(context)) {
     resolved = resolved.merge(const TextStyle(fontWeight: FontWeight.bold));
@@ -28,16 +57,12 @@ double textWidth(BuildContext context, String text, TextStyle? style) {
     letterSpacing: MediaQuery.maybeLetterSpacingOverrideOf(context),
     wordSpacing: MediaQuery.maybeWordSpacingOverrideOf(context),
   ));
-  final painter = TextPainter(
+  return TextPainter(
     text: TextSpan(text: text, style: resolved),
     textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
     locale: Localizations.maybeLocaleOf(context),
     textScaler: MediaQuery.textScalerOf(context),
-    maxLines: 1,
-  )..layout();
-  try {
-    return painter.maxIntrinsicWidth;
-  } finally {
-    painter.dispose();
-  }
+    maxLines: maxLines,
+    ellipsis: ellipsis,
+  );
 }

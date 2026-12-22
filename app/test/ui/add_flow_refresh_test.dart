@@ -258,8 +258,8 @@ void main() {
           reason: 'a ResizeImage would re-soften the PhotoKit thumbnail');
     });
 
-    testWidgets('the analyzing overlay is the shared one, still a live '
-        'region under its old keys', (tester) async {
+    testWidgets('the wait for a photo is said under the grid, not over it: '
+        'still a live region under its old keys', (tester) async {
       final handle = tester.ensureSemantics();
       final gate = Completer<PhotoOutcome>();
       final services = makeServices(
@@ -269,14 +269,19 @@ void main() {
       await tester.tap(find.byKey(const Key('recentPhoto0')));
       await tester.pump();
 
-      expect(find.byType(AnalyzingOverlay), findsOneWidget);
-      expect(find.byKey(const Key('photoAnalyzing')), findsWidgets);
-      expect(tester.getSemantics(find.byKey(const Key('photoAnalyzingText'))),
-          isSemantics(label: 'Analyzing…', isLiveRegion: true));
-      final label =
-          tester.widget<Text>(find.byKey(const Key('photoAnalyzingText')));
-      expect(label.style?.color, AppColors.light.label,
-          reason: 'label colour on the elevated capsule, not white on scrim');
+      expect(find.byType(AnalyzingOverlay), findsNothing);
+      final text = find.byKey(const Key('photoAnalyzingText'));
+      expect(tester.getTopLeft(text).dy,
+          greaterThan(tester.getRect(find.byKey(const Key('addPhotoScroll')))
+              .bottom));
+      expect(find.byKey(const Key('photoAnalyzing')), findsOneWidget);
+      expect(
+          tester.getSemantics(text),
+          isSemantics(
+              label: '${_l(_en).todayScanChecking(1, 1)}\n'
+                  '${_l(_en).analyzingLeaveNote}',
+              isLiveRegion: true));
+      expect(tester.widget<Text>(text).style?.color, AppColors.light.label);
 
       gate.complete(const PhotoOutcome(PhotoOutcomeKind.saved, 'ok'));
       await tester.pumpAndSettle();

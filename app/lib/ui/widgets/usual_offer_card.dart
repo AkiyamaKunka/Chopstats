@@ -2,8 +2,9 @@
 /// snackbar Use shows on Today and in the editor (§3.5).
 ///
 /// A photo meal of today whose foods the user set numbers for before gets
-/// one card: per food, "{food}: AI {ai} → your usual {mine} kcal" and where
-/// those numbers came from ("From your {food} on {date}."). Use my numbers
+/// one card: per food, "{food}: AI {ai} → your usual {mine} kcal", with the
+/// amount they are for where the user gave one ("(200 g)"), and where those
+/// numbers came from ("From your {food} on {date}."). Use my numbers
 /// writes every offered food at once (all or nothing: no checkboxes, D34);
 /// Keep AI estimate writes nothing and records that the offer was turned
 /// down. Both wait while the form has unsaved typing.
@@ -17,6 +18,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../core/name_portion.dart' show readNamePortion;
 import '../../services/usual/usual_foods.dart';
 import '../app_formats.dart';
 import '../format.dart' show formatKcal, formatOneDecimal;
@@ -33,9 +35,8 @@ String _macros(AppLocalizations l, UsualNumbers n) =>
 
 /// [_macros] as a screen reader hears them, by their full names: "Protein
 /// 10 g · Carbs 54 g · Fat 6 g" (zh 蛋白质 10 g …), as Today's macro trio
-/// reads. Read aloud, 'P 10g' named nothing, and in Chinese 蛋 alone is
-/// 'egg' and 碳 'carbon' (C31). My usual foods' rows read the same, with
-/// their own [grams].
+/// reads. Read aloud, 'P 10g' named nothing (C31). My usual foods' rows
+/// read the same, with their own [grams].
 String usualMacrosSpoken(AppLocalizations l, UsualNumbers n,
         {String Function(num) grams = formatOneDecimal}) =>
     '${l.macroProtein} ${grams(n.p)} g · '
@@ -44,21 +45,40 @@ String usualMacrosSpoken(AppLocalizations l, UsualNumbers n,
 
 /// The line that says what Use changes for [item], named [name]: the AI's
 /// kcal and yours, or, when the kcal hardly moves (an offer on the macros
-/// alone), the AI's macros and yours. The chip and the card both say it.
+/// alone), the AI's macros and yours; then the amount yours are for, where
+/// you gave one: Use writes it too. The chip and the card both say it.
 String usualItemText(AppLocalizations l, UsualOfferItem item, String name) =>
-    item.macroOnly
-        ? l.usualItemLineMacros(name, _macros(l, item.ai), _macros(l, item.mine))
-        : l.usualItemLine(
-            name, formatKcal(item.ai.kcal), formatKcal(item.mine.kcal));
+    _withAmount(
+        l,
+        item,
+        item.macroOnly
+            ? l.usualItemLineMacros(
+                name, _macros(l, item.ai), _macros(l, item.mine))
+            : l.usualItemLine(
+                name, formatKcal(item.ai.kcal), formatKcal(item.mine.kcal)));
 
 /// [usualItemText] as a screen reader hears it: an offer on the macros
 /// alone names them in full ([usualMacrosSpoken]); null when the line
 /// names kcal alone and reads as drawn.
 String? usualItemSpoken(AppLocalizations l, UsualOfferItem item, String name) =>
     item.macroOnly
-        ? l.usualItemLineMacros(name, usualMacrosSpoken(l, item.ai),
-            usualMacrosSpoken(l, item.mine))
+        ? _withAmount(
+            l,
+            item,
+            l.usualItemLineMacros(name, usualMacrosSpoken(l, item.ai),
+                usualMacrosSpoken(l, item.mine)))
         : null;
+
+/// [line], and the amount Use writes into the food's name ("200 g"); not a
+/// bare count, which alone says nothing ("Dumplings (10)").
+String _withAmount(AppLocalizations l, UsualOfferItem item, String line) {
+  final name = item.nameAtMine;
+  if (name == null) return line;
+  final amount = readNamePortion(name);
+  return amount.unit.isEmpty
+      ? line
+      : l.usualItemLineAmount(line, '${amount.text} ${amount.unit}');
+}
 
 /// [text] as a screen reader hears it: [spoken] in its place, if any.
 Widget _readAs(String? spoken, Widget text) => spoken == null

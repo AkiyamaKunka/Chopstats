@@ -12,9 +12,9 @@ library;
 import '../core/coerce.dart' show cleanShortText, nfkcLite;
 import '../core/meal_correction.dart';
 import '../core/name_portion.dart';
-import '../core/restaurant_assist_logic.dart'
-    show assistMeasureRe, assistSingular;
-import '../core/usual_foods_logic.dart' show usualNameKey;
+import '../core/restaurant_assist_logic.dart' show assistMeasureRe;
+import '../core/usual_foods_logic.dart' show usualNameTokens;
+import 'item_portion.dart' show portionTimes;
 import 'meal_edit_logic.dart' show MealDraft, MealItemDraft;
 import 'meal_link_logic.dart' show RowTexts;
 
@@ -36,26 +36,72 @@ String? oldFoodOf(MealItemDraft item, RowTexts now) {
   return rewriteNamePortion(was, readNamePortion(was).value * by);
 }
 
-/// Whether [a] and [b] name one food: the same letters once the portion,
-/// case, spaces and punctuation are put aside, a typo apart, or one food to
-/// the usual foods ([usualNameKey]: "Potato" and "Potatoes").
-bool sameFood(String a, String b) {
-  final x = _words(a), y = _words(b);
-  if (x.join() == y.join() || _typoApart(x, y)) return true;
-  final key = usualNameKey(splitNamePortion(a).food);
-  return key != null && key == usualNameKey(splitNamePortion(b).food);
+/// [old] as the row and the note call it: without its portion, unless one of
+/// [names] is called the same then. "Bubble tea (500 ml, full sugar)" stays
+/// whole beside "Bubble tea (500 ml, no sugar)".
+String shortFoodName(String old, Iterable<String> names) =>
+    names.any((name) => _sameName(name, old))
+        ? old
+        : splitNamePortion(old).food;
+
+/// Whether [now] still names the food [was] names: one name ([_sameName]),
+/// and what [now] says in the bracket of its amount ("(500 ml, no sugar)")
+/// is what [was] said there. Left out, it says nothing against [was].
+bool sameFood(String was, String now) {
+  final more = _besideAmount(now);
+  return _sameName(was, now) &&
+      (more.isEmpty || _sameWords(_besideAmount(was), more));
 }
 
-/// The words of the food [name] names, in lower case; none when it is blank
-/// or only a portion.
-List<String> _words(String name) => [
-      for (final word in nfkcLite(splitNamePortion(name).food)
-          .replaceAll(assistMeasureRe, ' ')
-          .toLowerCase()
-          .split(_betweenWords))
-        if (word.isNotEmpty) word
+/// Whether [a] and [b] are the same words in the same order, once the
+/// portion, case, spaces and punctuation are put aside: as written, or with
+/// what a comma or a bracket sets apart in front ("Chicken breast, grilled"
+/// is grilled chicken breast). The order counts, and so do small words:
+/// chocolate milk is no milk chocolate, rice milk no rice with milk.
+bool _sameName(String a, String b) =>
+    _sameWords(_words(a), _words(b)) ||
+    _sameWords(_words(a, front: true), _words(b, front: true));
+
+/// Whether [a] and [b] are one name but for a typo, plurals and accents.
+bool _sameWords(List<String> a, List<String> b) =>
+    a.join() == b.join() ||
+    _typoApart(a, b) ||
+    a.map(_plain).join(' ') == b.map(_plain).join(' ');
+
+/// A Latin [word] without accents and in the singular, as the usual foods
+/// compare it ([usualNameTokens]): "crème" is "creme", "tacos" is "taco".
+String _plain(String word) {
+  if (!_latinWord.hasMatch(word)) return word;
+  final read = usualNameTokens(word);
+  return read.isEmpty ? word : read.join(' ');
+}
+
+/// The words of the food [name] names, without its portion; none when it is
+/// blank or only a portion. With [front], see [_sameName].
+List<String> _words(String name, {bool front = false}) {
+  final food = nfkcLite(splitNamePortion(name).food)
+      .replaceAll(assistMeasureRe, ' ');
+  return [
+    for (final part in front ? food.split(_apart).reversed : [food])
+      ..._wordsIn(part)
+  ];
+}
+
+/// What [name] says of the food in a bracket with a number, beside the
+/// amounts: "no sugar" in "(500 ml, no sugar)", "0% fat" in "(0% fat)".
+List<String> _besideAmount(String name) => [
+      for (final bracket in assistMeasureRe.allMatches(nfkcLite(name)))
+        for (final part in bracket[0]!.split(_betweenParts))
+          if (!_digit.hasMatch(part) || part.contains('%')) ..._wordsIn(part)
     ];
 
+/// The words of [text], in lower case.
+Iterable<String> _wordsIn(String text) =>
+    text.toLowerCase().split(_betweenWords).where((word) => word.isNotEmpty);
+
+final RegExp _digit = RegExp(r'\d');
+final RegExp _apart = RegExp('[,(]');
+final RegExp _betweenParts = RegExp('[,;、]');
 final RegExp _betweenWords = RegExp(r'[^\p{L}\p{M}\p{N}]+', unicode: true);
 final RegExp _latinWord = RegExp(r'^\p{Script=Latin}+$', unicode: true);
 
@@ -91,7 +137,7 @@ bool _typoApart(List<String> a, List<String> b) {
 /// asks the AI for its own.
 class RenamedFood {
   RenamedFood._(this._form, this._at, this._old)
-      : _typed = _form.items[_at].name.trim();
+      : _typed = _eaten(_form.items[_at]);
 
   /// The food in row [at] of [form]; null when it shows no other food's
   /// numbers ([oldFoodOf]).
@@ -111,19 +157,22 @@ class RenamedFood {
   final MealDraft _form;
   final int _at;
 
-  /// The name its numbers are for ([oldFoodOf]), and the one typed over it.
+  /// The name its numbers are for ([oldFoodOf]), and the one typed over it,
+  /// at the amount that was eaten ([MealItemDraft.eatenName]). One that
+  /// states no amount is the old food's.
   final String _old;
   final String _typed;
 
-  /// The note's two names. The old one goes without its portion, which the
-  /// request states, unless another food of the meal is called the same.
-  String get before {
-    final twice = [
-      for (var i = 0; i < _form.items.length; i++)
-        if (i != _at) _form.items[i].name
-    ].any((name) => sameFood(name, _old));
-    return _inNote(twice ? _old : splitNamePortion(_old).food);
+  static String _eaten(MealItemDraft item) {
+    final name = item.name.trim();
+    return readNamePortion(name).implied ? name : item.eatenName(name);
   }
+
+  /// The note's two names. The old one goes without its portion, which the
+  /// request states, unless another food of the meal, or this one by its new
+  /// name, is called the same.
+  String get before => _inNote(shortFoodName(_form.items[_at].eatenName(_old),
+      [for (final i in _form.items) i.name]));
 
   String get after => _inNote(_typed);
 
@@ -141,7 +190,8 @@ class RenamedFood {
   /// What [p], the answer, changes: this food's numbers, and the meal's
   /// description if it gives one. No other food: the note is about this one,
   /// and the others may hold numbers the user typed. Null when [p] has no
-  /// numbers for this food.
+  /// numbers for this food, or leaves one of the four out: that one would
+  /// still be the old food's.
   ///
   /// The name stays as the user typed it, with the portion the numbers are
   /// for when it states none. When it states another one, the numbers are
@@ -155,38 +205,48 @@ class RenamedFood {
       for (var i = 0; i < sent.length; i++)
         if (i != id && sent[i].name == sent[id].name) i
     ];
-    final food = [
-      for (final i in ids) ?p.changed[i],
-      if (p.removed.any(ids.contains) && p.added.length == 1) p.added.single,
-    ].firstOrNull;
-    if (food == null) return null;
-    final given = readNamePortion(food.name);
-    final typed = readNamePortion(_typed);
+    final changed = [for (final i in ids) ?p.changed[i]].firstOrNull;
+    final given = [
+      ?changed,
+      if (changed != null || p.removed.any(ids.contains)) ...p.added,
+    ];
+    if (given.isEmpty || given.any((food) => food.partial)) return null;
+    // "Burger with fries" can come back as a burger and fries: then the
+    // numbers are their sum, for the amount the note asked about. Beside the
+    // food itself, anything else is not what the user named.
+    final food = given.length == 1
+        ? given.single
+        : given.where((food) => _sameName(food.name, _typed)).firstOrNull;
+    final numbers = food?.numbers ??
+        [
+          for (var k = 0; k < 4; k++)
+            given.fold<num>(0, (sum, food) => sum + food.numbers[k])
+        ];
     // An answer that names no food has the old name, which says nothing of
     // the amount its numbers are for: the note's, as it was asked.
-    final by = food.name != sent[id].name &&
-            !given.implied &&
-            !typed.implied &&
-            _unit(given) == _unit(typed)
-        ? typed.value / given.value
-        : 1;
+    final by =
+        food == null || food.name == sent[id].name ? 1 : _timesOf(food.name);
     num grams(num v) => (v * by * 10).round() / 10;
     return MealCorrectionProposal(
       description: p.description,
       changed: {
         id: MealCorrectionItem(
-          name: typed.implied ? _withPortionOf(food.name) : _typed,
-          calories: (food.calories * by).round(),
-          protein: grams(food.protein),
-          carbs: grams(food.carbs),
-          fat: grams(food.fat),
+          name: food != null && readNamePortion(_typed).implied
+              ? _withPortionOf(food.name)
+              : _typed,
+          calories: (numbers[0] * by).round(),
+          protein: grams(numbers[1]),
+          carbs: grams(numbers[2]),
+          fat: grams(numbers[3]),
         ),
       },
       reason: p.reason,
     );
   }
 
-  static String _unit(NamePortion p) => assistSingular(p.unit.toLowerCase());
+  /// How many times the portion [answered] states the one typed is: 1 when
+  /// either states none, or the two cannot be compared ("2 slices", "60 g").
+  double _timesOf(String answered) => portionTimes(answered, _typed) ?? 1;
 
   /// The name typed, with the portion [answered] states in brackets.
   String _withPortionOf(String answered) {

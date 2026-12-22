@@ -162,6 +162,40 @@ void main() {
       expect(form.numbers(1).calories, '2');
     });
 
+    // Where a point groups thousands, 1.200 g is 1,200 g. Read as 1.2 g, it
+    // left the food next to no calories, and Save took it.
+    test('1.200 is no amount of grams or millilitres, as 1,200 is none; what '
+        'is counted in cups, kilos or pieces keeps its thousandths', () {
+      for (final (name, amounts) in [
+        ('Hot pot (~1000 g)', ['1.200', '12.000', '1,200']),
+        ('Hot pot, 1000 grams', ['1.200']),
+        ('Cola (~330 ml)', ['1.200']),
+        ('火锅（约1000克）', ['1.200']),
+        ('可乐（约330毫升）', ['1.200']),
+      ]) {
+        for (final text in amounts) {
+          final form = Form(g('900', '40', '30', '60'),
+              [row(name, '900', '40', '30', '60')]);
+          final before = form.now;
+          form.portion(0, ['1', text]);
+          expect(form.rows, before.rows, reason: '$name: $text');
+          expect(form.totals, before.totals, reason: '$name: $text');
+        }
+      }
+      for (final (name, text, now, kcal) in [
+        ('Hot pot (~1000 g)', '1200', 'Hot pot (~1200 g)', '1080'),
+        ('Hot pot (~1000 g)', '0.500', 'Hot pot (~0.5 g)', '0'),
+        ('Milk (2 cups)', '1.125', 'Milk (1.125 cups)', '506'),
+        ('Turkey (1 kg)', '1.200', 'Turkey (1.2 kg)', '1080'),
+        ('Fries (large)', '1.200', 'Fries (large) (1.2 servings)', '1080'),
+      ]) {
+        final form = Form(g('900', '40', '30', '60'),
+            [row(name, '900', '40', '30', '60')])
+          ..portion(0, [text]);
+        expect((form.name(0), form.numbers(0).calories), (now, kcal));
+      }
+    });
+
     test('a name with no amount is one serving', () {
       final form = Form(g('300', '4', '40', '15'), [
         row('Fries (large)', '300', '4', '40', '15'),

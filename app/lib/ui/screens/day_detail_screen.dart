@@ -4,10 +4,12 @@
 /// ([DayDetailScreen.onAddMeal]).
 library;
 
+import 'dart:async' show Timer;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../../core/coerce.dart' show addCalendarDays;
 import '../../core/contracts.dart';
 import '../format.dart';
 import '../l10n.dart';
@@ -41,8 +43,10 @@ String dayTitle(BuildContext context, String date, DateTime now) =>
             localeName: Localizations.maybeLocaleOf(context)?.toString());
 
 /// Opens the ways to log a meal on [day] ('YYYY-MM-DD') over the page of
-/// [context], and returns once what it opened has closed.
-typedef AddMealToDay = Future<void> Function(BuildContext context, String day);
+/// [context], and returns once what it opened has closed: the ids of the
+/// meals the user logged there, or took leftovers off, in order.
+typedef AddMealToDay = Future<List<int>> Function(
+    BuildContext context, String day);
 
 class DayDetailScreen extends StatefulWidget {
   const DayDetailScreen({
@@ -97,7 +101,7 @@ class DayDetailScreen extends StatefulWidget {
 }
 
 class _DayDetailScreenState extends State<DayDetailScreen>
-    with RevealsCards<DayDetailScreen> {
+    with RevealsCards<DayDetailScreen>, WidgetsBindingObserver {
   bool _loading = true;
   String? _error;
   List<Meal> _meals = const [];
@@ -109,9 +113,16 @@ class _DayDetailScreenState extends State<DayDetailScreen>
   @override
   BuildContext? get revealAnchor => _totalKey.currentContext;
 
+  /// The next look at which day it is ([_rollDay]).
+  Timer? _dayRoll;
+
+  DateTime get _now => (widget.now ?? DateTime.now)();
+
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _armDayRoll();
     // A meal of the day can be written while the page is open and nothing
     // over it says so: the Undo of a usual food tapped once the user is
     // back, a photo that was still being analyzed when they left it.
@@ -122,7 +133,33 @@ class _DayDetailScreenState extends State<DayDetailScreen>
   @override
   void dispose() {
     mealsChangedSignal.removeListener(_load);
+    WidgetsBinding.instance.removeObserver(this);
+    _dayRoll?.cancel();
     super.dispose();
+  }
+
+  /// A page left open into another day: its title said "Today" the next
+  /// morning, over yesterday's meals and a + that logs on yesterday. So it
+  /// is worked out again a second past each LOCAL midnight, by the step of
+  /// History's roll (history_screen.dart _armDayRoll), and at each return
+  /// to the app, where the shell reloads its own tabs only.
+  void _rollDay() {
+    setState(() {});
+    _armDayRoll();
+  }
+
+  void _armDayRoll() {
+    _dayRoll?.cancel();
+    final now = _now;
+    var wait =
+        addCalendarDays(now, 1).difference(now) + const Duration(seconds: 1);
+    if (wait < const Duration(seconds: 1)) wait = const Duration(seconds: 1);
+    _dayRoll = Timer(wait, _rollDay);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) _rollDay();
   }
 
   /// Brings the row of meal [id] on screen and rings it, once the day is
@@ -177,25 +214,18 @@ class _DayDetailScreenState extends State<DayDetailScreen>
   }
 
   /// The + of the page. Back from it, the meal it added is ringed: the
-  /// last one, when it added several.
+  /// last one that is on the page, when it added several. Not one that the
+  /// automatic scan logged on this day meanwhile.
   Future<void> _add() async {
     final onAddMeal = widget.onAddMeal;
     // An import can bring a day that is no date, which no meal can be
     // logged on: the editor asks for a real one.
     if (onAddMeal == null || !isRealIsoDate(widget.date)) return _openEditor();
-    // Not known before the day is read: then nothing can be told to be new.
-    final before = _loading || _error != null
-        ? null
-        : {for (final m in _meals) m.id};
-    await onAddMeal(context, widget.date);
+    final added = await onAddMeal(context, widget.date);
     if (!mounted) return;
     await _load();
-    if (before == null) return;
-    int? added;
-    for (final m in _meals) {
-      if (!before.contains(m.id) && m.id > (added ?? 0)) added = m.id;
-    }
-    _ring(added);
+    final here = {for (final m in _meals) m.id};
+    _ring(added.where(here.contains).lastOrNull);
   }
 
   Future<void> _openEditor({Meal? meal}) async {
@@ -228,6 +258,23 @@ class _DayDetailScreenState extends State<DayDetailScreen>
     if (mounted) await _load();
   }
 
+  /// The day's total. In type this big, large text can leave a line no room
+  /// for the number and its unit: the unit then goes under the number, as in
+  /// History's rows (kcalValue). Held together, as [unitText] draws them in
+  /// Chinese, they were cut inside the unit ('~2,170 千' / '卡').
+  Widget _total(BuildContext context, num kcal) {
+    final l = context.l10n;
+    final said = '~${l.kcalAmount(formatKcal(kcal))}';
+    return Text.rich(
+        TextSpan(
+            text: drawnUnits(l, said).replaceAll(noBreakSpace, ' '),
+            semanticsLabel: said),
+        key: const Key('dayTotalKcal'),
+        style: AppNumerals.of(context)
+            .large
+            .copyWith(color: AppColors.of(context).label));
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -239,8 +286,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
       onPopInvokedWithResult: (didPop, _) {},
       child: Scaffold(
         appBar: AppBar(
-          title: Text(dayTitle(
-              context, widget.date, (widget.now ?? DateTime.now)())),
+          title: Text(dayTitle(context, widget.date, _now)),
         ),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
@@ -281,12 +327,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              unitText(
-                                  context.l10n,
-                                  '~${context.l10n.kcalAmount(formatKcal(totals.cal))}',
-                                  key: const Key('dayTotalKcal'),
-                                  style: AppNumerals.of(context).large.copyWith(
-                                      color: AppColors.of(context).label)),
+                              _total(context, totals.cal),
                               Text(context.l10n.reportMeals(totals.meals),
                                   style: theme.textTheme.bodyMedium?.copyWith(
                                       color: AppColors.of(context)

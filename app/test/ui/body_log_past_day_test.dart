@@ -72,9 +72,11 @@ void main() {
   String field(WidgetTester tester, String key) =>
       tester.widget<TextField>(find.byKey(Key(key))).controller!.text;
 
+  // A Chinese date is drawn through a span (lib/ui/unit_text.dart); this is
+  // what it reads.
   String dateValue(WidgetTester tester) => tester
       .widgetList<Text>(find.descendant(of: dateRow, matching: find.byType(Text)))
-      .map((t) => t.data)
+      .map((t) => t.data ?? t.textSpan!.toPlainText())
       .join('|');
 
   testWidgets('the Log sheet opens on today, and the date row is a button '

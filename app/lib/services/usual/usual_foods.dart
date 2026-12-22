@@ -275,7 +275,7 @@ class UsualFoods {
 
   /// [again] cut to the items [shown], or null unless every shown item is
   /// offered again with the same AI numbers and the same numbers of the
-  /// user's.
+  /// user's, for the same amount.
   static UsualOffer? _stillShown(UsualOffer shown, UsualOffer? again) {
     if (again == null) return null;
     final byIndex = {for (final i in again.items) i.index: i};
@@ -284,7 +284,7 @@ class UsualFoods {
     for (final s in shown.items) {
       final a = byIndex[s.index];
       if (a == null || a.ai != s.ai || a.mine != s.mine ||
-          a.kcalOnly != s.kcalOnly) {
+          a.kcalOnly != s.kcalOnly || a.nameAtMine != s.nameAtMine) {
         return null;
       }
       items.add(a);

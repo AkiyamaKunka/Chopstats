@@ -74,6 +74,14 @@ MealNoteOutcome _duckFor(int id,
       reason: 'Roast duck has far more fat.',
     )));
 
+/// How long a name rests, typed or left, before its row says anything, and
+/// how long the button that comes with it then takes no tap.
+const _rest = Duration(milliseconds: 700);
+const _still = Duration(milliseconds: 500);
+
+final _phones = TargetPlatformVariant(
+    const {TargetPlatform.android, TargetPlatform.iOS});
+
 Finder _key(String k) => find.byKey(Key(k));
 
 String _text(WidgetTester tester, String key) =>
@@ -97,10 +105,13 @@ Future<void> _type(WidgetTester tester, String key, String text) async {
   await tester.pump();
 }
 
-/// The focus leaves the form's fields.
+/// The focus leaves the form's fields, and whatever the row then says is
+/// there, its button ready for a tap.
 Future<void> _leaveField(WidgetTester tester) async {
   FocusManager.instance.primaryFocus?.unfocus();
   await tester.pump();
+  await tester.pump(_rest);
+  await tester.pump(_still);
 }
 
 /// Row [i] is given the name [name], and its field is left.
@@ -110,9 +121,25 @@ Future<void> _rename(WidgetTester tester, int i, String name) async {
 }
 
 Future<void> _tap(WidgetTester tester, String key) async {
+  // A row made again (an answer, Undo) has a new button.
+  if (key.startsWith('itemEstimate')) await tester.pump(_still);
   await tester.ensureVisible(_key(key));
   await tester.tap(_key(key));
   await tester.pumpAndSettle();
+}
+
+/// A store that is busy: a save takes it a second.
+class _SlowDao extends FakeDao {
+  @override
+  Future<bool> updateMealFieldsIfUnchanged(int mealId,
+      {required String expectedRaw,
+      Map<String, dynamic>? analysis,
+      String? date,
+      String? time}) async {
+    await Future<void>.delayed(const Duration(seconds: 1));
+    return super.updateMealFieldsIfUnchanged(mealId,
+        expectedRaw: expectedRaw, analysis: analysis, date: date, time: time);
+  }
 }
 
 class _Rig {
@@ -126,6 +153,7 @@ class _Rig {
 Future<_Rig> _open(
   WidgetTester tester, {
   List<Map<String, dynamic>>? items,
+  FakeDao? dao,
   MealNoteOutcome? answer,
   bool corrector = true,
   Locale locale = const Locale('en'),
@@ -134,8 +162,8 @@ Future<_Rig> _open(
   double scale = 1.0,
   Brightness brightness = Brightness.light,
 }) async {
-  final rig = _Rig(FakeDao()..seed(_meal(items ?? _lunch())), FakeExecutor(),
-      FakeSettings(apiKey: 'k'));
+  final rig = _Rig((dao ?? FakeDao())..seed(_meal(items ?? _lunch())),
+      FakeExecutor(), FakeSettings(apiKey: 'k'));
   if (answer != null) rig.ai.nextNoteOutcome = answer;
   await pumpApp(
     tester,
@@ -185,7 +213,7 @@ void main() {
     });
 
     testWidgets('goes as the old name is put back, and waits again for the '
-        'field to be left', (tester) async {
+        'next one to be typed', (tester) async {
       await _open(tester);
       await _rename(tester, 0, _duck);
       // Back in the field the line stays where it is: the rows under it do
@@ -203,16 +231,134 @@ void main() {
       expect(_line(tester, 0), isNotNull);
     });
 
-    testWidgets('is said too once the keyboard is put away and the focus '
-        'stays, as Android\'s Back does', (tester) async {
-      addTearDown(tester.view.resetViewInsets);
+    testWidgets('is said with the cursor still in the name too, once the '
+        'typing pauses', (tester) async {
       await _open(tester);
-      tester.view.viewInsets = const FakeViewPadding(bottom: 300);
-      await _type(tester, 'itemName0', _duck);
-      expect(_line(tester, 0), isNull);
-      tester.view.viewInsets = FakeViewPadding.zero;
-      await tester.pump();
+      // Letter by letter, each just before the pause would be one.
+      const almost = Duration(milliseconds: 650);
+      for (var n = 1; n <= _duck.length; n++) {
+        await _type(tester, 'itemName0', _duck.substring(0, n));
+        await tester.pump(almost);
+        expect(_line(tester, 0), isNull, reason: _duck.substring(0, n));
+      }
+      await tester.pump(_rest - almost);
+      expect(_line(tester, 0), 'Still the numbers for Grilled chicken breast.');
+      final name = find.descendant(
+          of: _key('itemName0'), matching: find.byType(EditableText));
+      expect(tester.widget<EditableText>(name).focusNode.hasFocus, isTrue);
+      // It stays while another food is typed, and no pause brings it back
+      // over the old one.
+      await _type(tester, 'itemName0', 'Roast goose');
       expect(_line(tester, 0), isNotNull);
+      await _type(tester, 'itemName0', _chicken);
+      await tester.pump(_rest);
+      expect(_line(tester, 0), isNull);
+    });
+
+    testWidgets('does not come up on a page that is closing: Save tapped as '
+        'soon as the name is typed', (tester) async {
+      final dao = _SlowDao()..seed(_meal(_lunch()));
+      await pumpApp(
+        tester,
+        Builder(
+          builder: (context) => TextButton(
+            onPressed: () => Navigator.of(context).push(MaterialPageRoute<bool>(
+                builder: (_) => MealEditorScreen(
+                      dao: dao,
+                      meal: dao.meals.first,
+                      now: _clock,
+                      settings: FakeSettings(apiKey: 'k'),
+                      noteCorrector: FakeExecutor(),
+                    ))),
+            child: const Text('Open'),
+          ),
+        ),
+        size: const Size(390, 2400),
+      );
+      await tester.tap(find.text('Open'));
+      await tester.pumpAndSettle();
+      await _type(tester, 'itemName0', _duck);
+      await tester.tap(_key('saveMealButton'));
+      var frames = 0;
+      while (find.byType(MealEditorScreen).evaluate().isNotEmpty) {
+        await tester.pump(const Duration(milliseconds: 16));
+        expect(_line(tester, 0), isNull, reason: 'frame ${++frames}');
+        expect(frames, lessThan(200));
+      }
+      expect(frames, greaterThan(70), reason: 'a second, and the page closing');
+      final saved = dao.fieldUpdates.single.$2!;
+      expect(((saved['food_items'] as List).first as Map)['name'], _duck);
+    }, variant: _phones);
+
+    testWidgets('comes up once a save has failed', (tester) async {
+      await _open(tester, dao: _SlowDao()..throwOnUpdate = true);
+      await _type(tester, 'itemName0', _duck);
+      await tester.tap(_key('saveMealButton'));
+      await tester.pump(const Duration(milliseconds: 900));
+      expect(_line(tester, 0), isNull);
+      await tester.pump(_rest);
+      await tester.pump(_rest);
+      expect(_line(tester, 0), isNotNull);
+    });
+
+    // The line and its button push down what is under them.
+    for (final key in const ['itemName1', 'itemPortion0']) {
+      testWidgets('leaves a double tap on $key, right after a name was typed, '
+          'in that field: nothing is sent', (tester) async {
+        for (final gap in const [80, 290]) {
+          final rig = await _open(tester, answer: _duckFor(0));
+          if (key == 'itemPortion0') await openItemRow(tester, 0);
+          await _type(tester, 'itemName0', _duck);
+          final field = tester.getRect(_key(key));
+          final finger = Offset(field.left + 30, field.center.dy);
+          await tester.tapAt(finger);
+          await tester.pump(Duration(milliseconds: gap));
+          await tester.tapAt(finger);
+          await tester.pump();
+          await tester.pump();
+          expect(rig.ai.correctedNotes, isEmpty, reason: '$gap ms apart');
+          final text = tester.widget<TextField>(_key(key)).controller!;
+          expect(text.selection.isCollapsed, isFalse,
+              reason: 'a word of it is selected, $gap ms apart');
+          await tester.pump(_rest);
+          expect(_line(tester, 0), isNotNull);
+          await tester.pumpWidget(const SizedBox());
+        }
+      }, variant: _phones);
+    }
+
+    // With the keyboard up there is little room, and Save floats over it.
+    for (final scale in const [1.0, 2.0]) {
+      testWidgets('leaves the field typed in next where it is, clear of Save, '
+          'at ${scale}x', (tester) async {
+        await _open(tester, size: const Size(390, 844), scale: scale);
+        await tester.scrollUntilVisible(_key('itemName0'), 100,
+            scrollable: find.byType(Scrollable).first);
+        await tester.pumpAndSettle();
+        tester.view.viewInsets = const FakeViewPadding(bottom: 336);
+        await _type(tester, 'itemName0', _duck);
+        await tester.showKeyboard(_key('itemCal1'));
+        // The framework brings it above Save.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 300));
+        final field = tester.getRect(_key('itemCal1'));
+        expect(_line(tester, 0), isNull);
+        await tester.pump(_rest);
+        await tester.pump();
+        expect(_line(tester, 0), isNotNull);
+        expect(tester.getRect(_key('itemCal1')), field);
+        expect(field.bottom,
+            lessThanOrEqualTo(tester.getRect(_key('saveMealButton')).top));
+      }, variant: _phones);
+    }
+
+    testWidgets('names the old food with its bracket where only that tells '
+        'the two apart', (tester) async {
+      await _open(tester,
+          items: [_item('Bubble tea (500 ml, full sugar)', 330, 3, 72, 4)]);
+      await _rename(tester, 0, 'Bubble tea (500 ml, no sugar)');
+      expect(_line(tester, 0),
+          'Still the numbers for Bubble tea (500 ml, full sugar).');
     });
 
     testWidgets('is not said of the same food in another portion, nor of a '
@@ -288,6 +434,22 @@ void main() {
       expect(find.text('$_chicken → $_duck: 225 → 470 kcal'), findsOneWidget);
       expect(_text(tester, 'mealNoteField'), isEmpty);
       expect(rig.dao.fieldUpdates, isEmpty);
+    });
+
+    testWidgets('takes no tap in its first half second: the finger may have '
+        'been on its way to what stood there', (tester) async {
+      final rig = await _open(tester, answer: _duckFor(0));
+      await _type(tester, 'itemName0', _duck);
+      FocusManager.instance.primaryFocus?.unfocus();
+      await tester.pump();
+      await tester.pump(_rest);
+      expect(_line(tester, 0), isNotNull);
+      await tester.tap(_key('itemEstimate0'), warnIfMissed: false);
+      await tester.pump(_still);
+      expect(rig.ai.correctedNotes, isEmpty);
+      await tester.tap(_key('itemEstimate0'));
+      await tester.pumpAndSettle();
+      expect(rig.ai.correctedNotes, hasLength(1));
     });
 
     testWidgets('Save keeps the new numbers, and the sentence as the meal\'s '
@@ -422,6 +584,10 @@ void main() {
       Future<void> expectSaid(String reply) async {
         await tester.scrollUntilVisible(_key('itemEstimate0'), -200,
             scrollable: find.byType(Scrollable).first);
+        // Clear of Save, which lies over the end of the form.
+        await Scrollable.ensureVisible(tester.element(_key('itemEstimate0')),
+            alignment: 0.5);
+        await tester.pump();
         await _tap(tester, 'itemEstimate0');
         expect(tester.widget<Text>(_key('mealNoteReply')).data, reply);
         expect(_key('mealNoteReply').hitTestable(), findsOneWidget);

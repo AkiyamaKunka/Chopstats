@@ -15,10 +15,14 @@
 import 'dart:io';
 
 import 'package:calorie_tracker/core/contracts.dart' show IngestionStatus;
+import 'package:calorie_tracker/core/photo_marks.dart' show PhotoMarkStore;
+import 'package:calorie_tracker/data/meals_dao_impl.dart' show SqfliteMealsDao;
 import 'package:calorie_tracker/services/local_store.dart'
     show LocalNoBackupStore;
 import 'package:calorie_tracker/services/photo/photo_changes.dart'
     show recordLateImportPass;
+import 'package:calorie_tracker/services/photo/photo_library.dart'
+    show fullPhotoLibraryAccess;
 import 'package:calorie_tracker/services/photo/photo_hash_memory.dart'
     show PhotoHashMemory;
 import 'package:calorie_tracker/services/photo/scan_status.dart'
@@ -165,6 +169,45 @@ void main() {
             reason: screen);
       }
     });
+  });
+
+  // The photos picked on Recent photos go on when that screen is closed
+  // (picked_photo_queue_test): with the app's one line, over the picker that
+  // knows the listed photos' names and through the pipeline's FIFO. Without
+  // these lines the screen makes a line of its own: opened again, it would
+  // not show the photos that are still checked, and a second line would run
+  // beside the first.
+  test("the photos picked on Recent photos: the app's one line", () {
+    final init = _body(_source('lib/ui/di.dart'),
+        'static Future<AppServices> init(',
+        indent: '  ');
+    final line = _call(init, 'PickedPhotoQueue(');
+    for (final wire in [
+      r'loadOriginal: picker\.loadOriginal,',
+      r'process: \(photo\) => processPicked\(photo,\s*'
+          r'process: pipeline\.enqueue,\s*dao: dao,',
+      r'settings: store,',
+      r'announce: announcePicked,',
+      r'keepAlive: keepAlive\)',
+    ]) {
+      expect(line, _wired(wire), reason: wire);
+    }
+    expect(init, _wired(r'final picker = _ShareIntakePicker\(photoLibrary\);'));
+    expect('_ShareIntakePicker('.allMatches(init), hasLength(1),
+        reason: 'one picker: it remembers what it listed');
+    final services = _call(init, 'UiServices(');
+    expect(services, _wired(r'\n\s*picker: picker,'));
+    expect(services, _wired(r'announceOutcome: announcePicked,'));
+    expect(services, _wired(r'pickedPhotos: pickedPhotos,'));
+  });
+
+  // The photo grid asks its store whether it knows the photos' marks
+  // (core/photo_marks.dart). One that is no PhotoMarkStore leaves the grid
+  // without them, and no error says so.
+  test("the app's store tells the photo grid its marks", () {
+    expect(<SqfliteMealsDao>[], isA<List<PhotoMarkStore>>());
+    expect(_source('lib/data/meals_dao_impl.dart'),
+        _wired(r'createMealsDao\(\) async => SqfliteMealsDao\('));
   });
 
   group('lib/ui/di.dart (the app engine)', () {
@@ -461,8 +504,16 @@ void main() {
         _wired(
           r'final scanStatus = PhotoScanStatus\( ledgerStatus: \(hash\) '
           r'async => \(await dao\.photoStatus\(hash\)\)\?\.status, '
-          r'resting: \(\) => settings\.autoScanRestKind\);',
+          r'resting: \(\) => settings\.autoScanRestKind, '
+          r'held: \(\) => settings\.autoScanHeldKind, '
+          r'settledIds: dao is NearCopyStore '
+          r'\? \(dao as NearCopyStore\)\.settledAssetIds : null\);',
         ),
+      );
+      // A pause armed or lifted while the photos wait: the row hears it.
+      expect(
+        init(),
+        _wired(r'settings\.addListener\(scanStatus\.refresh\);'),
       );
       expect(
         init(),
@@ -514,9 +565,38 @@ void main() {
           r'retryPhotoScan: photoLibraryInBuild \? retryPhotoScan : null,',
         ),
       );
+      // A new Claude sign-in starts the same look (scan_rest_test), on every
+      // page that offers Connect Claude.
+      expect(
+        services,
+        _wired(
+          r'completeClaudeAuth: connectClaudeThenLook\( '
+          r'serverAnalyzer\.completeClaudeAuth, settings: settings, '
+          r'look: retryPhotoScan\),',
+        ),
+      );
       final today = _call(_source('lib/ui/app.dart'), 'TodayScreen(');
       expect(today, _wired(r'scanStatus: s\.photoScanStatus,'));
       expect(today, _wired(r'onRetryScan: s\.retryPhotoScan,'));
+      // Its line about photos no scan sends by itself is counted anew when
+      // a meal was saved or the look-back window made longer, and goes with
+      // a shorter one
+      // (catch_up_reach_test tests both on a rig that calls them the same
+      // way).
+      expect(
+        init(),
+        _wired(
+          r'mealsChangedSignal\.addListener\( \(\) => unawaited\('
+          r'recountForToday\(photoIntake, scanStatus, prefs\)\)\);',
+        ),
+      );
+      expect(
+        _call(init(), 'final store = _AppSettingsStore('),
+        _wired(
+          r'scanStatus: scanStatus, recountOlderPhotos: \(\) => '
+          r'recountForToday\(photoIntake, scanStatus, prefs\)\)',
+        ),
+      );
     });
 
     // The rule and the timer are behaviour-tested (scan_wait_test,
@@ -1028,6 +1108,24 @@ void main() {
     });
   });
 
+  // Quick check's chip on Today shows only with both halves: which meals
+  // the user is done with, and what opens the sheet.
+  test('Quick check: Today gets the one record of the meals done with, and '
+      'the sheet its chip opens; the background run knows nothing of it', () {
+    final di = _source('lib/ui/di.dart');
+    expect('MealChecksDone('.allMatches(di), hasLength(1));
+    expect(_body(di, 'static Future<AppServices> init(', indent: '  '),
+        _wired(r'mealChecksDone: MealChecksDone\(prefs\),'));
+    final today = _call(_source('lib/ui/app.dart'), 'TodayScreen(');
+    expect(today, _wired(r'mealChecksDone: s\.mealChecksDone,'));
+    expect(
+        today,
+        _wired(r'onMealCheck: \(context, stored\) => showMealCheckSheet\('
+            r'context, services: s, stored: stored\),'));
+    expect(_source('lib/ui/background_glue.dart').toLowerCase(),
+        isNot(contains('mealcheck')));
+  });
+
   // Edit meal's note (Correct with a note, owner 2026-11-24): the shell
   // hands the app engine's executor — the kept-alive one on Android
   // (di.dart) — to Today and to History, whose editors offer the note
@@ -1078,16 +1176,37 @@ void main() {
         _wired(r'Function\(\) access = photoLibraryAccess\}'));
   });
 
-  // h4 review: the switch's sweep stops at a photo that pauses the scan,
-  // as every catch-up does.
-  test('the Watch Camera Roll switch sweep stops at a photo that pauses '
-      'the scan', () {
+  // The scan that Settings starts (Watch Camera Roll switched on, a longer
+  // look-back) asks what the catch-ups below ask, and one thing more: the
+  // switch is within reach while it runs.
+  test('the scan Settings starts begins and stops where the catch-ups do', () {
+    final settings = _source('lib/ui/screens/settings_screen.dart');
+    final scan = _body(
+      settings,
+      'Future<void> _scanLookbackNow() async {',
+      indent: '  ',
+    );
     expect(
-      _source('lib/ui/screens/settings_screen.dart'),
+      scan,
       _wired(
-        r'\?\.backfillScan\(shouldContinue: \(\) => '
-        r'settings\.canAutoAnalyze\)',
+        r'bool goOn\(\) => settings\.watcherEnabled && '
+        r'settings\.canAutoAnalyze && '
+        r'\(!iPhone \|\| appEngineInForeground\(\)\) && '
+        r'!\(backup\?\.holdsCatchUpNow \?\? false\);',
       ),
+    );
+    expect(
+      scan,
+      _wired(
+        r'if \(await backup\?\.holdsCatchUp\(\) \?\? false\) return; '
+        r'if \(goOn\(\)\) await '
+        r'intake\.backfillScan\(shouldContinue: goOn\);',
+      ),
+    );
+    expect('.backfillScan('.allMatches(settings), hasLength(1));
+    expect(
+      _call(_source('lib/ui/app.dart'), 'SettingsScreen('),
+      _wired(r'cloudBackup: s\.cloudBackup,'),
     );
   });
 
@@ -1361,7 +1480,7 @@ void main() {
       expect(
         init,
         _wired(
-          r'onReportTimeChanged: osSchedulesSummary \? armOsSummary : null\);',
+          r'onReportTimeChanged: osSchedulesSummary \? armOsSummary : null,',
         ),
       );
     });
@@ -2288,21 +2407,23 @@ void main() {
     );
   });
 
-  // Review 171, C5: on Android, share intake reads and deletes only the
-  // copies MainActivity makes in the cache's share folder (share_intake
-  // _test pins the folder). Without this argument a path of the sender's
-  // making (a '..' name, a share's text) was read and deleted again: the
-  // meal database, the settings.
-  test('createShareIntake keeps Android\'s share intake to the share '
-      'folder', () {
+  // Review 171, C5: share intake reads and deletes only the copies in the
+  // share folder: MainActivity's in the cache on Android (share_intake_test
+  // pins the folder), the share extension's in the App Group on iPhone
+  // (share_iphone_test). Without this argument a path of the sender's
+  // making (a '..' name, a share's text) was read and deleted again on
+  // Android: the meal database, the settings. On iPhone the photos of one
+  // share were all read at once, and a photo whose analysis was cut off was
+  // lost.
+  test('createShareIntake keeps share intake to the share folder', () {
     expect(
       _call(
         _source('lib/services/photo/share_intake.dart'),
         'createShareIntake(AppSettings settings) => ShareIntake(',
       ),
       _wired(
-        r'sharedFolder: Platform\.isAndroid \? androidSharedPhotoFolder '
-        r': null\)$',
+        r'sharedFolder: Platform\.isIOS \? iosSharedPhotoFolder '
+        r': androidSharedPhotoFolder\)$',
       ),
     );
   });
@@ -2401,6 +2522,9 @@ void main() {
               as LibraryPhotoIntake;
       expect(intake.scanStatus, same(status));
       expect(intake.checkedThrough, same(through));
+      // Both engines' intakes ask the phone about its photo access
+      // (catch_up_reach.dart).
+      expect(intake.fullAccess, same(fullPhotoLibraryAccess));
       // The background run's intake reports nothing.
       final headless = createPhotoIntake(settings) as LibraryPhotoIntake;
       expect(headless.scanStatus, isNull);

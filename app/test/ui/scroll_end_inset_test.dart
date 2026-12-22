@@ -23,6 +23,7 @@ import 'package:calorie_tracker/ui/screens/coverage_screen.dart';
 import 'package:calorie_tracker/ui/screens/diagnostics_screen.dart';
 import 'package:calorie_tracker/ui/screens/leftover_flow.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
+import 'package:calorie_tracker/ui/screens/meal_search_page.dart';
 import 'package:calorie_tracker/ui/screens/usual_foods_screen.dart';
 import 'package:calorie_tracker/ui/widgets/grouped.dart';
 import 'package:flutter/foundation.dart';
@@ -187,6 +188,22 @@ final List<_Case> _cases = [
       final usual = await makeUsualFoods(dao, clock: clock);
       await tester.pumpWidget(
           MaterialApp(home: UsualFoodsScreen(usual: usual, now: clock)));
+      await tester.pumpAndSettle();
+    },
+    cells: null,
+  ),
+  (
+    name: 'Search meals',
+    open: (tester) async {
+      final dao = FakeDao();
+      for (var i = 1; i <= 20; i++) {
+        dao.put(_leftoverMeal(i));
+      }
+      await tester.pumpWidget(MaterialApp(
+          home: MealSearchPage(
+              mealNames: dao.mealNames,
+              openDay: (_, {revealMealId}) async {},
+              now: DateTime.now)));
       await tester.pumpAndSettle();
     },
     cells: null,

@@ -202,11 +202,15 @@ void main() {
       expect(library.queriedCutoffs.single, mark);
     });
 
-    test('since BEFORE the window cutoff is ignored (never widens §8 clamp)',
-        () async {
-      await intake.backfillScan(
-          lookbackDays: 2, since: DateTime(2026, 7, 1));
-      expect(library.queriedCutoffs.single, DateTime(2026, 7, 16));
+    test('since BEFORE the window cutoff starts the scan there (photos that '
+        'had to wait), never earlier than the widest window', () async {
+      final waited = DateTime(2026, 7, 14, 12);
+      await intake.backfillScan(lookbackDays: 2, since: waited);
+      expect(library.queriedCutoffs.single, waited);
+      library.queriedCutoffs.clear();
+      await intake.backfillScan(lookbackDays: 2, since: DateTime(2026, 6, 1));
+      expect(library.queriedCutoffs.single, DateTime(2026, 6, 18),
+          reason: '30 days, today included');
     });
 
     test('a capped result set emits everything, then signals truncation',
@@ -433,6 +437,51 @@ void main() {
         await intake.backfillScan(lookbackDays: 2, newestDayFirst: true);
         expect(delivered.skip(4), ['mon20']);
       });
+    });
+
+    // A return to the app over 30 days takes a while, and the user sets
+    // fewer days in the middle of it.
+    test('fewer days set while a scan runs: the photos from before the '
+        'window as it is now are not read; the rest are, as if the scan had '
+        'begun with those days', () async {
+      var days = 30;
+      final reads = <String>[];
+      library.assets = [
+        for (final (id, at) in [
+          ('jun20', DateTime(2026, 6, 20, 9)),
+          ('jul1', DateTime(2026, 7, 1, 9)),
+          ('jul16', DateTime(2026, 7, 16, 9)),
+          ('jul17', DateTime(2026, 7, 17, 9)),
+        ])
+          FakeAsset(id, 'IMG_$id.jpg', at, bytesOf(at.day),
+              onRead: () => reads.add(id)),
+      ];
+      final scan = LibraryPhotoIntake(
+          lookbackDays: () => days, library: library, clock: () => now);
+      scan.attachSink((p, _) async {
+        if (p.assetId == 'jun20') days = 2;
+        return true;
+      });
+      final frontier = await scan.backfillScan(newestDayFirst: true);
+      expect(reads, ['jul17', 'jun20', 'jul16']);
+      expect(frontier, DateTime(2026, 7, 17, 9));
+
+      days = 30;
+      await scan.backfillScan(newestDayFirst: true);
+      expect(reads.skip(3), ['jul1'], reason: 'more days again: it is asked for');
+    });
+
+    test('a window the caller names is not cut by the setting', () async {
+      library.assets = [
+        FakeAsset('jul15', 'IMG_1.jpg', DateTime(2026, 7, 15, 9), bytesOf(1)),
+      ];
+      final delivered = <String>[];
+      intake.attachSink((p, _) async {
+        delivered.add(p.assetId);
+        return true;
+      });
+      await intake.backfillScan(lookbackDays: 5); // the setting says 2
+      expect(delivered, ['jul15']);
     });
 
     test('passOver (the background run\'s too-often-deferred photos): '
