@@ -92,14 +92,14 @@ weighed food.
 tests ten analyzers (the nine key providers and the self-hosted server)
 against a shared vocabulary of eight failure classes: auth, rate limit,
 billing, model not found, overloaded, content filter, junk reply and daily
-quota. It holds 60 fixtures, with bodies taken verbatim from provider docs or
-live probes.
+quota. It holds 61 fixtures, with bodies taken verbatim from provider docs,
+live probes or public reports.
 
-"Out of money" alone arrives in seven shapes: OpenAI `429 insufficient_quota`,
+"Out of money" alone arrives in eight shapes: OpenAI `429 insufficient_quota`,
 GLM `429` code 1113, Doubao `403 AccountOverdueError`, Qwen `400 Arrearage`,
-Anthropic `400` credit balance, DeepSeek `402 Insufficient Balance` and
-OpenRouter `402 Insufficient credits`. All seven map to one verdict for the
-user: recharge, do not regenerate the key.
+Anthropic `400` credit balance, DeepSeek `402 Insufficient Balance`,
+OpenRouter `402 Insufficient credits` and Grok `403` with only a sentence. All
+eight map to one verdict for the user: recharge, do not regenerate the key.
 
 ### A photo pipeline built around one identity
 

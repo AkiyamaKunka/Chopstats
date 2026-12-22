@@ -480,6 +480,15 @@ void main() {
             '{"code":"Some resource has been exhausted","error":"Too many '
             'requests: rate limit reached."}',
             expectCalls: 1),
+        // A rejected key's status, as posted (github.com/plow-pbc/
+        // plow-hermes-agent issue 60); the same sentence comes with a 429.
+        Scenario.billing: const Fx(
+            403,
+            '{"code":"permission-denied","error":"Your team 0 has either used '
+            'all available credits or reached its monthly spending limit. To '
+            'continue making API requests, please purchase more credits or '
+            'raise your spending limit."}',
+            expectCalls: 1),
         Scenario.modelNotFound: const Fx(
             404,
             '{"code":"Some requested entity was not found","error":"The '
