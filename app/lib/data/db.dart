@@ -255,8 +255,8 @@ Future<Database> openAppDatabase({String? path}) async {
           await db.execute(ddl);
         }
       },
-      // database.py:25 — WAL journal mode (rawQuery: the pragma returns a
-      // row, and execute would throw on some platforms).
+      // database.py:25 — WAL journal mode. The pragma answers with a row,
+      // so it is run as a query.
       onOpen: (db) => db.rawQuery('PRAGMA journal_mode = WAL'),
     ),
   );

@@ -1767,6 +1767,46 @@ class PhotoChangesTests: XCTestCase {
     XCTAssertEqual(dates["status"] as? String, "ok")
     XCTAssertEqual((dates["ids"] as? [Any])?.count, 0)
   }
+
+  // MARK: - original bytes
+
+  /// Without access there are no bytes, and it neither asks nor fails.
+  func testOriginalBytesAreNilWithoutAccess() {
+    for status in [PHAuthorizationStatus.notDetermined, .denied, .restricted] {
+      let (reply, onMain) = call(plugin(status: status), "originalBytes", ["id": "A/L0/001"])
+      XCTAssertNil(reply, "\(status.rawValue)")
+      XCTAssertTrue(onMain, "channel replies belong on the platform thread")
+    }
+  }
+
+  /// A picture as large as the photo, whatever the photo is called; none
+  /// for one the library does not have. Its bytes are not compared with the
+  /// stored file's: for a small photo PhotoKit gives a JPEG of its own, to
+  /// photo_manager as well.
+  func testRealLibraryOriginalBytesAreTheWholePicture() throws {
+    guard hostHasPhotoAccess else { throw XCTSkip("the test host has no Photos access") }
+    let p = PhotoChangesPlugin()
+    XCTAssertNil(call(p, "originalBytes", ["id": "no-such-asset/L0/001"]).reply)
+    XCTAssertNil(call(p, "originalBytes").reply)
+
+    let newest = PHFetchOptions()
+    newest.sortDescriptors = [NSSortDescriptor(key: "creationDate", ascending: false)]
+    newest.fetchLimit = 20
+    let photos = PHAsset.fetchAssets(with: .image, options: newest)
+    if photos.count == 0 { throw XCTSkip("the library has no photo") }
+    for photo in photos.objects(at: IndexSet(0..<photos.count)) {
+      let name = PHAssetResource.assetResources(for: photo).first?.originalFilename ?? ""
+      let (reply, onMain) = call(p, "originalBytes", ["id": photo.localIdentifier])
+      XCTAssertTrue(onMain, "channel replies belong on the platform thread")
+      let bytes = try XCTUnwrap(reply as? FlutterStandardTypedData, name).data
+      let source = try XCTUnwrap(CGImageSourceCreateWithData(bytes as CFData, nil), name)
+      let picture = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any]
+      // A set: the asset's size is that of the upright picture.
+      let sides = [kCGImagePropertyPixelWidth, kCGImagePropertyPixelHeight]
+        .map { picture?[$0] as? Int }
+      XCTAssertEqual(Set(sides), [photo.pixelWidth, photo.pixelHeight], name)
+    }
+  }
 }
 
 /// `scripts/run_e2e_ios.sh --scenario late_import_native` (design G1a):

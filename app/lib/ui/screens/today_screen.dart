@@ -498,7 +498,7 @@ class TodayScreenState extends State<TodayScreen>
   /// image holds the day's meal photos, names and kcal, so it is not left
   /// in the cache (h1212 priv-2), as an export is not
   /// (settings/data_section.dart): older ones go before it is written. On
-  /// Android, share_plus (13.2.1, Share.kt) shares a copy it makes in its
+  /// Android, share_plus (13.3.1, Share.kt) shares a copy it makes in its
   /// share_plus/ folder before the sheet opens (and empties that folder at
   /// the next share), so this one goes once the sheet closes. iOS shares
   /// the file itself, which the app it goes to may read after the sheet

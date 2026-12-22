@@ -524,7 +524,7 @@ class _DataSectionState extends State<DataSection> {
     }
   }
 
-  /// Share… with the export at [file]. On Android, share_plus (13.2.1,
+  /// Share… with the export at [file]. On Android, share_plus (13.3.1,
   /// Share.kt) copies it into the cache's share_plus/ folder before the
   /// share sheet opens and shares that copy, so the original goes at once;
   /// the copy is swept at the next export (and share_plus empties its

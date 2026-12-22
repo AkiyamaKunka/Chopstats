@@ -3,7 +3,7 @@
 // (watcher_screenshots_test).
 //
 // iOS marks them itself: PHAssetMediaSubtypePhotoScreenshot, bit 2 of
-// PHAsset.mediaSubtypes, which photo_manager 3.10.0 hands on as
+// PHAsset.mediaSubtypes, which photo_manager 3.12.0 hands on as
 // AssetEntity.subtype. Android's library has no such mark; the platform's
 // own place for them is the Screenshots folder
 // (Environment.DIRECTORY_SCREENSHOTS), which photo_manager gives as each
