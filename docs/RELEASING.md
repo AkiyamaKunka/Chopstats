@@ -2064,7 +2064,8 @@ without a `v*` tag: § 6.6.)
 # 1. in the shipping PR: app/pubspec.yaml  version: 1.9.0+13   (the +N is for hand builds only;
 #    x.y.z not below the newest "From version" in docs/PRIVACY.md, § 6.6)
 # 2. edit app/android/whatsnew/whatsnew-*.{en-US,zh-CN}
-# 3. merge to main, then
+# 3. merge to main; if shared/prompts/ changed since the last release, deploy your own server too
+#    (docs/SERVER_DEPLOY.md): it builds its prompts from its own copy. Then
 git tag v1.9.0 && git push origin v1.9.0     # iOS + Android lanes, external-eligible TestFlight build, GitHub Release
 # or: Actions → Release → Run workflow → lane testflight | play | both (internal-only TestFlight build;
 #     play_track internal | alpha picks the Play track when PLAY_SERVICE_ACCOUNT_JSON is set)
