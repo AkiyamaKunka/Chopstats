@@ -1,1 +1,6 @@
-Edit meal: change the calories, and the protein, carbs and fat follow in proportion; change the protein, carbs or fat, and the calories follow (4 kcal a gram of protein or carbs, 9 of fat). A total you change is shared out among the meal's foods. Each food is one line that opens to show its protein, carbs and fat. Long names wrap, and Save no longer covers the field you type in. Fixes: in Chinese, a number stays with its unit; scrolled text in a dialog stays inside its rounded corners.
+• Quick check: after a photo, tap how much you ate, how oily it was or how sweet the drink was
+• Edit meal: change a food's Portion and its numbers follow
+• History: search your meals, see 7, 30 or 90 days or all, and log a photo or a usual food on a past day
+• Log: foods you usually have around this time, one tap each
+• Qwen: the default model that Alibaba switched off is replaced
+• Android 7 to 10: weights and body measurements can now be saved

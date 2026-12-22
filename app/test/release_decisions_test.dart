@@ -994,10 +994,10 @@ void main() {
 
     // android-v1.7.0 (b207) carries the name 1.7.0, and the policy dates
     // two Android changes from 1.7.1, so main was 1.7.1 from PR #77 on
-    // (decided on 2026-11-20), 1.7.2 from the 1.7.2 prep on (decided on
-    // 2026-11-23), and it is 1.8.0 since the 1.8.0 prep (decided on
-    // 2026-11-24, docs/RELEASING.md § 6.6), with no policy change for
-    // either bump: 1.7.1 is still the newest version the policy names.
+    // (decided on 2026-11-20). The bumps to 1.7.2, 1.8.0, 1.9.0 and
+    // 1.10.0 (2026-11-23 to 2026-12-22, docs/RELEASING.md § 6.6) came with
+    // no version of their own in the policy: 1.7.1 is still the newest one
+    // it names.
     // Whatever version the policy names last must be the next build's:
     // while pubspec is behind it, § 6.6 names the version to bump to and
     // § 6.8 keeps the step before the lane play run (review of #72; RD-1).
