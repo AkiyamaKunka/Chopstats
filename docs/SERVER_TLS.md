@@ -489,7 +489,10 @@ again.
 
 If you still run the Android Termux watcher or the iOS Shortcut, switch
 their server URL to `https://$HOST` too (`SERVER_URLS` in
-`~/.calorie_tracker_upload.json`; the Shortcut's URL field).
+`~/.calorie_tracker_upload.json`; the Shortcut's URL field). The watcher's
+current script sends nothing to an `http://` address
+([SERVER.md](SERVER.md#android)): new photos wait on the phone until you
+change it.
 
 ## Running http and https side by side
 

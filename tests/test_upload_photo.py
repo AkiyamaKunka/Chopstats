@@ -1,10 +1,15 @@
 import sys
 import os
 import hashlib
+import json
+import re
+import socket
 import subprocess
+import threading
 import time
 import requests
 import pytest
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from unittest.mock import patch, MagicMock
 
@@ -36,8 +41,8 @@ def mock_env():
     old_server_url = upload_photo.SERVER_URL
     old_api_key = upload_photo.API_KEY
     # Use dummy URLs for testing
-    upload_photo.SERVER_URLS = ["http://mock-cellular.test", "http://mock-wifi.test:5000"]
-    upload_photo.SERVER_URL = "http://mock-cellular.test"
+    upload_photo.SERVER_URLS = ["https://mock-cellular.test", "https://mock-wifi.test:5000"]
+    upload_photo.SERVER_URL = "https://mock-cellular.test"
     upload_photo.API_KEY = "test-upload-key"
     yield
     upload_photo.SERVER_URLS = old_urls
@@ -72,7 +77,7 @@ def test_a2_cellular_fallback(mock_post, mock_env, monkeypatch):
     """Test Case A2: Cellular Fallback (first URL blocked, second wins)"""
     monkeypatch.setattr(
         upload_photo, "SERVER_URLS",
-        ["http://mock-wifi.test:5000", "http://mock-cellular.test"],
+        ["https://mock-wifi.test:5000", "https://mock-cellular.test"],
     )
 
     def mock_ping(url, **kwargs):
@@ -86,7 +91,7 @@ def test_a2_cellular_fallback(mock_post, mock_env, monkeypatch):
 
     # The Timeout URL is first, so success proves the fallback actually ran.
     url = upload_photo.get_server_url()
-    assert url == "http://mock-cellular.test"
+    assert url == "https://mock-cellular.test"
     assert mock_post.call_count == 2
 
 @patch('upload_photo.requests.post')
@@ -110,7 +115,7 @@ def test_a3_a7_process_queue_on_reconnect(mock_post, mock_queue_dir, tmp_path, m
     mock_post.return_value = resp
 
     # Process the queue
-    upload_photo.SERVER_URL = "http://mock-cellular.test"
+    upload_photo.SERVER_URL = "https://mock-cellular.test"
     upload_photo.process_queue()
 
     # Verify post was called twice
@@ -325,15 +330,15 @@ def test_ping_server_single_probe_sets_url_and_drains(mock_post, mock_queue_dir,
     upload_photo.ping_server()
 
     assert mock_post.call_count == 1
-    assert mock_post.call_args[0][0] == "http://mock-cellular.test/ping"
-    assert upload_photo.SERVER_URL == "http://mock-cellular.test"
+    assert mock_post.call_args[0][0] == "https://mock-cellular.test/ping"
+    assert upload_photo.SERVER_URL == "https://mock-cellular.test"
     assert drains == [True]
 
 
 @patch('upload_photo.requests.post')
 def test_ping_server_falls_back_to_second_url(mock_post, mock_queue_dir, mock_env, monkeypatch):
     def mock_ping(url, **kwargs):
-        if url.startswith("http://mock-cellular.test"):
+        if url.startswith("https://mock-cellular.test"):
             raise requests.exceptions.ConnectionError("down")
         resp = MagicMock()
         resp.status_code = 200
@@ -345,7 +350,7 @@ def test_ping_server_falls_back_to_second_url(mock_post, mock_queue_dir, mock_en
     upload_photo.ping_server()
 
     assert mock_post.call_count == 2
-    assert upload_photo.SERVER_URL == "http://mock-wifi.test:5000"
+    assert upload_photo.SERVER_URL == "https://mock-wifi.test:5000"
 
 
 @patch('upload_photo.requests.post')
@@ -621,7 +626,7 @@ def test_main_http_failure_retries_when_probe_moves_url(mock_queue_dir, mock_env
     """A foreign port-80 listener answering 404 must trigger a re-probe, and
     the upload is retried because the probe landed on a different URL."""
     calls = _stub_upload_results(monkeypatch, [(404, False), (200, True)])
-    probes = _stub_refresh(monkeypatch, "http://mock-wifi.test:5000")
+    probes = _stub_refresh(monkeypatch, "https://mock-wifi.test:5000")
     drains = []
     monkeypatch.setattr(upload_photo, "process_queue", lambda *a, **k: drains.append(k))
 
@@ -663,7 +668,7 @@ def test_main_network_failure_retries_even_on_same_url(mock_queue_dir, mock_env,
 
 def test_main_success_skips_probe_and_drains_one(mock_queue_dir, mock_env, monkeypatch):
     calls = _stub_upload_results(monkeypatch, [(200, True)])
-    probes = _stub_refresh(monkeypatch, "http://mock-wifi.test:5000")
+    probes = _stub_refresh(monkeypatch, "https://mock-wifi.test:5000")
     drains = []
     monkeypatch.setattr(upload_photo, "process_queue", lambda *a, **k: drains.append(k))
 
@@ -946,3 +951,162 @@ def test_repeated_failed_syncs_do_not_duplicate_queue_copies(
         f"one camera photo produced {len(queued)} queued copies across two "
         f"failed syncs: {[p.name for p in queued]}"
     )
+
+
+# ─── Nothing over plain http, and nothing to another host ───────────────
+#
+# Every request carries the upload key. The script runs here as the watcher
+# runs it, in a process of its own with a config file, against servers on
+# this machine that note whatever reaches them.
+
+UPLOAD_KEY = "made-up-key"
+
+
+@pytest.fixture
+def listen():
+    """listen() starts a server and gives (its address, what reached it).
+    It answers 200, or sends the caller on to [to] with [status]."""
+    servers = []
+
+    def start(to=None, status=307):
+        seen = []
+
+        class Handler(BaseHTTPRequestHandler):
+            def log_message(self, *args):
+                pass
+
+            def do_POST(self):
+                self.rfile.read(int(self.headers.get("Content-Length") or 0))
+                seen.append((self.path, self.headers.get("X-API-Key")))
+                body = b'{"status": "success", "missing_hashes": []}'
+                self.send_response(status if to else 200)
+                if to:
+                    self.send_header("Location", to + self.path)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            do_GET = do_POST  # requests turns a redirected POST into a GET
+
+        server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        servers.append(server)
+        return f"http://127.0.0.1:{server.server_port}", seen
+
+    yield start
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+def _run_script(home, action, config):
+    """upload_photo.py --ping, --sync or <a photo>, with [config] in the
+    config file. Gives (exit code, output, photos in the offline queue)."""
+    camera = home / "camera"
+    camera.mkdir()
+    photo = camera / "meal.jpg"
+    photo.write_bytes(b"photo bytes")
+    (home / ".calorie_tracker_upload.json").write_text(
+        json.dumps({"ANDROID_API_KEY": UPLOAD_KEY, **config}))
+    env = {k: v for k, v in os.environ.items()
+           if not k.startswith(("CALORIE", "ANDROID", "CAMERA"))
+           and not k.lower().endswith("_proxy")}
+    env.update(HOME=str(home), CAMERA_DIR=str(camera), ANDROID_VPN_ACTIVE="0")
+    done = subprocess.run(
+        [sys.executable, str(ANDROID_DIR / "upload_photo.py"),
+         str(photo) if action == "photo" else action],
+        env=env, capture_output=True, text=True, timeout=60)
+    queue = home / ".offline_queue"
+    queued = [p.name for p in queue.glob("*.jpg")] if queue.exists() else []
+    return done.returncode, done.stdout + done.stderr, queued
+
+
+# What each action sends to a server that answers.
+REQUESTS = {"photo": ["/upload"], "--ping": ["/ping"],
+            "--sync": ["/ping", "/reconcile"]}
+
+
+@pytest.mark.parametrize("action", REQUESTS)
+def test_nothing_goes_to_a_plain_http_address(tmp_path, listen, action):
+    """With https blocked, a config with an http address after it (the
+    docs' old example) sent the key and the photo there, unencrypted."""
+    plain, seen = listen()
+    with socket.socket() as blocked:  # bound, not listening: refused
+        blocked.bind(("127.0.0.1", 0))
+        https = f"https://127.0.0.1:{blocked.getsockname()[1]}"
+        code, output, queued = _run_script(
+            tmp_path, action, {"SERVER_URLS": [https, plain]})
+
+    assert seen == []
+    assert code == 0, output
+    assert f"Not sent to {plain}/" in output
+    assert '"allow_http": true' in output
+    assert UPLOAD_KEY not in output
+    assert len(queued) == (action == "photo"), "the photo waits for https"
+
+
+def test_a_failed_ping_names_every_address_that_failed(tmp_path, listen):
+    # Not only the last one: the http address is not why https is down.
+    plain, _ = listen()
+    with socket.socket() as blocked:
+        blocked.bind(("127.0.0.1", 0))
+        port = blocked.getsockname()[1]
+        _, output, _ = _run_script(
+            tmp_path, "--ping",
+            {"SERVER_URLS": [f"https://127.0.0.1:{port}", plain]})
+    failed = [line for line in output.splitlines() if "Ping failed" in line]
+    assert len(failed) == 1
+    assert f"port={port}" in failed[0] and f"Not sent to {plain}/" in failed[0]
+
+
+@pytest.mark.parametrize("action", REQUESTS)
+def test_the_config_can_allow_plain_http(tmp_path, listen, action):
+    plain, seen = listen()
+    code, output, queued = _run_script(
+        tmp_path, action, {"SERVER_URLS": [plain], "allow_http": True})
+    assert code == 0, output
+    assert seen == [(path, UPLOAD_KEY) for path in REQUESTS[action]], output
+    assert queued == []
+
+
+@pytest.mark.parametrize("value", [False, "false", "true", 1, None])
+def test_only_a_plain_true_allows_plain_http(tmp_path, listen, value):
+    plain, seen = listen()
+    _, output, _ = _run_script(
+        tmp_path, "--ping",
+        {"SERVER_URLS": [plain.replace("http", "HTTP")], "allow_http": value})
+    assert seen == [], output
+
+
+@pytest.mark.parametrize("status", [302, 307])
+@pytest.mark.parametrize("action", REQUESTS)
+def test_a_redirect_is_not_followed(tmp_path, listen, action, status):
+    """requests drops an Authorization header on the way to another host,
+    but passes X-API-Key on, and with 307 the photo too."""
+    other, seen_there = listen()
+    first, seen_here = listen(to=other, status=status)
+    code, output, queued = _run_script(
+        tmp_path, action, {"SERVER_URLS": [first], "allow_http": True})
+    assert seen_there == [], output
+    assert seen_here
+    assert code == 0, output
+    assert f"HTTP {status}" in output and "redirect" in output
+    assert len(queued) == (action == "photo")
+
+
+def test_every_example_address_is_https():
+    root = ANDROID_DIR.parent
+    example = json.loads(
+        (ANDROID_DIR / "calorie_tracker_upload.example.json").read_text())
+    assert example["SERVER_URLS"] == ["https://your-domain.example"]
+    # The installer and the guide show the same config.
+    installer = (ANDROID_DIR / "install_and_start.sh").read_text()
+    (template,) = re.findall(r"<<'JSON'\n(.*?)\nJSON\n", installer, re.S)
+    assert json.loads(template) == example
+    guide = (root / "docs" / "SERVER.md").read_text(encoding="utf-8")
+    (shown,) = [block for block in re.findall(r"```json\n(.*?)```", guide, re.S)
+                if "SERVER_URLS" in block]
+    assert json.loads(shown) == example
+    for name in ("android/upload_photo.py", "ios/shortcut_upload_to_gcp.md"):
+        assert re.findall(r"http://\w+", (root / name).read_text()) == [], name

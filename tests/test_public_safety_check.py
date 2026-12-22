@@ -17,10 +17,32 @@ pytestmark = pytest.mark.skipif(
     shutil.which("git") is None or shutil.which("bash") is None,
     reason="the check needs git and bash")
 
+# The upload key as SECURITY.md makes it: 43 characters, no fixed shape.
+UPLOAD = "Ab1_" * 10 + "-yZ"
+
 # One fake per credential format. The history scan must know every one
 # of them as well as the HEAD scan does (review 2026-11-12, C45).
 CREDENTIALS = {
     "Gemini": "AI" + "za" + "SyD" + "x" * 32,
+    "Gemini, the newer format": "AQ" + ".Ab8" + "x" * 46,
+    # No fixed shape: known by the name beside them.
+    "upload key": "ANDROID_API_" + "KEY=" + UPLOAD,
+    "upload key on its way out": "ANDROID_API_" + "KEY_RETIRING=" + UPLOAD,
+    "upload key in the watcher's JSON": 'ANDROID_API_' + 'KEY": "' + UPLOAD,
+    "upload key in server.env": "UPLOAD_" + "KEY=" + UPLOAD,
+    "upload key in a request": "x-api-" + "key: " + UPLOAD,
+    "upload key from openssl": "MEAL_RELAY_API_" + "KEY=" + "ab+/" * 10 + "abc=",
+    # The link that sets up a phone calls the upload key only "key".
+    "setup link": "bitewise://setup?server=https%3A%2F%2Fh.example&"
+                  + "key=" + UPLOAD + "&backend=claude",
+    "setup link in HTML": "bitewise://setup?server=https%3A%2F%2Fh.example&amp;"
+                          + "key=" + "0f" * 32 + "&amp;backend=claude",
+    "setup link, key from openssl": "bitewise://setup?" + "key=" + "ab%2B%2F" * 10,
+    "GLM plan": "GLM_PLAN_" + "KEY='" + UPLOAD,
+    "Doubao plan": "DOUBAO_PLAN_" + "KEY=01234567-89ab-cdef-" + "0123-456789abcdef",
+    "a key in JSON": 'api_' + 'key": "' + UPLOAD,
+    "Garmin session": 'oauth_token_' + 'secret": "' + "Ab1x" * 9,
+    "Garmin refresh": 'refresh_' + 'token": "' + "eyJ0" * 9 + "." + "x" * 40,
     "Telegram bot": "123456789" + ":" + "AA" + "Fx" * 17,
     "PushPlus": "PUSHPLUS_" + 'TOKEN = "' + "0f" * 16 + '"',
     # Inside a JSON string, as a log or .jsonl line holds it: the
@@ -43,8 +65,10 @@ CREDENTIALS = {
     "OpenSSH private key": "-----BEGIN " + "OPENSSH PRIVATE KEY-----",
 }
 
-# The owner's own identifiers, checked at HEAD.
+# Checked at HEAD only: the owner's own identifiers, and a key under the
+# plainest name of all (the published history holds old ones of both).
 IDENTIFIERS = {
+    "a key called API_KEY": "API_" + 'KEY = "' + UPLOAD,
     "old server key": "termux-" + "super-secret-key-1",
     "old Android key": "secret-" + "android-key-123",
     "VM address": "136" + ".112." + "0.1",
@@ -171,6 +195,9 @@ def test_an_allowed_word_beside_a_key_does_not_excuse_it(repo, rel, line):
     "sk-" + "EXAMPLE" * 5,
     "sk-" + "placeholder" * 3,
     "sk-" + "ant-oat01-" + "NEW" + "x" * 30,
+    "ANDROID_API_" + "KEY=replace-with-random-upload-api-key",
+    'ANDROID_API_' + 'KEY": "same-random-value-as-server',
+    "GLM_PLAN_" + "KEY=SENTINEL_GLM_PLAN_KEY_99",
 ])
 def test_a_value_marked_fake_passes_both_scans(repo, value):
     repo.write("docs/setup.md", "API key: %s\n" % value)
@@ -180,6 +207,20 @@ def test_a_value_marked_fake_passes_both_scans(repo, value):
     repo.remove("docs/setup.md")
     history = repo.check(history=True)
     assert history.returncode == 0, history.stderr
+
+
+def test_code_that_only_names_a_key_passes_both_scans(repo):
+    repo.write("app/client.py", "\n".join([
+        'ANDROID_API_KEY = _clean_env("ANDROID_API_KEY")',
+        'post(url, headers={"X-API-Key": ANDROID_API_KEY})',
+        'login(api_key=settings.upload_key_of_this_server)',
+        'curl -H "X-API-Key: $UPLOAD_KEY" https://example.invalid/ping',
+        'export GLM_PLAN_KEY="${{ secrets.GLM_PLAN_KEY_OF_THE_SERVER }}"',
+        'DOUBAO_PLAN_KEY=',
+    ]) + "\n")
+    repo.commit("read the keys")
+    result = repo.check(history=True)
+    assert result.returncode == 0, result.stderr
 
 
 @pytest.mark.parametrize("lang", [None, "en_US.UTF-8"])
@@ -207,6 +248,15 @@ def test_a_key_inside_a_binary_file_fails_both_scans(repo, lang):
     ("android/app/release.keystore", b"\xfe\xed\xfe\xed\x00\x00\x00\x02"),
     ("ios/profile.mobileprovision", b"0\x82\x01\x00fake"),
     ("server/.env", "HOST=example.invalid\n"),
+    ("server.env", "HOST=example.invalid\n"),
+    ("server.env.bak", "HOST=example.invalid\n"),
+    ("old/server.env~", "HOST=example.invalid\n"),
+    ("android/calorie_tracker_upload.json", "{}\n"),
+    (".calorie_tracker_upload.json.old", "{}\n"),
+    ("tokens/oauth1_token.json", "{}\n"),
+    ("tokens/oauth2_token.json", "{}\n"),
+    ("garmin_tokens/session.json", "{}\n"),
+    ("backup/.garminconnect_cn/session.json", "{}\n"),
     ("logs/2026/bot.log", "started\n"),
     ("dietary_profile.txt", "a profile written today\n"),
 ])
@@ -223,12 +273,34 @@ def test_a_forbidden_file_fails_at_head_and_again_in_history(repo, rel, data):
     assert "%s:%s" % (added, rel) in history.stderr
 
 
+TEMPLATES = (".env.example", "scripts/provider_keys.env.example",
+             "android/calorie_tracker_upload.example.json")
+
+
 def test_a_template_of_a_forbidden_file_passes_both_scans(repo):
-    repo.write(".env.example", "GEMINI_API_KEY=\n")
-    repo.commit("add a template")
+    for rel in TEMPLATES:
+        repo.write(rel, "GEMINI_API_KEY=\n")
+    repo.commit("add the templates")
     assert repo.check().returncode == 0
     history = repo.check(history=True)
     assert history.returncode == 0, history.stderr
+
+
+def test_git_ignores_the_files_that_hold_keys(repo):
+    # The repository's own .gitignore keeps `git add` from taking one, so
+    # the check only has to stop a forced or an older one.
+    shutil.copy(ROOT / ".gitignore", repo.path / ".gitignore")
+    keys = [".env", ".env.predeploy", "server.env", "server.env.bak",
+            "old/server.env~", "calorie_tracker_upload.json",
+            "android/.calorie_tracker_upload.json",
+            "tokens/oauth1_token.json", "tokens/oauth2_token.json",
+            "garmin_tokens/session.json", ".garminconnect_cn/session.json"]
+    for rel in [*keys, *TEMPLATES]:
+        repo.write(rel, "made up\n")
+    repo.commit("everything git sees")
+    tracked = repo.git("ls-files").splitlines()
+    assert [rel for rel in keys if rel in tracked] == []
+    assert [rel for rel in TEMPLATES if rel not in tracked] == []
 
 
 def test_the_history_refs_setting_limits_what_is_scanned(repo):

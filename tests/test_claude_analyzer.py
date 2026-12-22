@@ -653,14 +653,34 @@ def _fake_run_script(monkeypatch, responses):
     return records
 
 
+def _file_base_cmd(photo_name):
+    """The Read-file run's argv, element for element. The photo's own text
+    goes to a model that has a tool in this run, so the argv must leave it
+    nothing but the photo: Read is the only tool offered, it is approved
+    for that one file, dontAsk refuses what would need a question, no MCP
+    server starts, and no settings file of the server's user is read (a
+    permission rule in one could approve every path). Until then the run
+    was `--allowedTools Read`, and 20 tools were offered (claude 2.1.233,
+    checked offline)."""
+    return [
+        "/usr/local/bin/claude", "-p",
+        "--output-format", "json",
+        "--tools", "Read",
+        "--allowedTools", f"Read(./{photo_name})",
+        "--permission-mode", "dontAsk",
+        "--strict-mcp-config",
+        "--setting-sources", "",
+        "--no-session-persistence",
+    ]
+
+
 def _assert_file_cmd_shape(cmd, kwargs):
-    """The old two-turn shape: temp-file wrapper prompt + Read tool. The
-    prompt goes in on stdin, as plain text; argv holds flags only."""
-    assert "--allowedTools" in cmd
-    assert cmd[cmd.index("--allowedTools") + 1] == "Read"
-    assert cmd[cmd.index("-p") + 1] == "--output-format"
-    prompt = kwargs["input"]
-    assert prompt.startswith("Read the image file at ") and ".jpg" in prompt
+    """The two-turn shape: a prompt that names the photo's file, and a run
+    that may read that file. The prompt goes in on stdin, as plain text;
+    argv holds flags only."""
+    base = _file_base_cmd(os.path.basename(_prompt_image_path(kwargs)))
+    assert cmd[:len(base)] == base
+    assert kwargs["input"].startswith("Read the image file at ")
     assert "--input-format" not in cmd
 
 
@@ -937,11 +957,31 @@ def test_dispatch_file_skips_stream_entirely(monkeypatch, tmp_path):
     assert _leftover_temp_files(tmp_path) == []
 
 
+def test_the_read_file_prompt_names_the_photo_by_its_real_path(
+        monkeypatch, tmp_path):
+    """With a link above the run's folder (~/CalorieTracker on another
+    disk, say) the CLI works in the real folder, and it refuses the photo
+    when it is named by the linked path (claude 2.1.233, checked offline).
+    """
+    (tmp_path / "disk").mkdir()
+    (tmp_path / "link").symlink_to(tmp_path / "disk")
+    monkeypatch.setattr(claude_analyzer, "CLI_RUNS_DIR",
+                        tmp_path / "link" / "cli_runs")
+    _configure(monkeypatch, dispatch="file")
+    records = _fake_run_script(monkeypatch, [(0, _envelope(json.dumps(GOOD_ANALYSIS)))])
+
+    assert claude_analyzer.analyze_food_photo(b"img") == GOOD_ANALYSIS
+    cmd, kwargs = records[0]
+    _assert_file_cmd_shape(cmd, kwargs)
+    assert os.path.dirname(_prompt_image_path(kwargs)) == \
+        os.path.join(os.path.realpath(tmp_path), "disk", "cli_runs", "run")
+
+
 def test_dispatch_file_never_gives_a_caller_prompt_the_read_tool(monkeypatch):
     """The rollback knob covers only the server's own prompts. A prompt that
     holds caller text (allow_file_fallback=False, the app API) runs the
-    no-tools stream dispatch even under DISPATCH=file — never `--allowedTools
-    Read`, which with the server's env would let that text read .env."""
+    no-tools stream dispatch even under DISPATCH=file — never the run with
+    the Read tool, whatever that tool may read."""
     _configure(monkeypatch, dispatch="file")
     records = _fake_run_script(monkeypatch, [(0, _envelope(json.dumps(GOOD_ANALYSIS)))])
 
@@ -1006,7 +1046,7 @@ def test_real_subprocess_end_to_end_success_and_injection_inert(monkeypatch, tmp
         tmp_path, monkeypatch,
         f'printf \'%s\\n\' "$@" > "{args_file}"\ncat "{envelope_file}"\n',
     )
-    # This end-to-end pins the FILE dispatch (temp file + --allowedTools Read);
+    # This end-to-end pins the FILE dispatch (temp file + the Read tool);
     # the stream sibling below covers the default stdin dispatch.
     monkeypatch.setenv("CLAUDE_ANALYZER_DISPATCH", "file")
     monkeypatch.setenv("CLAUDE_ANALYZER_MODEL", f"opus; touch {pwned}")
@@ -1018,8 +1058,9 @@ def test_real_subprocess_end_to_end_success_and_injection_inert(monkeypatch, tmp
     args = args_file.read_text().splitlines()
     assert f"opus; touch {pwned}" in args      # hostile model arrived as ONE argv
     assert not pwned.exists()                  # and was never shell-interpreted
-    assert "--allowedTools" in args
-    assert "Read" in args
+    assert args[args.index("--tools") + 1] == "Read"
+    assert re.fullmatch(r"Read\(\./ct_claude_[a-z0-9_]+\.jpg\)",
+                        args[args.index("--allowedTools") + 1])
     assert _leftover_temp_files(tmp_path) == []
 
 
@@ -2269,7 +2310,10 @@ def test_glm_photo_uses_the_official_vision_mcp(monkeypatch):
     assert all("sk-plan" not in str(a) for a in cmd)
     mcp = json.loads(captured["cfg"])
     zai = mcp["mcpServers"]["zai"]
-    assert zai["args"] == ["-y", "@z_ai/mcp-server"]
+    # One exact version: the name alone runs whatever was published last.
+    yes, package = zai["args"]
+    assert yes == "-y"
+    assert re.fullmatch(r"@z_ai/mcp-server@\d+\.\d+\.\d+", package), package
     assert zai["env"]["Z_AI_API_KEY"] == "sk-plan"
     assert zai["env"]["Z_AI_MODE"] == "ZHIPU"
     assert captured["cfg_mode"] == 0o600
@@ -2280,13 +2324,14 @@ def test_glm_photo_uses_the_official_vision_mcp(monkeypatch):
                    for i in range(len(cmd) - 1) if cmd[i].startswith("--")}
     assert "Read" not in flag_values.get("--allowedTools", ""), \
         "Read must never be enabled on this path"
-    assert "--tools" not in cmd, "the no-tools text flag would kill the MCP"
     # --allowedTools is an AUTO-APPROVE list, not a disable list: the
     # built-ins stay reachable to a prompt carrying caller text (the app's
-    # dietary profile) unless they are named forbidden (review 2026-07-31).
-    denied = flag_values.get("--disallowedTools", "")
-    for tool in ("Read", "Glob", "Grep", "LS", "Bash", "Write"):
-        assert tool in denied, f"{tool} must be explicitly disallowed"
+    # dietary profile) unless they are off (review 2026-07-31). --tools ""
+    # turns off every one of them, also those a later CLI adds, and leaves
+    # the MCP tools: a list of names to deny missed Agent, WebSearch and 13
+    # others of claude 2.1.233.
+    assert flag_values["--tools"] == ""
+    assert "--disallowedTools" not in cmd
     assert "--strict-mcp-config" in cmd
     # And the run's cwd must NOT be the directory holding the plan key.
     assert captured["cwd"] != os.path.dirname(cfg_path), \
@@ -2296,6 +2341,51 @@ def test_glm_photo_uses_the_official_vision_mcp(monkeypatch):
     env = captured["env"]
     assert env["ANTHROPIC_BASE_URL"] == "https://open.bigmodel.cn/api/anthropic"
     assert "CLAUDE_CODE_OAUTH_TOKEN" not in env
+
+
+@pytest.mark.parametrize("call", [
+    lambda: claude_analyzer.analyze_food_photo(b"jpeg", backend="glm"),
+    lambda: claude_analyzer.analyze_leftover_photo(
+        b"jpeg", "How much is left?", backend="glm"),
+], ids=["photo", "leftover"])
+def test_a_glm_photo_run_gets_only_the_variables_it_needs(monkeypatch, call):
+    """The run starts npx, so whatever it holds, an npm package holds too.
+    It used to be the whole environment: the bot's token, the upload key
+    and every provider's."""
+    needed = {
+        "PATH": "/opt/node/bin:/usr/bin", "HOME": "/home/u",
+        "LANG": "en_US.UTF-8", "LC_ALL": "C.UTF-8", "TMPDIR": "/var/tmp",
+        "API_TIMEOUT_MS": "120000", "MCP_TIMEOUT": "60000",
+        "MCP_TOOL_TIMEOUT": "90000",
+        # How npx reaches the registry where the way out is not direct.
+        "HTTPS_PROXY": "http://proxy.example:3128", "no_proxy": "localhost",
+        "NODE_EXTRA_CA_CERTS": "/etc/ca.pem",
+        "NODE_OPTIONS": "--max-old-space-size=256",
+        "npm_config_registry": "https://registry.example",
+        "NPM_CONFIG_CACHE": "/var/cache/npm",
+    }
+    monkeypatch.setattr(os, "environ", dict(needed))
+    _configure_backend(monkeypatch, "glm")
+    for name in ("TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "GEMINI_API_KEY",
+                 "ANDROID_API_KEY", "ANDROID_API_KEY_RETIRING",
+                 "PUSHPLUS_TOKEN", "DOUBAO_PLAN_KEY", "GARMIN_TOKEN_DIR",
+                 "A_KEY_ADDED_NEXT_YEAR"):
+        monkeypatch.setenv(name, "not for npx")
+    calls = _capture_run(monkeypatch, stdout=_envelope(
+        json.dumps(GOOD_ANALYSIS), turns=2))
+
+    assert call()
+
+    (run,) = calls
+    assert run["env"] == {
+        **needed,
+        "ANTHROPIC_BASE_URL": "https://open.bigmodel.cn/api/anthropic",
+        "ANTHROPIC_AUTH_TOKEN": "sk-plan",
+        "DISABLE_AUTOUPDATER": "1",
+        "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
+        "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
+        "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
+    }
 
 
 # ─── No analysis prompt in argv (review 2026-11-12, C15) ────────────────
@@ -2330,8 +2420,8 @@ PROMPT_SITES = {
 }
 
 
-@pytest.mark.parametrize("site", list(PROMPT_SITES))
-def test_no_analysis_run_puts_its_prompt_in_argv(monkeypatch, site):
+def _run_of(monkeypatch, site):
+    """The one CLI run of [site]: (argv, subprocess.run's keywords)."""
     backend, dispatch, call = PROMPT_SITES[site]
     if backend == "glm":
         _configure_backend(monkeypatch, "glm")
@@ -2349,9 +2439,40 @@ def test_no_analysis_run_puts_its_prompt_in_argv(monkeypatch, site):
 
     assert call()
 
-    (cmd, kwargs), = captured
+    (run,) = captured
+    return run
+
+
+@pytest.mark.parametrize("site", list(PROMPT_SITES))
+def test_no_analysis_run_puts_its_prompt_in_argv(monkeypatch, site):
+    cmd, kwargs = _run_of(monkeypatch, site)
     assert [arg for arg in cmd if PRIVATE in str(arg)] == []
     assert PRIVATE in (kwargs.get("input") or "")
+
+
+@pytest.mark.parametrize("site", list(PROMPT_SITES))
+def test_no_analysis_run_lets_the_cli_attach_a_file(monkeypatch, site):
+    """A prompt holds text from outside (a text request is written by its
+    caller, a meal has a name). With attachments on, the CLI gives "@" and a
+    path in that text a meaning of its own, also in a run with no tools."""
+    _, kwargs = _run_of(monkeypatch, site)
+    assert kwargs["env"]["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1"
+
+
+@pytest.mark.parametrize("site", list(PROMPT_SITES))
+def test_no_analysis_run_can_start_a_command_of_the_cli(monkeypatch, site):
+    """The CLI takes a prompt that begins with "/" as one of its own
+    commands, also with -p. A text request begins with its caller's words,
+    so its run has the commands off. Every other prompt begins with the
+    server's own words."""
+    cmd, kwargs = _run_of(monkeypatch, site)
+    if site == "text request":
+        assert "--disable-slash-commands" in cmd
+        return
+    prompt = kwargs["input"]
+    if "--input-format" in cmd:  # stream-json: a message with the prompt
+        prompt = json.loads(prompt)["message"]["content"][0]["text"]
+    assert re.match("(Analyze|Read|Use) the ", prompt), prompt[:40]
 
 
 def test_glm_photo_without_npx_spends_nothing(monkeypatch):
