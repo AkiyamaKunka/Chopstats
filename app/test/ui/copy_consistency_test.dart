@@ -483,12 +483,9 @@ void main() {
       expect(backup, contains('It copies everything an export holds'));
     });
 
-    // Review r171, second pass: § 12 sent the releaser to "items 1–4" of
-    // the README's release-tied lines. That list had more, and the Android
-    // release (5) and the tag under For developers (6) changed with 1.8.0
-    // too, so § 12 names each list by its heading, not by numbers. Since
-    // 1.8.0 is in the App Store, § 12 says what that day put on the page
-    // and waits for no version.
+    // § 12 names the README's and the slides' lists by their headings, not
+    // by item numbers, so that a releaser goes through all of each list,
+    // however long it gets.
     test("§ 12 points to the README's and the slides' whole lists", () {
       expect(releasing, contains(heading));
       expect(releasing, isNot(contains('When 1.7.0 ships')));
