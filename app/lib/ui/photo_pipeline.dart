@@ -119,12 +119,17 @@ class PhotoOutcome {
   /// TRANSIENT failure, so the snackbar can ask for a re-share instead of
   /// claiming the photo was kept (outcomeSnackbar), and by process() on a
   /// shared photo's save and leftover deduction, whose snackbar offers
-  /// View on Android (meal_reveal.dart revealForShared).
+  /// View on Android (meal_reveal.dart revealForShared), and on its failure
+  /// for good, whose snackbar does not send the user to Photo Coverage: it
+  /// may not list a shared photo.
   final bool shared;
 
-  /// [shared]'s twin for a photo PICKED in the add flow whose screen was
-  /// closed before the verdict came back (pickedOutcomeToSay): the
-  /// snackbar asks the user to pick it again.
+  /// [shared]'s twin for a photo PICKED in the add flow (pickedOutcomeToSay):
+  /// once that screen is closed, the snackbar asks the user to pick it again.
+  /// After a failure for good neither the snackbar nor the screen's dialog
+  /// sends the user to Photo Coverage: the add flow offers photos older than
+  /// the days that page looks back, and Android's system picker gives no
+  /// library photo at all.
   final bool picked;
 
   /// Why the automatic intake skipped or held a photo back without asking
@@ -138,6 +143,10 @@ class PhotoOutcome {
   /// [PhotoOutcomeKind.refusedFiles]: the files and why each gave no
   /// photo, which the UI words (outcome_text.dart refusedFilesLine).
   final RefusedShareFiles? refused;
+
+  /// How many photos picked after this one were not sent because of it
+  /// (picked_photo_queue.dart), for the snackbar of a user who has left.
+  final int unsent;
   const PhotoOutcome(this.kind, this.message,
       {this.analysis,
       this.retryable = false,
@@ -152,7 +161,8 @@ class PhotoOutcome {
       this.shared = false,
       this.picked = false,
       this.reason,
-      this.refused});
+      this.refused,
+      this.unsent = 0});
 }
 
 /// What is said for a share's files that gave no photo
@@ -293,7 +303,9 @@ String? glassesCheckOutcome(PhotoOutcome o) => switch (o.kind) {
 /// every photo shares (the daily quota, a rejected key, a blocked region,
 /// an empty balance, a dietary profile too long for the own server, a
 /// missing key or server address): no catch-up runs while one holds, so a
-/// Retry could do nothing, and Settings says why. And a photo whose run
+/// Retry could do nothing. The row counts the photo that met such a pause
+/// with those the scan then left unread, and says what Settings says
+/// (PhotoScanStatus.held). And a photo whose run
 /// lost its row to a verdict reached elsewhere ([settledElsewhereReason]):
 /// Leftovers deducted it, say, while the scan was analyzing it.
 ScanVerdict scanVerdictOf(PhotoOutcome o) => switch (o.kind) {
@@ -385,26 +397,78 @@ PhotoOutcome? unannouncedOutcome(PhotoOutcome o,
       PhotoOutcomeKind.inFlight ||
       PhotoOutcomeKind.refusedFiles =>
         o,
-      PhotoOutcomeKind.failed when o.retryable => PhotoOutcome(
-          o.kind, o.message,
-          retryable: true,
-          errorKind: o.errorKind,
-          detail: o.detail,
-          reason: o.reason,
-          shared: shared,
-          picked: picked),
+      PhotoOutcomeKind.failed when o.retryable =>
+        _failedAs(o, shared: shared, picked: picked),
       PhotoOutcomeKind.saved ||
       PhotoOutcomeKind.leftoverApplied ||
       PhotoOutcomeKind.failed =>
         null,
     };
 
-/// What the add flow announces for a photo it handed in itself
-/// ([IntakePhoto.callerAnnounces]) when its screen was closed before the
-/// verdict came back: every kind, since process() said none of them. A
-/// transient failure is flagged [PhotoOutcome.picked], as above.
-PhotoOutcome pickedOutcomeToSay(PhotoOutcome o) =>
-    unannouncedOutcome(o, picked: true) ?? o;
+/// The failure [o], flagged [shared] or [picked], with [PhotoOutcome.unsent].
+PhotoOutcome _failedAs(PhotoOutcome o,
+        {bool shared = false, bool picked = false, int unsent = 0}) =>
+    PhotoOutcome(o.kind, o.message,
+        retryable: o.retryable,
+        errorKind: o.errorKind,
+        detail: o.detail,
+        reason: o.reason,
+        shared: shared,
+        picked: picked,
+        unsent: unsent);
+
+/// The verdict [o] as the add flow words it for a photo it handed in itself
+/// ([IntakePhoto.callerAnnounces]): in its dialog, or on the snackbar when
+/// its screen was closed before the verdict came back. Every kind, since
+/// process() said none of them. A failure, a transient one or one for good,
+/// is flagged [PhotoOutcome.picked]. [unsent] photos picked after it were not
+/// sent because of it ([PhotoOutcome.unsent]).
+PhotoOutcome pickedOutcomeToSay(PhotoOutcome o, {int unsent = 0}) =>
+    o.kind == PhotoOutcomeKind.failed
+        ? _failedAs(o, picked: true, unsent: unsent)
+        : o;
+
+/// Whether [o] ends a run of several photos (Photo Coverage's Log and Retry,
+/// the photos picked on Recent photos).
+///
+/// A retryable failure (rate limit, network, quota, missing key) means the
+/// NEXT photo cannot succeed either, and it would lose its own row in the
+/// ledger for the try. A rejected key is permanent for a deliberate photo,
+/// yet refuses the next ones just the same, and so does every other refusal
+/// that is not about the photo ([PhotoPipeline._refusesEveryPhoto]), a model
+/// the provider does not have among them: stop there too rather than upload
+/// them all for the same verdict. A phone whose storage is full ends it as
+/// well: the next photo would be sent for a meal that cannot be saved.
+bool endsPhotoRun(PhotoOutcome o) =>
+    o.kind == PhotoOutcomeKind.failed &&
+    (o.retryable ||
+        isModelMissing(o.message) ||
+        o.reason == intakeStorageFullReason ||
+        PhotoPipeline._refusesEveryPhoto(o.errorKind));
+
+/// A photo picked on Recent photos through [process], the app's pipeline.
+///
+/// One sent as a meal of its own ([IntakePhoto.separateMeal]) and let go by a
+/// try that failed: its ledger row says 'failed', so that the grid does too.
+/// With no row, the scan of the library would send it with the day's meals,
+/// and the wrong leftover verdict the user did not accept would cut the meal
+/// again with nobody there to undo it. Retry, another pick and Log manually
+/// still take it.
+Future<PhotoOutcome> processPicked(IntakePhoto photo,
+    {required Future<PhotoOutcome> Function(IntakePhoto photo) process,
+    required MealsDao dao,
+    required Future<String> Function(Uint8List original) hashPhoto}) async {
+  final outcome = await process(photo);
+  if (photo.separateMeal && outcome.retryable) {
+    try {
+      final hash = await hashPhoto(photo.bytes);
+      if (await dao.photoStatus(hash) == null) {
+        await dao.markPhotoHash(hash, IngestionStatus.failed);
+      }
+    } catch (_) {}
+  }
+  return outcome;
+}
 
 /// The persisted automatic-analysis latch (AppSettings.isAnalysisBlocked),
 /// as the pipeline sees it. A rejected key or a blocked region refuses
@@ -1293,6 +1357,17 @@ class PhotoPipeline {
     }
   }
 
+  /// Whether the scan that read [photo] still wants it sent
+  /// ([IntakePhoto.mayStillGo]): asked in the same turn as [_sendAllowed],
+  /// and a question that throws is a no here too.
+  bool _mayStillGo(IntakePhoto photo) {
+    try {
+      return photo.mayStillGo?.call() ?? true;
+    } catch (_) {
+      return false;
+    }
+  }
+
   /// [AiSendGate.refresh], contained: a store that cannot be re-read
   /// leaves this engine's own copy to decide.
   Future<void> _refreshSendGate() async {
@@ -1610,6 +1685,11 @@ class PhotoPipeline {
       // the one the photo goes to. Released like any transient failure.
       if (held == null) await _refreshSendGate();
       if (_abandoned) return await _whenAbandoned(); // no upload
+      if (held == null && !_mayStillGo(photo)) {
+        await dao.releasePhotoHash(hash, ownerStamp: stamp);
+        _held = null;
+        return _setupChanged;
+      }
       if (held == null && !_sendAllowed()) {
         await dao.releasePhotoHash(hash, ownerStamp: stamp);
         _held = null;
@@ -1960,14 +2040,20 @@ class PhotoPipeline {
 
   /// Says [outcome], [photo]'s verdict, on the snackbar ([notify]), unless
   /// whoever handed the photo in shows it itself
-  /// ([IntakePhoto.callerAnnounces]). Contained: what it says is already
-  /// written, and a throwing snackbar must not fall into the outer catch,
-  /// which flipped a committed ledger row saved→failed and told the user
-  /// the intake failed (pressure-test find, 2026-08-03).
+  /// ([IntakePhoto.callerAnnounces]). A shared photo's failure is flagged
+  /// here ([PhotoOutcome.shared]); its save and its deduction come flagged.
+  /// Contained: what it says is already written, and a throwing snackbar
+  /// must not fall into the outer catch, which flipped a committed ledger
+  /// row saved→failed and told the user the intake failed (pressure-test
+  /// find, 2026-08-03).
   void _say(IntakePhoto photo, PhotoOutcome outcome) {
     if (photo.callerAnnounces) return;
+    final say = photo.shareDelivery != null &&
+            outcome.kind == PhotoOutcomeKind.failed
+        ? _failedAs(outcome, shared: true)
+        : outcome;
     try {
-      notify?.call(outcome);
+      notify?.call(say);
     } catch (_) {}
   }
 
@@ -2329,8 +2415,10 @@ class PhotoPipeline {
       reason: leftoverConflictReason);
 
   /// An automatic photo of a background run whose settings are older than
-  /// the ones the open app saved since ([AutoScanLatch.changedSince]): let
-  /// go unsent and untouched, retryable, for the next run.
+  /// the ones the open app saved since ([AutoScanLatch.changedSince]), or
+  /// one the user has kept from going by itself while it was read
+  /// ([IntakePhoto.mayStillGo]): let go unsent and untouched, retryable,
+  /// for the next run.
   static const _setupChanged = PhotoOutcome(PhotoOutcomeKind.failed,
       'Nothing was sent: the AI settings changed during this run. The '
       'next run uses the new ones.',
@@ -2384,9 +2472,9 @@ class PhotoPipeline {
   /// (no scan offers it again; a retry or the Leftovers flow can). English
   /// word for word errLeftoverUnsure.
   static const _leftoverUnsureMessage =
-      "It looks like the leftovers of an earlier meal, but the AI wasn't "
-      'sure which one, so nothing was logged or deducted. Use Leftovers to '
-      'deduct them.';
+      'This photo looks like the leftovers of an earlier meal, but the AI '
+      "wasn't sure which one, so nothing was logged or deducted. Use "
+      'Leftovers to deduct them.';
   static const _leftoverUnsure = PhotoOutcome(
       PhotoOutcomeKind.failed, _leftoverUnsureMessage,
       errorKind: AnalysisErrorKind.leftoverUnsure,

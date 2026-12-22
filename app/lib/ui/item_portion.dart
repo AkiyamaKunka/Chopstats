@@ -11,13 +11,24 @@
 /// out from what the form held before the first one, never from the
 /// keystroke before: "2", "20", "200" scale once, and the old amount typed
 /// back gives every text back as it was.
+///
+/// The name says which amount a row's numbers are for, except while they are
+/// a published size's: 410 kcal is 10 pieces' under "(~8 pieces)", so 10
+/// typed there leaves it.
 library;
 
 import 'package:flutter/foundation.dart' show listEquals;
 
 import '../core/name_portion.dart';
+import '../core/restaurant_assist_logic.dart' show assistSingular;
+import '../core/usual_foods_logic.dart' show UsualPortionKind, usualPortion;
 import 'meal_edit_logic.dart'
-    show ItemNumbers, MealItemDraft, maxPortion, parseNumberField;
+    show
+        ItemNumbers,
+        MealItemDraft,
+        maxPortion,
+        parseNumberField,
+        portionInGrams;
 import 'meal_link_logic.dart';
 
 /// An item's row as the form holds it: its texts, what the empty-field rule
@@ -43,6 +54,31 @@ typedef FormNumbers = ({
 /// an amount.
 String portionText(String name) =>
     name.trim().isEmpty ? '' : readNamePortion(name).text;
+
+/// How many times the amount [from] states the one [to] states is: 2 for
+/// "(~70 g)" and "(~140 g)". Grams and ounces are converted, millilitres and
+/// litres too, and a count in Chinese is one of pieces. Null when either
+/// states none, or the two cannot be compared ("2 slices", "60 g").
+double? portionTimes(String from, String to) {
+  final a = readNamePortion(from), b = readNamePortion(to);
+  if (a.implied || b.implied) return null;
+  if (_unit(a) == _unit(b)) return b.value / a.value;
+  final x = usualPortion('${a.value} ${a.unit}');
+  final y = usualPortion('${b.value} ${b.unit}');
+  if (x == null || y == null || x.kind != y.kind) return null;
+  if (x.kind == UsualPortionKind.count &&
+      _latinUnit.hasMatch(a.unit) == _latinUnit.hasMatch(b.unit)) {
+    return null;
+  }
+  return y.value / x.value;
+}
+
+String _unit(NamePortion p) {
+  final unit = assistSingular(p.unit.toLowerCase());
+  return unit == 'pc' ? 'piece' : unit;
+}
+
+final RegExp _latinUnit = RegExp('^[a-z]', caseSensitive: false);
 
 /// The amount of one food being typed. The screen asks for it at every
 /// keystroke ([PortionEdit.of]), shows what [typed] answers, and hands back
@@ -93,14 +129,16 @@ class PortionEdit {
   /// a text that is none: blank, 0, or one the form does not take.
   ({List<FormRow> rows, GroupTexts? totals}) typed(String text) {
     final was = _start.texts.name;
-    final to = parseNumberField(text, label: '', max: maxPortion).value;
+    final to = parseNumberField(text,
+            label: '', max: maxPortion, calories: portionInGrams(was))
+        .value;
     final name = to == null ? was : rewriteNamePortion(was, to);
     var rows = _rows;
     // The name says whether it is another amount: "20.0" over "(~20 g)" and
     // 0 are not.
     if (to != null && name != was) {
       final base = _shared[_at].texts.numbers;
-      final now = scaleGroup(base, from: readNamePortion(was).value, to: to);
+      final now = scaleGroup(base, from: _amount, to: to);
       if (now == base) {
         // Nothing to scale (water, a row with no numbers): only the name.
         rows[_at] = _row(_start, name, _start.texts.numbers, _start.shared);
@@ -114,6 +152,27 @@ class PortionEdit {
     final moved = !listEquals(numbers(rows), numbers(_form.rows));
     return (rows: rows, totals: moved ? null : _form.totals);
   }
+
+  /// The amount the numbers the row started with are for, in what its name
+  /// counts: a published size's while the row holds that size's numbers, the
+  /// name's own otherwise. A size more than five times off is a misread one.
+  late final double _amount = () {
+    final (:name, :calories, :protein, :carbs, :fat) = _start.texts;
+    final said = readNamePortion(name).value;
+    if ((calories, protein, carbs, fat) != _start.item.startNumbers) {
+      return said;
+    }
+    for (final size in _start.item.publishedSize) {
+      // "1 large (150 g)" states two.
+      for (final part in size.split(_bracket)) {
+        final times = portionTimes(name, '($part)');
+        if (times != null && times >= 0.2 && times <= 5) return said * times;
+      }
+    }
+    return said;
+  }();
+
+  static final RegExp _bracket = RegExp('[()（）]');
 
   /// The form's rows, this one as it started.
   List<FormRow> get _rows => List.of(_form.rows)..[_at] = _start;

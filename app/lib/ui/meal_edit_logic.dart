@@ -58,7 +58,10 @@ library;
 import '../core/coerce.dart';
 import '../core/contracts.dart';
 import '../core/leftover_logic.dart';
+import '../core/meal_check_logic.dart' show withPortions;
 import '../core/meal_correction.dart';
+import '../core/name_portion.dart';
+import '../core/restaurant_assist_logic.dart' show appliedSizes;
 import '../core/usual_foods_logic.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/app_localizations_en.dart';
@@ -104,7 +107,7 @@ class FieldParse {
 /// [calories]: the field holds calories, where "1.200" is no number, as
 /// "1,200" is none in any field: a point groups thousands in much of the
 /// world, and 1.2 kcal would scale the whole meal down to nothing. Grams
-/// keep their thousandths.
+/// keep their thousandths, but for those a food weighs ([portionInGrams]).
 FieldParse parseNumberField(String raw,
     {required String label,
     required num max,
@@ -127,6 +130,15 @@ FieldParse parseNumberField(String raw,
 
 /// 1.200 and 12.000, where a point may group thousands; not 0.125.
 final RegExp _pointedThousands = RegExp(r'^[1-9]\d{0,2}\.\d{3}$');
+
+/// Whether the food [name] is counted in grams or millilitres. Its Portion
+/// field then reads a number as a field of calories does: 1.200 g is no more
+/// likely than 1.200 kcal. Kilos, litres, cups and pieces are.
+bool portionInGrams(String name) =>
+    _gramsOrMl.hasMatch(readNamePortion(name).unit);
+
+final RegExp _gramsOrMl =
+    RegExp(r'^(?:g|gr|grams?|克|ml|毫升)$', caseSensitive: false);
 
 /// The zero of each run of ten decimal digits a phone's numbering system
 /// may type (Arabic-Indic, Extended Arabic-Indic, the Indic scripts, Thai,
@@ -224,7 +236,9 @@ class MealItemDraft {
         _loaded = o._loaded,
         _macroScale = o._macroScale,
         noteBefore = o.noteBefore,
+        publishedSize = o.publishedSize,
         fromAddItem = o.fromAddItem,
+        eaten = o.eaten,
         shared = o.shared,
         scaled = o.scaled {
     _start = o._start;
@@ -282,6 +296,11 @@ class MealItemDraft {
   /// saved there; this is only for [MealDraft.validate] to name a text that
   /// is no amount.
   String portion = '';
+
+  /// What states the amount of the published size the row came with the
+  /// numbers of ([appliedSizes]). Empty for every other row: the name states
+  /// the amount its numbers are for.
+  List<String> publishedSize = const [];
 
   /// The name of the food the row's numbers were made for: as the meal was
   /// loaded, or as a note's answer gave it. Null for a row Add item made,
@@ -347,6 +366,14 @@ class MealItemDraft {
     return now == _start || now == shared ? 1 : null;
   }
 
+  /// How many times the amount it came with this row's food is, where the
+  /// Portion field alone changed its numbers. Null for a row with a number of
+  /// the user's, one with the amount it came with, and one they added.
+  double? get _portionBy {
+    final by = cameAs == null ? null : scaleOf(numbers);
+    return by == null || (by - 1).abs() < 1e-9 ? null : by;
+  }
+
   /// The four number texts as they are now.
   ItemNumbers get numbers => (calories, protein, carbs, fat);
 
@@ -379,6 +406,11 @@ class MealItemDraft {
   /// row.
   final double? _macroScale;
 
+  /// The part of the served amount the stored row's numbers are for; null
+  /// for all of it. True of the row as it is now only while [scaleOf] is
+  /// not null.
+  EatenPart? eaten;
+
   /// [macroScale]: see [_macroScale].
   static MealItemDraft fromMap(Map<String, dynamic> m, {double? macroScale}) =>
       MealItemDraft._fromStored(m, macroScale);
@@ -394,6 +426,17 @@ class MealItemDraft {
       carbs.trim().isEmpty &&
       fat.trim().isEmpty;
 
+  /// [name], which states what was served, at the amount that was eaten of
+  /// it ([eaten]): "(~140 g)" for "(~280 g)" with half of it left. That is
+  /// the amount the row's numbers are for, so the two go to the AI together.
+  String eatenName(String name) {
+    final part = eaten;
+    if (part == null) return name;
+    final amount = readNamePortion(name).value * part.share;
+    return rewriteNamePortion(
+        name, amount < 10 ? (amount * 100).round() / 100 : amount.round());
+  }
+
   /// Whether [MealDraft.validate] rejects this row's protein, carbs or fat,
   /// or what is left in its Portion field (never a blank row's: it skips
   /// those). The editor shows an item as one line, its name and kcal; a row
@@ -401,7 +444,9 @@ class MealItemDraft {
   /// names is on screen.
   bool get hasMacroError =>
       !isBlank &&
-      (!parseNumberField(portion, label: '', max: maxPortion).ok ||
+      (!parseNumberField(portion,
+                  label: '', max: maxPortion, calories: portionInGrams(name))
+              .ok ||
           [protein, carbs, fat].any((raw) =>
               !parseNumberField(raw, label: '', max: maxMacroGrams).ok));
 
@@ -438,7 +483,8 @@ class MealItemDraft {
   ///     ([MealItemDraft.fromNote]), while each still holds the numbers it
   ///     was seeded with (the meal's or the AI's), and a row under
   ///     [kUsualMinKcal] kcal (one left blank reads 0), which get no
-  ///     `user`;
+  ///     `user`. A note's row keeps the AI's name as `ai_name` where the name
+  ///     changed, and says so where only its amount did, as a stored one;
   ///   * a stored row the user TOUCHED is [toMap] plus a `user` map: a new
   ///     `set`/`at`/`n` when any number differs numerically from the
   ///     stored row ("450" equals 450), else the stored ones while they
@@ -446,7 +492,13 @@ class MealItemDraft {
   ///     the stored row (toMap drops `qty`); `ai_name` from the stored
   ///     mark, else the stored name when the name changed. `user` is
   ///     written only when it says something: `set`, `ai_name`, or a
-  ///     count other than 1.
+  ///     count other than 1. A row that only the Portion field changed holds
+  ///     the AI's numbers still, for another amount: the mark says so
+  ///     ([kMarkByPortion]) until a number is typed, and the oil and the
+  ///     sugar in those numbers stay on the row, as many times what they
+  ///     were. Not where the numbers were the user's own or a chain's.
+  ///     Its `leftover_left_fraction` stays while its numbers are still
+  ///     that part's ([eaten], [scaleOf]).
   /// [now] stamps `at` (UTC, ms); null reads the device clock.
   ///
   /// [typedAt]: the row is of a meal typed by hand before 1.6.0 and never
@@ -503,6 +555,11 @@ class MealItemDraft {
       return out;
     }
     final out = toMap();
+    // Another portion of a food that was not eaten up is still a part of
+    // what was served, and the form says so again when it opens the meal.
+    if (eaten != null && scaleOf(this.numbers) != null) {
+      out[kLeftFractionKey] = src?[kLeftFractionKey];
+    }
     final when = now ?? DateTime.now();
     final numbers = [
       out['estimated_calories'] as num,
@@ -519,11 +576,15 @@ class MealItemDraft {
       // under the usual-foods minimum, says no number of the user's: a
       // name-only "Toast" row must never teach 0 kcal toast.
       if (numbers[0] < kUsualMinKcal) return out;
+      final aiName = cleanShortText(cameAs, kUsualAiNameMax);
       out['user'] = {
         'set': true,
         'at': usualStamp(when),
         'n': numbers,
+        if (_portionBy != null) 'by': kMarkByPortion,
         'qty': 1,
+        if (aiName.isNotEmpty && name.trim() != cameAs?.trim())
+          'ai_name': aiName,
       };
       return out;
     }
@@ -543,10 +604,18 @@ class MealItemDraft {
       user['set'] = true;
       user['at'] = usualStamp(when);
       user['n'] = numbers;
+      final by = _portionBy;
+      if (by != null && src['published'] != true && !marksOwnNumbers(src)) {
+        user['by'] = kMarkByPortion;
+        for (final key in const [kAddedFatKey, kAddedSugarKey]) {
+          if (src.containsKey(key)) out[key] = amountAtPortion(src[key], by);
+        }
+      }
     } else if (storedUser is Map && usualMarkValid(src, when)) {
       user['set'] = true;
       user['at'] = storedUser['at'];
       user['n'] = List<Object?>.from(storedUser['n'] as List);
+      if (!marksOwnNumbers(src)) user['by'] = kMarkByPortion;
     } else if (typedAt != null && _typedRowTaught(src, out)) {
       user['set'] = true;
       user['at'] = typedAt;
@@ -707,6 +776,7 @@ class MealDraft {
           for (final m in safeFoodItems(meal.analysis))
             MealItemDraft.fromMap(m,
                 macroScale: legacyLeftoverMacroScale(meal.analysis, m))
+              ..eaten = eatenPartOf(meal.analysis, m)
         ],
         base: Map<String, dynamic>.from(meal.analysis),
       )
@@ -725,7 +795,11 @@ class MealDraft {
                 !meal.corrected &&
                 meal.analysis['leftover'] is! Map
             ? DateTime.tryParse(meal.timestamp)
-            : null;
+            : null
+        .._takePublishedSizes();
+
+  void _takePublishedSizes() => appliedSizes(base)
+      .forEach((at, size) => items[at].publishedSize = size);
 
   static MealDraft blank(DateTime now) => MealDraft(
         description: '',
@@ -794,6 +868,8 @@ class MealDraft {
   /// shows), the four totals — and [earlierNotes]. A total the rows lack
   /// goes as the rows' shares of it ([_filledWithShares]), as the answer
   /// keeps it ([withCorrection]): the foods sent add up to the totals sent.
+  /// Each food is named at the amount that was eaten
+  /// ([MealItemDraft.eatenName]).
   /// Nothing else of the stored analysis is read: a whitelist by
   /// construction. The form is not changed. Call only when [validate] is
   /// empty.
@@ -806,7 +882,7 @@ class MealDraft {
       items: [
         for (final it in _filledWithShares())
           MealCorrectionItem(
-            name: it.name.trim(),
+            name: it.eatenName(it.name.trim()),
             calories: field(it.calories, maxMealCalories),
             protein: field(it.protein, maxMacroGrams),
             carbs: field(it.carbs, maxMacroGrams),
@@ -1032,7 +1108,12 @@ class MealDraft {
       final n = i + 1;
       for (final f in [
         (it.calories, msg.editorItemFieldCalories(n), maxMealCalories, true),
-        (it.portion, msg.editorItemFieldPortion(n), maxPortion, false),
+        (
+          it.portion,
+          msg.editorItemFieldPortion(n),
+          maxPortion,
+          portionInGrams(it.name)
+        ),
         (it.protein, msg.editorItemFieldProtein(n), maxMacroGrams, false),
         (it.carbs, msg.editorItemFieldCarbs(n), maxMacroGrams, false),
         (it.fat, msg.editorItemFieldFat(n), maxMacroGrams, false),
@@ -1089,9 +1170,20 @@ class MealDraft {
       out['leftover'] = Map<String, dynamic>.from(leftover)
         ..[kLeftoverItemMacrosScaled] = true;
     }
+    // What was said in Quick check of a food goes on from its new amount, and
+    // from the same one with its share of what the meal's totals alone held.
+    final saved = withPortions(
+        out,
+        {
+          for (final (i, it) in kept.indexed)
+            if (it.stored case final was?)
+              if (it.holdsShareOnly ? 1.0 : it._portionBy case final by?)
+                i: (was: was, by: by),
+        },
+        now: when);
     // A share of the meal said before every number of it was typed.
-    dropSpentShare(out);
-    return out;
+    dropSpentShare(saved);
+    return saved;
   }
 }
 

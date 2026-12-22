@@ -11,7 +11,6 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../../core/contracts.dart';
-import '../../core/outcome_kind.dart';
 import '../../core/server_transport.dart' show isServerCertificateMessage;
 import '../../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../../services/photo/coverage.dart';
@@ -21,11 +20,12 @@ import '../format.dart' show isoDate;
 import '../outcome_text.dart';
 import '../photo_pipeline.dart';
 import '../l10n.dart';
-import '../unit_text.dart';
 import '../large_text.dart';
 import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart';
+import '../widgets/message_bar.dart';
+import '../widgets/reply_note.dart';
 
 bool _always() => true;
 
@@ -103,6 +103,11 @@ class _CoverageScreenState extends State<CoverageScreen> {
   late int _days = widget.initialLookbackDays.clamp(_minDays, _maxDays);
   CoverageReport? _report;
   String? _error;
+
+  /// Why the last bulk run stopped early ([_stopLine]). It stays on the
+  /// page, through the check that follows the run too, until Run check or
+  /// the next run: a snackbar was gone before its reason could be read.
+  String? _stopNote;
   int _progressDone = 0;
   int _progressTotal = 0;
   int _actedOn = 0;
@@ -114,6 +119,12 @@ class _CoverageScreenState extends State<CoverageScreen> {
   /// photos and building them all eagerly fires that many thumbnail
   /// fetches in one frame.
   static const int _maxTiles = 60;
+
+  /// The Run check button.
+  Future<void> _runCheck() {
+    setState(() => _stopNote = null);
+    return _runAudit();
+  }
 
   Future<void> _runAudit() async {
     final granted = await widget.requestPhotoPermission();
@@ -173,8 +184,8 @@ class _CoverageScreenState extends State<CoverageScreen> {
     // catch-up would re-analyze every one of them.
     if (!widget.canAnalyze()) {
       if (!mounted) return false;
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.covNoAnalysis)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(messageBar(context.l10n.covNoAnalysis));
       return false;
     }
     // App Store 5.1.2(i): these photos go to the AI — permission first.
@@ -208,9 +219,13 @@ class _CoverageScreenState extends State<CoverageScreen> {
   /// already logged, so the photo of a plate goes before the photo of what
   /// was left of it.
   Future<void> _processAll(List<CoverageItem> items, String label) async {
-    final l = context.l10n; // captured before the awaits below
+    // Both captured before the awaits below: the app has one messenger, so
+    // it can still say how the run ended once this screen is gone.
+    final l = context.l10n;
+    final messenger = ScaffoldMessenger.of(context);
     setState(() {
       _phase = _Phase.acting;
+      _stopNote = null;
       _actedOn = 0;
       _progressDone = 0;
       _progressTotal = items.length;
@@ -246,24 +261,10 @@ class _CoverageScreenState extends State<CoverageScreen> {
           final outcome = await widget.processPhoto(photo);
           if (outcome.kind == PhotoOutcomeKind.failed) {
             failures++;
-            // A retryable failure (rate limit, network, quota, missing key)
-            // means the NEXT photo cannot succeed either — and its
-            // reservation was released, not burned, so this photo's
-            // tombstone is already gone. Cap the damage at one row. A
-            // rejected key or missing model is permanent for a picked photo,
-            // yet refuses photos 2..N just the same: stop rather than upload
-            // every one of them for the same verdict. So is a key no
-            // request can carry (nothing is sent with it), an account or
-            // project the provider does not let use the service, a dietary
-            // profile too long for the own server (r171 C22), and a model
-            // the own server's plan refuses for good (r4contract-1).
-            if (outcome.retryable ||
-                outcome.errorKind == AnalysisErrorKind.rejectedKey ||
-                isModelMissing(outcome.message) ||
-                outcome.errorKind == AnalysisErrorKind.unsendableKey ||
-                outcome.errorKind == AnalysisErrorKind.accountBlocked ||
-                outcome.errorKind == AnalysisErrorKind.profileTooLong ||
-                outcome.errorKind == AnalysisErrorKind.modelRefused) {
+            // The photos behind it would fail the same way (endsPhotoRun),
+            // and this one's reservation was released, not burned, so its
+            // tombstone is already gone. Cap the damage at one row.
+            if (endsPhotoRun(outcome)) {
               stopOutcome = outcome;
               stopped = true;
               if (mounted) setState(() => _progressDone = attempted);
@@ -292,22 +293,37 @@ class _CoverageScreenState extends State<CoverageScreen> {
     } else {
       await keepAlive.guard(run);
     }
-    if (!mounted) return;
-    final remaining = items.length - attempted;
     final stop = stopOutcome;
-    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-        content: unitText(l, stop != null
-            ? _stopLine(l, stop, label, attempted, items.length)
-            : stopped
-                ? l.covStopped(label, attempted, items.length, remaining)
-                : failures == 0
-                    ? l.covDone(label, items.length)
-                    : l.covDoneFailures(label, failures, items.length))));
+    final line = stop != null
+        ? _stopLine(l, stop, label, attempted, items.length)
+        : stopped
+            ? l.covStopped(
+                label, attempted, items.length, items.length - attempted)
+            : failures == 0
+                ? l.covDone(label, items.length)
+                : l.covDoneFailures(label, failures, items.length);
+    if (!mounted) {
+      // The user left, as the confirmation says they may, and nothing else
+      // says that the run stopped. The page's name goes first: the line says
+      // to run "this" again, or names a list of the page. After a clean
+      // finish nothing more is said: its meals were, one by one.
+      if (messenger.mounted && (stopped || failures > 0)) {
+        final colon = l.localeName.startsWith('zh') ? '：' : ': ';
+        messenger.showSnackBar(
+            messageBar('${l.settingsRowCoverage}$colon$line'));
+      }
+      return;
+    }
+    if (stopped) {
+      setState(() => _stopNote = line);
+    } else {
+      messenger.showSnackBar(messageBar(line));
+    }
     await _runAudit();
   }
 
-  /// What the snackbar says of the failure [stop] that ended a run at
-  /// photo [attempted] of [total].
+  /// What is said of the failure [stop] that ended a run at photo
+  /// [attempted] of [total].
   String _stopLine(AppLocalizations l, PhotoOutcome stop, String label,
       int attempted, int total) {
     // With Watch Camera Roll off nothing makes the retry that the reason
@@ -539,7 +555,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
                 const SizedBox(height: AppSpace.s12),
                 FilledButton.icon(
                   key: const Key('runCoverageCheck'),
-                  onPressed: busy ? null : _runAudit,
+                  onPressed: busy ? null : _runCheck,
                   icon: const Icon(Icons.fact_check_outlined),
                   label: Text(_phase == _Phase.scanning
                       ? context.l10n.covChecking
@@ -575,6 +591,13 @@ class _CoverageScreenState extends State<CoverageScreen> {
               ],
             ),
           ),
+          if (_stopNote != null)
+            Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  kGroupInset, AppSpace.s12, kGroupInset, 0),
+              child: ReplyNote(
+                  key: const Key('coverageStopped'), message: _stopNote!),
+            ),
           if (_error != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(kGroupInset + AppSpace.rowH,

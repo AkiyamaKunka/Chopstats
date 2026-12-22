@@ -997,8 +997,8 @@ void main() {
             ? '蓝莓核桃燕麦粥配希腊酸奶和蜂蜜'
             : 'Overnight oats with blueberries';
         final longLine = lang == 'zh'
-            ? '$longFood：AI 1,320 → 你平时的 1,500 千卡'
-            : '$longFood: AI 1,320 → your usual 1,500 kcal';
+            ? '$longFood：AI 1,320 → 你平时的 1,500 千卡（350 克）'
+            : '$longFood: AI 1,320 → your usual 1,500 kcal (350 g)';
         for (final width in const [320.0, 390.0]) {
           for (final scale in const [1.0, 1.15, 1.35]) {
             testWidgets('$lang ${width.round()} pt ×$scale: the usual chip '
@@ -1024,6 +1024,9 @@ void main() {
                     mineAt: DateTime(2026, 11, 3),
                     fromMealId: 2,
                     fromDate: '2026-11-03',
+                    nameAtMine: lang == 'zh'
+                        ? '$longFood（约350克）'
+                        : '$longFood (~350 g)',
                   ),
                 ],
                 beforeKcal: 1320,
@@ -1154,9 +1157,9 @@ void main() {
           expect(row, findsOneWidget);
           // No ASCII colon after a Chinese label (nlMacroAmount).
           expect(find.text('1,320 ${lang == 'zh' ? '千卡' : 'kcal'} · '
-              '${lang == 'zh' ? '蛋 ' : 'P: '}10g · '
-              '${lang == 'zh' ? '碳 ' : 'C: '}155g · '
-              '${lang == 'zh' ? '脂 ' : 'F: '}6g'), findsOneWidget);
+              '${lang == 'zh' ? '蛋白 ' : 'P: '}10g · '
+              '${lang == 'zh' ? '碳水 ' : 'C: '}155g · '
+              '${lang == 'zh' ? '脂肪 ' : 'F: '}6g'), findsOneWidget);
           expectInFull(tester, row);
           expect(
               tester.getRect(find.descendant(
@@ -1169,17 +1172,28 @@ void main() {
           expectInFull(tester, find.byKey(const Key('usualHiddenRow')));
         });
 
-        testWidgets('$lang: standard sizes keep the settings value beside '
-            'its title', (tester) async {
+        testWidgets('$lang: at standard sizes the settings value is beside '
+            'its title while both fit, else under it, and never cut',
+            (tester) async {
           for (final scale in const [1.0, 1.35]) {
             await pumpAt(tester, lang, settingsRoot(), scale: scale);
             expect(tester.takeException(), isNull);
             final row = find.byKey(const Key('aiProviderRow'));
             final title = tester.getRect(titleOf(tester, row));
             final value = tester.getRect(valueOf(tester, row));
-            expect(value.left, greaterThanOrEqualTo(title.right),
-                reason: 'at ${scale}x the value stays on the title line');
+            if (scale == 1.0) {
+              expect(value.left, greaterThanOrEqualTo(title.right),
+                  reason: 'at ${scale}x the value stays on the title line');
+            } else {
+              expect(value.top, greaterThanOrEqualTo(title.bottom),
+                  reason: 'at ${scale}x the two do not fit on one line');
+            }
             expect(value.right, lessThanOrEqualTo(tester.getRect(row).right));
+            for (final p in tester.renderObjectList<RenderParagraph>(
+                find.descendant(of: row, matching: find.byType(RichText)))) {
+              expect(p.didExceedMaxLines, isFalse,
+                  reason: '"${p.text.toPlainText()}" was cut at ${scale}x');
+            }
           }
         });
       }

@@ -106,6 +106,7 @@ import '../../core/coerce.dart'
         safeNumber;
 import '../../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../../core/contracts.dart';
+import '../../core/leftover_logic.dart' show cutByEatenShare, eatenInPart;
 import '../../core/meal_check_logic.dart' show mealCheckFromPhoto;
 import '../../core/meal_correction.dart';
 import '../../core/name_portion.dart' show readNamePortion, splitNamePortion;
@@ -134,6 +135,7 @@ import '../assist_lookup_text.dart';
 import '../app_formats.dart';
 import '../assist_view.dart';
 import '../format.dart' show formatKcal, formatOneDecimal, isoDate;
+import '../in_view.dart';
 import '../item_portion.dart';
 import '../item_rename.dart';
 import '../l10n.dart';
@@ -156,7 +158,8 @@ import '../widgets/assist_source_card.dart';
 import '../widgets/spoken_line.dart' show SpokenLine;
 import '../widgets/chain_picker_sheet.dart';
 import '../widgets/glasses_badge.dart';
-import '../widgets/meal_check_panel.dart' show MealCheckPanel;
+import '../widgets/meal_check_panel.dart'
+    show MealCheckPanel, saveMealCheckLate;
 import '../widgets/usual_offer_card.dart';
 import '../widgets/restaurant_consent_sheet.dart'
     show restaurantManualLookupChoice;
@@ -168,6 +171,7 @@ import '../theme/app_theme.dart' show AppButtonStyles;
 import '../theme/tokens.dart' show AppMotion, AppThemeContext;
 import '../widgets/discard_guard.dart';
 import '../widgets/pickers.dart';
+import '../widgets/portion_eaten.dart';
 import '../widgets/reply_note.dart';
 import '../widgets/save_room.dart';
 import 'package:flutter/services.dart'
@@ -197,6 +201,7 @@ class MealEditorScreen extends StatefulWidget {
     this.similarPhotos,
     this.thumbs,
     this.openItem,
+    this.focusOpenItem = true,
   });
 
   final MealsDao dao;
@@ -209,6 +214,10 @@ class MealEditorScreen extends StatefulWidget {
   /// among the meal's foods, from 0. Null, or a place with no food: opens
   /// at the top, every row closed.
   final int? openItem;
+
+  /// False: [openItem]'s row is only open and in view, with no field in
+  /// focus and no keyboard.
+  final bool focusOpenItem;
 
   /// The photos recorded as near-copies of this meal's photo, and Log as a
   /// separate meal (similar_photos.dart; a stored meal only). Null shows
@@ -345,6 +354,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// focus of its Portion field.
   MealItemDraft? _openedFor;
   final FocusNode _openedPortion = FocusNode(debugLabel: 'editorPortion');
+
+  /// The user has touched the page: it stays where they have it, and the
+  /// opened row is not brought back into view any more ([_refreshUsual]).
+  bool _touched = false;
 
   /// The small copy of the meal's photo, beside the description: the one
   /// saved with it, or one made of the photo a new meal comes from. Null:
@@ -595,19 +608,43 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   }
 
   /// The focus goes to the Portion field the editor opened for, which then
-  /// brings itself into view as any field does. The list builds only what
-  /// is near the screen, so it is scrolled down, a screen a frame, until it
-  /// holds that field.
+  /// brings itself into view as any field does. Without
+  /// [MealEditorScreen.focusOpenItem] its row is brought into view instead.
+  /// The list builds only what is near the screen, so it is scrolled down,
+  /// a screen a frame, until it holds that field. There is nowhere to go once
+  /// the row is closed, or gone because the form shows a newer meal
+  /// ([_showDraft]).
   void _focusOpened() {
     if (!mounted || !_scroll.hasClients) return;
-    if (_openedPortion.context != null) {
-      _openedPortion.requestFocus();
+    if (!_openRows.contains(_openedFor)) return;
+    // The node still names its field after the list has let go of the row:
+    // only a field that is on the page says where the row is.
+    if (_openedPortion.context case final portion? when portion.mounted) {
+      if (widget.focusOpenItem) {
+        _openedPortion.requestFocus();
+      } else {
+        _showRow(portion);
+      }
       return;
     }
     final at = _scroll.position;
     if (at.pixels >= at.maxScrollExtent) return;
     _scroll.jumpTo(min(at.pixels + at.viewportDimension, at.maxScrollExtent));
     WidgetsBinding.instance.addPostFrameCallback((_) => _focusOpened());
+  }
+
+  /// Brings the item row that holds [field] into view, unless all of it is
+  /// there: to the middle, or from its name on where large text makes it
+  /// taller than the form's part of the screen.
+  void _showRow(BuildContext field) {
+    field.visitAncestorElements((row) {
+      if (row.widget is! _ItemRow) return true;
+      if (!wholeInView(row)) {
+        final fits = row.size!.height <= _scroll.position.viewportDimension;
+        Scrollable.ensureVisible(row, alignment: fits ? 0.5 : 0);
+      }
+      return false;
+    });
   }
 
   /// The meal's photo itself, to look at full screen: a new meal's is in
@@ -1677,17 +1714,31 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       snack.said = true;
       _announce(snack.text);
     });
-    if (_scroll.hasClients) {
-      final time = AppMotion.of(context, AppMotion.standard);
-      if (time > Duration.zero) {
-        await _scroll.animateTo(0, duration: time, curve: Curves.easeOut);
-      } else {
-        // The card is laid out only when the list gets there, and pushes
-        // the form down as it is: a second jump ends at the card's top.
-        _scroll.jumpTo(0);
-        await WidgetsBinding.instance.endOfFrame;
-        if (mounted && _scroll.hasClients) _scroll.jumpTo(0);
-      }
+    await _scrollToTop();
+  }
+
+  /// The form to its top, where the error card is.
+  ///
+  /// The list lays a row out only when it gets there, and a row that is
+  /// taller than it was then moves the form down: the card, which is new,
+  /// and each food [_showErrors] opens. So one scroll ends below the top,
+  /// at large text by hundreds of points, with the card out of sight. The
+  /// form goes on to its top until it stays there.
+  Future<void> _scrollToTop() async {
+    if (!_scroll.hasClients) return;
+    final time = AppMotion.of(context, AppMotion.standard);
+    if (time > Duration.zero) {
+      await _scroll.animateTo(0, duration: time, curve: Curves.easeOut);
+      // The scroll's last step is the top itself, and the rows are laid out
+      // after it. Short of the top, a finger on the form has stopped it.
+      if (!mounted || !_scroll.hasClients || _scroll.offset > 0) return;
+    }
+    // Each jump lays out one more row or several, so it takes no more jumps
+    // than there are rows above: the foods, and some twenty before them.
+    for (var i = _draft.items.length + 30; i > 0; i--) {
+      _scroll.jumpTo(0);
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !_scroll.hasClients || _scroll.offset <= 0) return;
     }
   }
 
@@ -1959,6 +2010,12 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     offer.then((o) {
       if (!mounted || gen != _usualGen || !identical(meal, _meal)) return;
       setState(() => _usualOffer = o);
+      // The card goes in above the rows, and pushes the one the editor opened
+      // at under Save or off the screen. That row is brought back once the
+      // card is laid out, unless the user has touched the page.
+      if (o != null && !widget.focusOpenItem && !_touched) {
+        WidgetsBinding.instance.addPostFrameCallback((_) => _focusOpened());
+      }
     }, onError: (Object _) {
       if (!mounted || gen != _usualGen) return;
       setState(() => _usualOffer = null);
@@ -2108,13 +2165,15 @@ class _MealEditorScreenState extends State<MealEditorScreen>
             meal.analysis, (widget.now ?? DateTime.now)())) {
       return null;
     }
+    final MealSnapshot shown = (
+      meal: meal,
+      rawAnalysis: _draft.expectedRaw ?? '',
+      corrected: meal.corrected,
+    );
     return MealCheckPanel(
-      shown: (
-        meal: meal,
-        rawAnalysis: _draft.expectedRaw ?? '',
-        corrected: meal.corrected,
-      ),
-      save: _saveCheck,
+      shown: shown,
+      save: (next) => _saveCheck(shown, next),
+      saveLate: (answers) => saveMealCheckLate(widget.dao, meal.id, answers),
       // Not while its own answer is stored: it takes the next one meanwhile.
       enabled: !(_saving ||
           _usualBusy ||
@@ -2126,13 +2185,13 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     );
   }
 
-  /// Stores [next], the meal with an answer of the Quick check in it, only
-  /// while the stored meal is still the one the form shows. False: it was
-  /// not, and nothing was stored. Either way the form then shows the meal as
-  /// stored, which the next answer is worked out from.
-  Future<bool> _saveCheck(Map<String, dynamic> next) async {
-    final meal = _meal;
-    if (meal == null ||
+  /// Stores [next], the meal with an answer of the Quick check in it, worked
+  /// out from the meal as the card [shown] it, and only while that is still
+  /// the stored one. False: it was not, and nothing was stored. Either way
+  /// the form then shows the meal as stored, which the next answer is worked
+  /// out from.
+  Future<bool> _saveCheck(MealSnapshot shown, Map<String, dynamic> next) async {
+    if (_meal == null ||
         _usualBusy ||
         _assistBusy ||
         _lookingUp ||
@@ -2148,11 +2207,16 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     });
     var stored = false;
     try {
-      // The open-time read still runs, or it failed.
-      if (_draft.expectedRaw == null) await (_basisRead ?? _readBasis());
-      final raw = _draft.expectedRaw;
-      if (raw != null && identical(meal, _meal)) {
-        stored = await widget.dao.updateMealAnalysisIfUnchanged(meal.id,
+      // The text of the meal the card showed, not of the one the form has by
+      // now: a newer meal can have been read since the card was drawn.
+      var raw = shown.rawAnalysis;
+      if (raw.isEmpty) {
+        // The open-time read still runs, or it failed.
+        await (_basisRead ?? _readBasis());
+        if (identical(shown.meal, _meal)) raw = _draft.expectedRaw ?? '';
+      }
+      if (raw.isNotEmpty) {
+        stored = await widget.dao.updateMealAnalysisIfUnchanged(shown.meal.id,
             expectedRaw: raw, analysis: next);
       }
       return stored;
@@ -2390,9 +2454,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     // lookup can only be refused (decideAssist), and its answer would take
     // the place of a suggestion the whole meal can still use. The tap says
     // why, and nothing is sent.
-    if (meal.analysis['leftover'] is Map) {
+    if (eatenInPart(meal.analysis)) {
       _say(
-          AssistView.cutByShareAlone(meal.analysis)
+          cutByEatenShare(meal.analysis)
               ? l.assistWhyShare
               : l.assistWhyLeftover,
           key: const Key('assistLookupSnack'));
@@ -4052,7 +4116,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         ),
       ),
     );
-    return SaveRoom(saveHeight: _saveHeight, page: page);
+    return Listener(
+      onPointerDown: (_) => _touched = true,
+      child: SaveRoom(saveHeight: _saveHeight, page: page),
+    );
   }
 
   static num _num(String raw) =>
@@ -4366,12 +4433,16 @@ class _NumberFieldState extends State<_NumberField> {
         decoration: InputDecoration(
           labelText: widget.semanticsLabel == null ? widget.label : null,
           // The Text InputDecorator draws for a labelText, with the name a
-          // screen reader hears.
+          // screen reader hears. Where the field cannot hold it, it is drawn
+          // smaller: at a larger text size a third of the row cut '蛋白 g'
+          // to '蛋白…', and on a 320 pt phone an empty field did at any.
           label: widget.semanticsLabel == null
               ? null
-              : Text(widget.label,
-                  overflow: TextOverflow.ellipsis,
-                  semanticsLabel: widget.semanticsLabel),
+              : FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(widget.label,
+                      semanticsLabel: widget.semanticsLabel),
+                ),
           suffixText: widget.suffixText,
           suffix: widget.suffix,
           border: const OutlineInputBorder(),
@@ -4431,7 +4502,9 @@ class _ItemFields {
   /// The Portion field was left: it shows the amount in use, also in place
   /// of a blank or a 0. A text that is no amount stays, and Save names it.
   void restPortion() {
-    if (parseNumberField(portion.text, label: '', max: maxPortion).ok) {
+    if (parseNumberField(portion.text,
+            label: '', max: maxPortion, calories: portionInGrams(name.text))
+        .ok) {
       showPortion();
     }
   }
@@ -4476,6 +4549,12 @@ class _ItemFields {
   /// The food whose numbers the row still shows under another food's name
   /// ([oldFoodOf]).
   String? get oldFood => oldFoodOf(item, texts);
+
+  /// The part of the amount in the name the row's numbers are for
+  /// ([MealItemDraft.eaten]); null for all of it, and once a number is the
+  /// user's.
+  EatenPart? get eaten =>
+      item.scaleOf(_LinkEdit._numbersOf(numbers)) == null ? null : item.eaten;
 
   /// Whether the row is an item of the meal as it shows now: it holds
   /// something, or it came with the meal ([MealItemDraft.isItem]). A row
@@ -4752,7 +4831,7 @@ class _ItemRow extends StatelessWidget {
     // A screen reader hears which item the row's fields and Remove change,
     // by its name as it is typed or, with no name yet, by its place (as
     // _ItemToggle does): each row's were 'kcal', 'P g' … and 'Remove item'
-    // alike (C33), and zh 蛋 alone is 'egg' (C31).
+    // alike (C33).
     final n = index + 1;
     Widget named(Widget Function(String item) build) =>
         ValueListenableBuilder<TextEditingValue>(
@@ -4840,6 +4919,14 @@ class _ItemRow extends StatelessWidget {
               padding: EdgeInsetsDirectional.only(
                   end: large ? 0 : kMinInteractiveDimension),
               child: portion,
+            ),
+            PortionEaten(
+              key: Key('itemEaten$index'),
+              eaten: () => ctrls.eaten,
+              numbers: Listenable.merge(
+                  [ctrls.cal, ctrls.pro, ctrls.carb, ctrls.fat]),
+              padding: const EdgeInsetsDirectional.only(
+                  start: _OldNumbers._textStart, top: 4),
             ),
             SizedBox(height: gap),
             if (large) ...[

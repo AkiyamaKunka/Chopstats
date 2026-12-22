@@ -79,6 +79,29 @@ void main() {
       expect(_finds('炸鸡kfc', '炸鸡 KFC'), isTrue);
     });
 
+    test('by a word in one food of a list, not by the end of one and the start '
+        'of the next', () {
+      for (final (typed, list) in const [
+        ('鸡蛋', '炸鸡、蛋挞和可乐'),
+        ('面包', '日式拉面、包子'),
+        ('牛奶', '肥牛，奶茶'),
+        ('牛奶', '肥牛；奶茶'),
+        ('米粉', '玉米, 粉丝'),
+        ('米粉', '玉米; 粉丝'),
+        ('鸡蛋', '炸鸡+蛋挞'),
+        ('鸡蛋', '炸鸡 ＋ 蛋挞'),
+        ('鸡蛋', '炸鸡\n蛋挞'),
+        ('egg-roll', 'Fried egg, roll'),
+      ]) {
+        expect(_finds(typed, list), isFalse, reason: '$typed in $list');
+        expect(_finds(typed, '套餐', [list]), isFalse, reason: 'a food: $list');
+      }
+      expect(_finds('鸡蛋', '炸鸡、番茄炒鸡蛋、可乐'), isTrue);
+      expect(_finds('蛋挞 炸鸡', '炸鸡、蛋挞和可乐'), isTrue);
+      expect(_finds('炸鸡、蛋挞', '炸鸡、蛋挞和可乐'), isTrue);
+      expect(_finds('1,000', '1,000-calorie salad'), isTrue);
+    });
+
     test('with a comma between the words, as with a space', () {
       expect(_finds('Shoyu ramen, small', 'Small bowl of shoyu ramen'), isTrue);
       expect(_finds('米饭、鸡蛋', '早餐', ['煎鸡蛋', '白米饭']), isTrue);
@@ -90,6 +113,7 @@ void main() {
       expect(_finds('mac & cheese', 'Mac and cheese'), isTrue);
       expect(_finds('mac&cheese', 'Mac and cheese'), isTrue);
       expect(_finds('mac and cheese', 'Mac & cheese'), isTrue);
+      expect(_finds('chicken and rice', 'Chicken + rice'), isTrue);
       expect(_finds('mcdonalds', 'McDonald’s fries'), isTrue);
       expect(_finds('mcdonald’s', "McDonald's fries"), isTrue);
       expect(_finds('7 eleven', '7-Eleven hot dog'), isTrue);
@@ -160,6 +184,35 @@ void main() {
       expect(why('miso rice', 'Breakfast', foods), ['White rice', 'Miso soup']);
       expect(why('fried egg', 'Breakfast', foods), ['Fried egg'],
           reason: 'one name holds both');
+    });
+
+    test('is said when the name only has the end of one food and the start of '
+        'the next', () {
+      expect(why('鸡蛋', '炸鸡、蛋挞', ['炸鸡', '蛋挞', '煎鸡蛋']), ['煎鸡蛋']);
+    });
+
+    test('is said when the word is in the part of the name that is not seen',
+        () {
+      const name = 'Beef noodle soup, bok choy and smashed cucumber';
+      final meal = _meal(name, ['Beef noodle soup', 'Smashed cucumber']);
+      List<String> seen(String typed, String shown) =>
+          MealQuery(typed).why(meal, shown: shown);
+      expect(seen('cucumber', name), isEmpty);
+      expect(seen('cucumber', 'Beef noodle soup, bok'), ['Smashed cucumber']);
+      expect(seen('cucumber', 'Beef noodle soup, bok choy and smashed cucu'),
+          ['Smashed cucumber'],
+          reason: 'half a word says nothing');
+      expect(seen('beef cucumber', 'Beef noodle soup, bok'),
+          ['Smashed cucumber']);
+      expect(seen('beef', 'Beef noodle soup, bok'), isEmpty);
+    });
+
+    test('can be asked of what a row shows, each word in any of its lines', () {
+      final query = MealQuery('beef cucumber');
+      expect(query.isIn(['Beef noodle soup, bok', 'Smashed cucumber']), isTrue);
+      expect(query.isIn(['Beef noodle soup, bok', 'Smashed']), isFalse);
+      expect(query.isIn(const []), isFalse);
+      expect(MealQuery('').isIn(const ['']), isTrue);
     });
 
     test('is its food for a meal without a name', () {

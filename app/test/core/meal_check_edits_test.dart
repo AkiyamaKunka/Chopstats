@@ -423,6 +423,40 @@ void main() {
       expect(learned(_tap(typed, share: 1), _eggplant), 300);
     });
 
+    test('another amount of the only food is no number typed: the share '
+        'stays, and the app learns nothing from half a portion', () {
+      final rice = _stored({
+        ..._supper(),
+        'total_calories': 230,
+        'total_protein_g': 4,
+        'total_carbs_g': 50,
+        'total_fat_g': 0.5,
+        'food_items': [
+          (_supper()['food_items'] as List).last,
+          {'name': 'Water', 'estimated_calories': 0},
+        ],
+      });
+      Map<String, dynamic> again(String kcal, {double? by}) =>
+          _edit(_tap(rice, share: 0.5), (form) {
+            final row = form.items.first..calories = kcal;
+            if (by == null) return;
+            row
+              ..name = 'Steamed rice (~360 g)'
+              ..scaled = (numbers: row.numbers, by: by);
+          });
+
+      final twice = again('230', by: 2);
+      expect((twice['leftover'] as Map)[kEatenShareKey], 0.5);
+      final food = (twice['food_items'] as List).first as Map<String, dynamic>;
+      expect(eatenPartOf(twice, food), (share: 0.5, byPhoto: false));
+      expect(learned(twice, _rice), isNull);
+
+      final typed = again('230');
+      expect(typed.containsKey('leftover'), isFalse,
+          reason: 'half of no water is no part that is left');
+      expect(learned(typed, _rice), 230);
+    });
+
     test('a soup typed under the share, then the rest: none is set apart',
         () {
       final soup = _add(_tap(_supper(), share: 0.5), 'Miso soup', 80);

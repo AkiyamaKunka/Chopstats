@@ -6,6 +6,7 @@ library;
 
 import 'dart:async';
 
+import 'package:calorie_tracker/core/coerce.dart' show safeFoodItems;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/meal_check_logic.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
@@ -396,7 +397,53 @@ void main() {
     });
   });
 
+  testWidgets('answers tapped while the first is being stored are stored '
+      'though the user has left by then', (tester) async {
+    for (final gone in [true, false]) {
+      final dao = FakeDao()..seed(checkMeal(date: _day));
+      await _open(tester, dao);
+      final gate = _hold(dao);
+      await tester.tap(_answer('½'));
+      await tester.pump();
+      await tester.tap(_answer('Light'));
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      if (gone) {
+        await tester.pumpAndSettle();
+      } else {
+        // The page is still on its way out as the first write ends.
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 20));
+        expect(find.byType(MealEditorScreen), findsOneWidget);
+      }
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(_stored(dao), (share: 0.5, oil: 0.5, sugar: null),
+          reason: 'gone $gone');
+      expect(dao.byId(7).analysis['total_calories'], 296);
+      expect(find.text('home'), findsOneWidget);
+    }
+  });
+
   group('that was not stored', () {
+    testWidgets('as newer numbers were read and not drawn yet: they stand',
+        (tester) async {
+      final dao = FakeDao()..seed(checkMeal(date: _day));
+      await _open(tester, dao);
+      await _changeElsewhere(dao);
+      signalMealsChanged();
+      await tester.idle();
+      expect(_field(tester, 'editorCalories'), '230',
+          reason: 'read, and in the form');
+      // The card is still the one of the older meal.
+      await tester.tap(_answer('¾'));
+      await tester.pumpAndSettle();
+      expect(dao.byId(7).analysis['total_calories'], 230);
+      expect(safeFoodItems(dao.byId(7).analysis), hasLength(1));
+      expect(dao.compareMisses, 1);
+      expect(_answer(_en.editorSaveConflict), findsOneWidget);
+    });
+
     testWidgets('as the meal changed meanwhile: the newer meal shows, and the '
         'card says so', (tester) async {
       final dao = FakeDao()..seed(checkMeal(date: _day));

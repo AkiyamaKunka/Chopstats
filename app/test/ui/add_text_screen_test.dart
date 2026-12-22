@@ -15,19 +15,26 @@ import 'fakes.dart';
 class _Draft implements DescribeDraft {
   _Draft([this.kept]);
   String? kept;
+  String? day;
 
   /// Holds a read until it completes.
   Completer<void>? slowRead;
 
   @override
-  Future<String?> read() async {
+  Future<String?> read() async => (await words())?.text;
+
+  @override
+  Future<({String text, String? day})?> words() async {
     await slowRead?.future;
-    return kept;
+    final text = kept;
+    return text == null ? null : (text: text, day: day);
   }
 
   @override
-  Future<void> keep(String text) async =>
-      kept = text.trim().isEmpty ? null : text;
+  Future<void> keep(String text, {String? day}) async {
+    kept = text.trim().isEmpty ? null : text;
+    this.day = day;
+  }
 
   @override
   Future<void> delete() async => kept = null;
@@ -263,6 +270,28 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('home'), findsOneWidget);
       expect(dao.saved, hasLength(1));
+      expect(draft.kept, isNull);
+    });
+
+    // The saved screen stays for its slide out (about 300 ms). Leaving the
+    // app in that moment kept the words of a meal already in the log, and
+    // Describe offered them again after the phone had closed the app.
+    testWidgets('the app left right after Save: the words are not kept again',
+        (tester) async {
+      final draft = _Draft();
+      await open(tester, draft);
+      await tester.enterText(field, 'beef noodle soup');
+      await tester.tap(find.byKey(const Key('addTextSend')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('saveMealButton')));
+      await tester.pump(); // the save, the editor's pop, this screen's pop
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(dao.saved, hasLength(1));
+      expect(field, findsOneWidget, reason: 'still sliding out');
+      await away(tester);
+      expect(draft.kept, isNull);
+      await back(tester);
+      expect(field, findsNothing);
       expect(draft.kept, isNull);
     });
 

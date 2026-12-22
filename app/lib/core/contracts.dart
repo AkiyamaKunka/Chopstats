@@ -382,6 +382,10 @@ abstract class MealsDao {
   /// second helping) comes in.
   Future<ImportSummary> importJson(String json);
 
+  /// How many meals the user logged: every one but those the app logged on
+  /// its own ([MealSource.appWatch]).
+  Future<int> mealsLoggedByUser();
+
   // ------------------------------------------------- iCloud Backup (1.7.0)
 
   /// How many records each backed-up table holds, the meal date range and
@@ -839,8 +843,8 @@ class IntakePhoto {
   /// Null: not a shared photo.
   final int? shareDelivery;
 
-  /// A shared photo whose copy waits on disk until its turn ends (Android:
-  /// share_intake.dart): whoever ends the turn calls this — the pipeline
+  /// A shared photo whose copy waits on disk until its turn ends
+  /// (share_intake.dart): whoever ends the turn calls this — the pipeline
   /// once process() has returned for it (PhotoPipeline.bindStream: its
   /// verdict written, or the photo let go, released or never sent, as
   /// after a transient failure, a refused http:// address, not allowed or
@@ -849,8 +853,7 @@ class IntakePhoto {
   /// then. Until then the copy stays, so a photo whose engine stopped
   /// mid-analysis (a swipe from Recents, Android stopped the process) is
   /// offered again at the next start rather than lost. A second call does
-  /// nothing. Null: nothing waits (iOS deletes its copy as it reads it;
-  /// picked and watched photos have none).
+  /// nothing. Null: nothing waits (picked and watched photos have no copy).
   final void Function()? onSettled;
 
   /// Told the photo's md5 once the pipeline has it, whatever the verdict
@@ -859,6 +862,13 @@ class IntakePhoto {
   /// learn that (photo_hash_memory.dart). Not called for a photo let go
   /// before it was hashed. A throw changes nothing. Null: nobody asks.
   final void Function(String hash)? onHashed;
+
+  /// Asked right before the photo is sent: no lets it go unsent, to be
+  /// offered again. The camera-roll scans set it, because a photo can take
+  /// seconds to read, and the user can meanwhile agree to another AI service
+  /// or choose to look back less (services/photo/catch_up_reach.dart). Null:
+  /// nothing to ask.
+  final bool Function()? mayStillGo;
 
   /// Not a photo: the files of share [shareDelivery] that gave none
   /// ([IntakePhoto.refusedNote]). Null for every photo.
@@ -905,6 +915,7 @@ class IntakePhoto {
       this.shareDelivery,
       this.onSettled,
       this.onHashed,
+      this.mayStillGo,
       this.screenshot = false,
       this.separateMeal = false,
       this.callerAnnounces = false})
@@ -928,6 +939,7 @@ class IntakePhoto {
         glassesQuota = null,
         onSettled = null,
         onHashed = null,
+        mayStillGo = null,
         screenshot = false,
         separateMeal = false,
         callerAnnounces = false;
@@ -954,6 +966,7 @@ class IntakePhoto {
           glassesQuota: glassesQuota,
           shareDelivery: shareDelivery,
           onSettled: onSettled,
+          mayStillGo: mayStillGo,
           screenshot: screenshot,
           separateMeal: separateMeal ?? this.separateMeal,
           callerAnnounces: callerAnnounces ?? this.callerAnnounces);
@@ -1337,6 +1350,10 @@ abstract class PhotoIntake {
   /// taken in the same second share a createDate: the frontier stands on
   /// that second only once every one of them is handled. Null = nothing
   /// covered.
+  ///
+  /// A [since] EARLIER than the window cutoff starts the scan there, at
+  /// most 30 days back: photos had to wait since before the window
+  /// (services/photo/catch_up_reach.dart decides it).
   ///
   /// [shouldContinue] (the iOS background run's time budget) is asked
   /// before each photo's original bytes are read. False leaves that photo

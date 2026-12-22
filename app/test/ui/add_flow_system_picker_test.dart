@@ -400,7 +400,7 @@ void main() {
       (tester) async {
     final w = _World(
         outcome: const PhotoOutcome(PhotoOutcomeKind.failed,
-            'This photo could not be processed (it could not be decoded).',
+            'Could not process this photo (decode failed).',
             errorKind: AnalysisErrorKind.badPhoto));
     await _open(
         tester,
@@ -409,7 +409,7 @@ void main() {
             systemPicker:
                 FakeSystemPicker(replies: [_ok(_picked('IMG_0042.avif'))])));
     expect(w.processed.single.fileName, 'IMG_0042.avif');
-    expect(find.textContaining('could not be decoded'), findsOneWidget);
+    expect(find.textContaining('This photo could not be read'), findsOneWidget);
     expect(find.byKey(const Key('logManuallyButton')), findsOneWidget);
   });
 

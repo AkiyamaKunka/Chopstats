@@ -16,7 +16,8 @@
 /// page, an editor with nothing changed) are closed for it. Nothing is
 /// closed or covered while a screen holds unsaved changes or runs its own
 /// Save or Delete (its discard guard), a dialog, sheet or menu is open, or
-/// a text field has the focus:
+/// a text field has the focus (but not the one of Search meals, whose words
+/// are nothing to lose):
 /// the request waits until that ends, if that is within
 /// [MealReveals.waitLimit]. The View action is offered only while the
 /// shell could go there at once ([MealReveals.canShowNow]), and is taken
@@ -251,10 +252,17 @@ class MealReveals {
     return w.reveal;
   }
 
+  /// How many requests the shell has taken. A flow that is closed for one
+  /// of them reads here that the app is on its way to another meal than its
+  /// own: the request itself no longer waits by then.
+  int get taken => _taken;
+  int _taken = 0;
+
   /// Takes [waiting] (the shell shows it now).
   MealReveal? take() {
     final r = waiting;
     _waiting = null;
+    if (r != null) _taken++;
     return r;
   }
 

@@ -254,19 +254,23 @@ void main() {
     await pushFromLog(
         tester, UsualFoodsScreen(usual: phone.usual, now: phone.clock));
     // Banana: 5 August and 1 November, two days of the last 90. Apple:
-    // 4 August fell out, one day is not usual.
+    // 4 August fell out, one day is not usual, so it is only among the
+    // meals since yesterday.
     expect(
         find.descendant(
             of: _row('Banana'),
             matching: find.text(l.usualRowStats(
                 2, shownDay(l, '2026-11-01', phone.now)))),
         findsOneWidget);
-    expect(_row('Apple'), findsNothing);
+    final sinceAt = tester.getTopLeft(find.text(l.usualRecentHeader)).dy;
+    final moreAt = tester.getTopLeft(find.text(l.usualMoreHeader)).dy;
+    expect(tester.getTopLeft(_row('Banana')).dy, greaterThan(moreAt));
+    expect(tester.getTopLeft(_row('Apple')).dy,
+        inExclusiveRange(sinceAt, moreAt));
     // Tea at 23:30 on 4 October (day 29) and last night: around this
     // time. Cocoa on 3 October (day 30) and last night: listed, but one
     // night of the last 30 is not "around this time".
-    final moreAt = tester.getTopLeft(find.text(l.usualMoreHeader)).dy;
-    expect(tester.getTopLeft(_row('Tea')).dy, lessThan(moreAt));
+    expect(tester.getTopLeft(_row('Tea')).dy, lessThan(sinceAt));
     expect(tester.getTopLeft(_row('Cocoa')).dy, greaterThan(moreAt));
     await goBack(tester);
 
@@ -321,7 +325,10 @@ void main() {
         tester, phone, DateTime(2026, 10, 14, 20, 30), 'Trail mix', 180);
     expect(_chip(tonight), findsNothing);
     expect((await phone.usual.index()).records, isEmpty);
-    expect((await phone.usual.frequentMeals()).isEmpty, isTrue);
+    final eaten = await phone.usual.frequentMeals();
+    expect([...eaten.around, ...eaten.more], isEmpty);
+    expect(eaten.recent.single.days90, 1,
+        reason: 'tonight\'s photo: the planned lunch does not count');
 
     // Tomorrow it does, and the two days make it a usual food.
     await _open(tester, phone, DateTime(2026, 10, 15, 13, 0));
