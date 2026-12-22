@@ -10,31 +10,46 @@ import 'package:image/image.dart' as img;
 /// or in square tiles of [tile] pixels, and with [turn] for its orientation.
 Uint8List _tiff(List<(int width, int height)> pages,
     {int? tile, int turn = 1}) {
-  final pixels = BytesBuilder();
-  final directories = <Map<int, int>>[];
+  final data = img.OutputBuffer(bigEndian: true);
+  int place() => 8 + data.length;
+  final directories = <Map<int, (int count, int value)>>[];
   for (final (width, height) in pages) {
-    final at = 8 + pixels.length;
-    // One bit a pixel, in whole bytes for a row.
+    // One bit a pixel, in whole bytes for a row. All tiles are the same.
     final packed =
         zlib.encode(Uint8List(((tile ?? width) + 7) ~/ 8 * (tile ?? height)));
-    pixels.add(packed);
+    final at = place();
+    data.writeBytes(packed);
+    final tiles =
+        tile == null ? 1 : (width / tile).ceil() * (height / tile).ceil();
+    (int, int) forEachTile(int value) {
+      if (tiles == 1) return (1, value);
+      final list = place();
+      for (var i = 0; i < tiles; i++) {
+        data.writeUint32(value);
+      }
+      return (tiles, list);
+    }
+
     directories.add({
-      256: width, 257: height, 258: 1, 259: 8, 262: 1, 274: turn, //
-      if (tile == null) ...{273: at, 278: height, 279: packed.length},
-      if (tile != null) ...{322: tile, 323: tile, 324: at, 325: packed.length},
+      256: (1, width), 257: (1, height), 258: (1, 1), 259: (1, 8), //
+      262: (1, 1), 274: (1, turn),
+      if (tile == null) 278: (1, height),
+      if (tile != null) ...{322: (1, tile), 323: (1, tile)},
+      tile == null ? 273 : 324: forEachTile(at),
+      tile == null ? 279 : 325: forEachTile(packed.length),
     });
   }
   final out = img.OutputBuffer(bigEndian: true)
     ..writeUint32(0x4d4d002a)
-    ..writeUint32(8 + pixels.length)
-    ..writeBytes(pixels.toBytes());
+    ..writeUint32(place())
+    ..writeBytes(data.getBytes());
   for (final directory in directories) {
     out.writeUint16(directory.length);
-    directory.forEach((tag, value) => out
+    directory.forEach((tag, entry) => out
       ..writeUint16(tag)
       ..writeUint16(4)
-      ..writeUint32(1)
-      ..writeUint32(value));
+      ..writeUint32(entry.$1)
+      ..writeUint32(entry.$2));
     out.writeUint32(directory == directories.last ? 0 : out.length + 4);
   }
   return out.getBytes();
@@ -102,15 +117,17 @@ void main() {
     expect(_sizeOf(normalizeForAnalysis(photo)), (50, 100));
   });
 
-  test('a TIFF over the size limit gives nothing, nor does a small one that '
-      'is stored in a tile over it', () {
+  test('a TIFF over the size limit gives nothing, in one piece or in tiles, '
+      'nor does a small one whose tile is over it', () {
     // Files of 1 to 20 KB.
-    expect(_sizeOf(normalizeForAnalysis(_tiff(const [(3136, 1000)]))),
-        (1568, 500));
-    expect(normalizeForAnalysis(_tiff(const [(12000, 12000)])), isNull);
-    expect(_sizeOf(normalizeForAnalysis(_tiff(const [(64, 48)], tile: 64))),
-        (64, 48));
-    expect(normalizeForAnalysis(_tiff(const [(64, 48)], tile: 12000)), isNull);
+    (int, int)? sent(int width, int height, {int? tile}) => _sizeOf(
+        normalizeForAnalysis(_tiff([(width, height)], tile: tile)));
+    expect(sent(3136, 500), (1568, 250));
+    expect(sent(3136, 500, tile: 1000), (1568, 250));
+    expect(sent(12000, 12000), isNull);
+    expect(sent(12000, 12000, tile: 1000), isNull);
+    expect(sent(64, 48, tile: 64), (64, 48));
+    expect(sent(64, 48, tile: 12000), isNull);
   });
 
   test('undecodable bytes return null (spec §3.1 step 6)', () {
