@@ -104,6 +104,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(dao.byId(7).analysis['total_calories'], 700);
     expect(find.text('~700 kcal'), findsOneWidget);
+    expect(find.text('~280 g'), findsOneWidget);
+  });
+
+  testWidgets('an answer tapped while the first is being stored is stored '
+      'though Done was tapped by then', (tester) async {
+    final dao = await _open(tester, checkMeal(date: _day),
+        size: const Size(390, 1400));
+    final gate = Completer<void>();
+    dao.beforeCompareAndSet = (_) => gate.future;
+    for (final text in ['½', 'Light']) {
+      final answer = find.descendant(of: _card, matching: find.text(text));
+      await tester.ensureVisible(answer);
+      await tester.pump();
+      await tester.tap(answer);
+      await tester.pump();
+    }
+    await tester.tap(_done);
+    await tester.pumpAndSettle();
+    expect(_card, findsNothing);
+    final told = mealsChangedSignal.value;
+    gate.complete();
+    await tester.pumpAndSettle();
+    // 700 at Light is 592, and half of that.
+    expect(dao.byId(7).analysis['total_calories'], 296);
+    expect(mealsChangedSignal.value, told + 2);
   });
 
   testWidgets('with three foods its first lines are in view when the sheet '
