@@ -19,6 +19,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/services/photo/photo_library.dart';
+import 'package:calorie_tracker/ui/message_time.dart';
 import 'package:calorie_tracker/ui/screens/settings_screen.dart';
 
 import 'fakes.dart';
@@ -208,5 +209,24 @@ void main() {
     await _elapse(tester, const Duration(seconds: 9));
     expect(find.text(_en.watcherPermissionDenied), findsNothing,
         reason: 'nothing to press, so nothing to wait for');
+  });
+
+  testWidgets('why the switch logs nothing for now stays for as long as it '
+      'takes to read', (tester) async {
+    await _pumpSettings(tester,
+        settings: FakeSettings(watcherDisclosureSeen: true)
+          ..autoScanBlockedKind = 'rejectedKey'
+          ..autoScanBlockedUntil =
+              DateTime.now().add(const Duration(hours: 6)));
+    await tester.tap(find.byKey(const Key('watcherToggle')));
+    await _elapse(tester, const Duration(seconds: 1));
+    final paused = find.descendant(
+        of: find.byType(SnackBar),
+        matching: find.textContaining('the AI service rejected the API key'));
+    expect(paused, findsOneWidget);
+    await _elapse(tester, const Duration(seconds: 6));
+    expect(paused, findsOneWidget, reason: 'more than thirty words');
+    await _elapse(tester, longestMessageTime);
+    expect(paused, findsNothing);
   });
 }

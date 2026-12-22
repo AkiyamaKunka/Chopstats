@@ -481,7 +481,7 @@ void main() {
       ]) {
         expect(outcomeBody(l, out, deliberate: true), sentence);
         expect(outcomeBody(l, out), sentence);
-        expect(outcomeSnackbar(l, out), l.outcomeFailedKeptMsg(sentence));
+        expect(outcomeSnackbar(l, out), l.outcomeFailedFinalMsg(sentence));
       }
     });
 
