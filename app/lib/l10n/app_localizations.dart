@@ -7093,7 +7093,7 @@ abstract class AppLocalizations {
   /// **'Watch Camera Roll is paused: your server cannot run its AI. Photos are kept — once that is fixed on the server, a passing Test This Provider resumes it now (next try: {time}).'**
   String autoScanPausedServer(String time);
 
-  /// The Settings footer line while the automatic scan leaves its photos waiting for some minutes, after the AI service could not take a few of them in a row (a rate limit, no connection, a busy server). reason is one of the short reason* lines Today's row shows for the same photos; time is like Today 9:30 PM.
+  /// The Settings footer line while the automatic scan leaves its photos waiting for some minutes, after the AI service could not take a few of them in a row (a rate limit, no connection, a busy server). Also there, and on Today under todayScanWaiting, while Gemini's daily limit pauses the scan (reasonQuotaPaused). reason is one of the short reason* lines Today's row shows for the same photos; time is like Today 9:30 PM.
   ///
   /// In en, this message translates to:
   /// **'Watch Camera Roll is waiting ({reason}). Photos are kept; next try: {time}.'**

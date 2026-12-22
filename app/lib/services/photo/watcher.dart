@@ -1095,7 +1095,10 @@ class LibraryPhotoIntake
   /// Those of [assets] a scan is about to read that look unchecked, for
   /// [scanStatus]: not handled by this session, taken after
   /// [checkedThrough] (or let go for a retry by this session, whatever
-  /// their date), and not a meal's photo already ([loggedAssetIds]).
+  /// their date), and neither a meal's photo already ([loggedAssetIds]) nor
+  /// one known to have another verdict (PhotoScanStatus.settledIds): a photo
+  /// that was read within seconds of being taken is not remembered
+  /// ([photoHashes]), and one the scan leaves unread was counted as waiting.
   /// [late]: a late-import pass's photos, whose dates say nothing (they lie
   /// behind every watermark) and which its cursor has already checked
   /// against the meals. An estimate: no byte is read for it, and the ledger
@@ -1121,7 +1124,18 @@ class LibraryPhotoIntake
               _releasedIds.contains(a.id))
             a.id,
       ];
-      return await _unlogged(ids);
+      if (ids.isEmpty) return ids;
+      final waiting = await _unlogged(ids);
+      Set<String> settled;
+      try {
+        settled = await scanStatus?.settledIds?.call(ids) ?? const <String>{};
+      } catch (_) {
+        settled = const <String>{};
+      }
+      return [
+        for (final id in waiting)
+          if (!settled.contains(id)) id,
+      ];
     } catch (_) {
       return const <String>[];
     }

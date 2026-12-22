@@ -78,7 +78,9 @@ void main() {
   PhotoScanRig app(AppSettings s, int count,
       AnalysisOutcome Function(int photo) answer) {
     final rig = PhotoScanRig(
-        latch: autoScanLatchFor(s), resting: () => s.autoScanRestKind);
+        latch: autoScanLatchFor(s),
+        resting: () => s.autoScanRestKind,
+        held: () => s.autoScanHeldKind);
     rig.library.assets = [
       for (var n = 1; n <= count; n++) rig.photo('p$n', n, yesterdayAt(8, n)),
     ];
@@ -280,6 +282,153 @@ void main() {
       expect(s.canAutoAnalyze, isTrue, reason: what);
       expect((await engine()).canAutoAnalyze, isTrue, reason: what);
     }
+  });
+
+  // The live scan reads a photo within a second or two of the shutter, too
+  // soon for its md5 to be remembered (PhotoHashMemory), so the next start
+  // of the app cannot tell by it that the photo was checked.
+  test('a start without a connection: the photos checked the day before are '
+      'not counted as waiting', () async {
+    final s = await onServer();
+    final rig = app(s, 8, (_) => _notNow());
+    for (var n = 1; n <= 6; n++) {
+      rig.dao.ledger['hash-$n'] =
+          n.isEven ? IngestionStatus.skipped : IngestionStatus.failed;
+      rig.dao.nearRows['hash-$n'] = (
+        assetId: 'p$n',
+        takenAt: twoDaysAgoAt(8, n),
+        claimedAt: twoDaysAgoAt(8, n),
+        copyOf: null,
+      );
+    }
+    // The scan takes the newest day first, the one of the two new photos.
+    rig.library.assets = [
+      for (var n = 1; n <= 6; n++) rig.photo('p$n', n, twoDaysAgoAt(8, n)),
+      for (var n = 7; n <= 8; n++) rig.photo('p$n', n, yesterdayAt(8, n)),
+    ];
+    // Named, so that two refusals end the look.
+    for (final n in const [7, 8]) {
+      rig.analyzer.script[n] =
+          (_) => _notNow(named: const Duration(minutes: 5));
+    }
+    await rig.catchUp(shouldContinue: () => s.canAutoAnalyze);
+    expect(rig.analyzer.sent, [7, 8]);
+    expect(rig.row.last, 'waiting 2 network');
+  });
+
+  // A pause: nothing is sent until it is over, so Retry could do nothing,
+  // and the network is not why.
+  group('a pause stops the scan while photos wait', () {
+    Future<AppSettings> onGemini() async {
+      final s = await engine();
+      await s.setGeminiApiKey('k');
+      return s;
+    }
+
+    /// The analyzer's own: it sets the pause, then answers (Gemini).
+    AnalysisOutcome dailyLimit(AppSettings s) {
+      s.setQuotaPauseUntil(DateTime.now().add(const Duration(hours: 6)));
+      return AnalysisOutcome(
+          error: 'Gemini daily free-tier quota exhausted — analysis paused '
+              'until 2:05 AM.',
+          retryable: true,
+          wall: Duration.zero);
+    }
+
+    test('the daily limit after a busy answer: Today counts every photo that '
+        'waits, says why, and offers no Retry until the limit is over',
+        () async {
+      final s = await onGemini();
+      var works = false;
+      final rig = app(
+          s,
+          6,
+          (n) => works
+              ? foodReply('Meal $n', 100.0 + n)
+              : n == 1
+                  ? _notNow()
+                  : dailyLimit(s));
+      await rig.catchUp(shouldContinue: () => s.canAutoAnalyze);
+      expect(rig.analyzer.sent, [1, 2]);
+      expect(s.isQuotaPaused, isTrue);
+      expect(rig.row.last, 'waiting 6 quotaPaused');
+      expect(rig.status.canRetry, isFalse);
+
+      // The limit is over, or another key is set: Retry can work again, and
+      // the row hears of it with nothing else moving.
+      await s.setQuotaPauseUntil(null);
+      rig.row.clear();
+      await rig.status.recheckWaiting();
+      expect(rig.row, hasLength(1));
+      expect(rig.status.canRetry, isTrue);
+      expect(rig.status.waitingCount, 6);
+
+      works = true;
+      await rig.catchUp(shouldContinue: () => s.canAutoAnalyze);
+      expect(rig.dao.meals, hasLength(6));
+      expect(rig.row.last, 'idle');
+    });
+
+    test('the daily limit of a photo added by hand, while the scan rests: '
+        'the limit is the reason, not the network', () async {
+      final s = await onGemini();
+      final rig = app(s, 6, (_) => _notNow());
+      await rig.catchUp(shouldContinue: () => s.canAutoAnalyze);
+      expect(rig.row.last, 'waiting 6 network');
+      expect(rig.status.canRetry, isTrue, reason: 'Retry ends a rest');
+      rig.analyzer.script[9] = (_) => dailyLimit(s);
+      await rig.pipeline.process(IntakePhoto(
+          Uint8List.fromList([9, 0, 0]), 'picked', 'IMG_9.jpg',
+          deliberate: true));
+      await rig.status.recheckWaiting();
+      expect(rig.row.last, 'waiting 6 quotaPaused');
+      expect(rig.status.canRetry, isFalse);
+    });
+
+    for (final kind in const [
+      AnalysisErrorKind.rejectedKey,
+      AnalysisErrorKind.billing,
+    ]) {
+      test('${kind.name}, found by a background run while the photos wait '
+          'here', () async {
+        final s = await onServer();
+        final rig = app(s, 6, (_) => _notNow());
+        await rig.catchUp(shouldContinue: () => s.canAutoAnalyze);
+        expect(rig.row.last, 'waiting 6 network');
+        final run = await engine();
+        await run.blockAutomaticAnalysis(kind.name);
+        // The return to the app.
+        await createSettingsStore(s).reloadAutoScanBlock();
+        await rig.status.recheckWaiting();
+        expect(rig.row.last, 'waiting 6 ${kind.name}');
+        expect(rig.status.canRetry, isFalse);
+        // Another key lifts it.
+        await s.setServerApiKey('k2');
+        await rig.status.recheckWaiting();
+        expect(rig.row.last, 'waiting 6 network');
+        expect(rig.status.canRetry, isTrue);
+      });
+    }
+
+    test('the scan sends nothing for exactly as long as something holds it '
+        'or it rests', () async {
+      final s = await onServer();
+      Future<void> check(AnalysisErrorKind? held) async {
+        expect(s.autoScanHeldKind, held);
+        expect(s.canAutoAnalyze, held == null);
+      }
+
+      await check(null);
+      await s.setServerBaseUrl('http://example.com');
+      await check(AnalysisErrorKind.none);
+      await s.setServerBaseUrl('https://10.0.0.5');
+      await s.setServerApiKey('');
+      await check(AnalysisErrorKind.none);
+      await s.setServerApiKey('k');
+      await check(null);
+      await s.blockAutomaticAnalysis('serverNotReady');
+      await check(AnalysisErrorKind.serverNotReady);
+    });
   });
 
   // Nothing but this look starts a scan after an edit: without it, whoever

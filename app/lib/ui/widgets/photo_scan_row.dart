@@ -16,6 +16,9 @@
 ///    catch-up again. The reason is one of the app's own short reason
 ///    lines (outcome_text.dart retryReason), never an exception's text. A
 ///    photo that was simply not food is a photo checked, and says nothing.
+///  * While a pause holds every photo (the daily limit, a refused key, an
+///    empty balance), a Retry could send nothing: "3 photos are not checked
+///    yet." over the sentence Settings has for it, and no button.
 ///  * When none of these has anything to say and photos from before the
 ///    look-back window are not sent by themselves (catch_up_reach.dart):
 ///    "Up to 34 photos taken before Dec 16 are not checked yet." and Photo
@@ -48,13 +51,22 @@ import 'small_spinner.dart';
 
 class PhotoScanRow extends StatefulWidget {
   const PhotoScanRow(
-      {super.key, required this.status, this.onRetry, this.onShowUnchecked});
+      {super.key,
+      required this.status,
+      this.onRetry,
+      this.pausedText,
+      this.onShowUnchecked});
 
   final PhotoScanStatus status;
 
   /// Starts the catch-up again and completes when it is over; null shows
   /// no Retry.
   final Future<void> Function()? onRetry;
+
+  /// Why nothing is sent now, what to do and when it is next tried
+  /// (auto_scan_paused.dart), asked while the scan is held
+  /// ([PhotoScanStatus.canRetry]).
+  final String? Function(AppLocalizations l)? pausedText;
 
   /// Opens Photo Coverage over the days of [PhotoScanStatus.unchecked];
   /// null shows no button.
@@ -210,7 +222,10 @@ class _PhotoScanRowState extends State<PhotoScanRow> {
       case _Shown.waiting:
         lead = Icon(Icons.warning_amber_rounded,
             size: 22, color: colors.warning);
-        line = _waitingLine(l);
+        caption = status.canRetry ? null : widget.pausedText?.call(l);
+        line = caption == null
+            ? _waitingLine(l)
+            : l.todayScanWaiting(status.waitingCount);
       case _Shown.unchecked:
         lead = Icon(Icons.photo_library_outlined,
             size: 22, color: colors.secondaryLabel);
@@ -274,7 +289,9 @@ class _PhotoScanRowState extends State<PhotoScanRow> {
                 ),
               ],
             ),
-            if (_shown == _Shown.waiting && retry != null) ...[
+            if (_shown == _Shown.waiting &&
+                retry != null &&
+                status.canRetry) ...[
               const SizedBox(height: AppSpace.s12),
               FilledButton.tonal(
                 key: const Key('photoScanRetry'),

@@ -298,7 +298,9 @@ String? glassesCheckOutcome(PhotoOutcome o) => switch (o.kind) {
 /// every photo shares (the daily quota, a rejected key, a blocked region,
 /// an empty balance, a dietary profile too long for the own server, a
 /// missing key or server address): no catch-up runs while one holds, so a
-/// Retry could do nothing, and Settings says why. And a photo whose run
+/// Retry could do nothing. The row counts the photo that met such a pause
+/// with those the scan then left unread, and says what Settings says
+/// (PhotoScanStatus.held). And a photo whose run
 /// lost its row to a verdict reached elsewhere ([settledElsewhereReason]):
 /// Leftovers deducted it, say, while the scan was analyzing it.
 ScanVerdict scanVerdictOf(PhotoOutcome o) => switch (o.kind) {

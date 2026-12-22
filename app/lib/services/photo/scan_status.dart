@@ -60,8 +60,9 @@ enum ScanVerdict {
 
   /// Nothing to count: logged before, or held back for a reason that is
   /// not a failure of the send (the app in the background, an iCloud
-  /// restore offer, a glasses preview waiting for its full-size copy, a
-  /// pause every photo shares, which Settings explains).
+  /// restore offer, a glasses preview waiting for its full-size copy). A
+  /// photo that met a pause every photo shares waits while that pause
+  /// holds ([PhotoScanStatus.held]).
   none,
 }
 
@@ -121,10 +122,23 @@ class PhotoScanStatus extends ChangeNotifier {
   /// [resting]: why the scan rests now, while it does (scan_wait.dart: the
   /// AI service could not answer). The photos it leaves unread wait like
   /// the ones that were refused.
-  PhotoScanStatus({this.ledgerStatus, this.resting});
+  ///
+  /// [held]: why no photo is sent until something changes, while that is so
+  /// (AppSettings.autoScanHeldKind: the daily limit, a refused key, an
+  /// empty balance). The photos wait as in a rest, but for this reason,
+  /// whatever they were let go for, and a Retry could do nothing
+  /// ([canRetry]).
+  ///
+  /// [settledIds]: those of some library ids whose photo is known to have a
+  /// verdict (NearCopyStore.settledAssetIds). The scan leaves them out of
+  /// the photos it says look unchecked.
+  PhotoScanStatus(
+      {this.ledgerStatus, this.resting, this.held, this.settledIds});
 
   final Future<IngestionStatus?> Function(String hash)? ledgerStatus;
   final AnalysisErrorKind? Function()? resting;
+  final AnalysisErrorKind? Function()? held;
+  final Future<Set<String>> Function(List<String> assetIds)? settledIds;
 
   /// Scans running now. They nest: the catch-up holds one around the
   /// window scan and the late-import pass, and a scan the live watcher
@@ -184,6 +198,9 @@ class PhotoScanStatus extends ChangeNotifier {
   /// The photos let go unchecked that no scan has taken up again.
   int get waitingCount => _waiting.length;
 
+  /// Whether a scan could send them now.
+  bool get canRetry => held?.call() == null;
+
   /// The photos from before the look-back window that no scan sends by
   /// itself (catch_up_reach.dart); null: none. The app's catch-up sets it
   /// (ui/background_glue.dart). The row says it while it has nothing else
@@ -192,9 +209,13 @@ class PhotoScanStatus extends ChangeNotifier {
   UncheckedPhotos? _unchecked;
   set unchecked(UncheckedPhotos? value) => _update(() => _unchecked = value);
 
-  /// Why the newest of them that has a reason was let go; null when none
-  /// has one.
+  /// Why they wait: what holds them all now ([held]), else why the newest
+  /// of them that has a reason was let go; null when there is none to give.
   AnalysisErrorKind? get waitingKind {
+    final holding = held?.call();
+    if (holding != null) {
+      return holding == AnalysisErrorKind.none ? null : holding;
+    }
     AnalysisErrorKind? newest;
     for (final waiting in _waiting.values) {
       if (waiting.kind != AnalysisErrorKind.none) newest = waiting.kind;
@@ -207,14 +228,26 @@ class PhotoScanStatus extends ChangeNotifier {
         PhotoScanPhase.idle => (PhotoScanPhase.idle, unchecked),
         PhotoScanPhase.checking => (PhotoScanPhase.checking, current, total),
         PhotoScanPhase.waiting =>
-          (PhotoScanPhase.waiting, waitingCount, waitingKind),
+          (PhotoScanPhase.waiting, waitingCount, waitingKind, canRetry),
       };
+
+  /// What the listeners were told last. A pause begins and ends outside of
+  /// this object ([held]).
+  Object _told = (PhotoScanPhase.idle, null);
 
   /// Runs [change], then tells the listeners if what the row shows moved.
   void _update(void Function() change) {
-    final before = _shown;
     change();
-    if (before != _shown) notifyListeners();
+    refresh();
+  }
+
+  /// Tells the listeners if what the row shows moved since they were told:
+  /// the settings changed, say.
+  void refresh() {
+    final shown = _shown;
+    if (shown == _told) return;
+    _told = shown;
+    notifyListeners();
   }
 
   /// A scan starts. [expected]: the ids of the photos it is about to read
@@ -284,13 +317,13 @@ class PhotoScanStatus extends ChangeNotifier {
   }
 
   /// A scan is done with [id] without a verdict of its own: read before,
-  /// left unread (the app went to the background, or the scan rests),
-  /// unreadable, too big. While it rests ([resting]) the photo waits with
-  /// those that were sent and refused; the estimate alone, after a launch
-  /// say, brings no row up here either.
+  /// left unread (the app went to the background, or the scan rests or is
+  /// paused), unreadable, too big. While it rests ([resting]) or is paused
+  /// ([held]) the photo waits with those that were sent and refused; the
+  /// estimate alone, after a launch say, brings no row up here either.
   void passed(String id) {
     if (!_expected.contains(id)) return;
-    final kind = resting?.call();
+    final kind = held?.call() ?? resting?.call();
     if (kind != null && (_found || _waiting.isNotEmpty)) {
       finished(id, ScanVerdict.waiting, kind: kind);
       return;
@@ -314,9 +347,18 @@ class PhotoScanStatus extends ChangeNotifier {
   /// [ScanVerdict.waiting] photo was let go ([AnalysisErrorKind.none] or
   /// null: no reason to give). [hash]: the photo's ledger hash, when its
   /// turn read one, for [recheckWaiting].
+  ///
+  /// A photo let go for the very reason that holds every photo now ([held])
+  /// is the one that met the pause: it waits like the ones left unread.
   void finished(String id, ScanVerdict verdict,
       {AnalysisErrorKind? kind, String? hash}) {
     if (id.isEmpty || _switchedOff) return;
+    if (verdict == ScanVerdict.none &&
+        kind != null &&
+        kind != AnalysisErrorKind.none &&
+        kind == held?.call()) {
+      verdict = ScanVerdict.waiting;
+    }
     _update(() {
       _expected.remove(id);
       if (_checking == id) _checking = null;
@@ -360,7 +402,11 @@ class PhotoScanStatus extends ChangeNotifier {
   /// not known and a lookup that fails all keep it waiting, and so does a
   /// photo taken up again meanwhile: its own turn says how it ends. Never
   /// throws.
+  ///
+  /// A pause that has begun or ended by itself since ([held]) is told here
+  /// too.
   Future<void> recheckWaiting() async {
+    refresh();
     final lookup = ledgerStatus;
     if (lookup == null) return;
     final known = [
