@@ -315,7 +315,7 @@ class AnthropicLookupClient extends HttpLookupClient {
         .join();
     var text = join(turn.skip(lastResultIndex + 1));
     if (decodeAnswerJson(text) is! Map) text = join(turn);
-    final result = parseResult(text, req);
+    final result = parseResult(text);
     return LookupAnswer(
       result: result,
       text: text,

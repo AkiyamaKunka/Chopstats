@@ -11,7 +11,10 @@
 /// If the photo's hash maps to a saved meal, the confirm step deletes
 /// that duplicate in the same breath as applying the deduction; if the
 /// watcher hasn't seen it yet, the hash is marked 'skipped' so it never
-/// will. The watcher may take the photo WHILE the confirm is open (the
+/// will. A photo the watcher recorded as a near-copy of another (the
+/// second shot of the same leftovers) counts as the photo it copies: the
+/// meal logged from that one is the duplicate (h1212 r2leftovers-2).
+/// The watcher may take the photo WHILE the confirm is open (the
 /// resume catch-up on the photo just taken; h1212 race-1), so its row is
 /// read again after Save: a meal logged from it since is named in the
 /// confirm shown again; a run still analyzing it loses the photo to the
@@ -36,7 +39,10 @@ import '../../core/coerce.dart'
     show addCalendarDays, normalizeImageHash, safeNumber;
 import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart';
-import '../../core/server_transport.dart' show serverAddressRefused;
+import '../../core/near_copy.dart' show NearCopyStore;
+import '../../core/server_transport.dart'
+    show serverAddressRefused, serverKeySendable;
+import '../../services/analyzer/api_key_chars.dart' show apiKeySendable;
 import '../../services/photo/photo_hash.dart' show originalBytesMd5;
 import '../../services/photo/system_photo_picker.dart';
 import '../ai_consent.dart';
@@ -45,15 +51,34 @@ import '../l10n.dart';
 import '../unit_text.dart';
 import '../large_text.dart';
 import '../meal_in_use.dart';
+import '../outcome_text.dart' show leftoverFailureText;
 import '../services.dart';
 import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart';
 import '../widgets/states.dart';
+import '../write_failure_text.dart';
 
 class LeftoverScreen extends StatefulWidget {
-  const LeftoverScreen({super.key, required this.services, this.systemPicker});
+  const LeftoverScreen(
+      {super.key,
+      required this.services,
+      this.onDeducted,
+      this.systemPicker,
+      this.onChangedAfterClose});
   final UiServices services;
+
+  /// Told the id of the meal the leftovers were deducted from, before this
+  /// screen closes by itself.
+  final void Function(int mealId)? onDeducted;
+
+  /// The reload of the screen below (openAddFlow's onChanged), for a
+  /// deduction that lands after the user went back: Back completes the
+  /// push at once, so the screen below reloaded then, before the write,
+  /// and went on showing the meal uncut. Called once the deduction has
+  /// landed on a screen that was left; nothing is shown. Null: nothing
+  /// to tell.
+  final Future<void> Function()? onChangedAfterClose;
 
   /// Android's system Photo Picker, as on AddPhotoScreen: without full
   /// photo access the photo step never asks for the library — it asks for
@@ -245,6 +270,17 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       _snack(context.l10n.errServerKeyOtherHost);
       return;
     }
+    // A key with a character no request can carry (a zero-width space from
+    // a copy, an accented letter): nothing is sent with it. The own
+    // server's upload key goes by its own rule.
+    final key = settings.apiKey.trim();
+    final ownServer = settings.provider == 'server';
+    if (ownServer ? !serverKeySendable(key) : !apiKeySendable(key)) {
+      _snack(ownServer
+          ? context.l10n.errServerKeyUnsendable
+          : context.l10n.errKeyUnsendable);
+      return;
+    }
     _busy = true;
     // App Store 5.1.2(i): the photo and this meal go to the AI — permission
     // for this recipient before the photo's bytes are read.
@@ -277,30 +313,35 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       // Android: the estimate keeps the app running until it answers,
       // should the user leave meanwhile (owner decision 9).
       final bytes = photo.bytes;
-      Future<Map<String, dynamic>?> estimate() =>
-          services.analyzer.leftoverIntent(bytes, compact);
+      // A busy service is asked again after a wait, but not for a screen the
+      // user has left: Today shows no sign of an estimate that goes on.
+      Future<LeftoverOutcome> estimate() =>
+          askLeftover(services.analyzer, bytes, compact,
+              stillWanted: () => mounted && !_popped);
       final keepAlive = services.analysisKeepAlive;
-      final reply = keepAlive == null
+      final outcome = keepAlive == null
           ? await estimate()
           : await keepAlive.guard(estimate);
+      final reply = outcome.json;
       // Back stays live under the overlay: an answer for a screen the user
       // has left is dropped, also one still mounted for its exit
       // transition, whose dialogs came up over Today (h1212 race-2).
       if (!mounted || _popped) return;
       if (reply == null) {
-        // leftoverIntent gives no reason, but a call that used up the daily
-        // quota armed the pause (Gemini): say that, not "from that photo",
-        // which sent the user trying other photos (review 171).
+        // "Couldn't estimate from that photo" only when it is about the
+        // photo: said for a missing network or a refused key, it sent the
+        // user trying other photos.
         _snack(services.settings.isQuotaPaused
             ? l.leftoverQuotaPaused
-            : l.leftoverFailed);
+            : leftoverFailureText(l, outcome.error));
         return;
       }
-      final hash = normalizeImageHash(originalBytesMd5(photo.bytes));
+      final hash = await _hashOf(bytes);
+      // The user may have gone back meanwhile, as during the estimate.
+      if (!mounted || _popped) return;
       final appliedAt = DateTime.now().toIso8601String();
       final result = applyLeftover(meal.analysis, reply,
           leftoverPhotoMd5: hash, appliedAtIso: appliedAt);
-      if (!mounted) return;
       if (result == null) {
         _snack(l.leftoverFailed);
         return;
@@ -336,16 +377,29 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       // log gets the error's type only: sqflite's text carries the
       // statement's arguments, here the meal's analysis.
       debugPrint('Leftovers: deduction failed (${e.runtimeType})');
-      _snack(l.leftoverSaveFailed);
+      _snack(writeFailedText(l, e, l.leftoverSaveFailed));
     } finally {
       _busy = false;
       if (mounted) setState(() => _analyzing = false);
     }
   }
 
+  /// The photo's md5, its key in the ledger ([UiServices.hashPhoto]). On a
+  /// phone too low on memory to start a worker isolate it is worked out
+  /// here: the estimate is in by then, and to try again would send the
+  /// photo to the AI a second time.
+  Future<String> _hashOf(Uint8List original) async {
+    try {
+      return normalizeImageHash(await widget.services.hashPhoto(original));
+    } catch (_) {
+      return originalBytesMd5(original);
+    }
+  }
+
   Future<void> _confirmAndApply(Meal meal, String hash, LeftoverResult result,
       {required Map<String, dynamic> reply, required String appliedAt}) async {
     final services = widget.services;
+    final changedAfterClose = widget.onChangedAfterClose;
     // The watcher-collision check: did this leftover photo already become
     // a meal of its own?
     var claim = await _claimOf(hash, meal.id, reserve: false);
@@ -384,18 +438,18 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     // 'skipped' row lands in the same write; a deduction that does not
     // land gives the row back (_giveBack).
     final stamp = claim.stamp;
-    var written = _Deduction.gone;
+    _Written written = (kind: _Deduction.gone, changeKcal: 0);
     try {
       written = await _writeDeduction(meal.id, reply,
           hash: hash, appliedAt: appliedAt, ownerStamp: stamp);
     } finally {
-      if (stamp != null && written != _Deduction.written) {
+      if (stamp != null && written.kind != _Deduction.written) {
         await _giveBack(hash, stamp, wasFailed: claim.wasFailed);
       }
     }
-    if (written != _Deduction.written) {
+    if (written.kind != _Deduction.written) {
       if (!mounted) return;
-      _snack(written == _Deduction.changed
+      _snack(written.kind == _Deduction.changed
           ? context.l10n.leftoverConflict
           : context.l10n.leftoverFailed);
       return;
@@ -406,8 +460,21 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       // the backfill scan can never resurrect it (deleteMeal contract).
       await services.dao.deleteMeal(dup);
     }
-    if (!mounted) return;
-    _snack(context.l10n.leftoverApplied);
+    // Back during the write (the screen holds no pop): popped, it is left
+    // as a disposed one is. Its pop would take the route below, Today
+    // (h1213 r3life-1). That Back reloaded Today before the write landed:
+    // it is told again, and nothing is shown over it.
+    if (!mounted || _popped) {
+      if (changedAfterClose != null) await changedAfterClose();
+      return;
+    }
+    widget.onDeducted?.call(meal.id);
+    // What the write did, re-based on the meal Save read: a later photo
+    // of a meal already cut can put calories back or change nothing, and
+    // was still called deducted (h1212 r2reports-1 review).
+    _snack(written.changeKcal > 0
+        ? context.l10n.leftoverApplied
+        : context.l10n.leftoverUpdated);
     // pop THIS route by name, never 'whatever is topmost'.
     Navigator.of(context).pop(true);
   }
@@ -445,7 +512,7 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     final unsettled = status == null ||
         status == IngestionStatus.failed ||
         status == IngestionStatus.processing;
-    if (!unsettled || !reserve) return _Claim.of(row, mealId);
+    if (!unsettled || !reserve) return _verdict(hash, row, mealId);
     for (var round = 0; round < 2; round++) {
       final held = await dao.reservePhotoHash(hash,
           source: MealSource.appPhoto, reclaimDeliberate: true);
@@ -456,7 +523,7 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
               wasFailed: status == IngestionStatus.failed);
         case PhotoReservation.claimed:
           // The photo became a meal between the read and the reservation.
-          return _Claim.of(await dao.photoStatus(hash), mealId);
+          return _verdict(hash, await dao.photoStatus(hash), mealId);
         case PhotoReservation.inFlight:
           // Another run's 'processing' row: let go (only while it is
           // still 'processing'), then reserved on the next round.
@@ -464,6 +531,31 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       }
     }
     return const _Claim(retaken: true);
+  }
+
+  /// The photo's [row] read as a verdict ([_Claim.of]). A photo the scan
+  /// recorded as a near-copy of another (core/near_copy.dart: 'skipped',
+  /// with no meal of its own) stands for the photo it copies, as Photo
+  /// Coverage and Edit meal count it: the second shot of leftovers the
+  /// scan logged from the first is that meal's photo too. Picking it left
+  /// that meal counted beside the deduction (h1212 r2leftovers-2). Its own
+  /// row is still never written. A link that cannot be read is no link.
+  Future<_Claim> _verdict(String hash,
+      ({IngestionStatus status, int? mealId})? row, int mealId) async {
+    final dao = widget.services.dao;
+    if (row?.status == IngestionStatus.skipped && dao is NearCopyStore) {
+      try {
+        final original =
+            await (dao as NearCopyStore).nearCopyOriginalOf(hash);
+        if (original != null) {
+          final copied = _Claim.of(await dao.photoStatus(original), mealId);
+          if (copied.duplicateId != null) return copied;
+        }
+      } catch (e) {
+        debugPrint('Leftovers: near-copy link not read (${e.runtimeType})');
+      }
+    }
+    return _Claim.of(row, mealId);
   }
 
   /// A meal's calories for the duplicate line. A generous window: a
@@ -501,17 +593,24 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     }
   }
 
-  /// The "Deduct leftovers?" dialog: true only for Save.
+  /// The "Deduct leftovers?" dialog: true only for Save. Its line says
+  /// the change to the meal as the chosen row showed it: a meal already
+  /// cut is re-based on its original, so a second photo can put calories
+  /// back (more eaten since) or change nothing. "Deducting 150 kcal" was
+  /// said under a ~665 kcal row for a meal that went up to 815 (h1212
+  /// r2reports-1). Its title asks "Update leftovers?" then.
   Future<bool> _askToDeduct(Meal meal, LeftoverResult result,
       int? duplicateId, num duplicateKcal) async {
-    final base = leftoverBase(meal.analysis);
-    final baseKcal = safeNumber(base['total_calories']).round();
+    final shownKcal = safeNumber(meal.analysis['total_calories']).round();
     final newKcal = safeNumber(result.adjusted['total_calories']).round();
+    final change = result.changeKcal;
     final pct = (result.eatenFraction * 100).round();
     final ok = await showDialog<bool>(
       context: context,
       builder: (ctx) => appAlertDialog(
-        title: Text(ctx.l10n.leftoverResultTitle),
+        title: Text(change > 0
+            ? ctx.l10n.leftoverResultTitle
+            : ctx.l10n.leftoverUpdateTitle),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -523,8 +622,14 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
             const SizedBox(height: 8),
             unitText(
                 ctx.l10n,
-                ctx.l10n.leftoverResultLine('$pct',
-                    formatKcal(baseKcal - newKcal), formatKcal(newKcal)),
+                change > 0
+                    ? ctx.l10n.leftoverResultLine('$pct',
+                        formatKcal(change), formatKcal(newKcal))
+                    : change < 0
+                        ? ctx.l10n.leftoverResultLineRise('$pct',
+                            formatKcal(shownKcal), formatKcal(newKcal))
+                        : ctx.l10n.leftoverResultLineSame(
+                            '$pct', formatKcal(newKcal)),
                 key: const Key('leftoverResultLine')),
             if (result.note != null && result.note!.isNotEmpty) ...[
               const SizedBox(height: 6),
@@ -628,31 +733,37 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
   /// [_Deduction.gone] for a meal deleted meanwhile (or one the reply no
   /// longer fits). With [ownerStamp] (the flow's reservation of the photo)
   /// the photo's 'skipped' row is written in the same transaction, as the
-  /// pipeline settles an automatic leftover verdict.
-  Future<_Deduction> _writeDeduction(int mealId, Map<String, dynamic> reply,
+  /// pipeline settles an automatic leftover verdict. A write that landed
+  /// comes with its change to the meal it re-read
+  /// ([LeftoverResult.changeKcal]).
+  Future<_Written> _writeDeduction(int mealId, Map<String, dynamic> reply,
       {required String hash,
       required String appliedAt,
       String? ownerStamp}) async {
     final dao = widget.services.dao;
     for (var attempt = 0; attempt < 2; attempt++) {
       final snap = await dao.mealSnapshot(mealId);
-      if (snap == null) return _Deduction.gone;
+      if (snap == null) return (kind: _Deduction.gone, changeKcal: 0);
       final rebased = applyLeftover(snap.meal.analysis, reply,
           leftoverPhotoMd5: hash, appliedAtIso: appliedAt);
-      if (rebased == null) return _Deduction.gone;
+      if (rebased == null) return (kind: _Deduction.gone, changeKcal: 0);
       // corrected=1, as every deduction (spec §2.4).
       final landed = ownerStamp == null
           ? await dao.updateMealAnalysisIfUnchanged(mealId,
               expectedRaw: snap.rawAnalysis, analysis: rebased.adjusted)
           : await dao.applyLeftoverVerdict(hash, mealId, rebased.adjusted,
               ownerStamp: ownerStamp, expectedRaw: snap.rawAnalysis);
-      if (landed) return _Deduction.written;
+      if (landed) {
+        return (kind: _Deduction.written, changeKcal: rebased.changeKcal);
+      }
     }
-    return _Deduction.changed;
+    return (kind: _Deduction.changed, changeKcal: 0);
   }
 
   void _snack(String text) {
-    if (!mounted) return;
+    // Popped (Back during an await): nothing is said over the screen the
+    // user went back to, whatever finished after (#179's rule).
+    if (!mounted || _popped) return;
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: unitText(context.l10n, text)));
   }
@@ -899,6 +1010,10 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
 /// How [_LeftoverScreenState._writeDeduction] ended.
 enum _Deduction { written, gone, changed }
 
+/// [_LeftoverScreenState._writeDeduction]'s end, and for a write that
+/// landed its change to the meal (0 otherwise).
+typedef _Written = ({_Deduction kind, int changeKcal});
+
 /// What the leftover photo's ledger row lets the deduction do
 /// ([_LeftoverScreenState._claimOf]).
 class _Claim {
@@ -954,6 +1069,10 @@ class _MealPickRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    // At large text two lines do not hold the calories, by which two meals
+    // of one name are told apart: every line is shown then.
+    final lines = isLargeText(context) ? null : 2;
+    final cut = lines == null ? null : TextOverflow.ellipsis;
     // A bare InkWell only adds a tap action: VoiceOver read the row as
     // text, never 'button' (the A11 class GroupedRow and GroupedCard
     // fixed), and with one meal it took the section header into the
@@ -967,7 +1086,8 @@ class _MealPickRow extends StatelessWidget {
           onTap();
         },
         child: ConstrainedBox(
-          constraints: const BoxConstraints(minHeight: 44),
+          constraints:
+              BoxConstraints(minHeight: AppSpace.tapHeightOf(context)),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 9),
             child: Column(
@@ -976,8 +1096,8 @@ class _MealPickRow extends StatelessWidget {
                 Text(
                   title,
                   style: theme.textTheme.bodyLarge,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: lines,
+                  overflow: cut,
                 ),
                 const SizedBox(height: 2),
                 unitText(
@@ -985,8 +1105,8 @@ class _MealPickRow extends StatelessWidget {
                   detail,
                   style: theme.textTheme.bodyMedium
                       ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
+                  maxLines: lines,
+                  overflow: cut,
                 ),
               ],
             ),

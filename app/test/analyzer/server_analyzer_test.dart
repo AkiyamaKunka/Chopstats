@@ -16,7 +16,8 @@ import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
-import 'package:calorie_tracker/ui/background_glue.dart' show aiSendGateFor;
+import 'package:calorie_tracker/ui/background_glue.dart'
+    show aiSendGateFor, autoScanLatchFor;
 import 'package:calorie_tracker/ui/di.dart' show createSettingsStore;
 import 'package:calorie_tracker/ui/diagnostics.dart'
     show DiagStatus, ProviderDiagnostics;
@@ -27,6 +28,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/silent_client.dart';
 import '../ui/fakes.dart' show FakeDao;
 
 class MemoryKeyStore implements SecureKeyStore {
@@ -64,7 +66,8 @@ Uint8List jpeg() => Uint8List.fromList([1, 2, 3, 4]);
 
 /// [ServerAnalyzer] with a deadline a test can wait out.
 class _ShortDeadlineServer extends ServerAnalyzer {
-  _ShortDeadlineServer(super.settings, {super.client});
+  _ShortDeadlineServer(super.settings,
+      {super.client, super.sleep, super.normalizer});
 
   @override
   Duration get deadline => const Duration(milliseconds: 200);
@@ -184,6 +187,30 @@ void main() {
     expect(await analyzer.validateKey('upload-key'), isNull);
   });
 
+  test('validateKey judges the Claude plan too: its AI off or the command '
+      'missing is said, "enabled" is fine', () async {
+    final s = await serverSettings();
+    for (final (readiness, ready) in const [
+      ('off', false),
+      ('enabled, CLI missing', false),
+      ('enabled', true),
+      ('ready', true),
+      ('some later word', true),
+    ]) {
+      final analyzer = ServerAnalyzer(s,
+          client: MockClient((_) async => http.Response(
+              jsonEncode({
+                'ok': true,
+                'analyzer': readiness,
+                'backends': {'claude': readiness},
+              }),
+              200)));
+      final said = await analyzer.validateKey('upload-key');
+      expect(said, ready ? isNull : contains('is not ready: $readiness.'),
+          reason: readiness);
+    }
+  });
+
   test('validateKey WARNS about an old server when a vendor backend is '
       'chosen (it would silently bill the Claude plan)', () async {
     final s = await serverSettings();
@@ -247,12 +274,75 @@ void main() {
     final busy = ServerAnalyzer(
       s,
       normalizer: (b) async => b,
+      sleep: (_) async {}, // the real pauses took 15 s of every run
       client: MockClient((_) async =>
           http.Response('{"error": "claude_unavailable"}', 503)),
     );
     final busyOut = await busy.analyzePhoto(jpeg());
     expect(busyOut.retryable, isTrue);
     expect(busyOut.error, isNot(contains('GLM_PLAN_KEY')));
+  });
+
+  test('a server that cannot run its AI is a problem of its own, sent one '
+      'photo and no more; other 503s without a verdict stay a hiccup',
+      () async {
+    final s = await serverSettings();
+    Future<(AnalysisOutcome, int)> ask(Map<String, Object?> body) async {
+      var calls = 0;
+      final out = await ServerAnalyzer(
+        s,
+        normalizer: (b) async => b,
+        sleep: (_) async {},
+        client: MockClient((_) async {
+          calls++;
+          return http.Response(
+              jsonEncode({'error': 'claude_unavailable', ...body}), 503);
+        }),
+      ).analyzePhoto(jpeg());
+      return (out, calls);
+    }
+
+    // backend_status()'s words in claude_analyzer.py, and how each is said.
+    final en = AppLocalizationsEn(), zh = AppLocalizationsZh();
+    for (final (reason, gap, name) in const [
+      ('off', 'off', ''),
+      ('enabled, CLI missing', 'cli', ''),
+      ('no key (GLM_PLAN_KEY)', 'key', 'GLM_PLAN_KEY'),
+      ('no key (DOUBAO_PLAN_KEY)', 'key', 'DOUBAO_PLAN_KEY'),
+      ('key set, npx missing (vision MCP needs node)', 'npx', ''),
+    ]) {
+      final (out, calls) = await ask({'reason': reason});
+      expect(calls, 1, reason: reason);
+      expect(out.retryable, isTrue, reason: '$reason: the photo is kept');
+      expect(classifyAnalysisError(out.error), AnalysisErrorKind.serverNotReady,
+          reason: reason);
+      for (final l in [en, zh]) {
+        expect(
+            outcomeBody(
+                l,
+                PhotoOutcome(PhotoOutcomeKind.failed, out.error!,
+                    retryable: true,
+                    errorKind: AnalysisErrorKind.serverNotReady,
+                    detail: out.error)),
+            l.errServerNotReady(gap, name),
+            reason: reason);
+      }
+    }
+    expect(en.errServerNotReady('key', 'GLM_PLAN_KEY'),
+        'Your server cannot run its AI: GLM_PLAN_KEY is not set on it.');
+    expect(zh.errServerNotReady('cli', ''),
+        '你的服务器无法运行 AI：服务器上没有 claude 命令。');
+
+    for (final body in [
+      {'reason': 'the analyzer is resting'},
+      {'reason': 'off', 'retry': 'later'},
+      {'reason': 'off for the night'},
+    ]) {
+      final (out, _) = await ask(body);
+      expect(classifyAnalysisError(out.error), AnalysisErrorKind.serverError,
+          reason: '$body');
+      expect(out.retryable, isTrue, reason: '$body');
+    }
   });
 
   test('a BUSY 503 retries in place; an already-answered 503 does NOT',
@@ -397,6 +487,73 @@ void main() {
       expect(calls, 1, reason: body);
       expect(sleeps, isEmpty, reason: body);
     }
+  });
+
+  test('the own server is told which photos the automatic scan found, but '
+      'for the first one of a look the user asked for', () async {
+    final s = await serverSettings();
+    final marked = <Object?>[];
+    final analyzer = ServerAnalyzer(
+      s,
+      normalizer: (b) async => b,
+      sleep: (_) async {},
+      client: MockClient((req) async {
+        marked.add((jsonDecode(req.body) as Map)['automatic']);
+        return http.Response(
+            jsonEncode({
+              'ok': true,
+              'analysis': {'is_food': false},
+              'analyzed_by': 'claude',
+            }),
+            200);
+      }),
+    );
+    final latch = autoScanLatchFor(s);
+    final pipeline = PhotoPipeline(
+        dao: FakeDao(),
+        analyzer: analyzer,
+        latch: latch,
+        hasher: (bytes) async => 'hash-${bytes.first}',
+        thumbnailer: (_) async => null);
+    Future<void> photo(int n, {bool byHand = false}) =>
+        pipeline.process(IntakePhoto(Uint8List.fromList([n, 0, 0]), 'p$n',
+            'IMG_$n.jpg', deliberate: byHand));
+    await photo(1);
+    await photo(2, byHand: true);
+    await s.endScanWait(); // Retry on Today
+    await photo(3);
+    await photo(4);
+    expect(marked, [true, null, null, true]);
+    // Its text requests and its own test photo say nothing of the kind.
+    marked.clear();
+    await analyzer.textIntent('make lunch 600 kcal');
+    await analyzer.analyzePhoto(jpeg());
+    expect(marked, [null, null]);
+  });
+
+  test('the own server says when a closed usage window opens (Retry-After)',
+      () async {
+    final s = await serverSettings();
+    var calls = 0;
+    final out = await ServerAnalyzer(
+      s,
+      normalizer: (b) async => b,
+      sleep: (_) async {},
+      client: MockClient((_) async {
+        calls++;
+        return http.Response(
+            jsonEncode({
+              'error': 'claude_unavailable',
+              'reason': 'You have hit your usage limit.',
+              'retry': 'later',
+            }),
+            503,
+            headers: {'retry-after': '1140'});
+      }),
+    ).analyzePhoto(jpeg());
+    expect(calls, 1);
+    expect(out.retryable, isTrue);
+    expect(out.retryAfter, const Duration(minutes: 19));
   });
 
   test('a leftover estimate WAITS OUT a busy server like a text intent',
@@ -773,7 +930,11 @@ void main() {
     // /api/… the app appends; a letter O in the port does not parse):
     // nothing is sent to it, the probe included, and the key check would
     // only have called the key rejected.
-    for (final url in ['https://10.0.0.5/?', 'https://10.0.0.5:5OOO']) {
+    for (final url in [
+      'https://10.0.0.5/?',
+      'https://10.0.0.5:5OOO',
+      'https://10.0.0.5:65536', // hunt r2setup-2
+    ]) {
       test('Test AI provider ($locale): "$url" stops at Configuration, '
           'contacting nothing', () async {
         final s = await serverSettings(url: url, allowed: true);
@@ -798,6 +959,32 @@ void main() {
         expect(results.single.fix, l.diagFixServerAddress);
       });
     }
+
+    test('Test AI provider ($locale): a server that cannot run its AI is '
+        'said so, and nothing more is sent to it', () async {
+      final s = await serverSettings(allowed: true);
+      final sent = <String>[];
+      final client = MockClient((req) async {
+        sent.add('${req.method} ${req.url.path}');
+        return http.Response(
+            jsonEncode({
+              'ok': true,
+              'backends': {'claude': 'off'},
+            }),
+            200);
+      });
+      final results = await ProviderDiagnostics(
+        settings: createSettingsStore(s),
+        analyzer: ServerAnalyzer(s,
+            client: client, normalizer: (b) async => b, sleep: (_) async {}),
+        l10n: l,
+        client: client,
+      ).run().toList();
+      expect(sent, ['GET ', 'POST /api/auth_check']);
+      expect(results.last.stage, l.diagStageAuth);
+      expect(results.last.status, DiagStatus.fail);
+      expect(results.last.summary, l.errServerNotReady('off', ''));
+    });
 
     // Control: a server that accepted the key but whose plan is not ready
     // keeps the line it had (the key works).
@@ -1158,6 +1345,20 @@ void main() {
       fail('must not call the network without an address');
     }));
     expect(await analyzer.validateKey('k'), contains('server address'));
+  });
+
+  test('no answer within the deadline: the own server is asked again, and '
+      'has the answer of the run it finished meanwhile', () async {
+    final s = await serverSettings();
+    final client = SilentClient();
+    final analyzer = _ShortDeadlineServer(s,
+        client: client,
+        sleep: (_) async {},
+        normalizer: (b) async => b);
+    final out = await analyzer.analyzePhoto(jpeg());
+    expect(client.sent, 3);
+    expect(client.closed, 0);
+    expect(out.retryable, isTrue);
   });
 
   test('server provider allows far longer than the 90s API deadline',
@@ -1966,11 +2167,19 @@ void main() {
     // The app appends /api/… to the address as typed: '…/?' sent every
     // photo to POST /?/api/analyze_photo and '…#top' to POST /, each a 404
     // that burned the photo with a raw English line (settings-2). Such an
-    // address is now as unusable as one that does not parse.
+    // address is now as unusable as one that does not parse. So is a host
+    // no DNS name or IP holds (hunt r4input2-2): the key check dialled
+    // 'chop.example.com%E2%80%8B', and each photo failed as a dropped
+    // connection, tried again. And a path that holds such a character
+    // (its review): POST /%E2%80%8B/api/analyze_photo, a 404 that failed
+    // the photo for good.
     for (final url in [
       'https://10.0.0.5/?',
       'https://10.0.0.5?x=1',
       'https://10.0.0.5#top',
+      'https://chop.example.com\u200b',
+      'https://203.0.113.5\uff1a8443',
+      'https://10.0.0.5/\u200b',
     ]) {
       test('"$url": nothing is sent on any path, the photo kept', () async {
         final s = await serverSettings(url: url, allowed: true);
@@ -2308,5 +2517,180 @@ void main() {
       ]);
       expect(seen.first.headers['X-API-Key'], 'upload-key');
     });
+  });
+
+  // Hunt r2setup-2: a port no socket can use ('…:65536', a digit too many;
+  // or one past any integer, which made Uri.port throw) was sent to:
+  // dart:io threw 'Invalid port' at the connect, and every photo was tried
+  // three times with 15 s of waits under a "network" line, at every scan.
+  // It is an address no request can be built on now: the address line,
+  // the photo kept, nothing decoded, nothing sent, no wait.
+  group('a port no socket can use', () {
+    for (final url in [
+      'https://h.example:65536',
+      'https://h.example:99999999999999999999',
+    ]) {
+      test('"$url": the address line on every path, nothing sent or '
+          'decoded, no wait', () async {
+        final s = await serverSettings(url: url, allowed: true);
+        final seen = <http.BaseRequest>[];
+        final sleeps = <Duration>[];
+        var decodes = 0;
+        final a = ServerAnalyzer(s,
+            normalizer: (b) async {
+              decodes++;
+              return b;
+            },
+            sleep: (d) async => sleeps.add(d),
+            client: MockClient((req) async {
+              seen.add(req);
+              return http.Response('{}', 200);
+            }));
+        final photo = await a.analyzePhoto(jpeg());
+        expect(photo.analysis, isNull);
+        expect(photo.retryable, isTrue, reason: 'kept for a fixed address');
+        expect(isBadServerAddress(photo.error!), isTrue, reason: photo.error);
+        expect(classifyAnalysisError(photo.error),
+            AnalysisErrorKind.noServerKey);
+        final text = await a.textIntentOutcome('lunch 500 kcal');
+        expect(isBadServerAddress(text.error!), isTrue, reason: text.error);
+        expect(await a.leftoverIntent(jpeg(), '{}'), isNull);
+        expect(isBadServerAddress(await a.validateKey('upload-key') ?? ''),
+            isTrue);
+        expect((await a.probeKey('upload-key')).result,
+            KeyProbeResult.rejected);
+        expect(isBadServerAddress((await a.startClaudeAuth()).error ?? ''),
+            isTrue);
+        expect(isBadServerAddress(await a.completeClaudeAuth('c#s') ?? ''),
+            isTrue);
+        expect(await a.serverLoginState(), 'unreachable');
+        expect(await a.serverFeatures(), isNull);
+        expect(seen, isEmpty);
+        expect(sleeps, isEmpty, reason: 'no wait in place');
+        expect(decodes, 0, reason: 'checked before the decode');
+        // The automatic scan pauses for it, as for any such address.
+        expect(s.autoAnalysisBadAddress, isTrue);
+      });
+    }
+  });
+
+  // Hunt r2setup-2: an upload key with a character no HTTP header carries
+  // (a zero-width space picked up by a copy, an accented letter, a control
+  // character), saved by the key field or by a setup link before the link
+  // refused it. dart:io refused the header before anything left the phone,
+  // and the analyzer took that for a dropped connection: three tries and
+  // 15 s of waits per photo at every scan, under a "network" line that
+  // pointed away from the key. Nothing is built with such a key now; each
+  // path says it is the key, and the photo is kept for a key copied again.
+  group('an upload key no request can carry', () {
+    const zeroWidth = 'k1234567890abc\u200bdef';
+
+    test('nothing is sent on any path, each says it is the key', () async {
+      final s = await serverSettings(key: zeroWidth, allowed: true);
+      expect(s.serverApiKey, zeroWidth, reason: 'saved as it was copied');
+      final seen = <http.BaseRequest>[];
+      final sleeps = <Duration>[];
+      var decodes = 0;
+      final a = ServerAnalyzer(s,
+          normalizer: (b) async {
+            decodes++;
+            return b;
+          },
+          sleep: (d) async => sleeps.add(d),
+          client: MockClient((req) async {
+            seen.add(req);
+            return http.Response(
+                jsonEncode({'ok': true, 'url': 'https://claude.ai/oauth/x'}),
+                200);
+          }));
+      final photo = await a.analyzePhoto(jpeg());
+      expect(photo.error, kServerKeyUnsendableMessage);
+      expect(photo.retryable, isTrue, reason: 'kept for the key copied again');
+      expect(classifyAnalysisError(photo.error),
+          AnalysisErrorKind.noServerKey);
+      expect(decodes, 0, reason: 'checked before the decode');
+      expect((await a.textIntentOutcome('lunch 500 kcal')).error,
+          kServerKeyUnsendableMessage);
+      expect(await a.leftoverIntent(jpeg(), '{}'), isNull);
+      expect(await a.validateKey(zeroWidth), kServerKeyUnsendableMessage);
+      final probe = await a.probeKey(zeroWidth);
+      expect(probe.result, KeyProbeResult.rejected,
+          reason: 'Test AI provider says to copy the key again');
+      expect(probe.message, kServerKeyUnsendableMessage);
+      expect(await a.serverLoginState(), 'rejected');
+      expect(await a.serverFeatures(), isNull);
+      expect((await a.startClaudeAuth()).error, kServerKeyUnsendableMessage);
+      expect(await a.completeClaudeAuth('code#state'),
+          kServerKeyUnsendableMessage);
+      expect(seen, isEmpty, reason: 'not one request was built with it');
+      expect(sleeps, isEmpty, reason: 'no wait in place');
+      // Through the multi-provider front door too.
+      final multi = MultiProviderAnalyzer(s,
+          client: MockClient((req) async {
+        seen.add(req);
+        return http.Response('{}', 200);
+      }));
+      expect((await multi.analyzePhoto(jpeg())).error,
+          kServerKeyUnsendableMessage);
+      expect(seen, isEmpty);
+
+      // The same key copied again, clean: sent as always.
+      await s.setServerApiKey('k1234567890abcdef');
+      expect(await a.serverFeatures(), isNotNull);
+      expect(seen.single.headers['X-API-Key'], 'k1234567890abcdef');
+    });
+
+    test('the user is told to copy the key again, in the app language',
+        () async {
+      final s = await serverSettings(key: zeroWidth);
+      final out = await ServerAnalyzer(s,
+              normalizer: (b) async => b,
+              sleep: (_) async {},
+              client: MockClient((_) async => http.Response('{}', 200)))
+          .analyzePhoto(jpeg());
+      final o = PhotoOutcome(PhotoOutcomeKind.failed, out.error!,
+          retryable: true,
+          errorKind: classifyAnalysisError(out.error),
+          detail: out.error);
+      final zh = AppLocalizationsZh(), en = AppLocalizationsEn();
+      expect(outcomeBody(en, o), en.errServerKeyUnsendable);
+      expect(outcomeBody(zh, o, deliberate: true), zh.errServerKeyUnsendable);
+      expect(retryReason(zh, o), zh.reasonServerKeyUnsendable);
+      expect(retryReason(en, o), en.reasonServerKeyUnsendable);
+      // A shared photo: fix it, then share again (as for the address).
+      expect(isUnusableServerAddress(o.message), isTrue);
+    });
+
+    for (final (locale, l) in [
+      ('en', AppLocalizationsEn() as AppLocalizations),
+      ('zh', AppLocalizationsZh() as AppLocalizations),
+    ]) {
+      test('Test AI provider ($locale): the key is not accepted, copy it '
+          'again; the key goes nowhere', () async {
+        final s = await serverSettings(key: zeroWidth, allowed: true);
+        final sent = <http.BaseRequest>[];
+        final client = MockClient((req) async {
+          sent.add(req);
+          return http.Response('', 200);
+        });
+        final results = await ProviderDiagnostics(
+          settings: createSettingsStore(s),
+          analyzer: ServerAnalyzer(s,
+              client: client,
+              normalizer: (b) async => b,
+              sleep: (_) async {}),
+          l10n: l,
+          client: client,
+        ).run().toList();
+        final auth = results.last;
+        expect(auth.stage, l.diagStageAuth);
+        expect(auth.status, DiagStatus.fail);
+        expect(auth.summary, l.diagKeyRejected);
+        expect(auth.fix, l.diagFixRecopyKey);
+        expect(sent.where((r) => r.headers.keys
+                .any((k) => k.toLowerCase() == 'x-api-key')),
+            isEmpty);
+      });
+    }
   });
 }

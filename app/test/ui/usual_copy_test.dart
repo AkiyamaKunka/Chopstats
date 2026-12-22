@@ -157,100 +157,6 @@ final Map<String, String Function(AppLocalizations l)> _render = {
 final _cjk = RegExp(r'[⺀-鿿豈-﫿＀-￯　-〿]');
 final _placeholderRe = RegExp(r'\{(\w+)\}');
 
-/// The message keys in each ARB file: 809 on `main` once #22 merged, 72
-/// more with the 1.7.0 iCloud Backup branch (feat/icloud-backup), then
-/// #33's source-link label (assistSourceLinkLabel), then the Test AI
-/// provider page's three check states (diagStatusPass/Warn/Fail) and the
-/// Body tab's failure lines (bodyLoadFailed, bodySaveFailed,
-/// bodyDeleteFailed) and the coverage window slider's screen-reader name
-/// (covWindowLabel), less bodyEmptyHintImperial (review r171: the same
-/// text as bodyEmptyHint), then the Leftovers screen's failure lines
-/// (leftoverLoadFailed, leftoverSaveFailed), then Android's system photo
-/// picker (addChooseAllPhotos, addPickerNote, addPickerUnavailable) and
-/// the note for a photo older than the dating window
-/// (addOldPhotoLoggedToday), then the Android privacy lane's
-/// (android/privacy), 23: ten https-only own-server lines
-/// (serverHttpConsentNote … diagFixServerHttps), shareConsentDeclinedMany,
-/// Export's six Save to Device lines (exportSheetTitle … exportSaveFailed),
-/// settingsHealthReminder, and the Android backup-size lines
-/// (backupSizeNearLimit, diagBackupSizeTitle, diagBackupSizeLine), then
-/// the review's autoScanNeedsHttps and diagBgStopNeedsHttps; the Android
-/// background lane's block (summaryBatteryRestrictedHint,
-/// notificationsAllowAction, notificationMealChannelName/Description,
-/// watcherAllowAllPhotos, coachWeekday, coachTitleOnDay, coachEmptyOnDay,
-/// diagBgRunNotFinished, watcherLimitedFooterIos); the Android push's
-/// ui lane: the discard-changes question (discardChangesTitle, Body, Keep,
-/// Discard); and the Google Play build's block, 13: its one notice
-/// (watchRetiredTitle, watchRetiredBody), Diagnostics' build line
-/// (diagChannelPlay, diagChannelGithub), and the Play variants of the copy
-/// that names Watch Camera Roll or Photo Coverage (todayEmptyHintPlay,
-/// settingsWelcomeBodyPlay, aiStopSharingBodyPlay,
-/// aiStopSharingBodyWithLookupsPlay, errServerFailedFinalPlay,
-/// errServerRejectedPlay, coachEmptyPlay, coachEmptyYesterdayPlay,
-/// coachEmptyOnDayPlay); then the Android look-and-defaults branch
-/// (android/feel-and-defaults): the Photos footer's line on why Meta
-/// glasses photos starts off on Android (watchGlassesAndroidNote), and
-/// Photo Coverage's count of glasses photos that switch keeps out
-/// (covGlassesOffCount); and the Android lows lane's
-/// outcomeShareFixAddressMsg (a share refused for the server address) and,
-/// after its review, the seven lines for an upload key saved for another
-/// server address (errServerKeyOtherHost, reasonServerKeyOtherHost,
-/// serverKeyOtherHostField, serverKeyUseHere, autoScanServerKeyOtherHost,
-/// diagServerKeyOtherHost, diagFixServerKeyOtherHost); and the legacy
-/// upload key lane's line for a key saved without its server address
-/// (serverKeyUnknownHostField) and, after its review, the row that removes
-/// that key (serverKeyRemoveKept); the refused-share lane's ten lines
-/// for a share's files that gave no photo (shareSkippedPhotoType,
-/// shareSkippedVideo, shareSkippedFileType, shareSkippedTooBig,
-/// shareSkippedUnreadable, shareSkippedSomeTooBig,
-/// shareSkippedSomeUnreadable, shareSkippedSomePhotoType,
-/// shareSkippedSomeVideo, shareSkippedSomeFileType); the Android
-/// View-after-share lane's action on a shared photo's snackbar
-/// (mealViewAction); and the Android meal-cards group lane's summary over
-/// two or more Logged meals cards (mealGroupSummaryTitle,
-/// mealGroupSummaryBody); and the Edit meal note lane's 31: the note
-/// section, its changes card and replies, the unsent-note question and
-/// the notes kept on a meal (mealNoteHeader … mealNoteRemoveLabel), and
-/// the consent update's note line (aiConsentUpdateLeadMealNote); and the
-/// background-scan robustness lane's 15 (2026-11-28): Settings' Not
-/// scheduled and its two footer lines (backgroundScanNotScheduled,
-/// …Unavailable, …Refused), Recent background scans' Next scan line
-/// (diagBgScheduleOk, …Unavailable, …Refused), its count of photos a
-/// scan did not read again (diagBgRunAlreadyLogged), and why photos were
-/// left for later (diagBgRunLeftWhy, diagBgLeftJoin and the six
-/// diagBgLeft* reasons); and the seven of Today's photo-scan row
-/// (todayScanChecking, todayScanKeepOpen, todayScanCheckingLabel,
-/// todayScanCheckingValue, todayScanDone, todayScanWaiting,
-/// todayScanWaitingReason); and Recent background scans' line for an
-/// iPhone scan not run while sharing with the AI service is stopped
-/// (diagBgStopNoConsent, 2026-11-28); and the duplicate photos lane's 3
-/// (2026-11-30): Settings' Skip near-copy photos
-/// (settingsRowSkipNearCopies), and Edit meal's similar photos not counted
-/// and its Log as a separate meal (editorSimilarPhotos,
-/// editorSimilarLogSeparately); and the Edit meal linked numbers lane's 4
-/// (2026-12-05): what the button that opens or closes an item's row is
-/// called, by the item's name or, with no name yet, by its place
-/// (editorItemShowMacros, editorItemHideMacros, editorItemShowMacrosNth,
-/// editorItemHideMacrosNth); the a11y lane's 4 (2026-12-12): what a
-/// screen reader calls an item row's Remove and number fields, by the
-/// item's name or its place (editorRemoveItemNamed, editorRemoveItemNth,
-/// editorItemFieldNamed, editorItemFieldNth), less the one it left unused
-/// (editorRemoveItemTooltip, the same 'Remove item' in every row); and the
-/// a11y-2 lane's 2 (2026-12-12): a My usual foods row's ⋯ and a hidden
-/// meal's Show again, named for their meal (usualMoreActionsNamed,
-/// usualUnhideNamed), less the one they replace (usualMoreActions, the same
-/// 'More actions' on every row); and the h1212 flows lane's 2 (2026-12-12):
-/// a dietary profile too long for the own server, said for a photo and as
-/// the scan's pause (errProfileTooLong, autoScanPausedProfile); and the
-/// settings lane's 11 (2026-12-12): the line under the own server's address
-/// for one the field refuses (serverAddressInvalidField), Connect Claude's
-/// failures in the app's language (connectUnreachable,
-/// connectServerAnswered, connectKeyRejected, connectCliMissing,
-/// connectExpired, connectCodeRejected, connectCertificateFailed,
-/// connectFailedReason), and Test AI provider's address fix and unchecked
-/// key (diagFixServerAddress, diagServerKeyNotChecked).
-const _keyCount = 1054;
-
 Directory _appRoot() {
   var dir = Directory.current;
   while (!File('${dir.path}/pubspec.yaml').existsSync()) {
@@ -267,6 +173,17 @@ Map<String, Object?> _arb(String locale) =>
             )
             as Map)
         .cast<String, Object?>();
+
+/// The names at the top level of an ARB file as they are written, two
+/// spaces in, repeats included.
+List<String> _writtenKeys(String locale) => [
+  for (final m in RegExp(r'^  "([^"]+)":', multiLine: true).allMatches(
+    File(
+      '${_appRoot().path}/lib/l10n/app_$locale.arb',
+    ).readAsStringSync(),
+  ))
+    m.group(1)!,
+];
 
 List<String> _messageKeys(Map<String, Object?> arb) => [
   for (final k in arb.keys)
@@ -288,20 +205,15 @@ void main() {
     expect(_render.keys.toSet(), {..._newKeys.keys, _changed, _changedOff});
   });
 
-  test('both files have the same $_keyCount keys', () {
-    expect(_messageKeys(en), hasLength(_keyCount));
-    expect(_messageKeys(zh), hasLength(_keyCount));
+  test('both files have the same keys, each written once', () {
     expect(_messageKeys(zh).toSet(), _messageKeys(en).toSet());
-  });
-
-  // docs/RELEASING.md tells whoever merges which count to pin; a count
-  // changed here and not there sends them the wrong number (it said 807
-  // after the merge pinned 809).
-  test('docs/RELEASING.md gives the count this test pins', () {
-    final releasing = File(
-      '${_appRoot().parent.path}/docs/RELEASING.md',
-    ).readAsStringSync().replaceAll(RegExp(r'\s+'), ' ');
-    expect(releasing, contains('$_keyCount on the iCloud Backup branch'));
+    // A merge can leave a key in a file twice. The JSON reader keeps the
+    // last one without a word, so the names are counted in the text.
+    for (final locale in ['en', 'zh']) {
+      final written = _writtenKeys(locale);
+      expect(written, hasLength(written.toSet().length), reason: locale);
+      expect(written.toSet(), _arb(locale).keys.toSet(), reason: locale);
+    }
   });
 
   test('every new key is in both files, after diagConfidenceLine', () {
@@ -422,8 +334,8 @@ void main() {
   test('the placeholders render as the screens fill them', () {
     final e = AppLocalizationsEn(), z = AppLocalizationsZh();
     expect(
-      e.assistViaSaved('Claude (server)', '2026-03-02'),
-      'via Claude (server) · saved answer from 2026-03-02',
+      e.assistViaSaved('Claude (server)', 'Mar 2'),
+      'via Claude (server) · saved answer from Mar 2',
     );
     expect(
       e.usualItemLine('Oatmeal', '300', '350'),
@@ -445,8 +357,8 @@ void main() {
     expect(e.usualHiddenRow(1), 'Hidden foods (1)');
     expect(z.usualHiddenRow(1), '已隐藏的食物（1）');
     expect(
-      e.usualRowStats(9, 'Tuesday, Nov 04'),
-      '9 of the last 90 days · last logged Tuesday, Nov 04',
+      e.usualRowStats(9, 'Tuesday, Nov 4'),
+      '9 of the last 90 days · last logged Tuesday, Nov 4',
     );
     expect(z.usualRowStats(9, '11月4日 星期二'), '最近 90 天里有 9 天 · 上次 11月4日 星期二');
   });

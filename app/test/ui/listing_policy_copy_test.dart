@@ -10,8 +10,9 @@
 ///   Store Connect, so a fix here has to be pasted there too.
 /// - the privacy policy (docs/PRIVACY.md) lists everything an export holds
 ///   in both halves, says what uninstalling leaves in the iOS Keychain as
-///   docs/SUPPORT.md does, and its 中文 half names controls in 「」 with no
-///   ASCII straight quotes. release_decisions_test pins its effective date.
+///   docs/SUPPORT.md does and that an iPhone's own backups hold the keys,
+///   and its 中文 half names controls in 「」 with no ASCII straight quotes.
+///   release_decisions_test pins its effective date.
 library;
 
 import 'dart:io';
@@ -186,6 +187,23 @@ void main() {
               '「**${zh.serverUploadKeyLabel}**」；如果那里显示密钥'
               '「保存时没有记下服务器地址」，它的输入框是空的，请改点下面的'
               '「**${zh.serverKeyRemoveKept}**」）。'));
+    });
+
+    // True for the Keychain class the keys have (keystore_migration_test:
+    // never a this-device class).
+    test("says that an iPhone's own backups hold the keys, in English and "
+        '中文', () {
+      expect(
+          section(enHalf, '### What stays on your phone'),
+          contains("On iPhone, your phone's own backups include these keys "
+              'too, encrypted: a computer backup with a password can bring '
+              'them to a new iPhone, an iCloud one only back to the same '
+              'iPhone.'));
+      expect(
+          section(zhHalf, '### 留在你手机上的数据'),
+          contains('在 iPhone 上，手机自身的备份也会包含这些密钥（已加密）：'
+              '设有密码的电脑备份可以把它们恢复到新的 iPhone，'
+              'iCloud 里的备份只能恢复到原来的 iPhone。'));
     });
 
     // Review r171: four terms in the 中文 half sat in ASCII straight

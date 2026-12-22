@@ -27,9 +27,14 @@ library;
 
 import 'dart:convert' show jsonEncode;
 
+import 'package:flutter/widgets.dart' show Characters;
+
 import 'coerce.dart' show cleanShortText;
 
-/// Longest note, in code points (the field's formatter and the composer).
+/// Longest note. The field's formatter counts characters (grapheme
+/// clusters: an emoji with a skin tone, a flag, is one); the composer
+/// ([cleanMealNote]) code points, and a note past this many code points is
+/// cut at a whole character.
 const int kMealNoteMaxChars = 500;
 
 /// Longest food name sent or read back, in code points.
@@ -122,10 +127,30 @@ class MealCorrectionInput {
 
 /// A note as it is sent and kept: whitespace collapsed; control, bidi,
 /// invisible characters and every `<` `>` dropped; at most
-/// [kMealNoteMaxChars] code points. Full-width text stays as typed.
-/// Non-strings are "".
-String cleanMealNote(Object? note) =>
-    cleanShortText(note, kMealNoteMaxChars, keepWidth: true);
+/// [kMealNoteMaxChars] code points, cut at a whole character: the field
+/// counts characters, and a note it took whole was cut inside an emoji (a
+/// bare 👍 for 👍🏽, half a flag; hunt r4input2-3). One character longer
+/// than the cap on its own is cut at the cap. Full-width text stays as
+/// typed. Non-strings are "".
+String cleanMealNote(Object? note) {
+  if (note is! String) return '';
+  // Cleaning never lengthens the text: note.length code units is no cap.
+  final full = cleanShortText(note, note.length, keepWidth: true);
+  final runes = full.runes;
+  if (runes.length <= kMealNoteMaxChars) return full;
+  var kept = 0; // code points of the whole characters that fit
+  var end = 0; // where they end, in code units
+  for (final c in Characters(full)) {
+    final n = c.runes.length;
+    if (kept + n > kMealNoteMaxChars) break;
+    kept += n;
+    end += c.length;
+  }
+  if (kept == 0) {
+    return String.fromCharCodes(runes.take(kMealNoteMaxChars)).trimRight();
+  }
+  return full.substring(0, end).trimRight();
+}
 
 /// A number for the request: whole numbers without a decimal point.
 num _plain(num v) => v == v.roundToDouble() ? v.round() : v;
@@ -517,16 +542,22 @@ class MealCorrectionLine {
   const MealCorrectionLine(this.kind,
       {required this.name,
       this.newName,
+      this.position,
       required this.kcalBefore,
       required this.kcalAfter});
 
   final MealCorrectionLineKind kind;
 
-  /// The food's name before (its only name for added and removed).
+  /// The food's name before (its only name for added and removed). Empty
+  /// for a food saved with none, which the card calls by its [position].
   final String name;
 
   /// The new name of a [MealCorrectionLineKind.renamed] food.
   final String? newName;
+
+  /// The food's place, from 1, in the meal the note was sent with; null for
+  /// an added food, which always has a name.
+  final int? position;
 
   /// 0 for an added food's before and a removed food's after.
   final num kcalBefore;
@@ -605,11 +636,13 @@ MealCorrectionDiff mealCorrectionDiff(
       p.changed[id]!.name.trim() == sent.items[id].name.trim()
           ? MealCorrectionLine(MealCorrectionLineKind.changed,
               name: p.changed[id]!.name,
+              position: id + 1,
               kcalBefore: sent.items[id].calories,
               kcalAfter: p.changed[id]!.calories)
           : MealCorrectionLine(MealCorrectionLineKind.renamed,
               name: sent.items[id].name,
               newName: p.changed[id]!.name,
+              position: id + 1,
               kcalBefore: sent.items[id].calories,
               kcalAfter: p.changed[id]!.calories),
     for (final a in p.added)
@@ -618,6 +651,7 @@ MealCorrectionDiff mealCorrectionDiff(
     for (final id in (p.removed.toList()..sort()))
       MealCorrectionLine(MealCorrectionLineKind.removed,
           name: sent.items[id].name,
+          position: id + 1,
           kcalBefore: sent.items[id].calories,
           kcalAfter: 0),
   ];

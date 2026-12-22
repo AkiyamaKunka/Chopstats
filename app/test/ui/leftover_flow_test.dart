@@ -3,32 +3,39 @@
 // feature (the watcher already logged the leftover photo as a new meal)
 // must repair itself in the same confirmation.
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/app_channel.dart';
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/leftover_logic.dart';
 import 'package:calorie_tracker/core/server_transport.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/analysis_keep_alive.dart';
 import 'package:calorie_tracker/services/analyzer/gemini_analyzer.dart';
+import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart'
+    show OpenAiAnalyzer;
 import 'package:calorie_tracker/services/photo/photo_hash.dart';
 import 'package:calorie_tracker/services/photo/system_photo_picker.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
+import 'package:calorie_tracker/ui/meal_edit_logic.dart' show MealDraft;
 import 'package:calorie_tracker/ui/meal_in_use.dart';
+import 'package:calorie_tracker/ui/screens/add_flow.dart' show openAddFlow;
 import 'package:calorie_tracker/ui/screens/leftover_flow.dart';
 import 'package:calorie_tracker/ui/services.dart'
     show RecentAsset, UiServices;
 import 'package:calorie_tracker/ui/theme/app_theme.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show SemanticsAction;
+import 'package:flutter/rendering.dart' show RenderParagraph, SemanticsAction;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/app_theme_harness.dart';
 import 'add_flow_system_picker_test.dart' show FakeSystemPicker;
 import 'fakes.dart';
 
@@ -106,6 +113,17 @@ class _FailingDao extends FakeDao {
   }
 }
 
+/// A near-copy store whose link cannot be read (a database error).
+class _NearLinkFailsDao extends FakeDao {
+  int linkReads = 0;
+
+  @override
+  Future<String?> nearCopyOriginalOf(String imageHash) async {
+    linkReads++;
+    throw StateError('database is locked');
+  }
+}
+
 /// A photo another run takes straight back each time the flow lets it go:
 /// its 'processing' row is still there after every unstamped release.
 class _RetakenDao extends FakeDao {
@@ -164,6 +182,8 @@ Meal _meal(int id, String time, num kcal,
     );
 
 void main() {
+  setUpAll(loadIphoneFonts);
+
   late FakeDao dao;
   late FakeAnalyzer analyzer;
   late FakePicker picker;
@@ -185,11 +205,18 @@ void main() {
       ..photos = [IntakePhoto(_photoBytes, 'lp1', 'IMG_L.jpg')];
   });
 
-  Future<void> pump(WidgetTester tester, {UiServices? services}) async {
+  Future<void> pump(WidgetTester tester,
+      {UiServices? services, Locale? locale}) async {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(
+        locale: locale,
+        localizationsDelegates:
+            locale == null ? null : AppLocalizations.localizationsDelegates,
+        supportedLocales: locale == null
+            ? const [Locale('en', 'US')]
+            : AppLocalizations.supportedLocales,
         home: LeftoverScreen(
             services: services ??
                 makeServices(dao: dao, analyzer: analyzer, picker: picker))));
@@ -233,6 +260,7 @@ void main() {
       final meal = find.byKey(const Key('leftoverMeal-1'));
       await tester.scrollUntilVisible(meal, 120,
           scrollable: find.byType(Scrollable).first);
+      await tester.pump(); // the row is where the scroll put it
       await tester.tap(meal);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -245,6 +273,42 @@ void main() {
       expect(analyzer.lastLeftoverCompact, isNotNull,
           reason: 'the picked photo went on to the leftover check');
     });
+  }
+
+  for (final width in const [320.0, 390.0]) {
+    for (final lang in const ['en', 'zh']) {
+      testWidgets(
+          '$lang: at the largest text size on ${width.toInt()} pt the meals to '
+          'choose from are named in full, with their calories',
+          (tester) async {
+        final desc = lang == 'zh'
+            ? '食堂午餐：红烧肉、清炒时蔬、米饭和一碗紫菜蛋花汤'
+            : 'Cafeteria tray with braised pork, stir-fried greens and rice';
+        dao
+          ..put(_meal(1, '12:42 PM', 1420, desc: desc))
+          ..put(_meal(2, '06:10 PM', 420, desc: 'Ramen'));
+        // Tall enough to lay every row out.
+        await pumpApp(
+            tester,
+            LeftoverScreen(
+                services: makeServices(
+                    dao: dao, analyzer: analyzer, picker: picker)),
+            size: Size(width, 6000),
+            locale: Locale(lang),
+            scale: 53 / 17);
+        expect(tester.takeException(), isNull);
+        for (final id in const [1, 2]) {
+          final row = find.byKey(Key('leftoverMeal-$id'));
+          final texts = tester.renderObjectList<RenderParagraph>(
+              find.descendant(of: row, matching: find.byType(RichText)));
+          expect(texts, hasLength(2));
+          for (final p in texts) {
+            expect(p.didExceedMaxLines, isFalse,
+                reason: '"${p.text.toPlainText()}" is cut');
+          }
+        }
+      });
+    }
   }
 
   testWidgets('deducts the uneaten rice and marks the photo ledger',
@@ -261,6 +325,38 @@ void main() {
     expect(updated.analysis['leftover']['original']['total_calories'], 965);
     expect(dao.ledger[_photoMd5], IngestionStatus.skipped,
         reason: 'the watcher must never log the leftover photo as food');
+  });
+
+  testWidgets('onDeducted: told the meal once it is cut, and nothing when '
+      'the user answers Cancel', (tester) async {
+    dao.put(_meal(1, '13:34', 965));
+    dao.put(_meal(7, '12:00', 700, desc: 'Noodles'));
+    final told = <(int, num)>[];
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(MaterialApp(
+        navigatorKey: navigator, home: const Scaffold(body: Text('Today'))));
+    navigator.currentState!.push(MaterialPageRoute<void>(
+        builder: (_) => LeftoverScreen(
+            services:
+                makeServices(dao: dao, analyzer: analyzer, picker: picker),
+            onDeducted: (id) =>
+                told.add((id, dao.byId(id).analysis['total_calories'] as num)))));
+    await tester.pumpAndSettle();
+    await runToConfirm(tester);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(told, isEmpty);
+    expect(find.byType(LeftoverScreen), findsOneWidget);
+
+    await tester.tap(find.byKey(const Key('leftoverPhoto-lp1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('leftoverConfirm')));
+    await tester.pumpAndSettle();
+    expect(told, [(1, 665)]);
+    expect(find.text('Today'), findsOneWidget, reason: 'the screen is closed');
   });
 
   // An unsure automatic leftover verdict leaves the photo 'failed' and
@@ -443,6 +539,329 @@ void main() {
     });
   }
 
+  // A busy service is asked again after a wait. Back leaves the screen, and
+  // Today shows no sign of an estimate that goes on: the photo went out
+  // twice more, for no one.
+  testWidgets('Back while it waits for a busy service: the photo is not sent '
+      'again', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppSettings.load(
+        prefs: await SharedPreferences.getInstance(), keyStore: _MemoryKeys());
+    await store.setGeminiApiKey('test-key');
+    var sent = 0;
+    final waits = <Completer<void>>[];
+    final gemini = GeminiAnalyzer(store,
+        client: MockClient((_) async {
+          sent++;
+          return http.Response(
+              '{"error":{"code":503,"message":"The model is overloaded.",'
+              '"status":"UNAVAILABLE"}}',
+              503);
+        }),
+        sleep: (_) {
+          waits.add(Completer<void>());
+          return waits.last.future;
+        },
+        normalizer: (b) async => b);
+    dao.put(_meal(1, '13:34', 965));
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(MaterialApp(
+        navigatorKey: navigator,
+        home: const Scaffold(body: Text('Today'))));
+    navigator.currentState!.push(MaterialPageRoute<void>(
+        builder: (_) => LeftoverScreen(
+            services: UiServices(
+                dao: dao,
+                analyzer: gemini,
+                executor: FakeExecutor(),
+                settings: _PauseFromStore(store),
+                picker: picker,
+                requestPhotoPermission: () async => true))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('leftoverMeal-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('leftoverPhoto-lp1')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(sent, 1);
+    expect(waits, hasLength(1), reason: 'premise: it waits to ask again');
+
+    // Still on the screen: asked again, and it waits once more.
+    waits.last.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(sent, 2);
+    expect(waits, hasLength(2));
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pump();
+    waits.last.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Today'), findsOneWidget);
+    expect(sent, 2, reason: 'nothing for a screen the user has left');
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  // The photo is hashed once the answer is here: md5 of up to 25 MB, which
+  // held the UI isolate for several frames.
+  group('the photo is hashed off the UI isolate', () {
+    test('on a worker isolate, unless a test passes its own', () async {
+      final services = UiServices(
+          dao: dao,
+          analyzer: analyzer,
+          executor: FakeExecutor(),
+          settings: FakeSettings(),
+          picker: picker,
+          requestPhotoPermission: () async => true);
+      final photo = Uint8List(1 << 20);
+      var turned = false;
+      Timer.run(() => turned = true);
+      expect(await services.hashPhoto(photo), originalBytesMd5(photo));
+      expect(turned, isTrue,
+          reason: 'the event loop runs while the photo is hashed');
+    });
+
+    /// Leftovers over Today, up to the photo's hash, which waits for
+    /// [hash]; the estimate has answered.
+    Future<void> toHash(WidgetTester tester, Completer<String> hash) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(MaterialApp(
+          navigatorKey: navigator,
+          home: const Scaffold(body: Text('Today'))));
+      navigator.currentState!.push(MaterialPageRoute<void>(
+          builder: (_) => LeftoverScreen(
+              services: makeServices(
+                  dao: dao,
+                  analyzer: analyzer,
+                  picker: picker,
+                  hashPhoto: (_) => hash.future))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('leftoverMeal-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('leftoverPhoto-lp1')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(analyzer.lastLeftoverCompact, isNotNull);
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget,
+          reason: 'still at work');
+    }
+
+    testWidgets('the confirm opens once the hash is here, and the photo is '
+        'ledgered under it', (tester) async {
+      final hash = Completer<String>();
+      await toHash(tester, hash);
+      hash.complete(_photoMd5);
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+      expect(dao.byId(1).analysis['total_calories'], 665);
+      expect(dao.ledger[_photoMd5], IngestionStatus.skipped);
+    });
+
+    // A phone low on memory: the answer is in by then, and trying again
+    // would send the photo to the AI a second time.
+    testWidgets('no worker isolate can start: the estimate is kept, and the '
+        'photo ledgered as ever', (tester) async {
+      final hash = Completer<String>();
+      await toHash(tester, hash);
+      hash.completeError(StateError('Unable to spawn isolate'));
+      await tester.pumpAndSettle();
+      expect(find.byType(SnackBar), findsNothing);
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+      expect(dao.byId(1).analysis['total_calories'], 665);
+      expect(dao.ledger[_photoMd5], IngestionStatus.skipped);
+    });
+
+    for (final sameMeal in [true, false]) {
+      testWidgets(
+          'Back meanwhile: no dialog opens over Today '
+          '(${sameMeal ? 'the same meal' : 'not the same meal'})',
+          (tester) async {
+        analyzer.nextLeftover = {
+          ...analyzer.nextLeftover!,
+          'same_meal': sameMeal,
+        };
+        final hash = Completer<String>();
+        await toHash(tester, hash);
+        await tester.tap(find.byType(BackButton));
+        await tester.pump(); // the exit transition starts
+        await tester.pump(const Duration(milliseconds: 60));
+        expect(find.byType(LeftoverScreen), findsOneWidget,
+            reason: 'premise: still mounted for the transition');
+
+        hash.complete(_photoMd5);
+        await tester.pumpAndSettle();
+
+        expect(find.text('Today'), findsOneWidget);
+        expect(find.byType(AlertDialog), findsNothing);
+        expect(dao.updates, isEmpty);
+        expect(dao.ledger, isNot(contains(_photoMd5)));
+      });
+    }
+  });
+
+  // The same exit, later: Back while the confirmed deduction is written.
+  // The write's own pop(true) ran on the popped screen and took the route
+  // below it, Today: an empty navigator, a black screen (h1213 r3life-1).
+  // The deduction lands; the popped screen says and pops nothing, as a
+  // disposed one does.
+  testWidgets('Back while the deduction is written: Today stays, the '
+      'deduction lands', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(MaterialApp(
+        navigatorKey: navigator, home: const Scaffold(body: Text('Today'))));
+    navigator.currentState!.push(MaterialPageRoute<void>(
+        builder: (_) => LeftoverScreen(
+            services:
+                makeServices(dao: dao, analyzer: analyzer, picker: picker))));
+    await tester.pumpAndSettle();
+    await runToConfirm(tester);
+    final gate = Completer<void>();
+    dao.beforeCompareAndSet = (_) => gate.future;
+    await tester.tap(find.byKey(const Key('leftoverConfirm')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300)); // dialog gone
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(find.byType(LeftoverScreen), findsOneWidget,
+        reason: 'premise: still mounted for its exit transition');
+
+    gate.complete();
+    await tester.pumpAndSettle();
+
+    expect(find.byType(LeftoverScreen), findsNothing);
+    expect(find.text('Today'), findsOneWidget,
+        reason: 'the flow popped only itself');
+    expect(dao.byId(1).analysis['total_calories'], 665);
+    expect(dao.ledger[_photoMd5], IngestionStatus.skipped);
+  });
+
+  // h4-flows2: that Back completes the push at once, so openAddFlow's
+  // onChanged reloaded Today then, before the deduction landed, and nothing
+  // reloaded it after: Today showed the meal uncut until its next reload.
+  // The deduction that lands after the flow was left now calls onChanged
+  // once more; still nothing is shown over Today.
+  testWidgets('Back while the deduction is written: Today reloads once it '
+      'lands', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+    final reloads = <Object?>[];
+    final services =
+        makeServices(dao: dao, analyzer: analyzer, picker: picker);
+    await tester.pumpWidget(MaterialApp(
+      home: Builder(
+        builder: (context) => Scaffold(
+          body: Center(
+            child: TextButton(
+              key: const Key('openAdd'),
+              onPressed: () => openAddFlow(context, services,
+                  onChanged: () async =>
+                      reloads.add(dao.byId(1).analysis['total_calories'])),
+              child: const Text('Today'),
+            ),
+          ),
+        ),
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('openAdd')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('addLeftover')));
+    await tester.pumpAndSettle();
+    await runToConfirm(tester);
+    final gate = Completer<void>();
+    dao.beforeCompareAndSet = (_) => gate.future;
+    await tester.tap(find.byKey(const Key('leftoverConfirm')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300)); // dialog gone
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 60));
+    expect(reloads, [965],
+        reason: 'premise: Today reloaded at Back, before the deduction');
+
+    gate.complete();
+    await tester.pumpAndSettle();
+    expect(dao.byId(1).analysis['total_calories'], 665);
+    expect(reloads, [965, 665],
+        reason: 'Today reloads once the deduction has landed');
+    expect(find.byType(LeftoverScreen), findsNothing);
+    expect(find.byType(SnackBar), findsNothing,
+        reason: 'nothing is said over Today');
+    expect(find.text('Today'), findsOneWidget);
+  });
+
+  // h4-tail: the same Back, with a deduction that then does NOT land (the
+  // meal was deleted meanwhile, or kept changing). The popped screen still
+  // said leftoverFailed / leftoverConflict over Today: _snack checked only
+  // mounted. Nothing is shown over the screen the user went back to.
+  for (final conflict in [false, true]) {
+    testWidgets(
+        'Back while a deduction that then '
+        '${conflict ? 'conflicts' : 'fails'} is written: nothing is said '
+        'over Today', (tester) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+      final navigator = GlobalKey<NavigatorState>();
+      await tester.pumpWidget(MaterialApp(
+          navigatorKey: navigator,
+          home: const Scaffold(body: Text('Today'))));
+      navigator.currentState!.push(MaterialPageRoute<void>(
+          builder: (_) => LeftoverScreen(
+              services: makeServices(
+                  dao: dao, analyzer: analyzer, picker: picker))));
+      await tester.pumpAndSettle();
+      await runToConfirm(tester);
+      final gate = Completer<void>();
+      dao.beforeCompareAndSet = (id) async {
+        await gate.future;
+        if (!conflict) return dao.deleteMeal(id);
+        final snap = (await dao.mealSnapshot(id))!;
+        await dao.applyAssist(id,
+            expectedRaw: snap.rawAnalysis,
+            analysis: {...snap.meal.analysis, 'rewrites': dao.compareMisses});
+      };
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300)); // dialog gone
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byType(LeftoverScreen), findsOneWidget,
+          reason: 'premise: still mounted for its exit transition');
+
+      gate.complete();
+      await tester.pumpAndSettle();
+
+      final l = AppLocalizationsEn();
+      expect(dao.compareMisses, conflict ? 2 : 1,
+          reason: 'premise: the deduction did not land');
+      expect(find.byType(LeftoverScreen), findsNothing);
+      expect(find.text('Today'), findsOneWidget);
+      expect(find.text(conflict ? l.leftoverConflict : l.leftoverFailed),
+          findsNothing);
+      expect(find.byType(SnackBar), findsNothing,
+          reason: 'nothing is said over Today');
+    });
+  }
+
   // The deduction and the photo's 'skipped' row are one write, under the
   // flow's own reservation: a deduction that cannot land (the meal kept
   // changing) puts the photo's row back as it was. An unsure automatic
@@ -517,6 +936,266 @@ void main() {
   // The meal-picker rows were bare InkWells: VoiceOver read each as text
   // with a tap action, never as a button (the A11 class), and with a single
   // meal the section header was read as part of the row (review 1.7.1).
+  // h1212 r2reports-1: a meal already cut is re-based on its original,
+  // and the line said "deducting 150 kcal, this meal is now 815 kcal"
+  // under the chosen row's ~665 kcal: the meal went UP by 150. It now
+  // says the change to the meal as that row showed it.
+  group('a meal already cut once: the line agrees with its row', () {
+    /// Meal 1 as the first leftovers photo left it: [first] applied to
+    /// the 965 kcal tray.
+    Meal cutMeal(Map<String, dynamic> first) => Meal(
+          id: 1,
+          date: _today(),
+          time: '12:30',
+          timestamp: '${_today()}T12:30:00',
+          source: 'app_watch',
+          imageHash: 'orig-hash',
+          analysis: applyLeftover(_meal(1, '12:30', 965).analysis, first,
+                  leftoverPhotoMd5: 'first-photo', appliedAtIso: 't1')!
+              .adjusted,
+        );
+
+    Map<String, dynamic> reply(double riceLeft, double porkLeft) => {
+          'same_meal': true,
+          'confidence': 0.9,
+          'items': [
+            {'name': 'Rice (~200 g)', 'left_fraction': riceLeft},
+            {'name': 'Pork (~150 g)', 'left_fraction': porkLeft},
+          ],
+        };
+
+    String text(WidgetTester tester, Finder f) {
+      final w = tester.widget<Text>(f);
+      return w.data ?? w.textSpan!.toPlainText();
+    }
+
+    Future<(String row, String line)> confirmFor(WidgetTester tester,
+        {required Map<String, dynamic> first,
+        required Map<String, dynamic> second,
+        Locale? locale}) async {
+      dao.put(cutMeal(first));
+      analyzer.nextLeftover = second;
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+          locale: locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: LeftoverScreen(
+              services: makeServices(
+                  dao: dao, analyzer: analyzer, picker: picker))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('leftoverMeal-1')));
+      await tester.pumpAndSettle();
+      final row = text(
+          tester,
+          find
+              .descendant(
+                  of: find.byKey(const Key('leftoverChosenMeal')),
+                  matching: find.textContaining(RegExp(r'kcal|千卡')))
+              .first);
+      await tester.tap(find.byKey(const Key('leftoverPhoto-lp1')));
+      await tester.pumpAndSettle();
+      return (row, text(tester, find.byKey(const Key('leftoverResultLine'))));
+    }
+
+    Future<num> save(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+      return dao.byId(1).analysis['total_calories'] as num;
+    }
+
+    testWidgets('more eaten since: the meal goes from the row\'s total up',
+        (tester) async {
+      final (row, line) = await confirmFor(tester,
+          first: reply(1.0, 0.0), second: reply(0.5, 0.0));
+      expect(row, contains('665'));
+      expect(line, 'Eaten ~84% — this meal goes from 665 to 815 kcal.');
+      expect(await save(tester), 815);
+    });
+
+    testWidgets('the same remains again: no change', (tester) async {
+      final (row, line) = await confirmFor(tester,
+          first: {'leftover_fraction': 0.5},
+          second: {'leftover_fraction': 0.5, 'same_meal': true});
+      expect(row, contains('483'));
+      expect(line, 'Eaten ~50% — no change, this meal stays at 483 kcal.');
+      expect(await save(tester), 483);
+    });
+
+    testWidgets('less left than the first photo said: the further cut '
+        'from the row\'s total', (tester) async {
+      final (row, line) = await confirmFor(tester,
+          first: {'leftover_fraction': 0.1},
+          second: {'leftover_fraction': 0.5, 'same_meal': true});
+      expect(row, contains('869'));
+      expect(line, 'Eaten ~50% — deducting 386 kcal, this meal is now 483 '
+          'kcal.');
+      expect(await save(tester), 483);
+    });
+
+    // h1212 r2leftovers-5: a rename in Edit meal kept the total, so the
+    // screen re-based on the snapshot from before it: the prompt named
+    // the old food and Save put the old name back.
+    testWidgets('a row renamed in Edit meal since: the prompt and Save keep '
+        "the user's name, with the original's numbers", (tester) async {
+      final cut = cutMeal(reply(1.0, 0.0));
+      final draft = MealDraft.fromMeal(cut)
+        ..items[1].name = 'Braised pork (~150 g)';
+      dao.put(Meal(
+          id: 1,
+          date: cut.date,
+          time: cut.time,
+          timestamp: cut.timestamp,
+          source: cut.source,
+          imageHash: cut.imageHash,
+          analysis: draft.toAnalysis()));
+      analyzer.nextLeftover = {
+        'same_meal': true,
+        'confidence': 0.9,
+        'items': [
+          {'name': 'Rice (~200 g)', 'left_fraction': 0.5},
+          {'name': 'Braised pork (~150 g)', 'left_fraction': 0.0},
+        ],
+      };
+      await pump(tester);
+      await runToConfirm(tester);
+      final told = jsonDecode(analyzer.lastLeftoverCompact!) as Map;
+      expect(told['total_calories'], 965);
+      expect((told['food_items'] as List).map((r) => r['name']),
+          ['Rice (~200 g)', 'Braised pork (~150 g)']);
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+      final after = dao.byId(1).analysis;
+      expect(after['total_calories'], 815);
+      expect((after['food_items'] as List).map((r) => r['name']),
+          ['Rice (~200 g)', 'Braised pork (~150 g)']);
+    });
+
+    testWidgets('zh: the same lines in Chinese', (tester) async {
+      final (_, up) = await confirmFor(tester,
+          first: reply(1.0, 0.0),
+          second: reply(0.5, 0.0),
+          locale: const Locale('zh'));
+      expect(up, '吃了约 84% — 这餐从 665 千卡改为 815 千卡。');
+      expect(AppLocalizationsZh().leftoverResultLineSame('50', '483'),
+          '吃了约 50% — 没有变化，这餐仍是 483 千卡。');
+    });
+
+    // h1212 r2reports-1 review: the line said "goes from 665 to 815"
+    // under "Deduct leftovers?", and Save said "Leftovers deducted.".
+    // The screen pushed over a page of its own, as Today pushes it, so
+    // the snackbar after Save shows on the page it goes back to.
+    Future<void> confirmPushed(WidgetTester tester,
+        {required Meal meal,
+        required Map<String, dynamic> second,
+        Locale? locale}) async {
+      dao.put(meal);
+      analyzer.nextLeftover = second;
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+          locale: locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Builder(
+              builder: (ctx) => Scaffold(
+                  body: TextButton(
+                      key: const Key('openLeftovers'),
+                      onPressed: () => Navigator.of(ctx).push(
+                          MaterialPageRoute<bool>(
+                              builder: (_) => LeftoverScreen(
+                                  services: makeServices(
+                                      dao: dao,
+                                      analyzer: analyzer,
+                                      picker: picker)))),
+                      child: const Text('open'))))));
+      await tester.tap(find.byKey(const Key('openLeftovers')));
+      await tester.pumpAndSettle();
+      await runToConfirm(tester);
+    }
+
+    for (final (what, first, second, title, said, total) in [
+      (
+        'more eaten since',
+        reply(1.0, 0.0),
+        reply(0.5, 0.0),
+        'Update leftovers?',
+        'Leftovers updated.',
+        815,
+      ),
+      (
+        'the same remains again',
+        <String, dynamic>{'leftover_fraction': 0.5},
+        <String, dynamic>{'leftover_fraction': 0.5, 'same_meal': true},
+        'Update leftovers?',
+        'Leftovers updated.',
+        483,
+      ),
+      (
+        'less left than the first photo said',
+        <String, dynamic>{'leftover_fraction': 0.1},
+        <String, dynamic>{'leftover_fraction': 0.5, 'same_meal': true},
+        'Deduct leftovers?',
+        'Leftovers deducted.',
+        483,
+      ),
+    ]) {
+      testWidgets('$what: the dialog asks "$title" and Save says "$said"',
+          (tester) async {
+        await confirmPushed(tester, meal: cutMeal(first), second: second);
+        expect(find.text(title), findsOneWidget);
+        await tester.tap(find.byKey(const Key('leftoverConfirm')));
+        await tester.pumpAndSettle();
+        expect(dao.byId(1).analysis['total_calories'], total);
+        expect(find.byType(LeftoverScreen), findsNothing);
+        expect(find.text(said), findsOneWidget);
+        expect(
+            find.text(said == 'Leftovers updated.'
+                ? 'Leftovers deducted.'
+                : 'Leftovers updated.'),
+            findsNothing);
+      });
+    }
+
+    testWidgets('zh: asked and said as an update', (tester) async {
+      await confirmPushed(tester,
+          meal: cutMeal(reply(1.0, 0.0)),
+          second: reply(0.5, 0.0),
+          locale: const Locale('zh'));
+      expect(find.text('确认更新剩菜？'), findsOneWidget);
+      expect(find.text('确认扣除剩菜？'), findsNothing);
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+      expect(find.text('已更新剩菜。'), findsOneWidget);
+      expect(find.text('已扣除剩菜。'), findsNothing);
+    });
+
+    // Save re-reads the meal and writes the reply re-based on it: the
+    // snackbar says what that write did, not what the dialog showed.
+    testWidgets('the snackbar goes by the change Save wrote: a meal cut '
+        'further meanwhile goes back up', (tester) async {
+      await confirmPushed(tester,
+          meal: _meal(1, '12:30', 965, hash: 'orig-hash'),
+          second: {'leftover_fraction': 0.5, 'same_meal': true});
+      expect(find.text('Deduct leftovers?'), findsOneWidget);
+      expect(
+          text(tester, find.byKey(const Key('leftoverResultLine'))),
+          'Eaten ~50% — deducting 482 kcal, this meal is now 483 kcal.');
+      // Another photo of the tray cuts it to 96 while the dialog is up.
+      await dao.updateMealAnalysis(
+          1, cutMeal({'leftover_fraction': 0.9}).analysis);
+      expect(dao.byId(1).analysis['total_calories'], 96);
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+      expect(dao.byId(1).analysis['total_calories'], 483);
+      expect(find.text('Leftovers updated.'), findsOneWidget);
+      expect(find.text('Leftovers deducted.'), findsNothing);
+    });
+  });
+
   group('screen reader: the meal-picker rows', () {
     testWidgets('each row is a button of its own that picks its meal',
         (tester) async {
@@ -581,6 +1260,134 @@ void main() {
         reason: 'the 690 kcal double-count is gone');
     expect(dao.meals.singleWhere((m) => m.id == 1).analysis['total_calories'],
         665);
+  });
+
+  // h1212 r2leftovers-2: the leftovers shot twice; the scan logged shot 1
+  // as a meal of its own and recorded the picked photo (shot 2) as its
+  // near-copy, 'skipped' with no meal. The flow read only the picked
+  // photo's own row, so the meal stayed counted beside the deduction.
+  // test/ui/leftover_near_copy_test.dart runs it on the real stack.
+  group('a recorded near-copy stands for the photo it copies', () {
+    const shot1 = '0123456789abcdef0123456789abcdef';
+
+    /// The picked photo recorded as [original]'s near-copy, as the scan's
+    /// near-copy rule leaves it (core/near_copy.dart).
+    void nearCopyOf(String original) {
+      final at = DateTime.now().subtract(const Duration(minutes: 40));
+      dao.nearRows[original] =
+          (assetId: 'lp0', takenAt: at, claimedAt: at, copyOf: null);
+      dao.ledger[_photoMd5] = IngestionStatus.skipped;
+      dao.nearRows[_photoMd5] = (
+        assetId: 'lp1',
+        takenAt: at.add(const Duration(seconds: 6)),
+        claimedAt: at,
+        copyOf: original,
+      );
+    }
+
+    Future<void> save(WidgetTester tester) async {
+      await tester.tap(find.byKey(const Key('leftoverConfirm')));
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('the meal the scan logged from the photo it copies is named '
+        'and removed with the deduction', (tester) async {
+      dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+      dao.put(_meal(2, '13:44', 690,
+          hash: shot1, desc: 'Chinese cafeteria meal (mostly eaten)'));
+      dao.ledger[shot1] = IngestionStatus.saved;
+      nearCopyOf(shot1);
+      await pump(tester);
+      await runToConfirm(tester);
+      expect(find.text('This photo was also logged as its own 690 kcal meal '
+          '— that duplicate will be removed.'), findsOneWidget);
+      await save(tester);
+      expect(dao.meals.where((m) => m.id == 2), isEmpty);
+      expect(dao.byId(1).analysis['total_calories'], 665);
+      expect(dao.ledger[_photoMd5], IngestionStatus.skipped,
+          reason: 'the picked photo stays the near-copy it was');
+      expect(dao.byId(1).analysis['leftover']['leftover_photo_md5'],
+          _photoMd5);
+    });
+
+    testWidgets('Cancel writes nothing', (tester) async {
+      dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+      dao.put(_meal(2, '13:44', 690, hash: shot1));
+      dao.ledger[shot1] = IngestionStatus.saved;
+      nearCopyOf(shot1);
+      await pump(tester);
+      await runToConfirm(tester);
+      expect(find.byKey(const Key('leftoverDupLine')), findsOneWidget);
+      await tester.tap(find.text('Cancel'));
+      await tester.pumpAndSettle();
+      expect(dao.meals, hasLength(2));
+      expect(dao.updates, isEmpty);
+      expect(dao.deletedIds, isEmpty);
+      expect(dao.ledger[_photoMd5], IngestionStatus.skipped);
+    });
+
+    testWidgets("a near-copy of the chosen meal's own photo is no duplicate",
+        (tester) async {
+      dao.put(_meal(1, '13:34', 965, hash: shot1));
+      dao.ledger[shot1] = IngestionStatus.saved;
+      nearCopyOf(shot1);
+      await pump(tester);
+      await runToConfirm(tester);
+      expect(find.byKey(const Key('leftoverDupLine')), findsNothing);
+      await save(tester);
+      expect(dao.deletedIds, isEmpty);
+      expect(dao.byId(1).analysis['total_calories'], 665);
+    });
+
+    for (final status in [IngestionStatus.skipped, IngestionStatus.deleted]) {
+      testWidgets('a copied photo with no meal (${status.name}) is no '
+          'duplicate', (tester) async {
+        dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+        dao.ledger[shot1] = status;
+        nearCopyOf(shot1);
+        await pump(tester);
+        await runToConfirm(tester);
+        expect(find.byKey(const Key('leftoverDupLine')), findsNothing);
+        await save(tester);
+        expect(dao.deletedIds, isEmpty);
+        expect(dao.byId(1).analysis['total_calories'], 665);
+      });
+    }
+
+    testWidgets('a copy logged as a separate meal since is no near-copy: '
+        'only its own row counts', (tester) async {
+      dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+      dao.put(_meal(2, '13:44', 690, hash: shot1));
+      dao.ledger[shot1] = IngestionStatus.saved;
+      nearCopyOf(shot1);
+      dao.put(_meal(3, '13:45', 300, hash: _photoMd5, desc: 'Rice'));
+      dao.ledger[_photoMd5] = IngestionStatus.saved;
+      await pump(tester);
+      await runToConfirm(tester);
+      expect(find.text('This photo was also logged as its own 300 kcal meal '
+          '— that duplicate will be removed.'), findsOneWidget);
+      await save(tester);
+      expect(dao.deletedIds, [3], reason: 'its own meal, not the copied one');
+      expect(dao.meals.map((m) => m.id), containsAll([1, 2]));
+    });
+
+    testWidgets('a link that cannot be read is no link: the deduction still '
+        'lands', (tester) async {
+      final failing = _NearLinkFailsDao();
+      failing.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
+      failing.put(_meal(2, '13:44', 690, hash: shot1));
+      failing.ledger[shot1] = IngestionStatus.saved;
+      failing.ledger[_photoMd5] = IngestionStatus.skipped;
+      await pump(tester,
+          services:
+              makeServices(dao: failing, analyzer: analyzer, picker: picker));
+      await runToConfirm(tester);
+      expect(failing.linkReads, greaterThan(0));
+      expect(find.byKey(const Key('leftoverDupLine')), findsNothing);
+      await save(tester);
+      expect(failing.deletedIds, isEmpty);
+      expect(failing.byId(1).analysis['total_calories'], 665);
+    });
   });
 
   // The duplicate line was drawn in the info indigo, which is 4.05:1 on
@@ -904,6 +1711,46 @@ void main() {
       });
     }
 
+    // Nothing is sent with a key that has a character no request can carry,
+    // whichever photo is picked. The screen asked for the consent, read the
+    // photo and then blamed it.
+    for (final (locale, l) in [
+      (const Locale('en'), AppLocalizationsEn() as AppLocalizations),
+      (const Locale('zh'), AppLocalizationsZh() as AppLocalizations),
+    ]) {
+      for (final (what, provider, key, said) in [
+        ('a zero-width space', 'openai', 'sk-test-\u200Babc',
+            l.errKeyUnsendable),
+        ('a space', 'openai', 'sk-test abc', l.errKeyUnsendable),
+        ('a zero-width space', 'server', 'up\u200Bload',
+            l.errServerKeyUnsendable),
+      ]) {
+        testWidgets('$provider key with $what in it (${locale.languageCode}): '
+            'names it, asks nothing, reads nothing', (tester) async {
+          final settings = FakeSettings(keys: {provider: key})
+            ..provider = provider
+            ..serverBaseUrl = 'https://chopstats.example'
+            ..aiConsent = {};
+          await tapPhoto(tester, settings, locale: locale);
+          expect(find.text(said), findsOneWidget);
+          expect(find.text(l.leftoverFailed), findsNothing);
+          expect(find.byKey(const Key('aiConsentDialog')), findsNothing);
+          expectNothingSent();
+        });
+      }
+    }
+
+    testWidgets("the own server's key with a space in it goes through: a "
+        'header can carry one', (tester) async {
+      await tapPhoto(
+          tester,
+          FakeSettings(keys: {'server': 'up load'})
+            ..provider = 'server'
+            ..serverBaseUrl = 'https://chopstats.example');
+      expect(picker.loadedOriginals, ['lp1']);
+      expect(find.byKey(const Key('leftoverResultLine')), findsOneWidget);
+    });
+
     testWidgets('the quota pause: its own line, no "kept and retried"',
         (tester) async {
       final en = AppLocalizationsEn();
@@ -930,9 +1777,85 @@ void main() {
   });
 
   // Every failure said "Couldn't estimate the leftovers from that photo.",
-  // and the user went on trying other photos (review 171, C23). The
-  // analyzer hands back no reason, but two causes the screen can see.
-  group('a failed estimate names the cause the screen can see', () {
+  // and the user went on trying other photos (review 171, C23).
+  group('a failed estimate names the cause', () {
+    // The real analyzer's reasons, for a service that answers as it does.
+    for (final (name, answer, requests, line) in <(
+      String,
+      http.Response?,
+      int,
+      String Function(AppLocalizations)
+    )>[
+      (
+        'no network',
+        null,
+        3,
+        (l) => l.outcomePickRetryMsg(l.reasonNetwork)
+      ),
+      (
+        'a busy service',
+        http.Response('{"error":{"message":"Overloaded"}}', 503),
+        3,
+        (l) => l.outcomePickRetryMsg(l.reasonNetwork)
+      ),
+      (
+        'a rejected key',
+        http.Response('{"error":{"code":"invalid_api_key"}}', 401),
+        1,
+        (l) => l.errRejectedKey
+      ),
+      (
+        'an empty balance',
+        http.Response('{"error":{"code":"insufficient_quota"}}', 429),
+        1,
+        (l) => l.outcomePickRetryMsg(l.reasonBilling)
+      ),
+      (
+        'an answer that cannot be used',
+        http.Response(
+            '{"choices":[{"message":{"content":"An empty plate."}}]}', 200),
+        1,
+        (l) => l.leftoverFailed
+      ),
+    ]) {
+      for (final (locale, l) in [
+        (const Locale('en'), AppLocalizationsEn() as AppLocalizations),
+        (const Locale('zh'), AppLocalizationsZh() as AppLocalizations),
+      ]) {
+        testWidgets('$name, in ${l.localeName}', (tester) async {
+          SharedPreferences.setMockInitialValues({});
+          final store = await AppSettings.load(
+              prefs: await SharedPreferences.getInstance(),
+              keyStore: _MemoryKeys());
+          await store.setProvider(AiProvider.openai);
+          await store.setOpenaiApiKey('test-key');
+          var calls = 0;
+          final openai = OpenAiAnalyzer(store,
+              client: MockClient((_) async {
+                calls++;
+                return answer ?? (throw http.ClientException('no route'));
+              }),
+              sleep: (_) async {},
+              normalizer: (b) async => b);
+          dao.put(_meal(1, '13:34', 965));
+          await pump(tester,
+              locale: locale,
+              services: UiServices(
+                  dao: dao,
+                  analyzer: openai,
+                  executor: FakeExecutor(),
+                  settings: _PauseFromStore(store),
+                  picker: picker,
+                  requestPhotoPermission: () async => true));
+          await runToConfirm(tester);
+
+          expect(find.text(line(l)), findsOneWidget);
+          expect(calls, requests, reason: 'as often as a meal photo is sent');
+          expect(dao.updates, isEmpty);
+        });
+      }
+    }
+
     testWidgets("Gemini's daily quota, hit by this very call: the pause on "
         'the first tap', (tester) async {
       SharedPreferences.setMockInitialValues({});
@@ -1280,6 +2203,7 @@ void main() {
                   return false; // the Play build: nothing to grant
                 },
                 openSystemSettings: () async {},
+                hashPhoto: hashPhotoHere,
               ))));
       await tester.pumpAndSettle();
     }
@@ -1306,6 +2230,9 @@ void main() {
       await chooseMeal(tester);
 
       expect(system.picks, [1], reason: 'one photo, at once');
+      expect(system.forLog, [false],
+          reason: 'a photo of leftovers is never logged as a meal, also '
+              'when it comes back after Android closed the app');
       expectNoLibraryAsked();
       expect(find.byKey(const Key('leftoverResultLine')), findsOneWidget);
       await tester.tap(find.byKey(const Key('leftoverConfirm')));
@@ -1454,6 +2381,7 @@ void main() {
       final meal = find.byKey(const Key('leftoverMeal-1'));
       await tester.scrollUntilVisible(meal, 120,
           scrollable: find.byType(Scrollable).first);
+      await tester.pump(); // the row is where the scroll put it
       await tester.tap(meal);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

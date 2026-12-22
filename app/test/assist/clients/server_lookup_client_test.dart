@@ -163,6 +163,51 @@ void main() {
       }
     });
 
+    // Review of the settings lane (P6): an address no request can be built
+    // on (core/server_transport.dart serverAddressUnusable: a query or a
+    // fragment swallows the /api/… appended to it, or it does not parse),
+    // saved by an older app. The address field refuses it now and
+    // ServerAnalyzer sends nothing there, but the lookups POSTed the request
+    // and the upload key to the server's root and read its 404 as an
+    // outdated server. No usable address: nothing sent.
+    test('an address no request can be built on: unsupported, zero calls',
+        () async {
+      for (final url in [
+        'https://bitewise.example.net/?',
+        'https://bitewise.example.net/?x=1',
+        'https://bitewise.example.net#top',
+        'https://bitewise.example.net:5OOO',
+      ]) {
+        expect(serverAddressUnusable(url), isTrue, reason: url);
+        final (c, s, _) = await make([_accepted], url: url);
+        final support = c.lookupSupport();
+        expect(support.supported, isFalse, reason: url);
+        expect(support.reason, LookupUnsupportedReason.noServerAddress);
+        expect(support.recipient, LookupRecipient.none);
+        expect(
+            (await c.submit(_bowl,
+                    expectedRecipient: support.recipient,
+                    expectedRecipientStamp: support.recipientStamp))
+                .kind,
+            LookupOutcomeKind.unsupported,
+            reason: url);
+        expect((await c.poll('job_abcdefgh01')).kind,
+            LookupOutcomeKind.unsupported,
+            reason: url);
+        expect(s.requests, isEmpty, reason: url);
+      }
+      // A path is left alone: a server behind a path-prefixed proxy is
+      // reached that way, as ServerAnalyzer reaches it.
+      final (c, s, stamp) =
+          await make([_accepted], url: 'https://bitewise.example.net/chop');
+      expect(c.lookupSupport().supported, isTrue);
+      await c.submit(_bowl,
+          expectedRecipient: LookupRecipient.claudePlan,
+          expectedRecipientStamp: stamp);
+      expect(s.requests.single.url.toString(),
+          'https://bitewise.example.net/chop/api/restaurant_lookup');
+    });
+
     // Owner decision 2026-11-13: with the https switch on (the shipped
     // value) a plain http:// server gets nothing — not the brand-only
     // request, not the upload key.
@@ -239,8 +284,11 @@ void main() {
       expect(o.jobId, 'fixtureJob_0001');
       expect(o.result!.status, 'found');
       expect(o.result!.chainKey, 'chipotle');
-      expect(o.result!.matches.single.matchType, 'components_sum');
-      expect(o.result!.matches.single.allFigures, [180, 210, 130]);
+      final match = onlyMatch(o.result!);
+      expect(match['match_type'], 'components_sum');
+      expect(match['options'], isEmpty);
+      expect([for (final c in match['components'] as List) c['calories']],
+          [180, 210, 130]);
       expect(o.citedUrls, ['https://www.chipotle.com/nutrition-calculator']);
       expect(o.evidence.single.url, o.citedUrls.single);
       expect(o.evidence.single.text, '180 calories');
@@ -645,6 +693,23 @@ void main() {
         expect(o.jobId, 'job_abcdefgh01');
         expect(o.needsResubmit, isFalse);
       }
+    });
+
+    test('a poll is not a lookup: never counted, and sent with the day '
+        'used up', () async {
+      final budget = DailyLookupBudget(maxLookupsPerDay: 1);
+      final (c, s, stamp) = await make([
+        _accepted,
+        (_) => _json(200, {'state': 'running', 'job_id': 'job_abcdefgh01'}),
+      ], budget: budget);
+      await c.submit(_bowl, expectedRecipientStamp: stamp);
+      expect(budget.lookupsToday, 1);
+      for (var i = 0; i < 5; i++) {
+        expect((await c.poll('job_abcdefgh01')).kind,
+            LookupOutcomeKind.pending);
+      }
+      expect(s.requests, hasLength(6));
+      expect(budget.lookupsToday, 1);
     });
 
     test('done', () async {

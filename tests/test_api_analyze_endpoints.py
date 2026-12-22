@@ -452,14 +452,15 @@ def test_auth_check_reports_the_features_map(client, monkeypatch):
 
 def test_photo_reply_passes_the_meal_context_fields_through(
         client, monkeypatch):
-    """The server returns the model's analysis as-is: the R1 fields reach
-    the app (which coerces them on read) without a server-side whitelist
-    dropping them."""
+    """The server returns the model's analysis as-is: the R1 fields and
+    the two amounts of Quick check reach the app (which coerces them on
+    read) without a server-side whitelist dropping them."""
     rich = dict(ANALYSIS, estimate_confidence="low",
                 restaurant_context="restaurant", portion_state="whole",
                 order_merchant="",
                 food_items=[{"name": "Bowl", "estimated_calories": 450,
-                             "brand": "", "qty": 1, "unit": "bowl"}])
+                             "brand": "", "qty": 1, "unit": "bowl",
+                             "added_fat_g": 12.5, "added_sugar_g": 0}])
     monkeypatch.setattr(claude_analyzer, "is_configured", lambda: True)
     monkeypatch.setattr(claude_analyzer, "analyze_food_photo",
                         lambda b, p=None, allow_file_fallback=True,

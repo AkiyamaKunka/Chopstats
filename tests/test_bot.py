@@ -2,7 +2,7 @@ import io
 import pytest
 import json
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import requests
@@ -34,6 +34,46 @@ def test_parse_ai_json_accepts_wrapped_json():
     result = parse_ai_json("Here is the result:\n```json\n{\"is_food\": true}\n```\nThanks")
 
     assert result == {"is_food": True}
+
+
+# Nested deeper than json.loads goes (a RecursionError: past about 1,000
+# levels on Python 3.9 and 3.10, about 100,000 on 3.12). The app's
+# jsonDecode has no such limit. Built here, not a shared vector (200 KB).
+_TOO_DEEP = "[" * 100_000 + "]" * 100_000
+
+
+def test_parse_ai_json_skips_a_closed_span_too_deep_to_decode():
+    """A closed span is skipped whole, decoded or not (spec §3.4), one
+    json.loads cannot decode included: the reply's one object is the
+    answer, as the app reads it. '{x}' fails the whole reply and its cut
+    at once, so only the lone-value scan meets the deep span."""
+    assert parse_ai_json(f'Note {{x}} {_TOO_DEEP} {{"is_food": true}}') == {
+        "is_food": True}
+
+
+def test_parse_ai_json_reads_the_answer_after_a_part_too_deep_to_decode():
+    """When the whole reply or its first-to-last cut starts with that
+    span, json.loads' RecursionError is that decode failing too: the
+    reply's one object is still found, as the app reads it. It used to
+    escape parse_ai_json, and the own server refused the photo."""
+    for reply in (f'Note: {_TOO_DEEP} {{"is_food": true}}',
+                  f'{_TOO_DEEP} {{"is_food": true}}'):
+        assert parse_ai_json(reply) == {"is_food": True}
+
+
+def test_parse_ai_json_refuses_a_reply_too_deep_to_decode_as_unreadable():
+    """With no answer in it, such a reply raises the JSONDecodeError
+    every caller handles as an unreadable reply, not a RecursionError
+    (an unexpected failure to the photo analysis and the Telegram bot)."""
+    try:
+        json.loads(_TOO_DEEP)
+    except RecursionError:
+        pass
+    else:
+        pytest.skip("this Python's json.loads decodes 100,000 levels")
+    for reply in (_TOO_DEEP, f"Note: {_TOO_DEEP}", "[" * 100_000):
+        with pytest.raises(json.JSONDecodeError):
+            parse_ai_json(reply)
 
 def test_format_food_result_escapes_dynamic_html(monkeypatch):
     monkeypatch.setattr(telegram_bot, "format_daily_totals", lambda chat_id: "")
@@ -305,13 +345,73 @@ def test_daily_quota_error_stops_retry_and_sets_pause(monkeypatch, tmp_path):
     monkeypatch.setattr(telegram_bot, "_prepare_image_for_gemini", lambda image_bytes: object())
     monkeypatch.setattr(telegram_bot.time, "sleep", lambda seconds: pytest.fail("daily quota should not retry"))
 
+    before = datetime.now(timezone.utc)
     result = telegram_bot.analyze_food_photo_with_retries(client, b"fake_image_bytes")
+    after = datetime.now(timezone.utc)
     health = json.loads((tmp_path / "service_health.json").read_text())
 
     assert result is None
     assert client.models.calls == 1
     assert health["gemini"]["last_error_type"] == "daily_quota_exhausted"
-    assert health["gemini"]["quota_pause_until"]
+    # Until Google gives the requests back, stored as local time (whole
+    # seconds) without a zone.
+    stored = datetime.fromisoformat(health["gemini"]["quota_pause_until"])
+    assert stored.tzinfo is None
+    longest = timedelta(seconds=telegram_bot.GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS)
+    assert (telegram_bot._gemini_quota_pause_end(before, longest)
+            - timedelta(seconds=1)
+            <= stored.astimezone(timezone.utc)
+            <= telegram_bot._gemini_quota_pause_end(after, longest))
+
+
+def test_an_operators_short_cooldown_still_ends_the_quota_pause():
+    """GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS stays the longest a pause runs,
+    in the hours after Google's reset too."""
+    ten_minutes = timedelta(minutes=10)
+    for hour in (5, 8, 9, 20):
+        now = datetime(2026, 12, 21, hour, 30, tzinfo=timezone.utc)
+        assert telegram_bot._gemini_quota_pause_end(now, ten_minutes) == now + ten_minutes
+
+@pytest.mark.parametrize("status, message", [
+    (402, "Your prepayment credits are depleted. Please go to AI Studio at "
+          "https://ai.studio/projects to manage your project and billing."),
+    (429, "Your prepayment credits are depleted. Please go to AI Studio at "
+          "https://ai.studio/projects to manage your project and billing."),
+    (429, "Your project has exceeded its monthly spending cap."),
+])
+def test_gemini_account_that_cannot_pay_is_asked_once(
+        monkeypatch, tmp_path, status, message):
+    """A used-up prepaid balance and a spending cap come with the status word
+    of a rate limit, but no retry gets past them: one request per photo, no
+    waits, "billing" in the health record, and no daily-quota pause."""
+    from google.genai import errors as genai_errors
+
+    # A recorded reply, which google-genai 0.3.0 and 1.47.0 turn into their
+    # ClientError the same way; the arguments of ClientError itself differ.
+    refused = SimpleNamespace(status_code=status, body_segments=[{"error": {
+        "code": status, "message": message, "status": "RESOURCE_EXHAUSTED",
+    }}])
+    calls = []
+
+    class MockModels:
+        def generate_content(self, **kwargs):
+            calls.append(kwargs)
+            genai_errors.APIError.raise_for_response(refused)
+
+    class MockClient:
+        models = MockModels()
+
+    monkeypatch.setattr(telegram_bot, "SERVICE_HEALTH_PATH", tmp_path / "service_health.json")
+    monkeypatch.setattr(telegram_bot, "_prepare_image_for_gemini", lambda image_bytes: object())
+    monkeypatch.setattr(telegram_bot.time, "sleep", lambda seconds: pytest.fail("a balance should not be retried"))
+
+    result = telegram_bot.analyze_food_photo_with_retries(MockClient(), b"fake_image_bytes")
+    gemini = json.loads((tmp_path / "service_health.json").read_text())["gemini"]
+
+    assert result is None
+    assert len(calls) == 1
+    assert gemini["last_error_type"] == "billing"
+    assert "quota_pause_until" not in gemini
 
 def test_active_quota_pause_gates_pure_gemini_analysis(monkeypatch, tmp_path):
     """An active quota_pause_until in the health ledger makes the plain Gemini
@@ -1017,6 +1117,150 @@ def test_format_recent_logs_escapes_journal_output(monkeypatch):
     assert " &amp; " in result
 
 
+def _telegram_html_problems(text):
+    """What Telegram's HTML parser would refuse: a '<' that is not an
+    allowed tag, an unbalanced tag, or an '&' that is not an entity."""
+    import re
+    tag = re.compile(r'<(/?)(b|i|u|s|code|pre|a)((?:\s+href="[^"<>]*")?)>')
+    entity = re.compile(r'&(lt|gt|amp|quot|#\d+|#x[0-9a-fA-F]+);')
+    problems, stack, i = [], [], 0
+    while i < len(text):
+        if text[i] == "<":
+            m = tag.match(text, i)
+            if not m:
+                problems.append(f"bare '<' at {i}")
+                i += 1
+                continue
+            if m.group(1):
+                if stack and stack[-1] == m.group(2):
+                    stack.pop()
+                else:
+                    problems.append(f"unmatched </{m.group(2)}> at {i}")
+            else:
+                stack.append(m.group(2))
+            i = m.end()
+            continue
+        if text[i] == "&":
+            m = entity.match(text, i)
+            if not m:
+                problems.append(f"bare '&' at {i}")
+                i += 1
+                continue
+            i = m.end()
+            continue
+        i += 1
+    if stack:
+        problems.append(f"unclosed {stack}")
+    return problems
+
+
+@pytest.mark.parametrize("returncode", [0, 1])
+def test_recent_logs_with_many_quotes_fit_one_valid_message(monkeypatch, returncode):
+    """/logs sliced the journal to 3500 characters BEFORE escaping, and every
+    quote, '<' or '&' escapes to 4-6 characters, so an ordinary 80-line
+    journal full of Python reprs ('claude', "x") grew past the 3900-unit
+    chunk size. send_long_message then split the <pre> block across two
+    messages — one with an unclosed <pre>, one with a stray </pre> — that
+    Telegram refuses to parse, so both fell back to plain text full of
+    &#x27; and &quot;."""
+    journal = "\n".join(
+        f"2026-12-13T20:{n % 60:02d}:00-0600 bot[1]: refused: backend 'claude' "
+        f"unavailable ({{'reason': \"x<{n}>&y\"}})"
+        for n in range(80)
+    )
+
+    def fake_run(*args, **kwargs):
+        if returncode:
+            return SimpleNamespace(returncode=returncode, stdout="", stderr=journal)
+        return SimpleNamespace(returncode=0, stdout=journal, stderr="")
+
+    monkeypatch.setattr(telegram_bot.subprocess, "run", fake_run)
+    sent = []
+
+    class CaptureBot:
+        def send_message(self, chat_id, text, parse_mode="HTML", reply_markup=None):
+            sent.append(text)
+
+    telegram_bot.send_long_message(CaptureBot(), 1, telegram_bot.format_recent_logs(80))
+
+    assert len(sent) == 1
+    assert _telegram_html_problems(sent[0]) == []
+    # The newest journal line is the one kept.
+    assert "x&lt;79&gt;&amp;y" in sent[0]
+
+
+@pytest.mark.parametrize("line_break", ["\n", "\r\n", " "])
+def test_report_with_a_multiline_meal_description_splits_into_valid_messages(
+        monkeypatch, tmp_path, line_break):
+    """generate_report wraps each meal description in <b>…</b> on its meal
+    line, but a stored description keeps its line breaks (the relay saves
+    the app's analysis as sent), and telegram_message_chunks cuts a long
+    report at str.splitlines boundaries. When the 3900-unit cut fell inside
+    such a description, one message ended in an unclosed <b> and the next
+    began with a stray </b>: Telegram refused both, so /report and the
+    nightly report fell back to plain text full of raw tags and &amp;."""
+    import daily_report
+    from utils import telegram_message_chunks
+
+    monkeypatch.setattr(database, "DB_PATH", tmp_path / "report.db")
+    database.init_db()
+    monkeypatch.setattr(daily_report, "CHAT_ID", "12345")
+    monkeypatch.setattr(daily_report, "_sync_garmin_activity", lambda target_date: None)
+    monkeypatch.setattr(daily_report, "save_report_file", lambda target_date, report: tmp_path / "r.md")
+    real_generate_report = daily_report.generate_report
+    reports = []
+
+    def capture_report(target_date):
+        reports.append(real_generate_report(target_date))
+        return reports[-1]
+
+    monkeypatch.setattr(daily_report, "generate_report", capture_report)
+
+    def meal(n, description):
+        return {
+            "time": f"12:{n:02d}",
+            "corrected": False,
+            "image_hash": f"hash-{n}",
+            "analysis": {
+                "is_food": True,
+                "meal_description": description,
+                "total_calories": 500,
+                "total_protein_g": 30,
+                "total_carbs_g": 50,
+                "total_fat_g": 20,
+                "food_items": [{"name": "chicken", "estimated_calories": 500,
+                                "protein_g": 30, "carbs_g": 50, "fat_g": 20}],
+            },
+        }
+
+    sent = []
+
+    class CaptureBot:
+        def send_message(self, chat_id, text, parse_mode="HTML", reply_markup=None):
+            sent.append(text)
+
+    # Every description has a line break, and the first meal grows by one
+    # character a round, so the cut slides across every line of a meal block,
+    # the gap inside a description included.
+    for pad in range(180):
+        meals = [meal(n, f"Chicken & salad{'s' * pad if n == 0 else ''}{line_break}"
+                         f"with <extra> dressing {n}") for n in range(40)]
+        monkeypatch.setattr(
+            daily_report.database, "get_meals",
+            lambda chat_id, start, end, meals=meals: meals if start == "2026-12-13" else [])
+        sent.clear()
+        telegram_bot.send_long_message(
+            CaptureBot(), 1, telegram_bot.generate_report_for_command("2026-12-13"))
+        # The nightly cron sends the bare report through the same chunker.
+        for messages in (telegram_message_chunks(reports[-1]), list(sent)):
+            assert len(messages) > 1
+            for text in messages:
+                assert _telegram_html_problems(text) == [], (pad, text[-120:])
+
+    # The description still reads in full, on its one meal line.
+    assert "<b>2. Chicken &amp; salad with &lt;extra&gt; dressing 1</b> — 12:01" in reports[-1]
+
+
 def test_format_safe_config_does_not_expose_secret_values(monkeypatch, tmp_path):
     monkeypatch.setattr(telegram_bot, "BOT_TOKEN", "dummy-telegram-token")
     monkeypatch.setattr(telegram_bot, "GEMINI_API_KEY", "dummy-gemini-key")
@@ -1121,6 +1365,38 @@ def test_format_recent_meals_escapes_html_and_keeps_indexes(monkeypatch):
 
     assert "[0]" in result
     assert "Fish &lt;rice&gt;" in result
+
+
+def test_format_recent_meals_prints_a_whole_float_total_bare(monkeypatch):
+    # A model that answered 550.0 stored a float: /recent printed
+    # '~550.0 kcal'. A whole float prints bare, by the delete label's
+    # bounded rule; a fractional total and an int print as before, and
+    # a float too large to be a whole kcal count is left alone.
+    totals = [550.0, 612.4, 500, 1e20, -0.0]
+    monkeypatch.setattr(telegram_bot, "get_recent_meals", lambda chat_id, days: [
+        {
+            "date": "2026-06-27",
+            "time": "12:00",
+            "corrected": False,
+            "analysis": {
+                "is_food": True,
+                "meal_description": f"Meal {i}",
+                "total_calories": total,
+            },
+        }
+        for i, total in enumerate(totals)
+    ])
+
+    lines = telegram_bot.format_recent_meals(12345).splitlines()
+
+    kcal_lines = [line.strip() for line in lines if line.strip().startswith("~")]
+    assert kcal_lines == [
+        "~550 kcal",
+        "~612.4 kcal",
+        "~500 kcal",
+        "~1e+20 kcal",
+        "~0 kcal",
+    ]
 
 
 def test_format_saved_reports(monkeypatch, tmp_path):

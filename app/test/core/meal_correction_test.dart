@@ -837,6 +837,49 @@ void main() {
       }
     });
 
+    test('a line says where its food was in the meal sent; an added food has '
+        'no place', () {
+      const unnamed = MealCorrectionInput(
+        description: 'Lunch',
+        items: [
+          rice,
+          MealCorrectionItem(
+              name: '', calories: 200, protein: 0, carbs: 0, fat: 0),
+          pork,
+          MealCorrectionItem(
+              name: '', calories: 50, protein: 0, carbs: 0, fat: 0),
+        ],
+        totals: MealCorrectionTotals(
+            calories: 910, protein: 32, carbs: 70, fat: 26),
+      );
+      final p = corrected(parseMealCorrectionReply({
+        'status': 'corrected',
+        'changed': [
+          {'id': 1, 'estimated_calories': 300},
+          {'id': 3, 'name': 'Orange', 'estimated_calories': 60},
+        ],
+        'added': [
+          {
+            'name': 'Fried egg',
+            'estimated_calories': 90,
+            'protein_g': 6.3,
+            'carbs_g': 0.4,
+            'fat_g': 7
+          }
+        ],
+        'removed': [2],
+      }, unnamed));
+      expect([
+        for (final l in mealCorrectionDiff(unnamed, p).lines)
+          (l.kind, l.name, l.newName, l.position)
+      ], [
+        (MealCorrectionLineKind.changed, '', null, 2),
+        (MealCorrectionLineKind.renamed, '', 'Orange', 4),
+        (MealCorrectionLineKind.added, 'Fried egg', null, null),
+        (MealCorrectionLineKind.removed, pork.name, null, 3),
+      ]);
+    });
+
     test('a removed food and a description change', () {
       final p = corrected(parseMealCorrectionReply({
         'status': 'corrected',
@@ -924,6 +967,67 @@ void main() {
           reason: 'the raw stored value, untouched');
       keepUserNotes(written, const {'meal_description': 'y'});
       expect(written.containsKey(kUserNotesKey), isFalse);
+    });
+  });
+
+  // Hunt r4input2-3: the note field limits characters (grapheme clusters:
+  // LengthLimitingTextInputFormatter), the composer code points. A note
+  // the field took whole was cut at 500 code points wherever that fell,
+  // and the note kept on the meal ended in half an emoji: a bare 👍 for
+  // 👍🏽, a lone regional indicator for a flag.
+  group('a note past $kMealNoteMaxChars code points is cut at a whole '
+      'character', () {
+    test('a skin tone is not cut off its emoji', () {
+      final kept = cleanMealNote('${'a' * 499}👍🏽'); // 501 code points
+      expect(kept, 'a' * 499, reason: 'the 👍🏽 dropped whole');
+      expect(kept.runes.length, lessThanOrEqualTo(kMealNoteMaxChars));
+    });
+
+    test('flags are kept whole', () {
+      final kept = cleanMealNote('🇨🇳' * 300); // 600 code points
+      expect(kept, '🇨🇳' * 250);
+      expect(kept.runes.length, kMealNoteMaxChars);
+      final odd = cleanMealNote('a${'🇨🇳' * 300}'); // the cut falls mid-flag
+      expect(odd, 'a${'🇨🇳' * 249}');
+      expect(odd.runes.length.isOdd, isTrue,
+          reason: "'a' and whole pairs of regional indicators");
+    });
+
+    test('a cut that lands between characters is as before, '
+        'trailing space trimmed', () {
+      expect(cleanMealNote('x' * 700), 'x' * kMealNoteMaxChars);
+      expect(cleanMealNote('${'a' * 498} 👍🏽 more'), 'a' * 498);
+      expect(cleanMealNote('${'b' * 499}é more'), '${'b' * 499}é');
+    });
+
+    test('a note of $kMealNoteMaxChars code points or fewer is unchanged',
+        () {
+      for (final note in [
+        '${'a' * 498}👍🏽',
+        '🇨🇳' * 250,
+        '米饭只吃了一半（大约１００克）',
+        'half the rice 🍚',
+      ]) {
+        expect(cleanMealNote(note), note, reason: note);
+      }
+    });
+
+    test('one character longer than the cap is still capped', () {
+      // A base letter and 2000 combining marks is ONE character: the
+      // field takes it. There is no whole character to keep, so it is cut
+      // at $kMealNoteMaxChars code points, as before; never sent whole.
+      final zalgo = 'z${'\u0301' * 2000}';
+      final kept = cleanMealNote(zalgo);
+      expect(kept.runes.length, kMealNoteMaxChars);
+      expect(kept, startsWith('z\u0301'));
+      final tail = cleanMealNote('ok $zalgo');
+      expect(tail, 'ok', reason: 'cut back to the last whole character');
+    });
+
+    test('the composer sends the note cut the same way', () {
+      final out = decode(
+          composeMealCorrectionRequest(meal, '${'a' * 499}👍🏽'));
+      expect(out['new_note'], 'a' * 499);
     });
   });
 }

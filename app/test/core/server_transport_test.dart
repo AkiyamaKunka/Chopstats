@@ -183,6 +183,175 @@ void main() {
     }
   });
 
+  // Hunt r2setup-2: a port no socket can use passed as an address. dart:io
+  // throws at the connect ('Invalid port'), and the analyzer took that for
+  // a dropped connection: three tries and 15 s of waits per photo, at every
+  // scan, under a "network" line. It is an address no request can be built
+  // on now, with the analyzer's address line, the paused automatic scan
+  // and the field's refusal. A port past any integer made Uri.port throw.
+  // Port 0 stays usable: dart:io sends to the scheme's own port for it.
+  test('a port above 65535, or past any integer, is unusable', () {
+    for (final url in [
+      'https://h.example:65536',
+      'https://h.example:99999',
+      'https://10.0.0.7:123456',
+      'https://h.example:99999999999999999999',
+      'https://[2001:db8::1]:70000',
+    ]) {
+      expect(serverAddressUnusable(url), isTrue, reason: url);
+      expect(serverAddressFieldRefuses(url), isTrue, reason: url);
+    }
+    for (final url in [
+      'https://h.example:1',
+      'https://h.example:65535',
+      'https://[2001:db8::1]:65535',
+      'https://h.example:0',
+    ]) {
+      expect(serverAddressUnusable(url), isFalse, reason: url);
+    }
+  });
+
+  // Hunt r4input2-2: a host with a character no DNS name or IP holds (a
+  // zero-width space from a paste, a space, the Chinese keyboard's
+  // full-width colon, full stop or digits, a non-ASCII letter: dart:io
+  // sends no punycode) was saved and counted usable. Uri percent-encodes
+  // these into the host ('chop.example.com%E2%80%8B'), dart:io looked that
+  // name up, and every photo failed as a dropped connection, retried at
+  // every scan. An IPv6 literal and its %25 zone are left alone.
+  test('a host no DNS name or IP can be is unusable', () {
+    for (final url in [
+      'https://chop.example.com\u200b',
+      'https://203.0.113.5：8443',
+      'https://chop。example.com',
+      'https://２０３.0.113.5:8443',
+      'https://chop example.com',
+      'https://bücher.example',
+      'https://chop.example.com\u200b/prefix',
+    ]) {
+      expect(Uri.parse(url).host, contains('%'), reason: url);
+      expect(serverAddressRefused(url, require: true), isFalse, reason: url);
+      expect(serverAddressUnusable(url), isTrue, reason: url);
+      expect(serverAddressFieldRefuses(url), isTrue, reason: url);
+    }
+    for (final url in [
+      'https://[::1]:8443',
+      'https://[fe80::1%25en0]:8443',
+      'https://user:p%40ss@chop.example.com',
+      'https://my_server.lan',
+      'https://chop.example.com/prefix',
+      'https://chop.example.com/a%20b',
+      'https://203.0.113.5:8443',
+      'https://CHOP.Example.com',
+    ]) {
+      expect(serverAddressUnusable(url), isFalse, reason: url);
+      expect(serverAddressFieldRefuses(url), isFalse, reason: url);
+    }
+  });
+
+  // Review of hunt r4input2-2: an invisible character a copy picks up (a
+  // zero-width space, a word joiner, a direction mark) after the '/' of
+  // 'https://10.0.0.7/' lands in the path, which these rules take as a
+  // proxy prefix: it was saved and counted usable, and every photo went to
+  // '/%E2%80%8B/api/analyze_photo', a 404 that failed it for good, while
+  // the field showed only the address. No real prefix holds one. A path
+  // whose escapes are not UTF-8 ('/%E2', a cut paste) threw a
+  // FormatException out of serverAddressFieldRefuses, as the field was
+  // saved or the page built over a saved one.
+  test('a path holding an invisible character, or escapes that are not '
+      'UTF-8, is unusable', () {
+    for (final url in [
+      'https://10.0.0.7/\u200b',
+      'https://chop.example.com/chop\u200b',
+      'https://chop.example.com/\u2060chop',
+      'https://chop.example.com/\u200e',
+      'https://chop.example.com/\ufeffchop',
+      'https://chop.example.com/%E2%80%8B',
+      'https://chop.example.com/%E2',
+    ]) {
+      expect(serverAddressRefused(url, require: true), isFalse, reason: url);
+      expect(serverAddressUnusable(url), isTrue, reason: url);
+      expect(serverAddressFieldRefuses(url), isTrue, reason: url);
+    }
+    for (final url in [
+      'https://chop.example.com/chop',
+      'https://chop.example.com/a%20b',
+      'https://chop.example.com/路径',
+      'https://chop.example.com/%E8%B7%AF',
+    ]) {
+      expect(serverAddressUnusable(url), isFalse, reason: url);
+      expect(serverAddressFieldRefuses(url), isFalse, reason: url);
+    }
+  });
+
+  // The same copy leaves the invisible character at either end of the
+  // field's text far more often than inside it: in front of 'https://' the
+  // address was refused as "Needs https://" under a field that showed
+  // https://; after the address it was saved into the path (above). The
+  // field drops them at the ends, as it drops spaces; one inside is left
+  // for the rules to refuse.
+  test('the field drops the invisible characters a copy leaves at its ends',
+      () {
+    for (final (typed, kept) in [
+      ('https://10.0.0.7/\u200b', 'https://10.0.0.7/'),
+      ('\u200bhttps://10.0.0.7', 'https://10.0.0.7'),
+      ('https://10.0.0.7\u200b', 'https://10.0.0.7'),
+      (' \u2060 https://10.0.0.7 \u200e\n', 'https://10.0.0.7'),
+      ('\ufeff\u202ahttps://10.0.0.7\u202c', 'https://10.0.0.7'),
+      (' https://10.0.0.7 ', 'https://10.0.0.7'),
+      ('\u200b', ''),
+      ('', ''),
+      ('https://10.0.\u200b0.7', 'https://10.0.\u200b0.7'),
+      ('https://10.0.0.7/\u200bchop', 'https://10.0.0.7/\u200bchop'),
+      ('https：//10.0.0.7', 'https：//10.0.0.7'),
+      ('https://bücher.example/路径', 'https://bücher.example/路径'),
+    ]) {
+      expect(serverAddressFromField(typed), kept, reason: typed);
+    }
+    final pasted = serverAddressFromField('\u200bhttps://h.example');
+    expect(serverAddressRefused(pasted, require: true), isFalse);
+  });
+
+  // Hunt r2setup-2: what an HTTP header can carry as the upload key, as
+  // dart:io checks a header value (printable ASCII, a space, a tab). A key
+  // with anything else never left the phone, and the failure read as a
+  // network problem.
+  test('serverKeySendable: what dart:io puts in a header', () {
+    for (final k in [
+      'upload-key',
+      'Ab3-_xYz9_q-7wE2',
+      r'~!@#$%^&*()+=[]{}|;:,.<>?/' "'" '"`',
+      'a space', // sent; the server judges the key
+      'a\ttab',
+      'del\u007f',
+    ]) {
+      expect(serverKeySendable(k), isTrue, reason: '${k.codeUnits}');
+    }
+    for (final k in [
+      'k1234567890abc\u200bdef', // a zero-width space, from a copy
+      'k1234567890abcd\u00e9',
+      'k1234567890abc\u0000def',
+      'line\nbreak',
+      'k\r',
+      'no-break\u00a0space',
+      '\u{1F511}key',
+    ]) {
+      expect(serverKeySendable(k), isFalse, reason: '${k.codeUnits}');
+    }
+    // Its line names the upload key: user state, the photo kept.
+    expect(classifyAnalysisError(kServerKeyUnsendableMessage),
+        AnalysisErrorKind.noServerKey);
+    expect(isServerKeyUnsendableMessage(kServerKeyUnsendableMessage), isTrue);
+    for (final other in [
+      kServerKeyOtherHostMessage,
+      kServerNeedsHttpsMessage,
+      serverCertificateMessage('h.example'),
+    ]) {
+      expect(isServerKeyUnsendableMessage(other), isFalse, reason: other);
+    }
+    expect(kServerKeyUnsendableMessage, isNot(contains('server address')),
+        reason: 'it is the key, not the address');
+  });
+
   // What the address field refuses (settings-2): an address no request can
   // be built on ([serverAddressUnusable]), and a path naming the API —
   // '/api' or '/api/auth_check', the docs' curl URL pasted, less or with
@@ -201,6 +370,8 @@ void main() {
       'https://h.example/?',
       'https://h.example#top',
       'https://h.example:5OOO',
+      'https://h.example:65536',
+      'https://h.example:99999999999999999999',
     ];
     const taken = [
       'https://h.example',
@@ -244,6 +415,58 @@ void main() {
       // or user:password@ the field takes.
       expect(parseSetupLink(link('https://h.example/chopstats')), isNull);
       expect(parseSetupLink(link('https://h.example')), isNotNull);
+    });
+  });
+
+  // Connect Claude opens the address and says the page that opened is
+  // Anthropic's.
+  group('the sign-in address a server sends for Connect Claude', () {
+    test('an https address of Anthropic is opened', () {
+      for (final link in [
+        'https://claude.ai/oauth/authorize?code=true&client_id=1#x',
+        'https://claude.com/cai/oauth/authorize',
+        'https://platform.claude.com/oauth/authorize',
+        'https://console.anthropic.com/oauth/authorize',
+        'HTTPS://Claude.AI/oauth/authorize',
+        'https://claude.ai:443/oauth/authorize',
+      ]) {
+        expect(claudeSignInLink(link), Uri.parse(link), reason: link);
+      }
+    });
+
+    test('no other address is', () {
+      for (final link in [
+        'https://claude-login.example/oauth/authorize',
+        'https://claude.ai.login.example/oauth/authorize',
+        'https://notclaude.ai/oauth/authorize',
+        'https://claude-ai/oauth/authorize',
+        'http://claude.ai/oauth/authorize',
+        'http://claude.ai.example/oauth/authorize',
+        // What stands before the @ is a user name.
+        'https://claude.ai@login.example/oauth/authorize',
+        'https://claude.ai%2f@login.example/oauth/authorize',
+        'https://user:word@claude.ai/oauth/authorize',
+        'https://claude.ai:8443/oauth/authorize',
+        'https://login.example%2f.claude.ai/oauth/authorize',
+        r'https://login.example\.claude.ai/oauth/authorize',
+        'https://login.example#.claude.ai/oauth/authorize',
+        'https://login.example?.claude.ai/oauth/authorize',
+        'https://claude\u3002ai/oauth/authorize',
+        'https://cl\u0430ude.ai/oauth/authorize', // a Cyrillic letter
+        'https://.claude.ai/oauth/authorize',
+        'https:claude.ai/oauth/authorize',
+        '//claude.ai/oauth/authorize',
+        'claude.ai/oauth/authorize',
+        'intent://claude.ai/#Intent;scheme=https;package=app.example;end',
+        'tel:+15550100',
+        'sms:+15550100?body=hi',
+        // These two do not parse.
+        'https://claude.ai:oauth',
+        'http://[',
+        '',
+      ]) {
+        expect(claudeSignInLink(link), isNull, reason: link);
+      }
     });
   });
 }

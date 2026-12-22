@@ -1,0 +1,309 @@
+{
+  "generator": "scripts/generate_shared_vectors.py",
+  "cases": [
+    {
+      "id": "gemini_prepaid_balance_used_up_402",
+      "fn": "classify",
+      "source": "forum topic 185524",
+      "status": 402,
+      "body": {
+        "error": {
+          "code": 402,
+          "message": "Your prepayment credits are depleted. Please go to AI Studio at https://ai.studio/projects to manage your project and billing. Learn more at https://ai.google.dev/gemini-api/docs/billing#prepay. ",
+          "status": "RESOURCE_EXHAUSTED"
+        }
+      },
+      "expected": {
+        "class": "billing",
+        "retry": false
+      }
+    },
+    {
+      "id": "gemini_prepaid_balance_used_up_429",
+      "fn": "classify",
+      "source": "forum topics 169541, 180591",
+      "status": 429,
+      "body": {
+        "error": {
+          "code": 429,
+          "message": "Your prepayment credits are depleted. Please go to AI Studio at https://ai.studio/projects to manage your project and billing. Learn more at https://ai.google.dev/gemini-api/docs/billing#prepay. ",
+          "status": "RESOURCE_EXHAUSTED"
+        }
+      },
+      "expected": {
+        "class": "billing",
+        "retry": false
+      }
+    },
+    {
+      "id": "gemini_account_spending_cap",
+      "fn": "classify",
+      "source": "forum topic 146350",
+      "status": 429,
+      "body": {
+        "error": {
+          "code": 429,
+          "message": "Your billing account has exceeded its monthly spending cap. Please go to AI Studio at https://ai.studio/billing to manage your billing. Learn more at https://ai.google.dev/gemini-api/docs/billing#tier-spend-caps. ",
+          "status": "RESOURCE_EXHAUSTED"
+        }
+      },
+      "expected": {
+        "class": "billing",
+        "retry": false
+      }
+    },
+    {
+      "id": "gemini_project_spending_cap",
+      "fn": "classify",
+      "source": "forum topics 179506, 180351",
+      "status": 429,
+      "body": {
+        "error": {
+          "code": 429,
+          "message": "Your project has exceeded its monthly spending cap.",
+          "status": "RESOURCE_EXHAUSTED"
+        }
+      },
+      "expected": {
+        "class": "billing",
+        "retry": false
+      }
+    },
+    {
+      "id": "gemini_project_denied_access",
+      "fn": "classify",
+      "source": "docs/troubleshooting: 403",
+      "status": 403,
+      "body": {
+        "error": {
+          "code": 403,
+          "message": "Your project has been denied access. Please contact support.",
+          "status": "PERMISSION_DENIED"
+        }
+      },
+      "expected": {
+        "class": "project_blocked",
+        "retry": false
+      }
+    },
+    {
+      "id": "gemini_project_without_free_tier",
+      "fn": "classify",
+      "source": "forum topics 213863, 198308",
+      "status": 403,
+      "body": {
+        "error": {
+          "code": 403,
+          "message": "The Gemini API free tier is not available for this project. To use the Gemini API, please set up billing to upgrade to the paid tier.",
+          "status": "PERMISSION_DENIED"
+        }
+      },
+      "expected": {
+        "class": "project_blocked",
+        "retry": false
+      }
+    },
+    {
+      "id": "gemini_project_to_verify",
+      "fn": "classify",
+      "source": "docs/troubleshooting: 403",
+      "status": 403,
+      "body": {
+        "error": {
+          "code": 403,
+          "message": "The caller does not have permission",
+          "status": "PERMISSION_DENIED",
+          "details": [
+            {
+              "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+              "reason": "FREE_TIER_VERIFICATION_REQUIRED",
+              "domain": "googleapis.com"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "class": "project_blocked",
+        "retry": false
+      }
+    },
+    {
+      "id": "gemini_project_without_the_api",
+      "fn": "classify",
+      "source": "forum topic 47831",
+      "status": 403,
+      "body": {
+        "error": {
+          "code": 403,
+          "message": "If you enabled this API recently, wait a few minutes for the action to propagate to our systems and retry.",
+          "status": "PERMISSION_DENIED",
+          "details": [
+            {
+              "@type": "type.googleapis.com/google.rpc.ErrorInfo",
+              "reason": "SERVICE_DISABLED",
+              "domain": "googleapis.com",
+              "metadata": {
+                "service": "generativelanguage.googleapis.com",
+                "consumer": "projects/123"
+              }
+            }
+          ]
+        }
+      },
+      "expected": {
+        "class": "project_blocked",
+        "retry": false
+      }
+    },
+    {
+      "id": "gemini_leaked_key",
+      "fn": "classify",
+      "source": "docs/troubleshooting: 403",
+      "status": 403,
+      "body": {
+        "error": {
+          "code": 403,
+          "message": "Your API key was reported as leaked. Please use another API key.",
+          "status": "PERMISSION_DENIED"
+        }
+      },
+      "expected": {
+        "class": "auth",
+        "retry": false
+      }
+    },
+    {
+      "id": "gemini_rate_limit",
+      "fn": "classify",
+      "source": "docs/troubleshooting: 429 RESOURCE_EXHAUSTED",
+      "status": 429,
+      "body": {
+        "error": {
+          "code": 429,
+          "message": "Resource has been exhausted (e.g. check quota).",
+          "status": "RESOURCE_EXHAUSTED"
+        }
+      },
+      "expected": {
+        "class": "quota_rate_limit",
+        "retry": true
+      }
+    },
+    {
+      "id": "gemini_daily_free_tier_limit",
+      "fn": "classify",
+      "source": "forum topic 197849",
+      "status": 429,
+      "body": {
+        "error": {
+          "code": 429,
+          "message": "You exceeded your current quota, please check your plan and billing details.",
+          "status": "RESOURCE_EXHAUSTED",
+          "details": [
+            {
+              "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+              "violations": [
+                {
+                  "description": "Generate content requests per day limit exceeded on Free Tier. See https://ai.google.dev/gemini-api/docs/rate-limits.",
+                  "quotaMetric": "generativelanguage.googleapis.com/generate_content_free_tier_requests",
+                  "quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+                  "quotaDimensions": {
+                    "location": "global",
+                    "model": "gemini-3.5-flash-lite"
+                  },
+                  "quotaValue": "500"
+                }
+              ]
+            },
+            {
+              "@type": "type.googleapis.com/google.rpc.RetryInfo",
+              "retryDelay": "86048s"
+            }
+          ]
+        }
+      },
+      "expected": {
+        "class": "daily_quota_exhausted",
+        "retry": false
+      }
+    },
+    {
+      "id": "gemini_pause_evening_before_the_reset",
+      "fn": "quota_pause_end",
+      "now": "2026-11-02T05:18:00+00:00",
+      "expected": "2026-11-02T08:05:00+00:00"
+    },
+    {
+      "id": "gemini_pause_reset_is_late",
+      "fn": "quota_pause_end",
+      "now": "2026-11-02T08:05:51+00:00",
+      "expected": "2026-11-02T09:05:51+00:00"
+    },
+    {
+      "id": "gemini_pause_reset_is_still_late",
+      "fn": "quota_pause_end",
+      "now": "2026-11-02T08:40:00+00:00",
+      "expected": "2026-11-02T09:40:00+00:00"
+    },
+    {
+      "id": "gemini_pause_sunday_daylight_time_ends",
+      "fn": "quota_pause_end",
+      "now": "2026-11-01T05:00:00+00:00",
+      "expected": "2026-11-01T07:05:00+00:00"
+    },
+    {
+      "id": "gemini_pause_sunday_daylight_time_starts",
+      "fn": "quota_pause_end",
+      "now": "2027-03-14T05:00:00+00:00",
+      "expected": "2027-03-14T08:05:00+00:00"
+    },
+    {
+      "id": "gemini_pause_day_after_daylight_time_starts",
+      "fn": "quota_pause_end",
+      "now": "2027-03-15T05:00:00+00:00",
+      "expected": "2027-03-15T07:05:00+00:00"
+    },
+    {
+      "id": "gemini_pause_summer",
+      "fn": "quota_pause_end",
+      "now": "2027-07-04T05:00:00+00:00",
+      "expected": "2027-07-04T07:05:00+00:00"
+    },
+    {
+      "id": "gemini_pause_a_second_before_the_reset",
+      "fn": "quota_pause_end",
+      "now": "2026-12-21T07:59:59+00:00",
+      "expected": "2026-12-21T08:05:00+00:00"
+    },
+    {
+      "id": "gemini_pause_at_the_reset",
+      "fn": "quota_pause_end",
+      "now": "2026-12-21T08:00:00+00:00",
+      "expected": "2026-12-21T09:00:00+00:00"
+    },
+    {
+      "id": "gemini_pause_two_hours_after_the_reset",
+      "fn": "quota_pause_end",
+      "now": "2026-12-21T10:00:00+00:00",
+      "expected": "2026-12-21T22:00:00+00:00"
+    },
+    {
+      "id": "gemini_pause_reset_out_of_reach",
+      "fn": "quota_pause_end",
+      "now": "2026-12-21T14:00:00+00:00",
+      "expected": "2026-12-22T02:00:00+00:00"
+    },
+    {
+      "id": "gemini_pause_reset_within_reach",
+      "fn": "quota_pause_end",
+      "now": "2026-12-21T20:05:01+00:00",
+      "expected": "2026-12-22T08:05:00+00:00"
+    },
+    {
+      "id": "gemini_pause_across_the_new_year",
+      "fn": "quota_pause_end",
+      "now": "2026-12-31T23:00:00+00:00",
+      "expected": "2027-01-01T08:05:00+00:00"
+    }
+  ]
+}

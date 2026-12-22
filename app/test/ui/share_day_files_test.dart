@@ -7,7 +7,7 @@
 // on iPhone, which shares the file itself, it stays until the next Share
 // day. One that was never shared goes at once.
 //
-// The channels are share_plus 13.2.1's and path_provider's: Android's
+// The channels are share_plus 13.3.1's and path_provider's: Android's
 // Share.kt empties cacheDir/share_plus/, copies each file there and shares
 // the copy; iOS (FPPSharePlusPlugin.m) shares the file's own URL.
 import 'dart:io';
@@ -196,8 +196,12 @@ void main() {
     final dao = dayDao((await tester.runAsync(_thumb))!);
 
     await shareDay(tester, dao, day1);
-    expect(find.textContaining('no sheet'), findsOneWidget,
+    expect(find.text("Couldn't share today as an image. Try again."),
+        findsOneWidget,
         reason: 'the failure is said');
+    expect(find.textContaining('no sheet'), findsNothing,
+        reason: 'in one translated sentence; the raw error is for the log '
+            '(L4)');
     expect(files(), isEmpty);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 }

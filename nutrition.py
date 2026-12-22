@@ -441,12 +441,25 @@ def parse_weight_kg(text) -> Optional[float]:
     a later number in its place ("Weighed 72,5 this morning, weighed 73
     yesterday" saved 73 kg; C20 review). A comma number out of range with a
     full stop ("1,5kg of chicken") is passed over like "1.5kg".
+
+    Two different weights in one sentence (an old one, a goal, the amount
+    lost: "went from 90kg to 75kg", "目标60kg，现在68kg") read as None too,
+    and the model's weight_kg decides: the first one typed was saved as
+    today's (hunt r2nlchat-2). A keyword's number that is a unit's own
+    number ("weighed in at 159 lbs") is that one weight, read with its unit;
+    out of range ("the suitcase weighs 45 lbs"), it is no weight at all.
     """
     if not isinstance(text, str):
         return None
     text = text.translate(_FULLWIDTH_DIGITS)
 
-    for num_str, unit in _WEIGHT_UNIT_RE.findall(text):
+    weights = set()
+    # Where each unit number starts, in range or not: a number written with
+    # a unit is never read again as bare kg ("weighs 45 lbs" is not 45 kg).
+    unit_numbers = set()
+    for match in _WEIGHT_UNIT_RE.finditer(text):
+        unit_numbers.add(match.start(1))
+        num_str, unit = match.group(1), match.group(2)
         try:
             value = float(num_str.replace(",", "."))
         except ValueError:
@@ -455,10 +468,13 @@ def parse_weight_kg(text) -> Optional[float]:
         kg = value * _LB_TO_KG if unit.startswith(("lb", "pound")) else value
         kg = round(kg, 1)
         if MIN_WEIGHT_KG <= kg <= MAX_WEIGHT_KG:
-            return None if "," in num_str else kg
+            if "," in num_str:
+                return None
+            weights.add(kg)
 
-    match = _WEIGHT_KEYWORD_RE.search(text)
-    if match:
+    for match in _WEIGHT_KEYWORD_RE.finditer(text):
+        if match.start(1) in unit_numbers:
+            continue
         # Only a plain number parses: "72,5" and "72.5.3" are the model's.
         try:
             value = float(match.group(1))
@@ -466,6 +482,6 @@ def parse_weight_kg(text) -> Optional[float]:
             return None
         kg = round(value, 1)
         if MIN_WEIGHT_KG <= kg <= MAX_WEIGHT_KG:
-            return kg
+            weights.add(kg)
 
-    return None
+    return weights.pop() if len(weights) == 1 else None

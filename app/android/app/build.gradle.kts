@@ -112,6 +112,19 @@ android {
         }
     }
 
+    // The GitHub APK packs its native libraries compressed. They are nine
+    // tenths of it, and every update of it is a full download: 11 MB this
+    // way, 23 MB without. Android unpacks them when it installs the APK, so
+    // the app takes about 9 MB more on the phone. A bundle keeps the default,
+    // which Google advises: the libraries stay in the APK and are used there.
+    if (arm64OnlyApk) {
+        packaging {
+            jniLibs {
+                useLegacyPackaging = true
+            }
+        }
+    }
+
     signingConfigs {
         if (hasUploadKeystore) {
             create("release") {

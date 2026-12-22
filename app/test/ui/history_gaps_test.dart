@@ -149,9 +149,9 @@ void main() {
 
   testWidgets('a hand-edited FUTURE meal stays OUT of History — the §5.3 '
       'window ends at today', (tester) async {
-    // The query window is [today-29, today] (server parity), so a
-    // future-dated meal never reaches _perDay; the span-end guard in the
-    // screen exists only for clock skew between load and build.
+    // The query window is [today-29, today] (server parity), and tomorrow
+    // when it has meals (history_tomorrow_test.dart), so a meal dated
+    // later never reaches _perDay.
     final now = DateTime.now();
     final today = _iso(now);
     final future = _iso(DateTime(now.year, now.month, now.day + 2));
@@ -182,8 +182,9 @@ void main() {
     expect(values, hasLength(30), reason: 'd-29 .. today, one slot a day');
     expect(values.first, 700, reason: 'd-29 is the oldest day shown');
     expect(values.last, 300);
-    expect(find.text('Average: ~500 kcal / day'), findsOneWidget,
-        reason: 'd-30 and its 900 kcal are outside the window');
+    expect(find.text('Average: ~700 kcal / day'), findsOneWidget,
+        reason: 'd-30 and its 900 kcal are outside the window, and today is '
+            'not averaged while it goes on');
   });
 
   testWidgets('day iteration crosses a month boundary without skips or '
@@ -216,17 +217,21 @@ void main() {
     final now = DateTime.now();
     final d6 = _iso(_daysAgo(now, 6));
     final today = _iso(now);
-    await pump(tester, [_meal(d6, cal: 700), _meal(today, cal: 300)]);
+    await pump(tester, [
+      _meal(d6, cal: 700),
+      _meal(_iso(_daysAgo(now, 1)), cal: 500),
+      _meal(today, cal: 300),
+    ]);
 
     final chart = find.byKey(const Key('calorieTrendChart'));
     final painter = tester.widget<CustomPaint>(chart).painter as dynamic;
     final values = (painter.values as List).cast<num>();
-    expect(values, [700, 0, 0, 0, 0, 0, 300],
+    expect(values, [700, 0, 0, 0, 0, 500, 300],
         reason: 'd-6 .. today inclusive, gap days as empty (0) slots');
-    expect(painter.average, 500,
+    expect(painter.average, 600,
         reason: 'the dashed line stays the days-with-data mean the caption '
             'prints (spec §5.3), not diluted over the gap days');
-    expect(find.text('Average: ~500 kcal / day'), findsOneWidget);
+    expect(find.text('Average: ~600 kcal / day'), findsOneWidget);
 
     // Middle slot (index 3) = three days ago, a gap day.
     final rect = tester.getRect(chart);
@@ -268,12 +273,13 @@ void main() {
   });
 
   // C17 (review 171): the span was parsed from the oldest and newest
-  // stored dates with DateTime.parse, in build. An import stores any date
-  // text, and a hand-edited '2026-11-1' at either end threw
-  // FormatException: the whole tab was Flutter's error box, with no Retry,
-  // until another day took that end. Only real dates in isoDate's form
-  // bound the span now; any other date keeps a row of its own, labelled as
-  // stored (as every day had before gap rows), and opens its meals.
+  // stored dates with DateTime.parse, in build. An import of 1.9.0 or
+  // before stored any date text, and a hand-edited '2026-11-1' at either
+  // end threw FormatException: the whole tab was Flutter's error box, with
+  // no Retry, until another day took that end. Only real dates in
+  // isoDate's form bound the span now; any other date keeps a row of its
+  // own, labelled as stored (as every day had before gap rows), and opens
+  // its meals.
   group('a stored date that is not a calendar day', () {
     // '2026-11-1' sorts between '2026-11-09' and '2026-11-10', inside
     // [2026-10-15, 2026-11-13] as SQLite compares the text.
@@ -334,7 +340,8 @@ void main() {
       expect(rowKeys(tester), ['2026-11-13', '2026-11-1']);
       expect(chartValues(tester), [300],
           reason: 'the chart is calendar days only');
-      expect(find.text('Average: ~400 kcal / day'), findsOneWidget);
+      expect(find.text('Average: ~500 kcal / day'), findsOneWidget,
+          reason: 'today is not averaged while another day has meals');
     });
 
     testWidgets('the newest date: the span still runs to today',

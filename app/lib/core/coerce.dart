@@ -44,10 +44,25 @@ List<Map<String, dynamic>> safeFoodItems(dynamic analysis) {
   return items.whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
 }
 
+/// The literal name stored for a meal that has none: the editor
+/// (meal_edit_logic) and the leftover rewrite (leftover_logic) store it.
+const kStoredMealPlaceholder = 'Meal';
+
+/// The meal's own name (meal_description), trimmed; null when it has none.
+/// [kStoredMealPlaceholder] is none either: it stays as stored (leftover
+/// prompts and Python parity read it), and every screen shows its own
+/// "unnamed" text for it.
+String? storedMealName(Map<String, dynamic> analysis) {
+  final d = analysis['meal_description'];
+  if (d is! String) return null;
+  final name = d.trim();
+  return name.isEmpty || name == kStoredMealPlaceholder ? null : name;
+}
+
 /// meal_calorie_mismatch (spec §3.5, utils.py:75-97): item sum when it
 /// contradicts the stored total by more than max(100, 20%), else null.
-/// Missing/non-numeric data is treated as consistent. The one copy for chat
-/// (services/nl/executor.dart) and daily reports (services/report/builders.dart).
+/// Missing/non-numeric data is treated as consistent. The chat's card for a
+/// meal it added warns of the difference (formatFoodResult, nl_logic.dart).
 int? mealCalorieMismatch(dynamic analysis) {
   num itemSum = 0;
   var counted = 0;
@@ -122,9 +137,17 @@ Map<String, dynamic> finiteAnalysis(Map analysis) {
 }
 
 /// Parse JSON out of a model reply, tolerating markdown fences and prose
-/// around the payload (port of utils.parse_ai_json). Throws [FormatException]
-/// on unusable input — callers decide the fallback.
-dynamic parseAiJson(String? text) {
+/// around the payload (port of utils.parse_ai_json, spec §3.4): the whole
+/// reply first, then the cut from its first `{` or `[` to its last `}` or
+/// `]`; when a bracket in the prose breaks that cut, the reply's one
+/// balanced object or array of objects ([_loneJsonValue], r3parse-1,
+/// 2026-12-13). Throws [FormatException] on unusable input (none found,
+/// two, or a reply cut short) — callers decide the fallback.
+///
+/// [loneValue] false stops at the cut, for a reader whose own fallback
+/// comes first (the lookups' `decodeAnswerJson` leaves out the citation
+/// links inside a broken object before it reads one).
+dynamic parseAiJson(String? text, {bool loneValue = true}) {
   var content = (text ?? '').trim();
   if (content.startsWith('```')) {
     content = content.replaceFirst(RegExp(r'^```(?:json)?\s*', caseSensitive: false), '');
@@ -144,8 +167,112 @@ dynamic parseAiJson(String? text) {
     final endBracket = content.lastIndexOf(']');
     final end = endBrace > endBracket ? endBrace : endBracket;
     if (end <= start) rethrow;
-    return jsonDecode(content.substring(start, end + 1));
+    try {
+      return jsonDecode(content.substring(start, end + 1));
+    } on FormatException {
+      if (!loneValue) rethrow;
+      final lone = _loneJsonValue(content);
+      if (lone == null) rethrow;
+      return lone;
+    }
   }
+}
+
+/// At most this many `{` or `[` starts are tried when a reply and its
+/// first-to-last cut both fail to decode (the same cap as utils.py).
+const int _aiJsonMaxStarts = 64;
+
+/// Index of the bracket that closes the `{` or `[` at [start], counting
+/// only that bracket's own kind and nothing inside a JSON string (an
+/// escaped character is skipped); -1 when it never closes. Twin of
+/// utils._balanced_end.
+int _balancedEnd(String text, int start) {
+  final opener = text.codeUnitAt(start);
+  final closer = opener == 0x7B ? 0x7D : 0x5D; // { -> }, [ -> ]
+  var depth = 0;
+  var inString = false;
+  var i = start;
+  while (i < text.length) {
+    final c = text.codeUnitAt(i);
+    if (inString) {
+      if (c == 0x5C) {
+        // A backslash: the next character is escaped.
+        i += 2;
+        continue;
+      }
+      if (c == 0x22) inString = false;
+    } else if (c == 0x22) {
+      inString = true;
+    } else if (c == opener) {
+      depth++;
+    } else if (c == closer) {
+      depth--;
+      if (depth == 0) return i;
+    }
+    i++;
+  }
+  return -1;
+}
+
+/// Whether the `{` or `[` at [start] opens a JSON value rather than prose
+/// such as `{note` or `[Estimate`: after JSON whitespace (space, tab, CR,
+/// LF) a `{` is followed by `"` or `}`, a `[` by `{`, `[` or `"`, or the
+/// reply ends there. Twin of utils._opens_json_value.
+bool _opensJsonValue(String text, int start) {
+  var i = start + 1;
+  while (i < text.length) {
+    final c = text.codeUnitAt(i);
+    if (c != 0x20 && c != 0x09 && c != 0x0D && c != 0x0A) break;
+    i++;
+  }
+  if (i == text.length) return true;
+  final next = text.codeUnitAt(i);
+  return text.codeUnitAt(start) == 0x7B
+      ? next == 0x22 || next == 0x7D // { before " or }
+      : next == 0x7B || next == 0x5B || next == 0x22; // [ before { [ or "
+}
+
+/// The one JSON object, or non-empty array of objects, among the balanced
+/// `{…}` and `[…]` spans of [text]; null when there is none or more than
+/// one. Starts are tried left to right (at most [_aiJsonMaxStarts]); a span
+/// that closes is skipped whole, decoded or not, so a piece of a broken
+/// object is never the answer. A start that never closes gives way to the
+/// next one only when it is prose ([_opensJsonValue]): one that opens a
+/// JSON value means the reply was cut short, and a complete piece inside it
+/// is no answer either (r3parse-1 review, 2026-12-13). Twin of
+/// utils._lone_json_value.
+Object? _loneJsonValue(String text) {
+  Object? found;
+  var pos = 0;
+  for (var tries = 0; tries < _aiJsonMaxStarts; tries++) {
+    final brace = text.indexOf('{', pos);
+    final bracket = text.indexOf('[', pos);
+    if (brace == -1 && bracket == -1) break;
+    final start = brace == -1
+        ? bracket
+        : bracket == -1
+            ? brace
+            : math.min(brace, bracket);
+    final end = _balancedEnd(text, start);
+    if (end == -1) {
+      if (_opensJsonValue(text, start)) return null;
+      pos = start + 1;
+      continue;
+    }
+    Object? value;
+    try {
+      value = jsonDecode(text.substring(start, end + 1));
+    } on FormatException {
+      value = null;
+    }
+    if (value is Map ||
+        (value is List && value.isNotEmpty && value.every((e) => e is Map))) {
+      if (found != null) return null;
+      found = value;
+    }
+    pos = end + 1;
+  }
+  return found;
 }
 
 /// is_food coercion exactly as claude_analyzer/telegram_bot apply it:
@@ -184,6 +311,11 @@ String isoDate(DateTime d) =>
     '${d.year.toString().padLeft(4, '0')}-'
     '${d.month.toString().padLeft(2, '0')}-'
     '${d.day.toString().padLeft(2, '0')}';
+
+/// [day], an [isoDate], when it is another day than the one [now] is in. Null
+/// when it is that day, or when none is named: what is logged is logged now.
+String? otherDay(String? day, DateTime now) =>
+    day == isoDate(now) ? null : day;
 
 /// The user-local calendar day [days] after [d] (negative: before), at local
 /// midnight — the one way to step a DATE. The DateTime CONSTRUCTOR normalises
@@ -368,6 +500,22 @@ num coerceQty(dynamic value) {
     orderMerchant: cleanOrderMerchant(a['order_merchant']),
   );
 }
+
+/// What the photo prompt asks for of each food beside its numbers: the grams
+/// of fat and of sugar that cooking or serving added to it, already inside
+/// those numbers. Raw like the fields above: core/meal_check_logic.dart says
+/// when one can be used.
+const String kAddedFatKey = 'added_fat_g';
+const String kAddedSugarKey = 'added_sugar_g';
+
+/// The app's own block on a meal the user corrected in Quick check
+/// (core/meal_check_logic.dart). Never a model's: dropAssistClaims
+/// (core/restaurant_assist_logic.dart) drops one from a reply.
+const String kMealCheckKey = 'check';
+
+/// What is left of a food of a meal that was not eaten whole, 0 to 1
+/// (core/leftover_logic.dart). Never a model's either.
+const String kLeftFractionKey = 'leftover_left_fraction';
 
 /// The item-level context fields of one food item, coerced. A non-map item
 /// reads as no brand, one unit, no unit name.

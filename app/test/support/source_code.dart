@@ -87,6 +87,35 @@ String codeOf(String source) {
   return out.toString();
 }
 
+/// The string literals of [source], without their quotes and without the
+/// ones in comments. Literals with only white space between them come as
+/// one, as Dart joins them.
+List<String> stringsOf(String source) {
+  final code = codeOf(source);
+  final out = <String>[];
+  var joined = false;
+  var i = 0;
+  while (i < code.length) {
+    final c = code[i];
+    if (c != '"' && c != "'") {
+      if (c.trim().isNotEmpty) joined = false;
+      i++;
+      continue;
+    }
+    final quotes = code.startsWith(c * 3, i) ? 3 : 1;
+    final end = _stringEnd(code, i);
+    final text = code.substring(i + quotes, end - quotes);
+    if (joined) {
+      out.last += text;
+    } else {
+      out.add(text);
+    }
+    joined = true;
+    i = end;
+  }
+  return out;
+}
+
 /// [code] with every run of whitespace made one space.
 String squeezed(String code) => code.replaceAll(RegExp(r'\s+'), ' ').trim();
 

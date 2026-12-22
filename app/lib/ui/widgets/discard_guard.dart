@@ -4,13 +4,14 @@
 /// Edit meal or the Body log sheet, and what had been typed was gone with
 /// no question (UX run screenshots 30, 33, 68).
 ///
-/// [DiscardChangesGuard] holds a pop only while [DiscardChangesGuard.dirty]
-/// is true. A clean screen pops as before, so iOS keeps its swipe-back
-/// there (a held pop disables that gesture; the back button still asks).
-/// It covers every pop that asks first: the system back gesture and
-/// button, the app bar's back button and a tap outside a sheet
-/// (Navigator.maybePop). A screen's own Save or Delete pops with
-/// Navigator.pop, which is never held.
+/// [DiscardChangesGuard] holds a pop while [DiscardChangesGuard.dirty] is
+/// true, and while [DiscardChangesGuard.busy] (the screen's own Save or
+/// Delete is running). A clean screen otherwise pops as before, so iOS
+/// keeps its swipe-back there (a held pop disables that gesture; the back
+/// button still asks); during a write it is off. It covers every pop that
+/// asks first: the system back gesture and button, the app bar's back
+/// button and a tap outside a sheet (Navigator.maybePop). A screen's own
+/// Save or Delete pops with Navigator.pop, which is never held.
 library;
 
 import 'package:flutter/material.dart';
@@ -52,8 +53,17 @@ Future<Object?> _askDiscardChanges(BuildContext context) => showDialog<Object?>(
 
 /// Holds the route's pop while [dirty] and asks 'Discard changes?';
 /// Discard pops the route (with no result, like a plain back). While
-/// [busy] (a save or delete under way) a held pop is ignored: the screen
-/// closes itself when that finishes.
+/// [busy] (a save or delete under way) the pop is held on a clean screen
+/// too, and a held pop is ignored: the screen closes itself when that
+/// finishes. A clean screen let go during its write was popped already
+/// when the write's own pop ran, and that pop took the route below it
+/// (from Today, the tabs: a black screen; h1213 r3life-1).
+///
+/// A held pop is one the shell cannot go past at once, so while a clean
+/// screen's write runs a meal reveal waits, and an open 'View' to a
+/// logged meal is taken away as it is while the user types or a dirty
+/// screen is open (meal_reveal.dart: offered only while the shell could
+/// go there at once).
 ///
 /// If the screen pops itself while the question is open anyway (an
 /// asynchronous path that is not [busy]), that pop closes the question
@@ -105,7 +115,7 @@ class _DiscardChangesGuardState extends State<DiscardChangesGuard> {
 
   @override
   Widget build(BuildContext context) => PopScope<Object?>(
-        canPop: !widget.dirty,
+        canPop: !widget.dirty && !widget.busy,
         onPopInvokedWithResult: (didPop, _) {
           if (didPop) return;
           _held();

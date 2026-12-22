@@ -54,6 +54,12 @@ abstract final class BackgroundStop {
   /// The own server's address is not https://: the app sends it nothing,
   /// so the scan did not run (AppSettings.autoAnalysisNeedsHttps).
   static const needsHttps = 'needs_https';
+
+  /// The own server's address is one no request can be built on (a query,
+  /// a fragment, or it does not parse): the app sends it nothing, so the
+  /// scan did not run (AppSettings.autoAnalysisBadAddress). It used to be
+  /// recorded as [paused].
+  static const badAddress = 'bad_address';
   static const watcherOff = 'watcher_off';
   static const noPermission = 'no_permission';
 
@@ -170,11 +176,12 @@ class BackgroundRunRecord {
   /// before 2026-11-28.
   final Map<String, int> left;
 
-  /// Photos the scan counted covered without reading them, because a meal
-  /// already names each one (LibraryPhotoIntake.scanSkipsLogged, the iOS
-  /// run, 2026-11-28). In [enumerated] and in no other count: they used to
-  /// be read and processed again by every run, an hour behind the
-  /// watermark.
+  /// Photos the scan counted covered without reading them: a meal already
+  /// names each one (LibraryPhotoIntake.scanSkipsLogged, the iOS run,
+  /// 2026-11-28), or it was read before and has its verdict in the ledger,
+  /// whichever it is (LibraryPhotoIntake.photoHashes, both phones). In
+  /// [enumerated] and in no other count: they used to be read and processed
+  /// again by every run, an hour behind the watermark.
   final int alreadyLogged;
   final String? stopReason;
 
@@ -379,6 +386,7 @@ const _guardStops = {
   BackgroundStop.watcherOff,
   BackgroundStop.noKey,
   BackgroundStop.needsHttps,
+  BackgroundStop.badAddress,
   BackgroundStop.paused,
   BackgroundStop.noPermission,
   BackgroundStop.noConsent,
@@ -499,18 +507,20 @@ class BackgroundRunRecorder {
                 : null));
   }
 
-  /// Photos the scan counted covered without a read, because a meal
-  /// already names them ([BackgroundRunRecord.alreadyLogged]).
+  /// Photos the scan counted covered without a read
+  /// ([BackgroundRunRecord.alreadyLogged]).
   Future<void> alreadyLogged(int count) => count <= 0
       ? Future.value()
       : _update((r) => r.copyWith(alreadyLogged: r.alreadyLogged + count));
 
-  /// Photos released unprocessed (the time budget ran out).
-  Future<void> releasedUnprocessed(int count) => count <= 0
-      ? Future.value()
-      : _update((r) => r.copyWith(
-          released: r.released + count,
-          left: r.leftWith(BackgroundLeft.notOffered, count)));
+  /// Photos released unprocessed: the time budget ran out, or [reason].
+  Future<void> releasedUnprocessed(int count,
+          {String reason = BackgroundLeft.notOffered}) =>
+      count <= 0
+          ? Future.value()
+          : _update((r) => r.copyWith(
+              released: r.released + count,
+              left: r.leftWith(reason, count)));
 
   /// The run's deadline cut off the photo in flight (RunInFlight.abandon),
   /// for [reason]: [BackgroundLeft.deadline], [BackgroundLeft.preparing],

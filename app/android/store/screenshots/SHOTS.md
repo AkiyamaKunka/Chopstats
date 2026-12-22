@@ -9,8 +9,8 @@ Photo Coverage; decision 1, 2026-11-13: `flutter build apk --release
 from a debug build (the DEBUG banner) and never from the iPhone sets,
 which Play refuses (1320×2868 and 1206×2622 are about 2.17:1). Redo them
 the same way on each release candidate whose screens changed, and look at
-every PNG before committing it. They show 1.9.0 for the first Play upload,
-whose bundle is 1.9.0's since `v1.9.0` went out (`docs/RELEASING.md`
+every PNG before committing it. They show 1.9.0's screens; the first Play
+upload is the newest Android release at that time (`docs/RELEASING.md`
 § 6.3). `02_meal_editor.png` was retaken in both languages on 2026-12-06
 on 1.9.0's Play release build, whose Edit meal shows each food on one line
 and percentages only under the color bar. The others were captured on

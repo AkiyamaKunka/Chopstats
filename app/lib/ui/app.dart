@@ -8,12 +8,20 @@ import 'dart:io' show File, Platform;
 
 import '../core/ai_consent.dart' show aiConsentRoute, aiRoutesInMainlandChina;
 import '../core/app_channel.dart' show photoLibraryInBuild;
+import '../core/app_locales.dart' show systemAppLanguage;
+import '../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../core/contracts.dart' show Meal, noteCorrectorOf;
+import '../core/server_transport.dart' show serverKeyHostOf;
 import '../core/setup_link.dart';
+import '../l10n/app_localizations.dart' show lookupAppLocalizations;
 import 'package:flutter_localizations/flutter_localizations.dart';
 
 import 'package:flutter/foundation.dart'
-    show defaultTargetPlatform, kDebugMode, visibleForTesting;
+    show
+        ValueListenable,
+        defaultTargetPlatform,
+        kDebugMode,
+        visibleForTesting;
 import 'package:path_provider/path_provider.dart'
     show getApplicationDocumentsDirectory;
 
@@ -21,6 +29,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show MethodChannel, SystemUiOverlayStyle;
 
 import '../services/backup/backup_coordinator.dart';
+import '../services/backup/file_pick_channel.dart' show LatePick;
 import '../services/backup/save_file_channel.dart' show SaveFileStatus;
 import '../services/photo/background_time.dart' show appEngineInForeground;
 import 'ai_consent.dart'
@@ -30,6 +39,7 @@ import 'ai_consent.dart'
         askAiConsentUpdate,
         askSharedPhotoConsent,
         ensureAiConsent;
+import 'ai_setup.dart' show openAiSetup;
 import 'background_glue.dart' show foregroundCatchUp;
 import 'backup_sheets.dart';
 import 'format.dart' show PhoneClockScope, isoDate;
@@ -265,13 +275,12 @@ class _CalorieTrackerAppState extends State<CalorieTrackerApp> {
   late final NavBarDimmingObserver _dialogs = NavBarDimmingObserver(_dimming);
 
   /// Every route on the app's navigator, for the shell to go to a meal the
-  /// user asked to see (meal_reveal.dart: a tap on a Logged meals card on
-  /// both phones; the View on a shared photo's message and a tap on the
-  /// cards' group summary are Android only): it closes the screens over its
-  /// tabs that Back would close
-  /// without asking, and waits while one holds unsaved changes or a
-  /// question is open. Kept across rebuilds with the navigator, like
-  /// [_dialogs].
+  /// user asked to see (meal_reveal.dart: a tap on a Logged meals card or
+  /// the daily summary's on both phones; the View on a shared photo's
+  /// message and a tap on the cards' group summary are Android only): it
+  /// closes the screens over its tabs that Back would close without asking,
+  /// and waits while one holds unsaved changes or a question is open. Kept
+  /// across rebuilds with the navigator, like [_dialogs].
   final RouteStack _routes = RouteStack();
 
   @override
@@ -299,9 +308,13 @@ class _CalorieTrackerAppState extends State<CalorieTrackerApp> {
     final shell =
         HomeShell(services: services, routes: reveals ? _routes : null);
     Widget appFor(Locale? locale) {
-      // Chinese text takes no Latin tracking (every letterSpacing 0).
-      final cjk = (locale ?? WidgetsBinding.instance.platformDispatcher.locale)
-              .languageCode ==
+      // Chinese text takes no Latin tracking (every letterSpacing 0). On
+      // 'system' (no locale), the language MaterialApp shows: chosen over
+      // the phone's whole language list (core/app_locales.dart; a phone
+      // set to [ja-JP, zh-Hans-CN] gets the Chinese app, hunt r2setup-1).
+      final cjk = (locale?.languageCode ??
+              systemAppLanguage(
+                  WidgetsBinding.instance.platformDispatcher.locales)) ==
           'zh';
       return MaterialApp(
           // In the app's language, and again when it changes (appTitleFor).
@@ -409,10 +422,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // A photo shared into the app waits for the AI consent (5.1.2(i)); the
     // question needs this navigator, so the gate holds photos until now.
     widget.services.sharedPhotoConsent?.attach(_askShareConsent);
-    // "Show me that meal" (a tap on a Logged meals card; on Android also a
-    // shared photo's View): the shell goes to it when it can at once, and
-    // tries again each time a route, a held pop or the focus changes
-    // (meal_reveal.dart).
+    // "Show me that meal" (a tap on a Logged meals card, or on the daily
+    // summary's for its day; on Android also a shared photo's View): the
+    // shell goes to it when it can at once, and tries again each time a
+    // route, a held pop or the focus changes (meal_reveal.dart).
     final reveals = widget.services.mealReveals;
     if (reveals != null) {
       reveals.attach(_revealWhenOnTop, canShowNow: _canRevealNow);
@@ -480,6 +493,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // this one (the activity was recreated while the save screen was up)
     // still saved the file; said here, once (Android QA Q4).
     _tellLateSaveResult();
+    _tellLatePick();
     // iCloud Backup (iPhone, 1.7.0): starts after the first frame (the
     // database is open by then: init opened it); its notice and restore
     // offer are asked here, one question at a time.
@@ -661,6 +675,32 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
+  /// Android: a photo for Leftovers or a file for Import that was chosen
+  /// while Android had the app closed behind the picker has to be chosen
+  /// again ([LatePick]). Asked once, after the first frame, as
+  /// [_tellLateSaveResult].
+  void _tellLatePick() {
+    final take = widget.services.latePick;
+    if (take == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      LatePick? pick;
+      try {
+        pick = await take();
+      } catch (_) {
+        return; // nothing said
+      }
+      if (pick == null || !mounted) return;
+      final l = context.l10n;
+      ScaffoldMessenger.maybeOf(context)?.showSnackBar(SnackBar(
+          content: Text(switch (pick) {
+        LatePick.photo => l.latePickPhoto,
+        LatePick.file => l.latePickFile,
+      })));
+    });
+    // A post-frame callback alone waits for SOME frame; ask for one.
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
   /// Whether the shell could go to a meal at once
   /// ([MealReveals.canShowNow]): every screen open over the tabs would
   /// close with Back without asking (it holds no unsaved changes: its
@@ -744,13 +784,16 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// when the meal is gone. For [MealReveal.dayOf] (a tap on the Logged
   /// meals cards' group summary) the same day opens with nothing ringed.
   /// Where it is dated now, not when it was logged: the editor may have
-  /// moved it since. The screens open over the tabs close first, as Back
-  /// would close each (none holds its pop).
+  /// moved it since. For [MealReveal.day] (a tap on the daily summary's
+  /// card) the day it names opens the same way, whether or not it has
+  /// meals. The screens open over the tabs close first, as Back would close
+  /// each (none holds its pop).
   Future<void> _reveal(MealReveal reveal) async {
     final s = widget.services;
+    final mealId = reveal.mealId;
     Meal? meal;
     try {
-      meal = (await s.dao.mealSnapshot(reveal.mealId))?.meal;
+      if (mealId != null) meal = (await s.dao.mealSnapshot(mealId))?.meal;
     } catch (_) {
       // Unreadable now: Today, as for a meal that is gone.
     }
@@ -764,7 +807,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     }
     final navigator = Navigator.of(context);
     if (navigator.canPop()) navigator.popUntil((route) => route.isFirst);
-    if (meal == null || meal.date == isoDate(DateTime.now())) {
+    final date = reveal.day ?? meal?.date;
+    if (date == null || date == isoDate(DateTime.now())) {
       setState(() => _index = 0);
       final today = _todayKey.currentState;
       if (meal == null || !reveal.ring) {
@@ -778,8 +822,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final history = _historyKey.currentState;
     if (history == null) return;
     unawaited(history.reload());
-    await history.openDay(meal.date,
-        revealMealId: reveal.ring ? meal.id : null);
+    await history.openDay(date, revealMealId: reveal.ring ? meal?.id : null);
   }
 
   @override
@@ -816,14 +859,39 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// read already delivered — one link, one confirmation.
   ({String uri, DateTime at})? _lastSetupLink;
 
-  /// A setup link arrived. Never applied silently: a crafted link could
-  /// point every future photo upload at a stranger's server, so the user
-  /// sees exactly what it names and confirms with one tap.
+  /// The setup link being asked about, from its arrival until its answer is
+  /// carried out, and whether another one came meanwhile. Null with none.
+  ({String uri, ValueNotifier<bool> anotherCame})? _setupLinkAsked;
+
+  /// A setup link arrived. One is asked about at a time: another that comes
+  /// before the answer is dropped, and asks when it is opened again. Stacked
+  /// on each other, the questions would be answered newest first, and
+  /// confirming them all would leave the server of the oldest link. The open
+  /// question says that another came: it is not about the link opened last.
   Future<void> _onSetupLink(Uri uri) async {
     // Not ours at all — e.g. the share extension's ShareMedia-<bundle>:share
     // bounce on iOS, which app_links also forwards — is ignored silently.
     // Only a malformed bitewise:// link earns the "not valid" message.
     if (!isSetupLinkScheme(uri)) return;
+    final asked = _setupLinkAsked;
+    if (asked != null) {
+      if (uri.toString() != asked.uri) asked.anotherCame.value = true;
+      return;
+    }
+    final anotherCame = ValueNotifier(false);
+    _setupLinkAsked = (uri: uri.toString(), anotherCame: anotherCame);
+    try {
+      await _askSetupLink(uri, anotherCame);
+    } finally {
+      _setupLinkAsked = null;
+    }
+  }
+
+  /// Never applied silently: a crafted link could point every future photo
+  /// upload at a stranger's server, so the user sees exactly what it names
+  /// and what it replaces, and confirms with one tap.
+  Future<void> _askSetupLink(
+      Uri uri, ValueListenable<bool> anotherCame) async {
     final now = DateTime.now();
     final text = uri.toString();
     final last = _lastSetupLink;
@@ -848,48 +916,70 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     await _consentUpdateAnswered();
     if (!mounted) return;
     final settings = widget.services.settings;
+    final replaced = _replacedBy(link, settings);
     final ok = await showDialog<bool>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        scrollable: true,
-        title: Text(ctx.l10n.setupLinkTitle),
-        // The plan is named with the same words the Settings row shows
-        // after confirming (Claude 订阅 / Claude Plan), not the raw id
-        // 'claude' the link carries; the id itself is what gets saved.
-        // Confirming is also the AI consent for this plan (5.1.2(i)), so the
-        // dialog names the company the server passes the data to.
-        content: SingleChildScrollView(
-          child: Text([
-            // Watch Camera Roll on: from the confirm on, every new library
-            // photo (non-food too) goes to this server. Said first, as the
-            // recipient-change dialog does (confirmAiRecipientChange).
-            if (settings.watcherEnabled)
-              ctx.l10n.watcherDisclosureBody(
+      builder: (_) => ValueListenableBuilder(
+        valueListenable: anotherCame,
+        builder: (ctx, another, _) => AlertDialog(
+          // A new key for a new text: the question goes back to its top,
+          // where the line about the other link is.
+          key: ValueKey(another),
+          scrollable: true,
+          title: Text(ctx.l10n.setupLinkTitle),
+          // The plan is named with the same words the Settings row shows
+          // after confirming (Claude 订阅 / Claude Plan), not the raw id
+          // 'claude' the link carries; the id itself is what gets saved.
+          // Confirming is also the AI consent for this plan (5.1.2(i)), so the
+          // dialog names the company the server passes the data to.
+          content: Semantics(
+            liveRegion: another, // the line about the other link is read out
+            child: Text([
+              // Which link the rest is about: said before anything else.
+              if (another) ctx.l10n.setupLinkAnother,
+              // Watch Camera Roll on: from the confirm on, every new library
+              // photo (non-food too) goes to this server. Said ahead of the
+              // link itself, as the recipient-change dialog does
+              // (confirmAiRecipientChange).
+              if (settings.watcherEnabled)
+                joinCjkSpaces(ctx.l10n.watcherDisclosureBody(
+                    providerDisplayLabel(ctx.l10n, 'server', link.backend),
+                    settings.lookbackDays.clamp(1, 30))),
+              ctx.l10n.setupLinkBody(
+                  link.server,
                   providerDisplayLabel(ctx.l10n, 'server', link.backend),
-                  settings.lookbackDays.clamp(1, 30)),
-            ctx.l10n.setupLinkBody(
-                link.server,
-                providerDisplayLabel(ctx.l10n, 'server', link.backend),
-                link.keyTail),
-            ctx.l10n.setupLinkSharing(aiConsentCompanyName(ctx.l10n,
-                provider: 'server', serverBackend: link.backend)),
-            // The same mainland-China note the consent dialog adds: this
-            // confirmation IS the consent for the plan (GLM, Doubao).
-            if (aiRoutesInMainlandChina
-                .contains(aiConsentRoute('server', link.backend)))
-              ctx.l10n.aiConsentChinaNote(aiConsentCompanyName(ctx.l10n,
-                  provider: 'server', serverBackend: link.backend)),
-          ].join('\n\n')),
+                  link.keyTail),
+              if (replaced.ai case final ai?)
+                joinCjkSpaces(ctx.l10n.setupLinkReplacesAi(providerLabel(ai))),
+              if (replaced.server case final host?)
+                ctx.l10n.setupLinkReplacesServer(host),
+              // joinCjkSpaces: zh puts an ASCII space beside {company}.
+              joinCjkSpaces(ctx.l10n.setupLinkSharing(aiConsentCompanyName(
+                  ctx.l10n,
+                  provider: 'server',
+                  serverBackend: link.backend))),
+              // The same mainland-China note the consent dialog adds: this
+              // confirmation IS the consent for the plan (GLM, Doubao).
+              if (aiRoutesInMainlandChina
+                  .contains(aiConsentRoute('server', link.backend)))
+                joinCjkSpaces(ctx.l10n.aiConsentChinaNote(aiConsentCompanyName(
+                    ctx.l10n,
+                    provider: 'server',
+                    serverBackend: link.backend))),
+            ].join('\n\n')),
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(false),
+                child: Text(ctx.l10n.cancel)),
+            _TapsOnceDrawn(
+              child: FilledButton(
+                  key: const Key('setupLinkConfirm'),
+                  onPressed: () => Navigator.of(ctx).pop(true),
+                  child: Text(ctx.l10n.setupLinkConfirm)),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text(ctx.l10n.cancel)),
-          FilledButton(
-              key: const Key('setupLinkConfirm'),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text(ctx.l10n.setupLinkConfirm)),
-        ],
       ),
     );
     if (ok != true || !mounted) return;
@@ -909,6 +999,20 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     setState(() => _index = 3); // land on Settings, where the result shows
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(l.setupLinkDone)));
+  }
+
+  /// What confirming [link] takes the place of, for its question: the AI
+  /// service in use (its key stays), and the server whose upload key is
+  /// kept, which the link's overwrites. Neither on a first setup; no server
+  /// when it is the link's own.
+  static ({String? ai, String? server}) _replacedBy(
+      SetupLink link, SettingsStore settings) {
+    final ai = settings.provider;
+    final server = settings.serverKeyHost;
+    return (
+      ai: ai != 'server' && settings.apiKey.trim().isNotEmpty ? ai : null,
+      server: server != serverKeyHostOf(link.server) ? server : null,
+    );
   }
 
   /// The restaurant assist paused for a consent that does not name the
@@ -1010,6 +1114,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       s.cloudBackup?.onLifecycle(true);
       _onBackupPrompt();
     }
+    // Body, when it is the tab on screen: its 7-day average counts back
+    // from today, which can be another day by now. It shows no meals, so it
+    // does not wait for the look for them below, and what that finds
+    // reloads only the tabs that do.
+    if (_index == 2) _bodyKey.currentState?.reload();
     // The background job may have logged meals while we were away — the
     // IndexedStack keeps stale screens alive, so refresh them now.
     _startOtherEnginePoll();
@@ -1097,12 +1206,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // restore holds it.
     final backup = s.cloudBackup;
     if (await backup?.holdsCatchUp() ?? false) return;
+    // A photo of it that pauses the scan (a rejected key, a region or
+    // balance refused) ends it: the rest of the window was read in full
+    // only for the pause to let each photo go (h4 review).
+    final settings = s.settings;
     await foregroundCatchUp(intake,
             shouldContinue: Platform.isIOS
                 ? () =>
+                    settings.canAutoAnalyze &&
                     appEngineInForeground() &&
                     !(backup?.holdsCatchUpNow ?? false)
-                : null)
+                : () => settings.canAutoAnalyze)
         .then((_) {}, onError: (Object _) {})
         .then((_) => Future<void>.delayed(const Duration(seconds: 15)))
         .then((_) {
@@ -1132,6 +1246,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     ];
   }
 
+  /// Animations run on the selected tab only. IndexedStack keeps those of
+  /// the hidden ones going: a photo being checked turns a spinner on Today,
+  /// and a frame was drawn for it at every screen refresh behind whichever
+  /// tab was open.
+  List<Widget> _onlySelectedAnimates(List<Widget> tabs) => [
+        for (final (i, tab) in tabs.indexed)
+          TickerMode(enabled: i == _index, child: tab),
+      ];
+
   @override
   Widget build(BuildContext context) {
     final s = widget.services;
@@ -1142,7 +1265,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       body: ContentWidthCap(
         child: IndexedStack(
           index: _index,
-          children: _onlySelectedRebuilds([
+          children: _onlySelectedAnimates(_onlySelectedRebuilds([
             TodayScreen(
                 key: _todayKey,
                 dao: s.dao,
@@ -1151,6 +1274,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 mealInUse: s.mealInUse,
                 restaurantAssist: s.restaurantAssist,
                 settings: s.settings,
+                onSetUpAi: () => openAiSetup(context, s),
                 noteCorrector: noteCorrectorOf(s.executor),
                 scanStatus: s.photoScanStatus,
                 onRetryScan: s.retryPhotoScan,
@@ -1164,6 +1288,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 restaurantAssist: s.restaurantAssist,
                 settings: s.settings,
                 similarPhotos: s.similarPhotos,
+                // The + of a day: the Log sheet as from the button below,
+                // for that day.
+                onAddMeal: (context, day) => openAddFlow(context, s,
+                    day: day, onChanged: () async => signalMealsChanged()),
                 noteCorrector: noteCorrectorOf(s.executor)),
             BodyScreen(key: _bodyKey, dao: s.dao, settings: s.settings),
             SettingsScreen(
@@ -1195,7 +1323,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 signalMealsChanged();
               },
             ),
-          ]),
+          ])),
         ),
       ),
       // The + 记录 button is a REAL Scaffold FAB (Today tab only — Body has
@@ -1313,6 +1441,26 @@ class _OnRouteReturnState extends State<_OnRouteReturn> {
   Widget build(BuildContext context) => widget.child;
 }
 
+/// Takes no tap until the route it sits in is fully drawn, its opening
+/// animation over: a tap that begins earlier is meant for what was on the
+/// screen before, even when the finger lifts later.
+class _TapsOnceDrawn extends StatelessWidget {
+  const _TapsOnceDrawn({required this.child});
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    final opening = ModalRoute.of(context)?.animation;
+    if (opening == null) return child;
+    return AnimatedBuilder(
+      animation: opening,
+      builder: (_, child) =>
+          AbsorbPointer(absorbing: !opening.isCompleted, child: child),
+      child: child,
+    );
+  }
+}
+
 /// The tab bar's top edge: one physical-pixel separator line, painted
 /// OVER the bar (the bar's own Material would cover a background line).
 class _TopHairline extends StatelessWidget {
@@ -1337,9 +1485,14 @@ class _TopHairline extends StatelessWidget {
 class StartupErrorApp extends StatefulWidget {
   final String error;
 
+  /// The food log did not open because the phone's storage is full: that is
+  /// said, with what to do, in the place of [error].
+  final bool storageFull;
+
   /// Another startup attempt; run on resume and from the Retry button.
   final Future<void> Function()? onRetry;
-  const StartupErrorApp({super.key, required this.error, this.onRetry});
+  const StartupErrorApp(
+      {super.key, required this.error, this.storageFull = false, this.onRetry});
 
   @override
   State<StartupErrorApp> createState() => _StartupErrorAppState();
@@ -1379,12 +1532,14 @@ class _StartupErrorAppState extends State<StartupErrorApp>
 
   @override
   Widget build(BuildContext context) {
-    // No AppLocalizations exists yet when startup fails, so the two lines
-    // follow the phone's language directly.
-    final zh =
-        WidgetsBinding.instance.platformDispatcher.locale.languageCode == 'zh';
+    // No AppLocalizations exists yet when startup fails, so the lines
+    // follow the phone's languages directly, in the language the app shows
+    // on 'system' (core/app_locales.dart).
+    final language =
+        systemAppLanguage(WidgetsBinding.instance.platformDispatcher.locales);
+    final zh = language == 'zh';
     return MaterialApp(
-      title: appTitleFor(WidgetsBinding.instance.platformDispatcher.locale),
+      title: appTitleFor(Locale(language)),
       theme: AppTheme.build(Brightness.light, cjk: zh),
       darkTheme: AppTheme.build(Brightness.dark, cjk: zh),
       themeMode: ThemeMode.system,
@@ -1424,10 +1579,17 @@ class _StartupErrorAppState extends State<StartupErrorApp>
                             textAlign: TextAlign.center,
                             style: text.titleMedium),
                         const SizedBox(height: 8),
-                        Text(widget.error,
-                            textAlign: TextAlign.center,
-                            style: text.bodySmall
-                                ?.copyWith(color: colors.secondaryLabel)),
+                        if (widget.storageFull)
+                          Text(
+                              lookupAppLocalizations(Locale(language))
+                                  .startStorageFull,
+                              textAlign: TextAlign.center,
+                              style: text.bodyMedium)
+                        else
+                          Text(widget.error,
+                              textAlign: TextAlign.center,
+                              style: text.bodySmall
+                                  ?.copyWith(color: colors.secondaryLabel)),
                         if (widget.onRetry != null) ...[
                           const SizedBox(height: 20),
                           FilledButton(

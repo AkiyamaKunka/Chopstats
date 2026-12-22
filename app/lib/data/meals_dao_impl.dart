@@ -13,12 +13,30 @@ import 'package:sqflite/sqflite.dart';
 
 import '../core/coerce.dart';
 import '../core/contracts.dart';
+import '../core/meal_search.dart' show MealName;
 import '../core/near_copy.dart';
+import '../core/picture_header.dart';
 import 'db.dart';
 import 'meals_logic.dart';
 
 /// Integration factory: opens the singleton database and returns the DAO.
 Future<MealsDao> createMealsDao() async => SqfliteMealsDao(await appDatabase());
+
+/// [createMealsDao] for the app's start, with the launch sweep: any
+/// 'processing' ledger row at launch is a crashed run, reclaimed before the
+/// services start (spec §2.3 single-process simplification). Both can be
+/// done again, so a failure comes as [FoodLogNotOpened], and main.dart
+/// offers another try.
+Future<MealsDao> openFoodLog() async {
+  try {
+    final dao = await createMealsDao();
+    await dao.reclaimStaleProcessing();
+    return dao;
+  } catch (e, stack) {
+    Error.throwWithStackTrace(
+        FoodLogNotOpened(e, storageFull: await noRoomForLog(e)), stack);
+  }
+}
 
 class SqfliteMealsDao implements MealsDao, NearCopyStore {
   SqfliteMealsDao(this._db, {DateTime Function()? clock})
@@ -106,37 +124,6 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     });
   }
 
-  @override
-  Future<void> updateMealAnalysis(int mealId, Map<String, dynamic> analysis) async {
-    // Spec §2.4: rewrites analysis JSON and sets corrected=1 unconditionally
-    // (database.py:567-576), keyed by DB id + chat id.
-    await _db.update(
-      'meals',
-      {'analysis': jsonEncode(finiteAnalysis(analysis)), 'corrected': 1},
-      where: 'id = ? AND chat_id = ?',
-      whereArgs: [mealId, localChatId],
-    );
-  }
-
-  @override
-  Future<void> updateMealFields(int mealId,
-      {Map<String, dynamic>? analysis, String? date, String? time}) async {
-    final values = <String, Object?>{'corrected': 1};
-    if (analysis != null) {
-      values['analysis'] = jsonEncode(finiteAnalysis(analysis));
-    }
-    if (date != null) values['date'] = date;
-    if (time != null) values['time'] = time;
-    // timestamp is NOT touched: it records when the row was ingested, while
-    // date/time are the user-facing meal moment (spec §2.2).
-    await _db.update(
-      'meals',
-      values,
-      where: 'id = ? AND chat_id = ?',
-      whereArgs: [mealId, localChatId],
-    );
-  }
-
   // ------------------------------------------------- compare-and-set (R6a)
 
   @override
@@ -183,6 +170,8 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
   Future<bool> updateMealAnalysisIfUnchanged(int mealId,
       {required String expectedRaw,
       required Map<String, dynamic> analysis}) async {
+    // Spec §2.4: a correction rewrites the analysis JSON and sets
+    // corrected=1 (database.py:567-576).
     final updated = await _db.update(
       'meals',
       {'analysis': jsonEncode(finiteAnalysis(analysis)), 'corrected': 1},
@@ -204,6 +193,8 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     }
     if (date != null) values['date'] = date;
     if (time != null) values['time'] = time;
+    // timestamp is NOT touched: it records when the row was ingested, while
+    // date/time are the user-facing meal moment (spec §2.2).
     final updated = await _db.update(
       'meals',
       values,
@@ -221,13 +212,14 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     await _db.transaction((txn) async {
       final rows = await txn.query(
         'meals',
-        columns: ['image_hash'],
+        columns: ['image_hash', 'analysis'],
         where: 'id = ? AND chat_id = ?',
         whereArgs: [mealId, localChatId],
         limit: 1,
       );
       if (rows.isEmpty) return;
       final hash = normalizeImageHash(rows.first['image_hash'] as String?);
+      final leftoverPhoto = _leftoverPhotoOf(rows.first['analysis']);
       await txn.delete(
         'meals',
         where: 'id = ? AND chat_id = ?',
@@ -254,7 +246,41 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
         where: 'chat_id = ? AND status = ? AND meal_id = ?',
         whereArgs: [localChatId, IngestionStatus.saved.name, mealId],
       );
+      // App-only: the leftover photo deducted from this meal is 'skipped'
+      // and named only in the meal's leftover block, which goes with the
+      // row. Left 'skipped', Photo Coverage listed it as "not food" and
+      // its bulk Analyze again logged the uneaten remains as a meal of
+      // their own (h1212 r2leftovers-4). 'deleted' is the user's decision
+      // it already is: the scan refuses it, a deliberate pick still
+      // reclaims it. Only a 'skipped' row: never another meal's 'saved'
+      // photo, a live 'processing' row or a 'failed' one.
+      if (leftoverPhoto.isNotEmpty && leftoverPhoto != hash) {
+        await txn.update(
+          'photo_ingestions',
+          {'status': IngestionStatus.deleted.name, 'meal_id': null},
+          where: 'chat_id = ? AND image_hash = ? AND status = ?',
+          whereArgs: [
+            localChatId,
+            leftoverPhoto,
+            IngestionStatus.skipped.name,
+          ],
+        );
+      }
     });
+  }
+
+  /// The leftover photo a stored meal [analysis] records
+  /// (`leftover.leftover_photo_md5`, core/leftover_logic.dart), normalized;
+  /// '' for none or any other shape. Stored analyses are untrusted, and an
+  /// unreadable one must never stop its meal's delete.
+  static String _leftoverPhotoOf(Object? analysis) {
+    try {
+      final leftover = coerceStoredAnalysis(analysis)['leftover'];
+      final md5 = leftover is Map ? leftover['leftover_photo_md5'] : null;
+      return md5 is String ? normalizeImageHash(md5) : '';
+    } catch (_) {
+      return '';
+    }
   }
 
   @override
@@ -268,6 +294,123 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     // Readers get every row (views filter is_food themselves); analysis is
     // coerced per spec §2.2 inside mealFromRow.
     return rows.map(mealFromRow).toList();
+  }
+
+  /// Meals per page of [_mealPages]: a month is one read, and years of them
+  /// leave the event loop room to draw a frame between two pages.
+  static const int _mealsPage = 250;
+
+  /// The last read [dayIntakes] started, still under way or done, with what
+  /// it was asked for and the change counter it started under. All years of a
+  /// long log take a while to decode, and History asks for them at every tap
+  /// on its tab, and twice at once when a day's page closes.
+  ({String? from, String? to, int change, Future<List<DayIntake>> days})?
+      _lastDays;
+
+  @override
+  Future<List<DayIntake>> dayIntakes({String? from, String? to}) async {
+    for (var read = 1;; read++) {
+      final change = await _recordsChange();
+      // No counter: nothing says how long an answer holds, so none is shared.
+      if (change == null) return _readDayIntakes(from, to);
+      var last = _lastDays;
+      if (last == null ||
+          last.change != change ||
+          last.from != from ||
+          last.to != to) {
+        last = _lastDays = (
+          from: from,
+          to: to,
+          change: change,
+          days: _readDayIntakes(from, to),
+        );
+      }
+      final List<DayIntake> days;
+      try {
+        days = await last.days;
+      } catch (_) {
+        _lastDays = null; // or Retry would get this answer again
+        rethrow;
+      }
+      // Something was written while the pages were read, and a meal moved to
+      // another day meanwhile can be on both days or on neither: read again.
+      // Three times at most, as a photo scan can keep writing; the write that
+      // came last makes its own screen read again.
+      if (read == 3 || change == await _recordsChange()) return days;
+    }
+  }
+
+  Future<List<DayIntake>> _readDayIntakes(String? from, String? to) async {
+    final days = <String, DayIntake>{};
+    await for (final page
+        in _mealPages(const ['id', 'date', 'analysis'], from: from, to: to)) {
+      for (final row in page) {
+        addToDayIntakes(days, row['date'] as String,
+            coerceStoredAnalysis(row['analysis']));
+      }
+    }
+    return List.unmodifiable(days.values);
+  }
+
+  /// The meals dated [from]..[to] (null: no bound), a page at a time in
+  /// (date, id) order, which idx_chat_date gives without a sort. Each page
+  /// starts after the last row of the one before, so a meal added or deleted
+  /// meanwhile moves no other meal across a page's edge. [columns] holds the
+  /// two it is ordered by.
+  Stream<List<Map<String, Object?>>> _mealPages(List<String> columns,
+      {String? from, String? to}) async* {
+    var date = from ?? '';
+    var id = 0;
+    while (true) {
+      final rows = await _db.query(
+        'meals',
+        columns: columns,
+        where: 'chat_id = ? AND date >= ? AND date <= ? '
+            'AND (date > ? OR id > ?)',
+        // No bound is the last text there is, not no condition: a date an
+        // old import stored as bytes sorts after all text, and no other read
+        // returns that row either.
+        whereArgs: [localChatId, date, to ?? '\u{10FFFF}', date, id],
+        orderBy: 'date, id',
+        limit: _mealsPage,
+      );
+      yield rows;
+      if (rows.length < _mealsPage) return;
+      date = rows.last['date'] as String;
+      id = rows.last['id'] as int;
+    }
+  }
+
+  @override
+  Future<List<MealName>> mealNames() async {
+    for (var read = 1;; read++) {
+      final change = await _recordsChange();
+      // By id: a meal moved to a later day while the pages are read comes
+      // twice, and where it was read last is where it is.
+      final names = <int, MealName>{};
+      await for (final page
+          in _mealPages(const ['id', 'date', 'time', 'analysis'])) {
+        for (final row in page) {
+          final id = row['id'] as int;
+          final name = mealNameOf(id, row['date'] as String,
+              row['time'] as String, coerceStoredAnalysis(row['analysis']));
+          if (name != null) names[id] = name;
+        }
+      }
+      // One moved to an earlier day meanwhile was missed: read again, three
+      // times at most, as [dayIntakes].
+      if (read == 3 || change == await _recordsChange()) {
+        return names.values.toList()..sort(MealName.newestFirst);
+      }
+    }
+  }
+
+  /// The counter every write to an exported table bumps (db.dart), from any
+  /// engine; null when its row is missing.
+  Future<int?> _recordsChange() async {
+    final rows =
+        await _db.query('data_changes', columns: const ['records'], limit: 1);
+    return rows.isEmpty ? null : (rows.first['records'] as num?)?.toInt();
   }
 
   @override
@@ -309,6 +452,7 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
   Future<PhotoReservationResult> reservePhotoHash(String imageHash,
       {required String source,
       bool reclaimDeliberate = false,
+      bool separateMeal = false,
       String assetId = '',
       DateTime? capturedAt}) {
     final hash = normalizeImageHash(imageHash);
@@ -354,13 +498,16 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
       // hash only, which the edited copy's hash matches nothing by), so
       // deleting the meal could not free them and a deliberate re-add was
       // refused as "already logged" for a meal that no longer exists.
+      // It also reclaims a row that does name a meal once the user asked for
+      // a meal of this photo's own: with no meal of the hash, the one named
+      // is another file's.
       // Automatic intake stays strict. decideReservation (the server port)
       // is unchanged.
       if (reclaimDeliberate &&
           decision == ReserveDecision.refuse &&
           mealRows.isEmpty &&
           ledger?['status'] == IngestionStatus.saved.name &&
-          ledger?['meal_id'] == null) {
+          (separateMeal || ledger?['meal_id'] == null)) {
         decision = ReserveDecision.reclaim;
       }
       // App-only asset rule (see the contract): automatic intake about to
@@ -450,20 +597,60 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
       await _upsertLedger(_db, hash, status, mealId: mealId);
       return;
     }
-    // One conditional UPDATE: the check and the write cannot be split.
-    final updated = await _db.update(
-      'photo_ingestions',
-      {
-        'status': status.name,
-        'meal_id': mealId,
-        'last_seen_at': _clock().toIso8601String(),
-      },
-      where: _heldWhere,
-      whereArgs: [localChatId, hash, IngestionStatus.processing.name,
-          ownerStamp],
-    );
+    final updated =
+        await _settleHeld(_db, hash, status, ownerStamp, mealId: mealId);
     if (updated == 0) throw const ReservationLost();
   }
+
+  /// Settles the 'processing' row [stamp] still holds as [status], in ONE
+  /// conditional UPDATE (the check and the write cannot be split); the rows
+  /// written, 0 when the reservation is lost. A 'skipped' or 'failed'
+  /// verdict yields to a meal of the photo that is here by now: an import
+  /// that landed while the photo was analyzed brought the other phone's
+  /// meal, and the meal outranks the verdict, as importJson's repair and
+  /// the meals-table backstop of reservePhotoHash read it. Without this the
+  /// row stayed (failed or skipped, no meal) beside the meal on Today until
+  /// some later import (h1213 r3db-1 review).
+  ///
+  /// A 'saved' verdict yields the other way: the meal [mealId] it names can
+  /// have been deleted since it was found. [deleteMeal] could not see this
+  /// row yet, and left 'saved' it would call the photo logged for good, so
+  /// it is written as deleteMeal leaves the rows of its meal.
+  Future<int> _settleHeld(DatabaseExecutor executor, String hash,
+      IngestionStatus status, String stamp, {int? mealId, DateTime? at}) {
+    final held = [localChatId, hash, IngestionStatus.processing.name, stamp];
+    final now = (at ?? _clock()).toIso8601String();
+    if (status == IngestionStatus.saved && mealId != null) {
+      const named = 'SELECT id FROM meals WHERE id = ? AND chat_id = ?';
+      return executor.rawUpdate(
+          'UPDATE photo_ingestions SET '
+          'status = CASE WHEN EXISTS ($named) THEN ? ELSE ? END, '
+          'meal_id = ($named), last_seen_at = ? '
+          'WHERE $_heldWhere',
+          [
+            mealId, localChatId, status.name, IngestionStatus.deleted.name, //
+            mealId, localChatId, now, ...held,
+          ]);
+    }
+    if (status != IngestionStatus.skipped && status != IngestionStatus.failed) {
+      return executor.update('photo_ingestions',
+          {'status': status.name, 'meal_id': mealId, 'last_seen_at': now},
+          where: _heldWhere, whereArgs: held);
+    }
+    return executor.rawUpdate(
+        'UPDATE photo_ingestions SET '
+        'status = CASE WHEN EXISTS ($_mealOfRow) THEN ? ELSE ? END, '
+        'meal_id = IFNULL(($_mealOfRow ORDER BY m.id LIMIT 1), ?), '
+        'last_seen_at = ? '
+        'WHERE $_heldWhere',
+        [IngestionStatus.saved.name, status.name, mealId, now, ...held]);
+  }
+
+  /// The meals of the photo_ingestions row being updated (same chat_id
+  /// and image_hash), for a correlated subquery.
+  static const String _mealOfRow = 'SELECT m.id FROM meals m '
+      'WHERE m.chat_id = photo_ingestions.chat_id '
+      'AND m.image_hash = photo_ingestions.image_hash';
 
   @override
   Future<bool> applyLeftoverVerdict(
@@ -485,21 +672,13 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     return _db.transaction((txn) async {
       if (hash.isNotEmpty && ownerStamp == null) {
         await _upsertLedger(txn, hash, IngestionStatus.skipped);
-      } else if (hash.isNotEmpty) {
-        // The same conditional UPDATE as markPhotoHash, inside this
-        // transaction: a lost row cuts nothing, and a failed meal update
-        // rolls the tombstone back.
-        final updated = await txn.update(
-          'photo_ingestions',
-          {
-            'status': IngestionStatus.skipped.name,
-            'meal_id': null,
-            'last_seen_at': _clock().toIso8601String(),
-          },
-          where: _heldWhere,
-          whereArgs: [localChatId, hash, IngestionStatus.processing.name,
-              ownerStamp],
-        );
+      } else if (hash.isNotEmpty && ownerStamp != null) {
+        // The same settle as markPhotoHash, inside this transaction: a
+        // meal of the photo that an import brought meanwhile outranks the
+        // tombstone (h1213 r4regress-2), a lost row cuts nothing, and a
+        // failed meal update rolls the settle back.
+        final updated = await _settleHeld(
+            txn, hash, IngestionStatus.skipped, ownerStamp);
         if (updated == 0) throw const ReservationLost();
       }
       // After the stamp check: a photo that is no longer ours drops its
@@ -538,20 +717,41 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     // With a stamp, only OUR processing row: a run that woke up after
     // another reclaimed the photo must not delete that run's live row.
     if (ownerStamp == null) {
-      await _db.delete(
-        'photo_ingestions',
-        where: 'chat_id = ? AND image_hash = ? AND status = ?',
-        whereArgs: [localChatId, hash, IngestionStatus.processing.name],
-      );
+      await _releaseProcessing(
+          'chat_id = ? AND image_hash = ? AND status = ?',
+          [localChatId, hash, IngestionStatus.processing.name]);
       return;
     }
-    final deleted = await _db.delete(
-      'photo_ingestions',
-      where: _heldWhere,
-      whereArgs: [localChatId, hash, IngestionStatus.processing.name,
-          ownerStamp],
-    );
-    if (deleted == 0) throw const ReservationLost();
+    final released = await _releaseProcessing(_heldWhere,
+        [localChatId, hash, IngestionStatus.processing.name, ownerStamp]);
+    if (released == 0) throw const ReservationLost();
+  }
+
+  /// Releases the 'processing' rows [where] matches (it must match only
+  /// 'processing' rows), in one transaction; the rows released. A row
+  /// whose photo has a meal here by then is not deleted but settled
+  /// 'saved' naming that meal, as [_settleHeld] settles a verdict: an
+  /// import that landed while the photo was held brought the other phone's
+  /// meal and skipped the file's own ledger row (ours was there). Deleted,
+  /// that meal had no ledger row: Photo Coverage listed a photo on Today
+  /// as not logged, and once the meal was deleted nothing tombstoned the
+  /// photo, so the scan logged it again (h1213 r4regress review).
+  Future<int> _releaseProcessing(String where, List<Object?> whereArgs) {
+    return _db.transaction((txn) async {
+      final kept = await txn.rawUpdate(
+          'UPDATE photo_ingestions SET status = ?, '
+          'meal_id = ($_mealOfRow ORDER BY m.id LIMIT 1), '
+          'last_seen_at = ? '
+          'WHERE $where AND EXISTS ($_mealOfRow)',
+          [
+            IngestionStatus.saved.name,
+            _clock().toIso8601String(),
+            ...whereArgs,
+          ]);
+      final deleted = await txn.delete('photo_ingestions',
+          where: where, whereArgs: whereArgs);
+      return kept + deleted;
+    });
   }
 
   /// The ledger row a reservation stamp still holds: 'processing', and
@@ -602,12 +802,14 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     // scan re-offers the photo — marking them 'failed' silently dropped
     // every interrupted photo forever (watch intake never reclaims failed;
     // observed live 2026-07-23: three of the user's photos burned this way).
+    // A row whose photo has a meal here by now (an import landed it while
+    // the photo was held) is settled 'saved' naming that meal by all three
+    // writes below, never released or failed ([_releaseProcessing]).
     final cutoff =
         _clock().subtract(staleProcessingAge).toIso8601String();
-    await _db.delete(
-      'photo_ingestions',
-      where: 'chat_id = ? AND status = ? AND source = ? AND last_seen_at < ?',
-      whereArgs: [
+    await _releaseProcessing(
+      'chat_id = ? AND status = ? AND source = ? AND last_seen_at < ?',
+      [
         localChatId,
         IngestionStatus.processing.name,
         MealSource.appWatch,
@@ -635,11 +837,9 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     // verdict it holds once more under a fresh reservation, with no second
     // upload, unless the photo is saved or held by another run by then
     // (PhotoPipeline._afterLost); never a second meal.
-    await _db.delete(
-      'photo_ingestions',
-      where:
-          'chat_id = ? AND status = ? AND source = ? AND last_seen_at >= ?',
-      whereArgs: [
+    await _releaseProcessing(
+      'chat_id = ? AND status = ? AND source = ? AND last_seen_at >= ?',
+      [
         localChatId,
         IngestionStatus.processing.name,
         MealSource.appPhoto,
@@ -654,16 +854,23 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
     // Coverage's retry if it is also in the phone's library (not in the
     // Play build). One shared from another app (a chat app, a browser)
     // usually is not: only sharing it again logs it, and nothing says so.
-    await _db.update(
-      'photo_ingestions',
-      {
-        'status': IngestionStatus.failed.name,
-        'meal_id': null,
-        'last_seen_at': _clock().toIso8601String(),
-      },
-      where: 'chat_id = ? AND status = ? AND last_seen_at < ?',
-      whereArgs: [localChatId, IngestionStatus.processing.name, cutoff],
-    );
+    // A photo with a meal here is 'saved' for it instead, as _settleHeld
+    // settles a held 'failed': left failed, Coverage listed it under
+    // Failed, and its Retry was refused as already logged.
+    await _db.rawUpdate(
+        'UPDATE photo_ingestions SET '
+        'status = CASE WHEN EXISTS ($_mealOfRow) THEN ? ELSE ? END, '
+        'meal_id = ($_mealOfRow ORDER BY m.id LIMIT 1), '
+        'last_seen_at = ? '
+        'WHERE chat_id = ? AND status = ? AND last_seen_at < ?',
+        [
+          IngestionStatus.saved.name,
+          IngestionStatus.failed.name,
+          _clock().toIso8601String(),
+          localChatId,
+          IngestionStatus.processing.name,
+          cutoff,
+        ]);
     // The near-copy rule's rows past their 45 days (core/near_copy.dart),
     // whatever Skip near-copy photos says: off, no claim deletes them.
     await _pruneNearCopies(_db);
@@ -834,25 +1041,14 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
       if (copy) {
         // Settled like any verdict, in this transaction: 'skipped', so no
         // engine checks the photo again; a deliberate add still reclaims
-        // it (Log as a separate meal).
+        // it (Log as a separate meal). A meal of the photo that an import
+        // brought meanwhile outranks it ([_settleHeld]).
         if (stamp == null) {
           await _upsertLedger(txn, hash, IngestionStatus.skipped);
         } else {
-          final updated = await txn.update(
-            'photo_ingestions',
-            {
-              'status': IngestionStatus.skipped.name,
-              'meal_id': null,
-              'last_seen_at': now.toIso8601String(),
-            },
-            where: _heldWhere,
-            whereArgs: [
-              localChatId,
-              hash,
-              IngestionStatus.processing.name,
-              stamp
-            ],
-          );
+          final updated =
+              await _settleHeld(txn, hash, IngestionStatus.skipped, stamp,
+                  at: now);
           if (updated == 0) throw const ReservationLost();
         }
       }
@@ -921,22 +1117,32 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
   @override
   Future<void> saveBodyWeight(String date, double kg,
       {String source = 'nl'}) async {
-    // Spec §7.1/§4.7: one canonical weigh-in per user-local day; re-log
-    // overwrites via upsert ON CONFLICT(chat_id, date) keeping the row id
-    // (database.py:744-762). Source: 'nl' from the executor (spec §4.7),
-    // 'manual' from the Body page (§9 — the server's weigh-ins only ever
-    // arrive through chat).
-    await _db.rawInsert(
-      '''
-INSERT INTO body_weight (chat_id, date, weight_kg, source, note, logged_at)
-VALUES (?, ?, ?, ?, '', ?)
-ON CONFLICT(chat_id, date) DO UPDATE SET
-    weight_kg = excluded.weight_kg,
-    source = excluded.source,
-    logged_at = excluded.logged_at
-''',
-      [localChatId, date, kg, source, _clock().toIso8601String()],
-    );
+    // Spec §7.1/§4.7: one canonical weigh-in per user-local day; a re-log
+    // overwrites the day's row (database.py:744-762). Source: 'nl' from
+    // the executor (spec §4.7), 'manual' from the Body page (§9 — the
+    // server's weigh-ins only ever arrive through chat).
+    await _saveBodyDay('body_weight', date, {
+      'weight_kg': kg,
+      'source': source,
+    });
+  }
+
+  /// Writes [values] to the row of [date] in [table] (body_weight or
+  /// body_measurements, one row a day): an UPDATE, which leaves the row's
+  /// id and note alone, and an INSERT when the day has no row yet, in one
+  /// transaction. INSERT … ON CONFLICT DO UPDATE would say it in one
+  /// statement, but SQLite knows that only since 3.24, and Android 7 to 10
+  /// bring 3.9 to 3.22 (test/data/old_sqlite_test.dart).
+  Future<void> _saveBodyDay(
+      String table, String date, Map<String, Object?> values) async {
+    final row = {...values, 'logged_at': _clock().toIso8601String()};
+    await _db.transaction((txn) async {
+      final updated = await txn.update(table, row,
+          where: 'chat_id = ? AND date = ?', whereArgs: [localChatId, date]);
+      if (updated > 0) return;
+      await txn.insert(
+          table, {'chat_id': localChatId, 'date': date, 'note': '', ...row});
+    });
   }
 
   @override
@@ -974,18 +1180,11 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
       await deleteBodyMeasurements(date);
       return;
     }
-    await _db.rawInsert(
-      '''
-INSERT INTO body_measurements (chat_id, date, waist_cm, chest_cm, hip_cm, note, logged_at)
-VALUES (?, ?, ?, ?, ?, '', ?)
-ON CONFLICT(chat_id, date) DO UPDATE SET
-    waist_cm = excluded.waist_cm,
-    chest_cm = excluded.chest_cm,
-    hip_cm = excluded.hip_cm,
-    logged_at = excluded.logged_at
-''',
-      [localChatId, date, waistCm, chestCm, hipCm, _clock().toIso8601String()],
-    );
+    await _saveBodyDay('body_measurements', date, {
+      'waist_cm': waistCm,
+      'chest_cm': chestCm,
+      'hip_cm': hipCm,
+    });
   }
 
   @override
@@ -1142,8 +1341,9 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
         columns: ['jpeg'], where: 'meal_id = ?', whereArgs: [mealId], limit: 1);
     if (rows.isEmpty) return null;
     final blob = rows.first['jpeg'];
-    if (blob is Uint8List && blob.isNotEmpty) return blob;
-    return null;
+    // An import by an earlier version stored any small file that began like
+    // a JPEG, however large the picture in it.
+    return blob is Uint8List && isThumbJpeg(blob) ? blob : null;
   }
 
   @override
@@ -1175,29 +1375,56 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
     var thumbsMatched = 0;
 
     await _db.transaction((txn) async {
+      // The edited-meal check of [_importRowExists], read once (h1213
+      // r3db-2); kept current as this import adds photoless meals.
+      final photoless = (tables['meals']?.isNotEmpty ?? false)
+          ? await _photolessStamps(txn)
+          : <(int, String), bool>{};
       for (final table in kExportTables) {
-        final rows = tables[table];
-        if (rows == null) continue;
+        final fileRows = tables[table];
+        if (fileRows == null) continue;
         final columns = await _columnTypes(txn, table);
         var a = 0, s = 0;
-        for (final raw in rows) {
-          final copy = Map<String, Object?>.from(raw);
-          // The row's own id must NOT be reused: this DB has its own
-          // autoincrement sequence, and a colliding id would either fail
-          // or overwrite a real meal. meal_id references are dropped for
-          // the same reason (the ledger row still records the status);
-          // the links are rebuilt from chat_id + image_hash below.
-          copy.remove('id');
-          if (table == 'photo_ingestions') copy['meal_id'] = null;
+        // The file's rows as this schema stores them: those that write
+        // their date in full (or have none), and those whose date gets its
+        // zeros here.
+        final rows = <Map<String, Object?>>[];
+        final padded = <Map<String, Object?>>[];
+        for (final raw in fileRows) {
+          // Only values this schema's readers and the export can take
+          // (importableRow), on a real day (importedDate); a row that does
+          // not fit is skipped.
+          final row = importableRow(_withoutIds(table, raw), columns);
+          final written = row?['date'];
+          final date = importedDate(written);
+          if (row == null || (written != null && date == null)) {
+            s++;
+          } else if (date == written) {
+            rows.add(row);
+          } else {
+            row['date'] = date;
+            padded.add(row);
+          }
+        }
+        if (columns.containsKey('date')) {
+          await _moveToTheirDays(txn, table, rows);
+        }
+        // A day has one weigh-in and one set of measurements, and the
+        // first row takes it: one that writes the day in full, as the app
+        // does, goes before one that does not.
+        rows.addAll(padded);
+        if (_importedInBatches.contains(table)) {
+          a = await _importBatches(txn, table, rows);
+          added[table] = a;
+          skipped[table] = fileRows.length - a;
+          continue;
+        }
+        final loggedHere = table == 'meals'
+            ? await _loggedFromAnotherShot(txn, rows)
+            : const <Map<String, Object?>>{};
+        for (final row in rows) {
           try {
-            // Only values this schema's readers and the export can take
-            // (importableRow); a row that does not fit is skipped.
-            final row = importableRow(copy, columns);
-            if (row == null) {
-              s++;
-              continue;
-            }
-            if (await _importRowExists(txn, table, row)) {
+            if (await _importRowExists(txn, table, row, photoless)) {
               s++;
               continue;
             }
@@ -1210,6 +1437,12 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
               mealsSkippedDeleted++;
               continue;
             }
+            // A plate logged here from another shot of it, which this
+            // meal would count twice.
+            if (loggedHere.contains(row)) {
+              s++;
+              continue;
+            }
             // OR IGNORE swallows EVERY constraint violation (NOT NULL
             // included) and returns 0 instead of throwing — counting
             // unconditionally would report rows that never landed, and
@@ -1219,6 +1452,10 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
                 conflictAlgorithm: ConflictAlgorithm.ignore);
             if (rowId > 0) {
               a++;
+              final hash = row['image_hash'];
+              if (table == 'meals' && (hash == null || hash == '')) {
+                await _notePhotoless(txn, rowId, row, photoless);
+              }
             } else {
               s++;
             }
@@ -1251,6 +1488,34 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
           'WHERE status = ? AND meal_id IS NULL '
           "AND IFNULL(image_hash, '') != ''",
           [IngestionStatus.saved.name]);
+      // A photo this phone judged 'skipped' or 'failed' while the file's
+      // phone logged it: the merge kept that meal, and the file's own
+      // 'saved' row was skipped by identity (our row exists), so the old
+      // verdict stayed beside the meal and Photo Coverage listed a photo
+      // on Today as not food or failed (h1213 r3db-1). The meal outranks
+      // the earlier verdict, as the meals-table backstop of
+      // reservePhotoHash already reads it. This runs at every import (a
+      // pictures-only file too) over EVERY such row with no meal link
+      // whose photo has a meal here, not only meals this file brought: a
+      // row an older build left so is repaired too. A verdict that lands
+      // after the import yields at its own write ([_settleHeld]).
+      // 'processing' and 'deleted' rows are never touched.
+      await txn.rawUpdate(
+          'UPDATE photo_ingestions SET status = ?, meal_id = ('
+          'SELECT m.id FROM meals m '
+          'WHERE m.chat_id = photo_ingestions.chat_id '
+          'AND m.image_hash = photo_ingestions.image_hash '
+          'ORDER BY m.id LIMIT 1) '
+          'WHERE status IN (?, ?) AND meal_id IS NULL '
+          "AND IFNULL(image_hash, '') != '' "
+          'AND EXISTS (SELECT 1 FROM meals m '
+          'WHERE m.chat_id = photo_ingestions.chat_id '
+          'AND m.image_hash = photo_ingestions.image_hash)',
+          [
+            IngestionStatus.saved.name,
+            IngestionStatus.skipped.name,
+            IngestionStatus.failed.name,
+          ]);
       // Pictures (1.7.0: iCloud Backup files and full exports), after the
       // meals so a file's own meals are here to match. Each goes onto the
       // LOCAL meal of the same photo (chat_id + image_hash) and never
@@ -1276,6 +1541,71 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
         noMatchingMeals: onlyPictures && thumbsMatched == 0);
   }
 
+  /// The tables whose own key is the import's identity: a ledger row is
+  /// its photo's and a weigh-in or a set of measurements its day's
+  /// (data/db.dart), so the insert itself finds that a row is already
+  /// here. The other tables tell rows apart by more than a key
+  /// ([_importIdentity]) and are looked up row by row.
+  static const Set<String> _importedInBatches = {
+    'photo_ingestions',
+    'body_weight',
+    'body_measurements',
+  };
+
+  /// How many rows of [_importedInBatches] go in one database call. The
+  /// ledger has a row for every photo ever looked at, and each call is a
+  /// round trip to the database's thread.
+  static const int _importBatchRows = 200;
+
+  /// Inserts [rows], a file's as this schema stores them, into a table of
+  /// [_importedInBatches]; returns how many landed. The rest are here
+  /// already, repeat an earlier one, or are refused by SQLite.
+  static Future<int> _importBatches(DatabaseExecutor txn, String table,
+      List<Map<String, Object?>> rows) async {
+    var added = 0;
+    for (var i = 0; i < rows.length; i += _importBatchRows) {
+      final batch = txn.batch();
+      final inserts = <int>[];
+      for (final row in rows.skip(i).take(_importBatchRows)) {
+        try {
+          batch.insert(table, row, conflictAlgorithm: ConflictAlgorithm.ignore);
+          inserts.add(batch.length - 1);
+        } catch (_) {
+          // Skipped, never fatal, as in [importJson]: a row without a
+          // single column, for which sqflite makes no insert.
+        }
+      }
+      // A row SQLite refuses is skipped alone: the error is its result, and
+      // the batch goes on. OR IGNORE gives a row it drops no id (null, -1
+      // on Android), so what is counted is what landed.
+      final results = await batch.commit(continueOnError: true);
+      for (final at in inserts) {
+        final id = results[at];
+        if (id is int && id > 0) added++;
+      }
+    }
+    return added;
+  }
+
+  /// A copy of [raw] without the ids its phone gave it. The row's own id
+  /// must NOT be reused: this DB has its own autoincrement sequence, and a
+  /// colliding id would either fail or overwrite a real meal. meal_id
+  /// references are dropped for the same reason (the ledger row still
+  /// records the status); [importJson] rebuilds the links from chat_id +
+  /// image_hash. A key names its column whatever its case (importableRow),
+  /// so 'ID' and 'MEAL_ID' go too: 'ID' chose the meal's id, and at the
+  /// int64 maximum no meal could be saved again.
+  static Map<String, Object?> _withoutIds(
+      String table, Map<String, Object?> raw) {
+    final copy = Map<String, Object?>.from(raw)
+      ..removeWhere((key, _) => key.toLowerCase() == 'id');
+    if (table == 'photo_ingestions') {
+      copy.removeWhere((key, _) => key.toLowerCase() == 'meal_id');
+      copy['meal_id'] = null;
+    }
+    return copy;
+  }
+
   /// [table]'s columns in this schema (PRAGMA table_info): each name in
   /// lower case → its declared type. [table] is one of kExportTables,
   /// never file text.
@@ -1285,6 +1615,60 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
         for (final c in await txn.rawQuery('PRAGMA table_info($table)'))
           '${c['name']}'.toLowerCase(): '${c['type'] ?? ''}',
       };
+
+  /// SQL: the row's date is written in full, as the app writes every day.
+  static const String _dateInFull =
+      "date GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'";
+
+  /// Moves [table]'s rows whose date is written without its zeros
+  /// ('2026-9-3': an import of 1.9.0 or before stored a date as the file
+  /// writes it) to the day it names, where every read looks for them. This
+  /// runs before the file's rows are looked up, so each finds its copy
+  /// here, however either one writes the day.
+  ///
+  /// A row its day has already stays as it is, or it would count twice:
+  /// the same meal, workout or activity (as [_importRowExists] tells one),
+  /// and any weigh-in or measurements, of which a day has one. So does a
+  /// weigh-in or measurements when the file has other numbers for that day
+  /// in a row written [inFull]: that one is the user's own entry.
+  Future<void> _moveToTheirDays(DatabaseExecutor txn, String table,
+      List<Map<String, Object?>> inFull) async {
+    final rows = await txn.rawQuery('SELECT * FROM $table WHERE id IN '
+        '(SELECT id FROM $table WHERE NOT $_dateInFull) ORDER BY id');
+    if (rows.isEmpty) return;
+    // The typed meals that are on their day: what the edited-meal check of
+    // [_importRowExists] goes by, for a row that is not on its own.
+    final photoless = table == 'meals'
+        ? await _photolessStamps(txn, onTheirDay: true)
+        : <(int, String), bool>{};
+    final entries = {
+      if (table == 'body_weight' || table == 'body_measurements')
+        for (final r in inFull) (r['chat_id'], r['date']): r,
+    };
+    const numbers = ['weight_kg', 'waist_cm', 'chest_cm', 'hip_cm'];
+    for (final stored in rows) {
+      final day = importedDate(stored['date']);
+      if (day == null) continue;
+      final row = {...stored, 'date': day};
+      final entry = entries[(row['chat_id'], day)];
+      if (entry != null && numbers.any((c) => entry[c] != row[c])) continue;
+      try {
+        // A photo's meal is here once, so it always moves.
+        final photo = ((row['image_hash'] as String?) ?? '').isNotEmpty;
+        if (!photo && await _importRowExists(txn, table, row, photoless)) {
+          continue;
+        }
+        final id = row['id'] as int;
+        await txn.update(table, {'date': day},
+            where: 'id = ?', whereArgs: [id]);
+        if (table == 'meals' && !photo) {
+          await _notePhotoless(txn, id, row, photoless);
+        }
+      } catch (_) {
+        // A badly typed value an earlier import stored: the row stays.
+      }
+    }
+  }
 
   /// Whether [row] is a photo meal this phone deleted: its ledger row for
   /// the photo says 'deleted' and no meal of that photo is left (a
@@ -1302,9 +1686,69 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
         ledger.first['status'] == IngestionStatus.deleted.name;
   }
 
+  /// The meals among [rows], a file's, of a plate logged here from another
+  /// shot of it: this phone set their photo aside as a near-copy
+  /// ([_liveCopy]) of one that has a meal here. Two phones that share a
+  /// photo library can each log one shot of a plate and set the other
+  /// aside, and both meals would count the plate twice.
+  ///
+  /// One of the file's meals of a plate is the meal here. Another is a meal
+  /// of its own when the user logged it there (any source but the scan's,
+  /// [MealSource.appWatch]), as a second helping is with Log as a separate
+  /// meal: it is not among these, and comes in.
+  ///
+  /// What is logged here is read before a row is added, so the file's order
+  /// decides nothing, and a photo without a meal here (deleted, not food,
+  /// leftovers) keeps no meal out. No picture is compared: this phone's
+  /// recorded near-copies are all it goes by.
+  static Future<Set<Map<String, Object?>>> _loggedFromAnotherShot(
+      DatabaseExecutor txn, List<Map<String, Object?>> rows) async {
+    final originalOf = {
+      for (final r in await txn.rawQuery(
+          'SELECT p.image_hash, p.copy_of FROM near_copy_photos p '
+          'JOIN photo_ingestions i '
+          'ON i.chat_id = p.chat_id AND i.image_hash = p.image_hash '
+          'WHERE p.chat_id = ? AND $_liveCopy AND EXISTS '
+          '(SELECT 1 FROM meals m '
+          'WHERE m.chat_id = p.chat_id AND m.image_hash = p.copy_of)',
+          [localChatId, IngestionStatus.skipped.name]))
+        r['image_hash'] as String: r['copy_of'] as String,
+    };
+    final out = Set<Map<String, Object?>>.identity();
+    if (originalOf.isEmpty) return out;
+    final originals = originalOf.values.toSet();
+    // The plates (by the photo logged here) that one of the file's meals
+    // is: the same photo's, or one the scan logged there.
+    final plates = <String>{};
+    final chosen = <(String, String, Map<String, Object?>)>[];
+    for (final row in rows) {
+      final photo = row['image_hash'];
+      if (photo is! String || row['chat_id'] != localChatId) continue;
+      final hash = normalizeImageHash(photo);
+      final original = originalOf[hash];
+      if (original == null) {
+        if (originals.contains(hash)) plates.add(hash);
+      } else if (row['source'] == MealSource.appWatch) {
+        plates.add(original);
+        out.add(row);
+      } else {
+        chosen.add((original, hash, row));
+      }
+    }
+    // Of a plate the user alone logged there, the first shot is the meal
+    // here.
+    final first = <String, String>{};
+    for (final (original, hash, row) in chosen) {
+      if (plates.contains(original)) continue;
+      if ((first[original] ??= hash) == hash) out.add(row);
+    }
+    return out;
+  }
+
   /// One `meal_thumbs` row of a file: `{chat_id, image_hash, jpeg_b64}`.
   /// (inserted, matched a local meal). A row that is not base64 of a JPEG
-  /// under 64 KB, or whose hash is not text, is refused before any lookup.
+  /// under 64 KB and no larger than a thumbnail ([isThumbJpeg]), or whose
+  /// hash is not text, is refused before any lookup.
   Future<(bool, bool)> _importThumb(
       DatabaseExecutor txn, Map<String, Object?> raw) async {
     final rawHash = raw['image_hash'];
@@ -1319,10 +1763,7 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
     } on FormatException {
       return (false, false);
     }
-    if (jpeg.length < 4 ||
-        jpeg.length > _maxThumbBytes ||
-        jpeg[0] != 0xFF ||
-        jpeg[1] != 0xD8) {
+    if (jpeg.length > _maxThumbBytes || !isThumbJpeg(jpeg)) {
       return (false, false);
     }
     final meal = await txn.query('meals',
@@ -1418,10 +1859,75 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
     ];
   }
 
+  /// The photoless meals here, by (chat_id, timestamp) → whether one of
+  /// them is corrected: what [_importRowExists]'s edited-meal check asks,
+  /// read in one pass. No index has timestamp, so asking per file row
+  /// walked every meal of the user for each typed meal of the file, and a
+  /// restore or Combine grew with the square of the history inside the one
+  /// transaction every other read waits for (h1213 r3db-2). Only keys that
+  /// `chat_id = ? AND timestamp = ?` can match for an int and a text
+  /// argument are kept: an integer chat_id and a text timestamp.
+  /// [onTheirDay]: only those whose date is written in full
+  /// ([_moveToTheirDays]).
+  static Future<Map<(int, String), bool>> _photolessStamps(
+      DatabaseExecutor txn,
+      {bool onTheirDay = false}) async {
+    final stamps = <(int, String), bool>{};
+    _addPhotoless(
+        stamps,
+        await txn.rawQuery(
+            'SELECT chat_id, timestamp, MAX(corrected = 1) AS c FROM meals '
+            "WHERE IFNULL(image_hash, '') = '' "
+            '${onTheirDay ? 'AND $_dateInFull ' : ''}'
+            'GROUP BY chat_id, timestamp'));
+    return stamps;
+  }
+
+  /// Adds the photoless meal [id] this import just inserted from [row] to
+  /// [stamps], so a later row of the same file sees it as the per-row
+  /// query did: from [row] itself in the usual shape (an int and a text
+  /// are stored as they are), else read back as stored.
+  static Future<void> _notePhotoless(DatabaseExecutor txn, int id,
+      Map<String, Object?> row, Map<(int, String), bool> stamps) async {
+    final chat = row['chat_id'], stamp = row['timestamp'];
+    if (chat is int && stamp is String && _noSurrogates(stamp)) {
+      final key = (chat, stamp);
+      stamps[key] = (stamps[key] ?? false) || row['corrected'] == 1;
+      return;
+    }
+    _addPhotoless(
+        stamps,
+        await txn.rawQuery(
+            'SELECT chat_id, timestamp, corrected = 1 AS c FROM meals '
+            "WHERE id = ? AND IFNULL(image_hash, '') = ''",
+            [id]));
+  }
+
+  static void _addPhotoless(
+      Map<(int, String), bool> stamps, List<Map<String, Object?>> rows) {
+    for (final r in rows) {
+      final chat = r['chat_id'], stamp = r['timestamp'];
+      if (chat is! int || stamp is! String) continue;
+      final key = (chat, stamp);
+      stamps[key] = (stamps[key] ?? false) || r['c'] == 1;
+    }
+  }
+
+  /// Whether [text] holds no UTF-16 surrogate: Dart's == on it is then
+  /// SQLite's BINARY compare of the stored UTF-8 (a lone surrogate is
+  /// replaced when it is stored, so only SQLite can compare it).
+  static bool _noSurrogates(String text) {
+    for (final unit in text.codeUnits) {
+      if (unit >= 0xD800 && unit <= 0xDFFF) return false;
+    }
+    return true;
+  }
+
   /// Whether [row] is already here: an edited photoless meal first, then
-  /// the table's identity ([_importIdentity]).
-  Future<bool> _importRowExists(
-      DatabaseExecutor txn, String table, Map<String, Object?> row) async {
+  /// the table's identity ([_importIdentity]). [photoless] is
+  /// [_photolessStamps], kept current by the import.
+  Future<bool> _importRowExists(DatabaseExecutor txn, String table,
+      Map<String, Object?> row, Map<(int, String), bool> photoless) async {
     // A photoless meal that was EDITED after export no longer matches its
     // exported analysis text, so the analysis-based identity below missed
     // it and an old backup re-imported the stale copy as a second meal
@@ -1440,14 +1946,26 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
       // Export rows carry corrected as 0/1; tolerate a bool just in case.
       final incomingCorrected =
           (row['corrected'] == 1 || row['corrected'] == true) ? 1 : 0;
-      final edited = await txn.query('meals',
-          columns: const ['id'],
-          where: 'chat_id = ? AND timestamp = ? AND '
-              'IFNULL(image_hash, \'\') = \'\' AND '
-              '(corrected = 1 OR ? = 1)',
-          whereArgs: [row['chat_id'], row['timestamp'], incomingCorrected],
-          limit: 1);
-      if (edited.isNotEmpty) return true;
+      final chat = row['chat_id'], stamp = row['timestamp'];
+      if (chat is int && stamp is String && _noSurrogates(stamp)) {
+        // The usual shape: answered from the one read (h1213 r3db-2). An
+        // incoming edit matches any photoless meal at the stamp; an
+        // unedited copy needs an edited one.
+        final anyCorrected = photoless[(chat, stamp)];
+        if (anyCorrected != null && (incomingCorrected == 1 || anyCorrected)) {
+          return true;
+        }
+      } else {
+        // Any other shape keeps SQLite's own comparison rules.
+        final edited = await txn.query('meals',
+            columns: const ['id'],
+            where: 'chat_id = ? AND timestamp = ? AND '
+                'IFNULL(image_hash, \'\') = \'\' AND '
+                '(corrected = 1 OR ? = 1)',
+            whereArgs: [chat, stamp, incomingCorrected],
+            limit: 1);
+        if (edited.isNotEmpty) return true;
+      }
     }
     final (where, args) = _importIdentity(table, row);
     final hit = await txn.query(table,
@@ -1458,7 +1976,8 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
   /// Identity per table — the dedup rule that makes re-importing the same
   /// file a no-op instead of doubling the user's calories: the WHERE clause
   /// and its arguments that find [row]'s copy here. A table without a rule
-  /// matches nothing.
+  /// matches nothing: the photo ledger, whose rows are not looked up
+  /// ([_importedInBatches]).
   static (String, List<Object?>) _importIdentity(
       String table, Map<String, Object?> row) {
     // A column the file leaves out is stored as its schema DEFAULT
@@ -1495,16 +2014,9 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
                 row['timestamp'] ?? '',
               ]
             ),
-      'photo_ingestions' => (
-          'chat_id = ? AND image_hash = ?',
-          [row['chat_id'], row['image_hash']]
-        ),
-      'body_weight' => (
-          'chat_id = ? AND date = ?',
-          [row['chat_id'], row['date']]
-        ),
-      // Same one-row-per-day identity as body_weight.
-      'body_measurements' => (
+      // A day has one. Asked by [_moveToTheirDays] only: the rows of a file
+      // are not looked up ([_importedInBatches]).
+      'body_weight' || 'body_measurements' => (
           'chat_id = ? AND date = ?',
           [row['chat_id'], row['date']]
         ),

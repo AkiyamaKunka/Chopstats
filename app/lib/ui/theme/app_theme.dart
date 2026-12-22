@@ -205,7 +205,7 @@ abstract final class AppTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         // Small bars only: SliverAppBar always passes its own height.
-        toolbarHeight: AppSpace.toolbarHeight,
+        toolbarHeight: AppSpace.tapHeightFor(platform),
         centerTitle: true,
         iconTheme: IconThemeData(color: c.accent, size: 22),
         actionsIconTheme: IconThemeData(color: c.accent, size: 22),
@@ -404,8 +404,8 @@ abstract final class AppTheme {
         iconSize: 22,
         extendedTextStyle: buttonStrong,
         extendedPadding: const EdgeInsets.symmetric(horizontal: 20),
-        extendedSizeConstraints:
-            const BoxConstraints(minHeight: 50, minWidth: 80),
+        extendedSizeConstraints: const BoxConstraints(
+            minHeight: AppSpace.fabMinHeight, minWidth: 80),
       ),
       navigationBarTheme: NavigationBarThemeData(
         // 56: Flutter clamps tab labels at 1.3x (32 + 4 + 15.6 fits).

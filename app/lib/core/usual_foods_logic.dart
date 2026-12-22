@@ -75,13 +75,18 @@ const List<String> _genericNames = [
 bool _isCjkToken(String t) {
   if (t.isEmpty) return false;
   final r = t.runes.first;
-  return (r >= 0x3040 && r <= 0x30FF) ||
-      (r >= 0x3400 && r <= 0x4DBF) ||
-      (r >= 0x4E00 && r <= 0x9FFF) ||
-      (r >= 0xAC00 && r <= 0xD7AF) ||
-      (r >= 0xF900 && r <= 0xFAFF) ||
-      (r >= 0x20000 && r <= 0x2FA1F);
+  return _hanOrKana(r) || (r >= 0xAC00 && r <= 0xD7AF);
 }
+
+/// A Chinese or Japanese character (an ideograph or kana): a list of
+/// names holding one joins them with "、". Hangul is not one (a Korean
+/// list takes ", ").
+bool _hanOrKana(int r) =>
+    (r >= 0x3040 && r <= 0x30FF) ||
+    (r >= 0x3400 && r <= 0x4DBF) ||
+    (r >= 0x4E00 && r <= 0x9FFF) ||
+    (r >= 0xF900 && r <= 0xFAFF) ||
+    (r >= 0x20000 && r <= 0x2FA1F);
 
 int _latinLetters(String t) {
   var n = 0;
@@ -94,16 +99,35 @@ int _latinLetters(String t) {
 /// The name's key tokens BEFORE the generic and too-short checks: the
 /// string folded ([nfkcLite]), every bracketed part holding a digit
 /// ([assistMeasureRe]) cut, tokenized like a chain name ([chainTokens]),
-/// stop tokens dropped and Latin tokens singularized ([assistSingular]).
+/// stop tokens dropped and Latin tokens singularized ([_keySingular]).
 /// Empty for a non-string. The loose "logged it already?" test reads
 /// these.
-Set<String> usualNameTokens(Object? name) {
+Set<String> usualNameTokens(Object? name) =>
+    _nameTokens(name, _keySingular);
+
+Set<String> _nameTokens(Object? name, String Function(String) singular) {
   if (name is! String) return const {};
   final cut = nfkcLite(name).replaceAll(assistMeasureRe, ' ');
   return {
     for (final t in chainTokens(cut))
-      if (!_stopTokens.contains(t)) _isCjkToken(t) ? t : assistSingular(t),
+      if (!_stopTokens.contains(t)) _isCjkToken(t) ? t : singular(t),
   };
+}
+
+/// A Latin token's singular for a name key: [assistSingular] (the
+/// restaurant matcher's, which stays as it is), then the plurals it
+/// leaves apart folded together: a 4-letter "-ies" is "-ie" (pies → pie),
+/// a final "-ie" reads "-y" as its "-ies" does (cookie and cookies →
+/// cooky), and an "-oe" of 5 or more letters loses its "e" (potatoes →
+/// potato). Pie, shoe, roe and aloe keep their keys (r2usual-4).
+String _keySingular(String t) {
+  if (t.length == 4 && t.endsWith('ies')) return t.substring(0, 3);
+  final s = assistSingular(t);
+  if (s.length > 3 && s.endsWith('ie')) {
+    return '${s.substring(0, s.length - 2)}y';
+  }
+  if (s.length > 4 && s.endsWith('oe')) return s.substring(0, s.length - 1);
+  return s;
 }
 
 final List<Set<String>> _genericSets = [
@@ -134,8 +158,22 @@ String? usualNameKey(Object? name) {
 const int _keyCacheMax = 4096;
 final Map<String, String?> _keyCache = {};
 
-String? _nameKey(String name) {
-  final tokens = usualNameTokens(name);
+String? _nameKey(String name) => _keyOf(usualNameTokens(name));
+
+/// The key 1.9.0 gave [name], before -ie and -o plurals folded (plain
+/// [assistSingular]): the hide and decline ids stored since then hash it,
+/// so they are read under it too (r2usual-4). Remembered like
+/// [usualNameKey].
+String? _legacyNameKey(Object? name) {
+  if (name is! String) return null;
+  if (_legacyKeyCache.containsKey(name)) return _legacyKeyCache[name];
+  if (_legacyKeyCache.length >= _keyCacheMax) _legacyKeyCache.clear();
+  return _legacyKeyCache[name] = _keyOf(_nameTokens(name, assistSingular));
+}
+
+final Map<String, String?> _legacyKeyCache = {};
+
+String? _keyOf(Set<String> tokens) {
   if (tokens.isEmpty) return null;
   final anyCjk = tokens.any(_isCjkToken);
   if (!anyCjk && !tokens.any((t) => _latinLetters(t) >= 3)) return null;
@@ -145,15 +183,45 @@ String? _nameKey(String name) {
   return (tokens.toList()..sort()).join(' ');
 }
 
-/// [name] for a chip or a card line: the bracketed weights and counts
-/// cut ([assistMeasureRe]), cleaned and collapsed like any short text,
-/// at most 40 characters. "" for a non-string; the cleaned name itself
-/// when cutting would leave nothing.
+/// [name] for a chip, a card line or a title: the bracketed weights and
+/// counts cut ([assistMeasureRe]), cleaned and collapsed like any short
+/// text, at most 40 characters. Shown, never compared, so it keeps the
+/// width it was written in (豆浆（无糖）, ，), as the meal card shows it
+/// (r2usual-5). "" for a non-string; the cleaned name itself when cutting
+/// would leave nothing.
 String usualDisplayName(Object? name) {
   if (name is! String) return '';
-  final cut =
-      cleanShortText(nfkcLite(name).replaceAll(assistMeasureRe, ' '), 40);
-  return cut.isNotEmpty ? cut : cleanShortText(name, 40);
+  final cut = cleanShortText(_cutMeasures(name), 40, keepWidth: true);
+  return cut.isNotEmpty ? cut : cleanShortText(name, 40, keepWidth: true);
+}
+
+/// [s] with each [assistMeasureRe] match replaced by a space: the matches
+/// are found on [nfkcLite] of [s] (the pattern reads ASCII brackets and
+/// digits, so （约２００克） is one) and cut from [s] as written. Every
+/// bracket folds to exactly one code unit, so a match starts and ends on
+/// a character of [s].
+String _cutMeasures(String s) {
+  final folded = nfkcLite(s);
+  if (!assistMeasureRe.hasMatch(folded)) return s;
+  // Where each code unit of the folded text came from in [s].
+  final from = <int>[];
+  var i = 0;
+  for (final r in s.runes) {
+    for (var k = nfkcLite(String.fromCharCode(r)).length; k > 0; k--) {
+      from.add(i);
+    }
+    i += r > 0xFFFF ? 2 : 1;
+  }
+  from.add(i);
+  final out = StringBuffer();
+  var kept = 0;
+  for (final m in assistMeasureRe.allMatches(folded)) {
+    out
+      ..write(s.substring(kept, from[m.start]))
+      ..write(' ');
+    kept = from[m.end];
+  }
+  return (out..write(s.substring(kept))).toString();
 }
 
 // ─── Portions (spec §3.2, D30a) ────────────────────────────────────────
@@ -256,7 +324,10 @@ bool _finiteNum(Object? v) => v is num && v.isFinite;
 /// Calories and the three macros (g), in that order.
 typedef UsualNumbers = ({num kcal, num p, num c, num f});
 
-/// The item's four numbers as every reader coerces them (safeNumber).
+/// The item's four numbers as sums, marks, records and offers read them,
+/// and as Use checks them (safeNumber): a numeric string ("350") reads 0.
+/// The totals Use writes, Edit meal and a re-log read such a string as
+/// its number ([_storedNum]).
 UsualNumbers usualItemNumbers(Object? item) {
   final m = item is Map ? item : const {};
   return (
@@ -271,14 +342,16 @@ UsualNumbers usualItemNumbers(Object? item) {
 /// now: `set` is true, `at` parses and is no later than [now] + 1 day,
 /// `n` is four finite numbers, and the item's kcal is within 0.5 and each
 /// macro within 0.05 of them. Any other writer that changed the numbers
-/// since made the mark void.
-bool usualMarkValid(Object? item, DateTime now) {
+/// since made the mark void. [now] null asks only whether the numbers are
+/// the ones the user set, whatever the clock said then.
+bool usualMarkValid(Object? item, DateTime? now) {
   if (item is! Map) return false;
   final user = item['user'];
   if (user is! Map || user['set'] != true) return false;
   final atRaw = user['at'];
   final at = atRaw is String ? DateTime.tryParse(atRaw) : null;
-  if (at == null || at.isAfter(now.add(const Duration(days: 1)))) {
+  if (at == null ||
+      (now != null && at.isAfter(now.add(const Duration(days: 1))))) {
     return false;
   }
   final n = user['n'];
@@ -393,12 +466,21 @@ final class UsualChoicesView {
   /// The food [key] is muted (D21): declined on [kUsualMuteDeclines]
   /// different meals, every one later than [since] (its record's `at`), so
   /// new numbers lift the mute. Declines older than [kUsualDeclineDays]
-  /// days are ignored.
-  bool muted(String key, {required DateTime since, required DateTime now}) {
-    final h = usualHideId(key);
+  /// days are ignored. Declines stored under one of [also] (the keys 1.9.0
+  /// gave the same food, r2usual-4) count with [key]'s.
+  bool muted(String key,
+      {required DateTime since,
+      required DateTime now,
+      Iterable<String?> also = const []}) {
+    final ids = {
+      usualHideId(key),
+      for (final k in also)
+        if (k != null) usualHideId(k),
+    };
     final meals = {
       for (final d in declined)
-        if (d.hideId == h && d.at.isAfter(since) && _live(d, now)) d.mealId,
+        if (ids.contains(d.hideId) && d.at.isAfter(since) && _live(d, now))
+          d.mealId,
     };
     return meals.length >= kUsualMuteDeclines;
   }
@@ -421,12 +503,18 @@ final class UsualRecord {
     required this.numbers,
     required this.kcalOnly,
     required this.portion,
+    required this.legacyKey,
   });
 
   /// [usualNameKey] of the item's current name.
   final String key;
 
-  /// The item's name, cleaned (at most 80 characters).
+  /// The key 1.9.0 gave the item's name, before -ie and -o plurals folded
+  /// ([_legacyNameKey]): declines stored then hash it (r2usual-4).
+  final String? legacyKey;
+
+  /// The item's name, cleaned (at most 80 characters), in the width it
+  /// was written: the card's "From your …" line shows it.
   final String name;
 
   /// The AI's name before the user renamed the row (`user.ai_name`).
@@ -462,6 +550,7 @@ final class UsualIndex {
     required this.today,
     required this.records,
     required this.aliases,
+    required this._legacyAliases,
     required this.groups,
   });
 
@@ -473,6 +562,11 @@ final class UsualIndex {
 
   /// Confirmed aliases: the AI's name key → the user's name key (D24).
   final Map<String, String> aliases;
+
+  /// The aliases 1.9.0 confirms on the same meals, under the keys it gave
+  /// the names ([_legacyNameKey]): its Hide stored a row's key read
+  /// through them (r2usual-4).
+  final Map<String, String> _legacyAliases;
 
   /// Part 3's meal groups, by meal key ([usualMealKey]).
   final Map<String, UsualGroup> groups;
@@ -549,7 +643,7 @@ UsualRecord? _recordOf(Meal m, Map<String, dynamic> item, int index,
   if (item['published'] == true) return null;
   final key = usualNameKey(item['name']);
   if (key == null) return null;
-  final name = cleanShortText(item['name'], 80);
+  final name = cleanShortText(item['name'], 80, keepWidth: true);
   final user = item['user'];
   UsualNumbers numbers;
   DateTime at;
@@ -610,6 +704,7 @@ UsualRecord? _recordOf(Meal m, Map<String, dynamic> item, int index,
     numbers: numbers,
     kcalOnly: kcalOnly,
     portion: usualPortion(aiName ?? name),
+    legacyKey: _legacyNameKey(item['name']),
   );
 }
 
@@ -631,6 +726,9 @@ UsualIndex buildUsualIndex(List<Meal> meals, {required DateTime now}) {
   ];
   final records = <String, UsualRecord>{};
   final renames = <String, Map<String, Set<int>>>{};
+  // The same renames under the keys 1.9.0 gave the names: its aliases,
+  // which its Hide read a row's key through (r2usual-4).
+  final legacyRenames = <String, Map<String, Set<int>>>{};
   for (final m in window) {
     if (_hasLeftover(m.analysis)) continue;
     final items = safeFoodItems(m.analysis);
@@ -641,17 +739,35 @@ UsualIndex buildUsualIndex(List<Meal> meals, {required DateTime now}) {
       if (held == null || _isLatestOver(r, held)) records[r.key] = r;
       // A re-log copies the rename it was logged from; it is not a second
       // rename, so it never helps confirm an alias (P4).
-      final aiKey = r.aiName == null || m.source == MealSource.appRepeat
-          ? null
-          : usualNameKey(r.aiName);
-      if (aiKey != null && aiKey != r.key) {
-        renames
-            .putIfAbsent(aiKey, () => {})
-            .putIfAbsent(r.key, () => {})
-            .add(r.mealId);
-      }
+      if (r.aiName == null || m.source == MealSource.appRepeat) continue;
+      _countRename(renames, usualNameKey(r.aiName), r.key, r.mealId);
+      _countRename(
+          legacyRenames, _legacyNameKey(r.aiName), r.legacyKey, r.mealId);
     }
   }
+  final aliases = _confirmedAliases(renames);
+  return UsualIndex._(
+    today: today,
+    records: records,
+    aliases: aliases,
+    legacyAliases: _confirmedAliases(legacyRenames),
+    groups: _groupMeals(window, aliases),
+  );
+}
+
+/// One rename of the AI's name key [from] to the user's [to] on meal
+/// [mealId]; none when either has no key or they are one key.
+void _countRename(Map<String, Map<String, Set<int>>> renames, String? from,
+    String? to, int mealId) {
+  if (from == null || to == null || from == to) return;
+  renames.putIfAbsent(from, () => {}).putIfAbsent(to, () => {}).add(mealId);
+}
+
+/// The confirmed aliases of [renames] (D24): an AI name key renamed to
+/// one user key on [kUsualAliasMinMeals] or more meals, and to no other
+/// key that often.
+Map<String, String> _confirmedAliases(
+    Map<String, Map<String, Set<int>>> renames) {
   final aliases = <String, String>{};
   for (final e in renames.entries) {
     final confirmed = [
@@ -660,12 +776,7 @@ UsualIndex buildUsualIndex(List<Meal> meals, {required DateTime now}) {
     ];
     if (confirmed.length == 1) aliases[e.key] = confirmed.single;
   }
-  return UsualIndex._(
-    today: today,
-    records: records,
-    aliases: aliases,
-    groups: _groupMeals(window, aliases),
-  );
+  return aliases;
 }
 
 // ─── Meal keys and groups (spec §3.2 pass 2, §4.2) ─────────────────────
@@ -673,9 +784,12 @@ UsualIndex buildUsualIndex(List<Meal> meals, {required DateTime now}) {
 /// Most items a template may have (the editor's cap).
 const int kUsualMaxItems = 40;
 
-String? _canonicalKey(Object? item, Map<String, String> aliases) {
+/// [item]'s key in My usual foods ([usualCanonicalKey]); [keyOf] gives
+/// the name keys ([_legacyNameKey] for the keys 1.9.0 gave).
+String? _canonicalKey(Object? item, Map<String, String> aliases,
+    [String? Function(Object?) keyOf = usualNameKey]) {
   final m = item is Map ? item : const {};
-  final k = usualNameKey(m['name']);
+  final k = keyOf(m['name']);
   if (k == null) return null;
   final user = m['user'];
   // A row the user renamed: its name is the user's own, never an alias.
@@ -693,15 +807,19 @@ String? _canonicalKey(Object? item, Map<String, String> aliases) {
 String? usualCanonicalKey(Object? item, UsualIndex index) =>
     _canonicalKey(item, index.aliases);
 
-String? _mealKey(Map<String, dynamic> analysis, Map<String, String> aliases) {
+/// [usualMealKey] with [aliases]; [keyOf] gives the name keys
+/// ([_legacyNameKey]: the meal key 1.9.0 gave, which a row hidden then
+/// is hidden under, r2usual-4).
+String? _mealKey(Map<String, dynamic> analysis, Map<String, String> aliases,
+    [String? Function(Object?) keyOf = usualNameKey]) {
   final items = safeFoodItems(analysis);
   if (items.isEmpty) {
-    final d = usualNameKey(analysis['meal_description']);
+    final d = keyOf(analysis['meal_description']);
     return d == null ? null : 'd:$d';
   }
   final keys = <String>[];
   for (final it in items) {
-    final k = _canonicalKey(it, aliases);
+    final k = _canonicalKey(it, aliases, keyOf);
     if (k == null) return null;
     keys.add(k);
   }
@@ -828,7 +946,7 @@ final class UsualOffer {
   final List<UsualOfferItem> items;
 
   /// total_calories now; for a meal whose reply left it out (or wrote no
-  /// number there), its items' kcal sum.
+  /// number there), its items' kcal sum, a quoted "90" read as 90.
   final num beforeKcal;
 
   /// The total Use writes: [beforeKcal] plus every item's kcal delta,
@@ -838,15 +956,16 @@ final class UsualOffer {
 
 /// [analysis]'s total for one of the four numbers ([totalKey], with the
 /// item key [itemKey] it sums), as Use moves it: the stored total, or for
-/// a total the reply left out (or that is no number) its items' sum. Moved
-/// from 0, a Use wrote −250 kcal on a meal whose one item read 450 (r171
-/// C41).
+/// a total the reply left out (or that is no number) its items' sum, each
+/// read as stored ([_storedNum]: a quoted "90" is 90, as Edit meal reads
+/// it). Moved from 0, a Use wrote −250 kcal on a meal whose one item read
+/// 450 (r171 C41).
 num _totalOf(Map analysis, String totalKey, String itemKey) {
   final total = safeNumberOr(analysis[totalKey], null);
   if (total != null) return total;
   num sum = 0;
   for (final item in safeFoodItems(analysis)) {
-    sum += safeNumber(item[itemKey]);
+    sum += _storedNum(item[itemKey]);
   }
   return sum;
 }
@@ -910,8 +1029,20 @@ UsualOffer? usualOfferFor(Meal meal, UsualIndex index,
     final hit = index.recordFor(key, excludeMealId: meal.id);
     if (hit == null) continue;
     final r = hit.record;
-    if (choices.muted(r.key, since: r.at, now: now)) continue;
-    if (hit.viaAlias && choices.muted(key, since: r.at, now: now)) continue;
+    // Declines stored before -ie and -o plurals folded hash the key 1.9.0
+    // gave the name: they still mute (r2usual-4). Through an alias the two
+    // keys stay two foods, as before.
+    final was = _legacyNameKey(item['name']);
+    if (choices.muted(r.key,
+        since: r.at,
+        now: now,
+        also: [r.legacyKey, if (!hit.viaAlias) was])) {
+      continue;
+    }
+    if (hit.viaAlias &&
+        choices.muted(key, since: r.at, now: now, also: [was])) {
+      continue;
+    }
     if ((composeLookupItem(item)['brand'] as String).isNotEmpty) continue;
     if (item['published'] == true) continue;
     if (usualItemQty(item) != 1) continue;
@@ -962,7 +1093,7 @@ UsualOffer? usualOfferFor(Meal meal, UsualIndex index,
 /// [v] to 0.1, a whole value as an int: the meal card prints a stored
 /// total as it is, and "12.0g" next to "9g" reads as a different kind of
 /// number.
-num _round1(num v) {
+num roundTenth(num v) {
   final r = (v * 10).round() / 10;
   return r == r.roundToDouble() ? r.round() : r;
 }
@@ -977,14 +1108,16 @@ Map<String, dynamic> _copyMap(Map m) => {
       for (final e in m.entries) '${e.key}': e.value,
     };
 
-const List<String> _totalKeys = [
+/// A meal's four totals, and the number of a food each one sums, in one
+/// order.
+const List<String> kMealTotalKeys = [
   'total_calories',
   'total_protein_g',
   'total_carbs_g',
   'total_fat_g',
 ];
 
-const List<String> _itemNumberKeys = [
+const List<String> kFoodNumberKeys = [
   'estimated_calories',
   'protein_g',
   'carbs_g',
@@ -996,14 +1129,14 @@ const List<String> _itemNumberKeys = [
 /// that is missing (or no number) moves from its items' sum in [from]
 /// ([_totalOf]), so it ends as the items' sum after the move; one with no
 /// delta stays as it is.
-void _moveTotals(
+void moveTotals(
     Map<String, dynamic> out, Map<String, dynamic> from, List<num> delta) {
   for (var i = 0; i < 4; i++) {
-    final total = safeNumberOr(out[_totalKeys[i]], null);
+    final total = safeNumberOr(out[kMealTotalKeys[i]], null);
     if (total == null && delta[i].abs() < 1e-9) continue;
-    var v = _totalOf(from, _totalKeys[i], _itemNumberKeys[i]) + delta[i];
+    var v = _totalOf(from, kMealTotalKeys[i], kFoodNumberKeys[i]) + delta[i];
     if (v < 0) v = 0;
-    out[_totalKeys[i]] = i == 0 ? v.round() : _round1(v);
+    out[kMealTotalKeys[i]] = i == 0 ? v.round() : roundTenth(v);
   }
 }
 
@@ -1012,10 +1145,15 @@ void _moveTotals(
 /// qty: 1}`, keeping an existing `ai_name`; for a kcal-only record only
 /// kcal changes and no `set` is written (the AI's macros are not the
 /// user's): `user` is then `{qty: 1, ai_name}`, or none without an old
-/// name. The totals move by the delta ([_moveTotals]: a missing one from
-/// its items' sum, never below 0). Names, the description and every
-/// other key stay. Null — write nothing — on a meal with a leftover
-/// block, or unless every offered item still holds the AI numbers shown.
+/// name. The totals move by what the items' numbers moved, each read as
+/// stored ([_storedNum]: the reply's totals count a quoted "12" as 12,
+/// so writing 12 over it moves nothing); a missing total moves from its
+/// items' sum, and none goes below 0 ([moveTotals]). Names, the
+/// description and every other key stay, but for the item's added oil and
+/// sugar (kAddedFatKey, kAddedSugarKey): they are part of the AI's numbers,
+/// and Quick check would move the user's by them. Null — write nothing — on a
+/// meal with a leftover block, or unless every offered item still holds
+/// the AI numbers shown.
 Map<String, dynamic>? applyUsualOffer(
     Map<String, dynamic> analysis, UsualOffer offer,
     {required DateTime now}) {
@@ -1033,10 +1171,14 @@ Map<String, dynamic>? applyUsualOffer(
     final item = items[positions[it.index]] as Map<String, dynamic>;
     final cur = usualItemNumbers(item);
     if (cur != it.ai) return null;
+    final was = _storedItemNumbers(item);
     final written = it.kcalOnly
         ? (kcal: it.mine.kcal, p: cur.p, c: cur.c, f: cur.f)
         : it.mine;
     item['estimated_calories'] = written.kcal;
+    item
+      ..remove(kAddedFatKey)
+      ..remove(kAddedSugarKey);
     if (!it.kcalOnly) {
       item['protein_g'] = written.p;
       item['carbs_g'] = written.c;
@@ -1063,13 +1205,14 @@ Map<String, dynamic>? applyUsualOffer(
         if (keepName) 'ai_name': aiName,
       };
     }
-    delta[0] += written.kcal - cur.kcal;
-    delta[1] += written.p - cur.p;
-    delta[2] += written.c - cur.c;
-    delta[3] += written.f - cur.f;
+    final moved = _storedItemNumbers(item);
+    delta[0] += moved.kcal - was.kcal;
+    delta[1] += moved.p - was.p;
+    delta[2] += moved.c - was.c;
+    delta[3] += moved.f - was.f;
   }
   final out = _copyMap(analysis)..['food_items'] = items;
-  _moveTotals(out, analysis, delta);
+  moveTotals(out, analysis, delta);
   return out;
 }
 
@@ -1106,10 +1249,10 @@ bool _deepEq(Object? a, Object? b) {
 
 /// [current] with one Use undone (spec §3.5 step 6), or null — write
 /// nothing — unless every changed item still holds exactly the numbers
-/// and the mark Use wrote. The items get their previous numbers and
-/// previous `user` (or none) back; the totals get their previous values
+/// and the mark Use wrote. The items get their previous numbers, added oil
+/// and sugar, and `user` (or none) back; the totals get their previous values
 /// back while they still read what Use wrote, else they move back by the
-/// delta.
+/// delta, read as Use read it ([_storedNum]).
 ///
 /// Null too when the revert would break a restaurant lookup's stamp that
 /// holds now (assistStampValid): a lookup applied after the Use stamped
@@ -1140,13 +1283,19 @@ Map<String, dynamic>? revertUsualOffer(
       return null;
     }
     final prev = beforeItems[i];
-    final a = usualItemNumbers(wrote);
-    final b = usualItemNumbers(prev);
+    // Read as Use read them to move the totals ([_storedNum]).
+    final a = _storedItemNumbers(wrote);
+    final b = _storedItemNumbers(prev);
     delta[0] += b.kcal - a.kcal;
     delta[1] += b.p - a.p;
     delta[2] += b.c - a.c;
     delta[3] += b.f - a.f;
-    for (final k in [..._itemNumberKeys, 'user']) {
+    for (final k in const [
+      ...kFoodNumberKeys,
+      'user',
+      kAddedFatKey,
+      kAddedSugarKey,
+    ]) {
       if (prev.containsKey(k)) {
         item[k] = prev[k];
       } else {
@@ -1155,10 +1304,10 @@ Map<String, dynamic>? revertUsualOffer(
     }
   }
   final out = _copyMap(current)..['food_items'] = items;
-  final totalsAsWritten = _totalKeys.every((k) =>
+  final totalsAsWritten = kMealTotalKeys.every((k) =>
       _deepEq(safeNumberOr(current[k], null), safeNumberOr(undo.after[k], null)));
   if (totalsAsWritten) {
-    for (final k in _totalKeys) {
+    for (final k in kMealTotalKeys) {
       if (undo.before.containsKey(k)) {
         out[k] = undo.before[k];
       } else {
@@ -1166,7 +1315,7 @@ Map<String, dynamic>? revertUsualOffer(
       }
     }
   } else {
-    _moveTotals(out, current, delta);
+    moveTotals(out, current, delta);
   }
   // A lookup stamped the meal after the Use: the caller says the meal
   // changed since (usualUndoStale) rather than break that stamp.
@@ -1196,19 +1345,22 @@ const num kUsualMaxGrams = 2000;
 
 /// A meal's title for a row, a snackbar or a dialog: its description
 /// (cleaned, at most 80 characters), else — empty, or the editor's
-/// "Meal" placeholder — its items' display names joined by ", ".
+/// "Meal" placeholder — its items' display names joined by "、" when one
+/// holds a Chinese or Japanese character (燕麦粥、豆浆（无糖）), else by
+/// ", ".
 String usualMealTitle(Map<String, dynamic> analysis) {
   // As written (full-width punctuation kept): the meal card shows the
-  // same description unfolded.
+  // same description and names unfolded.
   final desc =
       cleanShortText(analysis['meal_description'], 80, keepWidth: true);
   if (desc.isNotEmpty && desc != 'Meal') return desc;
   final names = [
     for (final it in safeFoodItems(analysis))
-      if (usualDisplayName(it['name']).isNotEmpty) usualDisplayName(it['name']),
+      if (usualDisplayName(it['name']) case final n when n.isNotEmpty) n,
   ];
   if (names.isEmpty) return desc.isEmpty ? 'Meal' : desc;
-  return cleanShortText(names.join(', '), 80);
+  final comma = names.any((n) => n.runes.any(_hanOrKana)) ? '、' : ', ';
+  return cleanShortText(names.join(comma), 80, keepWidth: true);
 }
 
 /// One row of My usual foods.
@@ -1234,8 +1386,18 @@ final class UsualMeal {
   /// The hide ids of the meal keys a confirmed alias merged into this row
   /// (its meals' keys read without aliases, other than [key]): a meal the
   /// user hid before the alias was confirmed stays hidden after it, and
-  /// Show again clears these too.
+  /// Show again clears these too. With them, the keys 1.9.0 gave its meals
+  /// before -ie and -o plurals folded (r2usual-4), read without aliases
+  /// and through the aliases 1.9.0 confirms, so a row hidden then stays
+  /// hidden.
   final Set<String> mergedHideIds;
+
+  /// What Hide stores and Show again clears: [hideId] and
+  /// [mergedHideIds]. A row hidden while an alias merged it then stays
+  /// hidden when the alias drops (its renames leave the 90 days, or a
+  /// second rename target appears) and its meals regroup under their own
+  /// keys.
+  Set<String> get hideIds => {hideId, ...mergedHideIds};
 
   /// Hidden by [choices]: its own hide id, or one of [mergedHideIds].
   bool hiddenIn(UsualChoicesView choices) =>
@@ -1325,14 +1487,23 @@ List<UsualMeal> _listable(UsualIndex index, DateTime now) {
     }
     if (dates.length < kUsualListMinDays) continue;
     final written = _logAnalysis(template, index, now);
-    final merged = index.aliases.isEmpty
-        ? const <String>{}
-        : {
-            for (final m in g.meals)
-              if (_mealKey(m.analysis, const {}) case final k?
-                  when k != g.key)
-                usualHideId(k),
-          };
+    final legacyAliases = index._legacyAliases;
+    final merged = {
+      for (final m in g.meals) ...[
+        if (index.aliases.isNotEmpty)
+          if (_mealKey(m.analysis, const {}) case final k? when k != g.key)
+            usualHideId(k),
+        // The keys 1.9.0 gave its meals: read through no alias, and
+        // through 1.9.0's aliases, as its Hide stored them (r2usual-4).
+        if (_mealKey(m.analysis, const {}, _legacyNameKey) case final k?
+            when k != g.key)
+          usualHideId(k),
+        if (legacyAliases.isNotEmpty)
+          if (_mealKey(m.analysis, legacyAliases, _legacyNameKey)
+              case final k? when k != g.key)
+            usualHideId(k),
+      ],
+    };
     out.add(UsualMeal(
       key: g.key,
       title: usualMealTitle(template.analysis),
@@ -1360,16 +1531,20 @@ List<UsualMeal> _listable(UsualIndex index, DateTime now) {
 /// ([UsualMeal.hiddenIn]) left out, then at most [kUsualListMax].
 /// "Around this time" (within ±2 h of now's clock, circular, on 2 or more
 /// of the last 30 days) comes first, by that day count; the rest by days
-/// in 30, days in 90, recency and title.
+/// in 30, days in 90, recency and title. [aroundNow] false: the list is
+/// for another day, of which now's clock says nothing, so all of it comes
+/// in that second order.
 UsualList usualMealList(UsualIndex index,
-    {required DateTime now, required UsualChoicesView choices}) {
+    {required DateTime now,
+    required UsualChoicesView choices,
+    bool aroundNow = true}) {
   var hidden = 0;
   final around = <UsualMeal>[];
   final more = <UsualMeal>[];
   for (final m in _listable(index, now)) {
     if (m.hiddenIn(choices)) {
       hidden++;
-    } else if (m.aroundDays >= kUsualAroundMinDays) {
+    } else if (aroundNow && m.aroundDays >= kUsualAroundMinDays) {
       around.add(m);
     } else {
       more.add(m);
@@ -1432,6 +1607,26 @@ Map<String, dynamic> _ownMark(Map user) {
   };
 }
 
+/// A stored number as Edit meal loads it (meal_edit_logic.dart
+/// _storedNumber), and as a re-log copies it and Use moves the totals by
+/// it: a number, or a string that is wholly one (the analyzers store a
+/// model's reply as it came, so "350" is a real stored shape, and the
+/// meal card shows it), within safeNumber's bounds; else 0.
+num _storedNum(Object? v) {
+  var n = safeNumberOr(v, null);
+  if (n == null && v is String) n = safeNumberOr(num.tryParse(v.trim()), null);
+  return n ?? 0;
+}
+
+/// [item]'s four numbers as a re-log copies them and Use moves the totals
+/// by them ([_storedNum]).
+UsualNumbers _storedItemNumbers(Map item) => (
+      kcal: _storedNum(item['estimated_calories']),
+      p: _storedNum(item['protein_g']),
+      c: _storedNum(item['carbs_g']),
+      f: _storedNum(item['fat_g']),
+    );
+
 /// An item's four numbers as a re-log writes them: inside the editor's
 /// bounds.
 Map<String, dynamic> _logNumbers(UsualNumbers n) => {
@@ -1449,8 +1644,12 @@ Map<String, dynamic> _logAnalysis(Meal template, UsualIndex index,
   for (final item in safeFoodItems(a).take(kUsualMaxItems)) {
     final q = usualItemQty(item);
     final unit = cleanUnit(item['unit']);
-    final own = usualItemNumbers(item);
-    final k = _canonicalKey(item, index.aliases);
+    final own = _storedItemNumbers(item);
+    // The record as an offer reads it: by the row's own name key, the
+    // newer of its direct record and its confirmed alias target's. The
+    // canonical key (through the alias) is for grouping only: read here,
+    // it hid the numbers the user set on the AI's name since the rename.
+    final k = usualNameKey(item['name']);
     final r = k == null ? null : index.recordFor(k, excludeMealId: -1)?.record;
     final ownAiName = _aiNameOf(item);
     UsualNumbers numbers = own;
@@ -1467,10 +1666,14 @@ Map<String, dynamic> _logAnalysis(Meal template, UsualIndex index,
       } else {
         numbers = r.numbers;
         // The row's own old name; else the record's, when this row bears
-        // the record's (renamed) name. A row still named by the AI keeps
-        // no ai_name, so its key still reads through the alias.
+        // the record's (renamed) name and its key reads through no alias.
+        // A row still named by the AI keeps no ai_name, so its key still
+        // reads through the alias and the copy stays in its row: another
+        // food's old name would make it a renamed row, in another group.
         final aiName = ownAiName ??
-            (usualNameKey(item['name']) == r.key ? r.aiName : null);
+            (k == r.key && _canonicalKey(item, index.aliases) == k
+                ? r.aiName
+                : null);
         user = {
           'set': true,
           // The record's moment as an instant (UTC), never the text it
@@ -1491,10 +1694,14 @@ Map<String, dynamic> _logAnalysis(Meal template, UsualIndex index,
     } else {
       final mark = item['user'];
       if (mark is Map) {
-        // The row's own mark stays a mark only on a trusted meal, and only
-        // while it vouches for the numbers WRITTEN: the editor's bounds
-        // may have moved them, and a mark over other numbers is void.
+        // The row's own mark stays a mark only on a trusted meal, only
+        // while the index reads the row's numbers as the re-log does (a
+        // mark over quoted numbers is void there, and a copy must not
+        // bring it back), and only while it vouches for the numbers
+        // WRITTEN: the editor's bounds may have moved them, and a mark
+        // over other numbers is void.
         user = trusted &&
+                usualItemNumbers(item) == own &&
                 usualMarkValid({..._logNumbers(own), 'user': mark}, now)
             ? _ownMark(mark)
             : _noSetMark(mark);
@@ -1518,13 +1725,13 @@ Map<String, dynamic> _logAnalysis(Meal template, UsualIndex index,
   };
   if (items.isEmpty) {
     out['total_calories'] =
-        _clamp(safeNumber(a['total_calories']), kUsualMaxKcal).round();
+        _clamp(_storedNum(a['total_calories']), kUsualMaxKcal).round();
     out['total_protein_g'] =
-        _round1(_clamp(safeNumber(a['total_protein_g']), kUsualMaxGrams));
+        roundTenth(_clamp(_storedNum(a['total_protein_g']), kUsualMaxGrams));
     out['total_carbs_g'] =
-        _round1(_clamp(safeNumber(a['total_carbs_g']), kUsualMaxGrams));
+        roundTenth(_clamp(_storedNum(a['total_carbs_g']), kUsualMaxGrams));
     out['total_fat_g'] =
-        _round1(_clamp(safeNumber(a['total_fat_g']), kUsualMaxGrams));
+        roundTenth(_clamp(_storedNum(a['total_fat_g']), kUsualMaxGrams));
   } else {
     num k = 0, p = 0, c = 0, f = 0;
     for (final it in items) {
@@ -1534,9 +1741,9 @@ Map<String, dynamic> _logAnalysis(Meal template, UsualIndex index,
       f += it['fat_g'] as num;
     }
     out['total_calories'] = k.round();
-    out['total_protein_g'] = _round1(p);
-    out['total_carbs_g'] = _round1(c);
-    out['total_fat_g'] = _round1(f);
+    out['total_protein_g'] = roundTenth(p);
+    out['total_carbs_g'] = roundTenth(c);
+    out['total_fat_g'] = roundTenth(f);
   }
   out['logged_again'] = usualStamp(now);
   return out;
@@ -1546,11 +1753,15 @@ Map<String, dynamic> _logAnalysis(Meal template, UsualIndex index,
 /// keys: is_food, meal_description, food_items (name, the four numbers,
 /// qty when not 1, unit when set, user), the four totals (the item sums)
 /// and `logged_again` (now, so two same-minute re-logs stay two meals on
-/// import). An item whose canonical key has a record takes the user's
-/// numbers when its count is 1 and the portions agree; otherwise it keeps
-/// the template's, with its own mark only from a trusted meal and only
-/// while the mark vouches for the numbers as written (the editor's bounds
-/// may move them). Of a row's `user` map only a mark's own parts are
+/// import). An item whose name key has a record ([UsualIndex.recordFor]:
+/// the newer of its own and its confirmed alias target's, as an offer
+/// reads it) takes the user's numbers when its count is 1 and the
+/// portions agree; otherwise it keeps the template's, read as Edit meal
+/// reads them (a numeric string is its number, never 0), with its own
+/// mark only from a trusted meal and only while the mark vouches for the
+/// numbers as written (the editor's bounds may move them). A row whose
+/// name reads through an alias is given no AI name, so the copy stays in
+/// its row. Of a row's `user` map only a mark's own parts are
 /// copied (set, at, n, qty, ai_name), whatever else it held. Never a
 /// photo hash, a capture, an assist block, a published flag, a leftover
 /// block, a brand or any other key.

@@ -126,7 +126,10 @@ def test_android_heartbeat():
     assert dt.date() in (date_before, date_after)
 
 
-def test_android_timezone_defaults_and_updates():
+@pytest.mark.parametrize("setting", [None, ""], ids=["not set", "empty"])
+def test_android_timezone_defaults_and_updates(monkeypatch, setting):
+    if setting is not None:
+        monkeypatch.setenv("USER_TIMEZONE", setting)
     assert database.get_android_timezone("missing_device") == "+0800"
 
     database.update_android_heartbeat("android_watcher", timezone="+0900")
@@ -152,6 +155,39 @@ def test_update_android_heartbeat_first_ping_without_timezone_defaults():
     database.update_android_heartbeat("fresh_device")
     assert database.get_android_timezone("fresh_device") == "+0800"
     assert database.get_last_android_heartbeat("fresh_device") is not None
+
+
+# ---- USER_TIMEZONE --------------------------------------------------
+
+@pytest.mark.parametrize("instant, local", [
+    ("2026-12-21T18:30:00+00:00", "2026-12-21T12:30:00"),
+    ("2027-07-22T04:30:00+00:00", "2027-07-21T23:30:00")],
+    ids=["winter time", "summer time"])
+def test_user_timezone_is_the_clock_that_dates_a_meal(monkeypatch, instant, local):
+    """The setting comes before what a phone reported once: that report
+    never expires, so an old one would go on overriding the owner."""
+    class Clock(datetime):
+        @classmethod
+        def now(cls, tz=None):
+            return datetime.fromisoformat(instant).astimezone(tz)
+
+    database.update_android_heartbeat(timezone="+0800")
+    monkeypatch.setattr(database, "datetime", Clock)
+    monkeypatch.setenv("USER_TIMEZONE", " America/Chicago ")
+    assert database.user_local_now() == datetime.fromisoformat(local)
+    assert database.user_local_today().isoformat() == local[:10]
+
+
+@pytest.mark.parametrize("name", ["Chicago", "America", "../UTC", "-0600"])
+def test_a_user_timezone_that_names_no_zone_is_said_once_and_ignored(
+        monkeypatch, caplog, name):
+    database.update_android_heartbeat(timezone="+0530")
+    database._zone.cache_clear()
+    monkeypatch.setenv("USER_TIMEZONE", name)
+    assert [database.get_android_timezone() for _ in range(3)] == ["+0530"] * 3
+    (warning,) = caplog.records
+    assert "USER_TIMEZONE" in warning.getMessage()
+    assert name in warning.getMessage()
 
 
 # ---- get_android_timezone TTL cache ---------------------------------

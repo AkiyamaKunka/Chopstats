@@ -21,6 +21,7 @@ import '../../../core/app_channel.dart'
     show appChannel, photoLibraryInBuild;
 import '../../../core/contracts.dart';
 import '../../ai_consent.dart';
+import '../../ai_setup.dart' show aiKeyMissing;
 import '../../diagnostics.dart';
 import '../../format.dart' show isoDate, phoneUses24HourClockIn;
 import '../../restaurant_assist_controls.dart';
@@ -95,9 +96,8 @@ const Map<String, List<(String, String)>> kKnownModels = {
     ('deepseek-flash', 'deepseek-flash — V4.1, default'),
   ],
   'qwen': [
-    ('qwen3-vl-flash', 'qwen3-vl-flash — cheapest, default'),
-    ('qwen3-vl-plus', 'qwen3-vl-plus — stronger, paid'),
-    ('qwen-vl-max', 'qwen-vl-max — legacy flagship'),
+    ('qwen3.8-flash', 'qwen3.8-flash — cheap, default'),
+    ('qwen3.7-plus', 'qwen3.7-plus — stronger, pricier'),
   ],
   'doubao': [
     ('doubao-seed-2-0-mini-260428', 'seed-2.0 mini — cheapest, default'),
@@ -177,17 +177,17 @@ const List<(String, String, String)> kPlanChoices = [
 ];
 
 /// The quota-pause banner's text, with the time the pause lifts when it is
-/// known (its day read against [now], the wall clock when null). The
-/// Google Play build keeps no photo for later and retries none on its own
-/// (no Watch Camera Roll, no Photo Coverage; core/app_channel.dart), so
-/// its words say to add the photo again.
+/// known (its day read against [now], the wall clock when null). Where
+/// nothing logs a photo on its own, nothing keeps one for later or retries
+/// it: the Google Play build (no Watch Camera Roll, no Photo Coverage;
+/// core/app_channel.dart), and [watcherEnabled] off (hunt 2026-12-12). Its
+/// words say to add the photo again.
 String _quotaPauseText(BuildContext context, DateTime? until,
-    {DateTime? now}) {
+    {DateTime? now, required bool watcherEnabled}) {
   final l = context.l10n;
+  final keepsPhotos = photoLibraryInBuild && watcherEnabled;
   if (until == null) {
-    return photoLibraryInBuild
-        ? l.providerQuotaPaused
-        : l.providerQuotaPausedPlay;
+    return keepsPhotos ? l.providerQuotaPaused : l.providerQuotaPausedPlay;
   }
   // The day and the clock as Settings and the add flow write them
   // ('Tomorrow 4:00 PM', '明天 16:00'; ui-4). TimeOfDay.format gave zh a
@@ -195,7 +195,7 @@ String _quotaPauseText(BuildContext context, DateTime? until,
   // 16:00 tomorrow read as today's, already past.
   final time = dayTimeLabel(l, until.toLocal(),
       now: now, use24h: phoneUses24HourClockIn(context));
-  return photoLibraryInBuild
+  return keepsPhotos
       ? l.providerQuotaPausedUntil(time)
       : l.providerQuotaPausedUntilPlay(time);
 }
@@ -242,6 +242,7 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
     final scheme = theme.colorScheme;
     final settings = widget.settings;
     final planActive = settings.provider == 'server';
+    final keyActive = !planActive && !aiKeyMissing(settings);
     return GroupedPage(
       title: context.l10n.providerPageTitle,
       children: [
@@ -264,7 +265,8 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
                   // points the reader AT this page.
                   child: Text(
                     _quotaPauseText(context, settings.quotaPauseUntil,
-                        now: widget.now?.call()),
+                        now: widget.now?.call(),
+                        watcherEnabled: settings.watcherEnabled),
                     style: theme.textTheme.bodyMedium
                         ?.copyWith(color: context.colors.label),
                   ),
@@ -281,11 +283,15 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
               icon: Icons.vpn_key_outlined,
               iconColor: scheme.primary,
               title: context.l10n.typeApiKey,
-              value: planActive ? null : providerLabel(settings.provider),
-              selected: !planActive,
-              trailing: planActive
+              value: planActive
                   ? null
-                  : Icon(Icons.check, size: 20, color: scheme.primary),
+                  : keyActive
+                      ? providerLabel(settings.provider)
+                      : context.l10n.profileNotSet,
+              selected: keyActive,
+              trailing: keyActive
+                  ? Icon(Icons.check, size: 20, color: scheme.primary)
+                  : null,
               showChevron: true,
               onTap: () async {
                 await Navigator.of(context).push(MaterialPageRoute(

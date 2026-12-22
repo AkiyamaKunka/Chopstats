@@ -2,8 +2,9 @@
 // (375×667) with the app's real theme and the iPhone's own fonts, in en
 // and zh, light and dark:
 //   - U15: the eaten total is printed once as the hero (the ring centre)
-//     and once as the result row; the 'N kcal' title line is gone, the
-//     typical-day footnote stays, and the emphasized row really is heavier.
+//     and once as the result row; the 'N kcal' title line is gone, and the
+//     emphasized row really is heavier. The typical day is said once too,
+//     by its row; the Garmin line under the macros stays.
 //   - A4: at the accessibility sizes a meal card's clock moves under its
 //     title and the title is never cut; the hero stacks (ring above the
 //     rows, one macro per row) instead of squeezing a third of the card.
@@ -16,6 +17,7 @@ import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/meal_thumbs.dart';
 import 'package:calorie_tracker/ui/screens/day_detail_screen.dart';
 import 'package:calorie_tracker/ui/screens/today_screen.dart';
+import 'package:calorie_tracker/ui/theme/tokens.dart' show AppSpace;
 import 'package:calorie_tracker/ui/widgets/calorie_ring.dart';
 import 'package:calorie_tracker/ui/widgets/macro_chart.dart'
     show MacroBreakdownBar;
@@ -224,7 +226,7 @@ void main() {
 
   group('U15: one hero number', () {
     testWidgets('the eaten total shows in the ring centre and the Eaten row '
-        'only; the typical-day footnote stays', (tester) async {
+        'only; the typical day in its row only', (tester) async {
       final dao = FakeDao()
         ..seed(_meal(1, 0, 500))
         ..seed(_meal(2, 1, 2010))
@@ -241,11 +243,34 @@ void main() {
               find.byKey(const Key('arithmeticResultRow'))).value,
           '500');
       expect(find.text('1 meal today'), findsOneWidget);
-      // §5.1 parity pin: the footnote is kept (median of 2,010 and 1,760).
-      expect(
-          tester.widget<Text>(find.byKey(const Key('typicalDayLine'))).data,
-          'Typical day: ~1,885 kcal');
+      // The median of 2,010 and 1,760, once: a line under the macros said
+      // 'Typical day: ~1,885 kcal' again.
+      expect(find.textContaining('1,885'), findsOneWidget);
+      final typical =
+          tester.widget<ArithmeticRow>(find.byType(ArithmeticRow).first);
+      expect((typical.label, typical.value), ('Typical', '~1,885'));
     });
+
+    for (final (lang, line) in const [
+      ('en', 'Active burn: ~512 kcal (Garmin)'),
+      ('zh', '活动消耗：~512 千卡（Garmin）'),
+    ]) {
+      testWidgets('$lang: the Garmin line stays under the macros: the Burn '
+          'row does not name the source', (tester) async {
+        // 500 eaten, 512 burned: no net intake to state.
+        await pumpApp(tester, _today(lang),
+            size: _se, locale: Locale(lang));
+        expect(find.textContaining('1,885'), findsOneWidget);
+        final burn = find.byKey(const Key('garminBurnLine'));
+        final text = tester.widget<Text>(burn);
+        expect(text.data ?? text.textSpan!.toPlainText(), line);
+        // It is the first line under the macro bars, clear of them.
+        expect(
+            tester.getRect(burn).top -
+                tester.getRect(find.byKey(const Key('macroTrio'))).bottom,
+            closeTo(AppSpace.cardGap, 0.5));
+      });
+    }
 
     testWidgets('an empty first day: the ring, the meal count and the empty '
         'state, with no Eaten row repeating the centre', (tester) async {
@@ -545,6 +570,18 @@ void main() {
       await tester.pumpWidget(ring(1500, reduceMotion: true));
       await tester.pumpAndSettle();
       await tester.pumpWidget(ring(1900, reduceMotion: true));
+      expect(tester.hasRunningAnimations, isFalse);
+    });
+
+    // The iPhone's switch does not reach MediaQuery.disableAnimations, which
+    // is Android's Remove animations: iOS sends a flag of its own.
+    testWidgets("is instant under the iPhone's Reduce Motion", (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(reduceMotion: true);
+      addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      await tester.pumpWidget(ring(800));
+      await tester.pumpWidget(ring(1500));
       expect(tester.hasRunningAnimations, isFalse);
     });
   });

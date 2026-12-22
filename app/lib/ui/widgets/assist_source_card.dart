@@ -4,10 +4,11 @@
 ///
 /// Per covered item: the menu item, its option and serving, and the
 /// published kcal/P/C/F — all plain text; on a suggestion, every size the
-/// chain publishes when there are several, and a line saying why the
-/// numbers were not used by themselves (a shared or partly eaten plate, an
-/// unclear size, a combo, the closest menu item, another unit, numbers the
-/// user turned down before). Then 'Source: {host}' (the
+/// chain publishes when there are several, and what to check before using
+/// its number (an unclear size, a combo, the closest menu item, another
+/// unit). Above the items, a suggestion says what concerns the whole meal (a
+/// shared or partly eaten plate, numbers the user turned down before). Then
+/// 'Source: {host}' (the
 /// normalized https address only, opened in the browser on tap; anything
 /// else is never a link), 'via {provider} · {date}' (for a saved lookup
 /// answer, 'via {provider} · saved answer from {date}', the day it was
@@ -32,9 +33,12 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../core/cjk_spacing.dart' show joinCjkSpaces;
+import '../app_formats.dart';
 import '../assist_view.dart';
 import '../format.dart' show formatKcal, formatOneDecimal;
 import '../l10n.dart';
+import '../theme/tokens.dart' show AppSpace;
 import '../unit_text.dart';
 import 'small_spinner.dart';
 
@@ -42,6 +46,7 @@ class AssistSourceCard extends StatelessWidget {
   const AssistSourceCard({
     super.key,
     required this.view,
+    this.now,
     this.busy = false,
     this.lookingUp = false,
     this.editFirst = false,
@@ -57,6 +62,10 @@ class AssistSourceCard extends StatelessWidget {
 
   /// The meal's assist block as shown (AssistView.of).
   final AssistView view;
+
+  /// The editor's clock: a date of another year is shown with its year
+  /// ([AppFormats.shortDate]). Null reads the device's.
+  final DateTime? now;
 
   /// An answer or a lookup is being written: every button waits.
   final bool busy;
@@ -176,12 +185,13 @@ class AssistSourceCard extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(
-              context.l10n.assistContextOnly,
+              assistContextText(context.l10n, view.reason),
               style: theme.textTheme.bodyMedium,
             ),
             if (view.fetchedOn.isNotEmpty)
               Text(
-                context.l10n.assistContextSaved(view.fetchedOn),
+                context.l10n.assistContextSaved(
+                    AppFormats.shortDate(context, view.fetchedOn, now: now)),
                 key: const Key('assistContextSaved'),
                 style: theme.textTheme.bodySmall?.copyWith(
                   color: theme.colorScheme.onSurfaceVariant,
@@ -227,7 +237,11 @@ class AssistSourceCard extends StatelessWidget {
           onPressed: _gate(onUseEstimate),
           child: Text(l.assistUseEstimate),
         ),
-      if (view.kind == AssistViewKind.suggested && onAccept != null)
+      // Only where accepting writes (AssistView.canAccept): a range alone
+      // has nothing to use, and the why line says so.
+      if (view.kind == AssistViewKind.suggested &&
+          view.canAccept &&
+          onAccept != null)
         FilledButton.tonal(
           key: const Key('assistUsePublished'),
           onPressed: _gate(onAccept),
@@ -298,18 +312,12 @@ class AssistSourceCard extends StatelessWidget {
               applied ? l.assistCardApplied : l.assistCardSuggested,
               style: muted,
             ),
-            if (view.whyText(l) case final why?) ...[
-              const SizedBox(height: 6),
-              Text(
-                why,
-                key: const Key('assistWhy'),
-                style: theme.textTheme.bodyMedium,
-              ),
-            ],
+            _WhyLines(view.whyLines(l)),
             for (final item in view.items) ...[
               const SizedBox(height: 10),
               _ItemLines(
                 item: item,
+                why: view.whyLines(l, item),
                 showSizes: view.kind == AssistViewKind.suggested,
               ),
             ],
@@ -328,14 +336,27 @@ class AssistSourceCard extends StatelessWidget {
                 child: InkWell(
                   onTap: onOpenSource == null ? null : () => onOpenSource!(url),
                   child: ExcludeSemantics(
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 4),
-                      child: Text(
-                        l.assistSourceHost(host),
-                        style: theme.textTheme.bodyMedium?.copyWith(
-                          color: scheme.primary,
-                          decoration: TextDecoration.underline,
-                          decorationColor: scheme.primary,
+                    // On its own line, so no sentence exempts it: the
+                    // platform's minimum tap height (44 pt iOS, 48 dp
+                    // Android; it was 28). The text stays where it was,
+                    // at the top start; the extra height goes below it.
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minHeight: AppSpace.tapHeightOf(context),
+                      ),
+                      child: Align(
+                        alignment: AlignmentDirectional.topStart,
+                        widthFactor: 1,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 4),
+                          child: Text(
+                            l.assistSourceHost(host),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: scheme.primary,
+                              decoration: TextDecoration.underline,
+                              decorationColor: scheme.primary,
+                            ),
+                          ),
                         ),
                       ),
                     ),
@@ -349,15 +370,19 @@ class AssistSourceCard extends StatelessWidget {
                 style: muted,
               ),
             Text(
-              view.fetchedOn.isNotEmpty
+              // zh: '通过 {provider}' beside a plan (你服务器上的 Claude).
+              joinCjkSpaces(view.fetchedOn.isNotEmpty
                   ? l.assistViaSaved(
                       provider.isEmpty ? '—' : provider,
-                      view.fetchedOn,
+                      AppFormats.shortDate(context, view.fetchedOn, now: now),
                     )
                   : l.assistVia(
                       provider.isEmpty ? '—' : provider,
-                      view.decidedOn.isEmpty ? '—' : view.decidedOn,
-                    ),
+                      view.decidedOn.isEmpty
+                          ? '—'
+                          : AppFormats.shortDate(context, view.decidedOn,
+                              now: now),
+                    )),
               key: const Key('assistVia'),
               style: muted,
             ),
@@ -406,12 +431,43 @@ class AssistSourceCard extends StatelessWidget {
   }
 }
 
-/// One covered item: its menu name, option and serving, and the published
-/// numbers.
+/// What to check before using a suggestion's numbers, a line each; nothing
+/// for no lines.
+class _WhyLines extends StatelessWidget {
+  const _WhyLines(this.lines);
+
+  final List<String> lines;
+
+  @override
+  Widget build(BuildContext context) {
+    if (lines.isEmpty) return const SizedBox.shrink();
+    return Column(
+      key: const Key('assistWhy'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        for (final line in lines)
+          Padding(
+            padding: const EdgeInsets.only(top: 6),
+            child: Text(line, style: Theme.of(context).textTheme.bodyMedium),
+          ),
+      ],
+    );
+  }
+}
+
+/// One covered item: its menu name, option and serving, the published
+/// numbers, and what to check before using them.
 class _ItemLines extends StatelessWidget {
-  const _ItemLines({required this.item, this.showSizes = false});
+  const _ItemLines({
+    required this.item,
+    this.why = const [],
+    this.showSizes = false,
+  });
 
   final AssistItemView item;
+
+  /// What to check about this food ([AssistView.whyLines]).
+  final List<String> why;
 
   /// A suggestion: every published size is listed (the user decides).
   final bool showSizes;
@@ -456,9 +512,7 @@ class _ItemLines extends StatelessWidget {
       if (item.option.isNotEmpty) item.option,
       if (item.serving.isNotEmpty) item.serving,
     ].join(' · ');
-    final qty = item.qty == 1
-        ? ''
-        : ' × ${item.qty == item.qty.roundToDouble() ? item.qty.round() : item.qty}';
+    final qty = item.qty == 1 ? '' : ' × ${assistCount(item.qty)}';
     final sizes = showSizes ? assistSizesText(l, item) : null;
     final line =
         unitText(l, '$numbers$qty', style: theme.textTheme.bodyMedium);
@@ -473,6 +527,7 @@ class _ItemLines extends StatelessWidget {
               ? line
               : Semantics(
                   label: '$spoken$qty', excludeSemantics: true, child: line),
+        _WhyLines(why),
         if (sizes != null)
           unitText(l, sizes, key: const Key('assistSizes'), style: muted),
       ],

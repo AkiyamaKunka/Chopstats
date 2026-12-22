@@ -28,12 +28,14 @@
 ///     no combo or slash alternatives; units agree when the item counts more
 ///     than one; an unambiguous size (the item names the chosen size, or it
 ///     is the only published size inside the APPLY band, and the item names
-///     no other size); not a retail package (bottle, can, pod …); a drink
-///     only with its own printed brand; no printed brand of ANOTHER chain on
-///     it; the item's own printed brand names the chain OR the place step
-///     auto-picked this chain at a spot where the user confirmed it, with a
-///     verified fix in a non-dense area, a restaurant meal and no item
-///     printed with another chain's brand; 0.6–1.7× the photo model's kcal;
+///     no other size), neither the size nor the unit known only through a
+///     translation or an everyday word (大杯, "bowl"); not a retail package
+///     (bottle, can, pod …); a drink only with its own printed brand; no
+///     printed brand of ANOTHER chain on it; the item's own printed brand
+///     names the chain OR the place step auto-picked this chain at a spot
+///     where the user confirmed it, with a verified fix in a non-dense area,
+///     a restaurant meal and no item printed with another chain's brand;
+///     0.6–1.7× the photo model's kcal;
 ///     the macro check (4p+4c+9f within ±35%, skipped for drinks and under
 ///     100 kcal); the calorie number found word-bounded in the provider's
 ///     verbatim text for that exact URL; and not the same chain and menu
@@ -125,6 +127,9 @@ const int kAssistTitleMax = 120;
 /// other lookup text, so the owner's server, which keeps names at this
 /// cap, never changes the words the check sees).
 const int kAssistComponentNameMax = 200;
+
+/// At most this much of a food's name is read for a size in words.
+const int kAssistNameReadMax = 200;
 
 /// Evidence text read per entry (the server caps at 1,500 characters).
 const int kAssistEvidenceTextMax = 20000;
@@ -297,6 +302,10 @@ abstract final class AssistReason {
   static const String locationUnconfirmed = 'location_unconfirmed';
   static const String itemUnbranded = 'item_unbranded';
   static const String locationNeedsExactItem = 'location_needs_exact_item';
+
+  /// The size or the unit is known only through a translation
+  /// ([AssistPick.sizeRead]).
+  static const String sizeRead = 'size_read';
   static const String userPicked = 'user_picked';
   static const String ratioOutOfBand = 'ratio_out_of_band';
   static const String macrosMissing = 'macros_missing';
@@ -304,6 +313,30 @@ abstract final class AssistReason {
   static const String notGrounded = 'not_grounded';
   static const String repeat = 'repeat_6h';
 }
+
+/// The reasons that say a chain's published numbers may not fit what was
+/// eaten. Each has a line on the card (ui/assist_view.dart), and any one of
+/// them makes 'Use published numbers' ask first. A suggestion carries every
+/// one that holds (`checks`), not only the first rule that kept it from
+/// being used by itself (`reason`): a meal logged yesterday, or a burger
+/// listed before the fries, says nothing about which size the fries were.
+///
+/// These are about the whole meal, in the order the card shows them.
+const List<String> kAssistMealChecks = [
+  AssistReason.sourceForeign,
+  AssistReason.sourceOld,
+  AssistReason.portionNotWhole,
+  AssistReason.componentsOverlap,
+];
+
+/// These are about one food.
+const List<String> kAssistItemChecks = [
+  AssistReason.closestItem,
+  AssistReason.combo,
+  AssistReason.sizeAmbiguous,
+  AssistReason.unitMismatch,
+  AssistReason.ratioOutOfBand,
+];
 
 // ─── Text ──────────────────────────────────────────────────────────────
 
@@ -384,11 +417,25 @@ final Set<String> _foreignCountries = {
 /// A locale path segment: language, `-` or `_`, country ("en-gb", "fr_CA").
 final RegExp _localeSegmentRe = RegExp(r'^[a-z]{2}[-_]([a-z]{2})$');
 
+/// Another country named in words, where chains keep that country's files on
+/// their main site. New Mexico is a state, and Canadian bacon a topping.
+final RegExp _foreignNameRe = RegExp(
+  r'\b(?:uk|united kingdom|great britain|ireland|canada|cdn|'
+  r'canadian(?! bacon)|australia|new zealand|(?<!new )mexico|arabia|uae|'
+  r'philippines|singapore)\b',
+);
+
+/// A document's file name, its words apart ("United-Kingdom-….pdf").
+final RegExp _documentRe = RegExp(r'\.(?:pdf|xlsx?|docx?|csv)$');
+final RegExp _notWordRe = RegExp(r'%[0-9a-f]{2}|[^a-z]+');
+
 /// True when the normalized [url] is another country's version of a page:
 /// a country subdomain ("ca.example.com"), a first path segment naming a
 /// country ("/gb/…", "/ca/…"), or a locale segment for a country other than
-/// the US anywhere in the path ("/en-gb/", "/en-GB/", "/fr-ca/"). A US
-/// locale ("/us/en-us/", "/es-us/") or a language alone ("/en/") is not.
+/// the US anywhere in the path ("/en-gb/", "/en-GB/", "/fr-ca/"); a
+/// country's folder of the site's files ("/content/dam/sites/uk/…"), or a
+/// document with a country in its own name. A US locale ("/us/en-us/",
+/// "/es-us/") or a language alone ("/en/") is not.
 bool _foreignLocale(String url) {
   final rest = url.substring(8);
   final slash = rest.indexOf('/');
@@ -403,8 +450,15 @@ bool _foreignLocale(String url) {
     final m = _localeSegmentRe.firstMatch(segments[i]);
     if (m != null && _foreignCountries.contains(m.group(1))) return true;
     if (i == 0 && _foreignCountries.contains(segments[i])) return true;
+    if (i > 0 &&
+        segments[i - 1] == 'sites' &&
+        (_foreignCountries.contains(segments[i]) ||
+            segments[i].startsWith('arabia'))) {
+      return true;
+    }
   }
-  return false;
+  return _documentRe.hasMatch(segments.last) &&
+      _foreignNameRe.hasMatch(segments.last.replaceAll(_notWordRe, ' '));
 }
 
 /// What [verifySource] found out about a claimed source.
@@ -465,8 +519,7 @@ SourceVerdict verifySource(
 /// Whether [number] appears in [evidenceText] as a whole number, the
 /// thousands separator optional: 1050 is found in "1050 Cal", "1,050
 /// calories" and "1050cal" but not in "11050", "10500", "1050.5" or
-/// "1,0500". (Bounded by digits, as the clients lane's citation screen
-/// does, so the two agree.) A negative or fractional number never is.
+/// "1,0500". A negative or fractional number never is.
 bool grounded(num number, String evidenceText) {
   if (!number.isFinite || number < 0 || number != number.roundToDouble()) {
     return false;
@@ -567,9 +620,8 @@ num _round1(num v) => (v * 10).round() / 10;
 
 /// [v] as a published calorie value: a whole number in
 /// [0, kAssistMaxPublishedKcal], else null. The one reading of a lookup
-/// answer's and a stored block's kcal (lookup_contract_adapter.dart and
-/// ui/assist_view.dart use it too), so they never disagree about what
-/// counts as published.
+/// answer's and a stored block's kcal (ui/assist_view.dart uses it too),
+/// so they never disagree about what counts as published.
 int? publishedKcal(Object? v) {
   if (v is bool || v is! num || !v.isFinite) return null;
   if (v < 0 || v > kAssistMaxPublishedKcal) return null;
@@ -636,11 +688,29 @@ const Map<String, String> _unitSynonyms = {
   'pce': 'piece',
   'ea': 'piece',
   'each': 'piece',
+  // As a reply in Chinese names them.
+  '份': 'serving',
+  '片': 'slice',
+  '杯': 'cup',
+  '碗': 'bowl',
+  '盘': 'plate',
+  '盒': 'box',
+  '球': 'scoop',
+  '瓶': 'bottle',
+  '罐': 'can',
+  '听': 'can',
 };
 
+/// A Chinese unit, with or without a size or "one" before it (大杯, 一份).
+final RegExp _zhUnitRe = RegExp(
+  r'^(?:超大|特大|加大|[大中小一])?([\u4E00-\u9FFF])$',
+);
+
 /// A unit compared case-, plural- and spelling-insensitively ("Slices" ==
-/// "slice", "pcs" == "piece"); "" when there is none.
+/// "slice", "pcs" == "piece", 大杯 == "cup"); "" when there is none.
 String _unitKey(dynamic unit) {
+  final zh = _zhUnitRe.firstMatch(cleanUnit(unit))?.group(1);
+  if (zh != null) return _unitSynonyms[zh] ?? zh;
   final tokens = chainTokens(cleanUnit(unit));
   if (tokens.isEmpty) return '';
   final key = [
@@ -648,6 +718,42 @@ String _unitKey(dynamic unit) {
     assistSingular(tokens.last),
   ].join(' ');
   return _unitSynonyms[key] ?? key;
+}
+
+/// Chinese units that count whole things of any kind: 3个 are three tacos or
+/// three wings, whatever the published unit calls one.
+const Set<String> _zhCounters = {
+  '个', '只', '件', '颗', '枚', '粒', '根', '条', '串', //
+};
+
+/// Units such a counter never counts: what a food is served in, cut from,
+/// cut into or measured by (8个 of a sushi roll are not eight rolls).
+const Set<String> _notWholeThings = {
+  'serving', 'order', 'portion', 'side', 'meal', 'combo', 'half', 'pair', //
+  'dozen', 'plate', 'platter', 'tray', 'bowl', 'cup', 'glass', 'mug', 'pint',
+  'box', 'bag', 'basket', 'bucket', 'boat', 'pack', 'package', 'packet',
+  'container', 'carton', 'tub', 'jar', 'can', 'bottle', 'slice', 'scoop',
+  'roll', 'stack', 'loaf', 'rack', 'set', //
+  'oz', 'ounce', 'g', 'gram', 'kg', 'lb', 'pound', 'ml', 'inch',
+};
+
+/// What 块 counts: pieces, never the whole they were cut from (2块 of a pizza
+/// are two slices).
+const Set<String> _zhPieces = {
+  'piece', 'slice', 'nugget', 'bite', 'tender', 'strip', 'wing', 'rib', //
+  'cookie', 'brownie',
+};
+
+/// An option published per [optionUnit] counts in the item's [itemUnit]
+/// (both [_unitKey]s): the same unit, or a Chinese counter and what it
+/// counts.
+bool _sameUnit(String itemUnit, String optionUnit) {
+  if (itemUnit.isEmpty || optionUnit.isEmpty) return false;
+  if (itemUnit == optionUnit) return true;
+  if (itemUnit == '块') return _zhPieces.contains(optionUnit);
+  return _zhCounters.contains(itemUnit) &&
+      !optionUnit.contains(' ') &&
+      !_notWholeThings.contains(optionUnit);
 }
 
 /// Each token and its singular ("Smoothies" → smoothies, smoothy …), so a
@@ -781,11 +887,16 @@ const Set<String> _packagedWords = {
   'sachet',
 };
 
+/// The same in a Chinese name: bottled, canned.
+final RegExp _zhPackagedRe = RegExp('瓶|罐装|听装');
+
 bool _packagedItem(dynamic item) {
   final unit = _unitKey(itemContextFields(item).unit);
   if (_packagedWords.contains(unit)) return true;
-  final name = item is Map ? item['name'] : null;
-  final tokens = chainTokens(name is String ? name : '');
+  final raw = item is Map ? item['name'] : null;
+  final name = raw is String ? raw : '';
+  if (_zhPackagedRe.hasMatch(name)) return true;
+  final tokens = chainTokens(name);
   for (var i = 0; i < tokens.length; i++) {
     // A bare "can" in a name is too ambiguous to count; as a unit it does.
     if (tokens[i] != 'can' && _packagedWords.contains(tokens[i])) return true;
@@ -822,9 +933,57 @@ final RegExp _countSizeRe = RegExp(
   r'\b([0-9]{1,3})\s*-?\s*(?:pcs|pc|pieces|piece|ct|count)\b',
 );
 final RegExp _inchSizeRe = RegExp(r'\b([0-9]{1,2})\s*-?\s*(?:inches|inch|")');
+
+/// Chinese size words and the published sizes each may be: a chain sells
+/// Medium or Tall, never both, and Starbucks' own Chinese menus call Tall,
+/// Grande and Venti 中杯, 大杯 and 超大杯.
+const Map<String, List<String>> _zhSizeWords = {
+  '小': ['small'],
+  '中': ['medium', 'tall'],
+  '大': ['large', 'grande'],
+  '超大': ['xl', 'venti'],
+  '特大': ['xl', 'venti'],
+  '加大': ['xl', 'venti'],
+  '常规': ['regular'],
+  '标准': ['regular'],
+  '普通': ['regular'],
+};
+
+/// A Chinese size word: before 杯, 份 or 号 (大杯, 中份), in 大薯, or standing
+/// alone (薯条（大）). Anywhere else it is part of a dish's own name (大碗宽面,
+/// 小笼包, 小薯饼) or of what holds it (小盒牛奶).
+final RegExp _zhSizeRe = () {
+  final word = '(${_zhSizeWords.keys.toList().reversed.join('|')})';
+  return RegExp(
+    '(?<![大中小])$word(?=[份杯](?![量子])|号|薯(?![饼球泥]))'
+    '|(?<=^|[(\\[【,、\\s])$word(?=\$|[)\\]】,、\\s])',
+  );
+}();
+
+/// A Chinese count of the food itself: at the end, in brackets or before 装
+/// (麦乐鸡6块, （约10个）, 6块装), or 块 and 件 at the start (6块麦乐鸡). A
+/// count before another food is of what is in it (煎蛋卷（3个鸡蛋）).
+final RegExp _zhCountRe = RegExp(
+  r'([0-9]{1,3})\s*[块件个只颗枚粒根条串](?=装|\s|$|[)\]】,、;])'
+  r'|^\s*([0-9]{1,3})\s*[块件]',
+);
+final RegExp _zhInchRe = RegExp(r'([0-9]{1,2})\s*(?:英寸|寸)');
 final RegExp _apostropheRe = RegExp('[\'`´ʼ‘’]');
 final RegExp _xlRe = RegExp(r'\b(?:extra[\s-]*large|x[\s-]?large)\b');
 final RegExp _footLongRe = RegExp(r'\bfoot[\s-]*long\b');
+
+/// A size word that says something else: large eggs, medium rare, whole
+/// wheat, half and half, cut in half, half-eaten, half-pound, 吃了半个.
+final RegExp _otherSenseRe = RegExp(
+  r'\b(?:(?:small|medium|large|xl)(?=\s+eggs?\b)'
+  r'|medium(?=[\s-]+(?:rare|well)\b)'
+  r'|whole(?=[\s-]+(?:wheat|grains?|milk|beans?)\b)'
+  r'|half\s*(?:and|&|n)\s*half\b'
+  r'|in(?:to)?\s+(?:(?:two|2)\s+)?hal(?:f|ves)\b'
+  r'|half(?=-[a-z]+ed\b|[\s-]+(?:eaten|finished|pound|lb)\b))'
+  r'|[吃喝剩切][了掉下成]*(?:两[块份个])?半[份个只张块条根]',
+  caseSensitive: false,
+);
 
 /// The size words a text names, normalized: small, medium, large,
 /// regular, kids, tall, grande, venti, trenta, xl ("extra large"), a count
@@ -842,6 +1001,165 @@ Set<String> _sizeTags(String text) {
     for (final m in _countSizeRe.allMatches(t)) '${int.parse(m.group(1)!)}pc',
     for (final m in _inchSizeRe.allMatches(t)) '${int.parse(m.group(1)!)}in',
   };
+}
+
+/// The same for a food named in Chinese (大杯, 6块, 6英寸), where one word may
+/// stand for two chains' sizes ([_zhSizeWords]). A count or a length says
+/// something only beside [published] sizes that have one: 薯条（约30根）
+/// against S, M and L names no size.
+Set<String> _zhSizeTags(String text, Set<String> published) {
+  final t = nfkcLite(text);
+  bool has(String unit) => published.any((tag) => tag.endsWith(unit));
+  return {
+    for (final m in _zhSizeRe.allMatches(t))
+      ..._zhSizeWords[m.group(1) ?? m.group(2)]!,
+    if (t.contains('儿童')) 'kids',
+    if (has('pc'))
+      for (final m in _zhCountRe.allMatches(t))
+        '${int.parse((m.group(1) ?? m.group(2))!)}pc',
+    if (has('in'))
+      for (final m in _zhInchRe.allMatches(t)) '${int.parse(m.group(1)!)}in',
+  };
+}
+
+/// What only measures: "12 oz", "~1.5 cups", "half a cup", "one and a half",
+/// 约1.5杯, 两杯. No size's own word. One cup in words ("a cup of soup", 一杯)
+/// may still be the size Cup.
+final RegExp _measureRe = RegExp(
+  r'(?:[0-9]+(?:[.,/][0-9]+)*\s*[¼½¾⅓⅔]?|[¼½¾⅓⅔])[\s-]*'
+  r'(?:(?:fl\.?\s*)?(?:oz|ounces?|ml|l|g|grams?|lbs?|pounds?|cups?|k?cal|'
+  r'calories)\b|杯(?!子))'
+  r'|\b(?:(?:an?|one)\s+cup|[0-9]+|one|two|three)\s+and\s+a\s+half\b'
+  r'|\b(?:half|quarter|third)s?\s+(?:of\s+)?(?:an?\s+)?cup\b'
+  r'|\bcups\b'
+  r'|一杯半|[两二三四五六七八九十几半]\s*杯(?!子)',
+  caseSensitive: false,
+);
+
+/// Chinese words for the sizes chains name otherwise than by S, M and L.
+final Map<RegExp, String> _zhLabelWords = {
+  RegExp('面包碗'): 'bread bowl',
+  RegExp('碗'): 'bowl',
+  RegExp('杯(?!子)'): 'cup',
+  RegExp('半[份个只张块条根]'): 'half',
+  RegExp('整[份个只张块条根]'): 'whole',
+  RegExp('单[层份]'): 'single',
+  RegExp('双[层份]'): 'double',
+  RegExp('三层'): 'triple',
+  RegExp('单球|(?<![0-9])[1一]个?球'): '1 scoop',
+  RegExp('双球|(?<![0-9])[2两]个?球'): '2 scoop',
+  RegExp('(?<![0-9])[3三]个?球'): '3 scoop',
+};
+
+/// The words of a name or a label, singular, part by part: brackets and
+/// commas part them. [literal] keeps the words [_otherSenseRe] takes out: a
+/// chain may publish "Whole Milk" as a size.
+List<List<String>> _labelParts(String text, {bool literal = false}) {
+  var t = nfkcLite(text);
+  if (!literal) t = t.replaceAll(_otherSenseRe, ' ');
+  t = t.replaceAll(_measureRe, ' ');
+  for (final MapEntry(key: zh, value: words) in _zhLabelWords.entries) {
+    t = t.replaceAll(zh, ' $words ');
+  }
+  return [
+    for (final part in t.split(RegExp(r'[()\[\]【】,、;]')))
+      if (chainTokens(part) case final words when words.isNotEmpty)
+        [for (final w in words) assistSingular(w)],
+  ];
+}
+
+/// [words] stand in [part] from the place [at] on.
+bool _standsAt(List<String> part, int at, List<String> words) {
+  if (at < 0 || at + words.length > part.length) return false;
+  for (var i = 0; i < words.length; i++) {
+    if (part[at + i] != words[i]) return false;
+  }
+  return true;
+}
+
+bool _holds(List<String> part, List<String> words) {
+  for (var at = 0; at + words.length <= part.length; at++) {
+    if (_standsAt(part, at, words)) return true;
+  }
+  return false;
+}
+
+/// Words that may come before a label standing on its own: "a cup", "(in a
+/// bread bowl)", 一碗, （配面包碗）.
+const Set<String> _leadWords = {
+  'in', 'with', 'a', 'an', 'one', '1', '一', '配', //
+};
+
+/// The places in [part] where a label may stand first: at its start, and
+/// after its lead words.
+Set<int> _starts(List<String> part) => {
+  0,
+  part.takeWhile(_leadWords.contains).length,
+};
+
+/// Words that make the label right after them another amount or size, or
+/// only what the food is served in: 两碗, 半碗, "extra large", "small bowl",
+/// 纸杯.
+const Set<String> _otherAmountWords = {
+  '两', '二', '三', '四', '五', '六', '七', '八', '九', '十', '几', //
+  '半', 'half', 'quarter', 'extra', 'x',
+  'small', 'medium', 'large', 'big', 'little', 'mini', '小', '中', '大',
+  'paper', 'plastic', '纸', '料',
+};
+
+/// The word before the label at [at], past a Chinese unit (两块半份), is one
+/// of [_otherAmountWords] or a number other than one.
+bool _otherAmount(List<String> part, int at) {
+  var i = at - 1;
+  if (i > 0 && const {'个', '块', '份', '片'}.contains(part[i])) i--;
+  if (i < 0) return false;
+  final word = part[i];
+  final n = int.tryParse(word) ?? _numberWords[word];
+  return _otherAmountWords.contains(word) || (n != null && n != 1);
+}
+
+/// The index of the one option whose label the food's [name] says as its
+/// size: first ("A bowl of soup"), last ("soup in a bread bowl") or on its
+/// own ("soup (bowl)"). The longest label wins ("Bread Bowl" over "Bowl").
+/// Null when none is said, or when the name holds another option's label as
+/// well. Inside the name such a word is about something else ("burger with
+/// double cheese"), as it is beside others in brackets ("(ate half)", 小碗),
+/// and a label that only repeats [menuItem] ("Taco" beside "Taco Supreme")
+/// is no size.
+int? _saidOption(List<_Option> options, String name, String menuItem) {
+  final plain = _labelParts(name);
+  final literal = _labelParts(name, literal: true);
+  final dish = {
+    for (final part in _labelParts(menuItem, literal: true)) ...part,
+  };
+  final held = <int, List<String>>{};
+  int? found;
+  for (final o in options) {
+    final label = [
+      for (final part in _labelParts(o.label, literal: true)) ...part,
+    ];
+    if (dish.containsAll(label)) continue;
+    final parts = _otherSenseRe.hasMatch(o.label) ? literal : plain;
+    if (!parts.any((part) => _holds(part, label))) continue;
+    held[o.index] = label;
+    final first = parts.first;
+    final last = first.length - label.length;
+    final said =
+        _starts(first).any((at) => _standsAt(first, at, label)) ||
+        (_standsAt(first, last, label) && !_otherAmount(first, last)) ||
+        parts.any(
+          (p) => _starts(p).any(
+            (at) => p.length - at == label.length && _standsAt(p, at, label),
+          ),
+        );
+    if (said && label.length > (held[found]?.length ?? 0)) found = o.index;
+  }
+  final longest = held[found];
+  if (longest == null) return null;
+  final another = held.entries.any(
+    (e) => e.key != found && !_holds(longest, e.value),
+  );
+  return another ? null : found;
 }
 
 const Map<String, int> _numberWords = {
@@ -923,11 +1241,12 @@ final class _Option {
   /// The size words its label and serving name ([_sizeTags]).
   Set<String> get sizeTags => _sizeTags('$label $serving');
 
-  AssistSize get asSize => AssistSize(
+  AssistSize asSize(num qty) => AssistSize(
     label: label,
     serving: serving,
-    calories: calories,
+    published: published,
     caloriesRange: range,
+    qty: qty,
   );
 }
 
@@ -936,21 +1255,58 @@ final class AssistSize {
   const AssistSize({
     required this.label,
     required this.serving,
-    required this.calories,
+    required this.published,
     required this.caloriesRange,
+    required this.qty,
   });
 
   final String label;
   final String serving;
-  final int? calories;
+
+  /// ONE serving of it (calories null for a range).
+  final AssistNumbers published;
   final List<int>? caloriesRange;
+
+  /// How many of it the food is; null in a suggestion stored before sizes
+  /// could be chosen.
+  final num? qty;
+
+  int? get calories => published.calories?.toInt();
+
+  /// The user can choose it: it has a single number to use.
+  bool get usable => calories != null && qty != null;
 
   Map<String, Object?> toJson() => {
     'label': label,
     'serving': serving,
     'calories': calories,
     if (caloriesRange != null) 'calories_range': caloriesRange,
+    if (published.proteinG != null) 'protein_g': published.proteinG,
+    if (published.carbsG != null) 'carbs_g': published.carbsG,
+    if (published.fatG != null) 'fat_g': published.fatG,
+    if (qty != null) 'qty': qty,
   };
+
+  /// A stored size, read as untrusted; null when it publishes no number.
+  static AssistSize? read(Object? raw) {
+    if (raw is! Map) return null;
+    final range = publishedKcalRange(raw['calories_range']);
+    final calories = publishedKcal(raw['calories']);
+    if (calories == null && range == null) return null;
+    final qty = raw['qty'];
+    return AssistSize(
+      label: sanitizeAssistText(raw['label'], kAssistOptionLabelMax),
+      serving: sanitizeAssistText(raw['serving'], kAssistServingMax),
+      published: AssistNumbers(
+        calories: calories,
+        proteinG: publishedGrams(raw['protein_g']),
+        carbsG: publishedGrams(raw['carbs_g']),
+        fatG: publishedGrams(raw['fat_g']),
+      ),
+      caloriesRange: range,
+      qty: qty is num ? coerceQty(qty) : null,
+    );
+  }
 }
 
 _Option? _parseOption(dynamic raw, int index) {
@@ -990,9 +1346,11 @@ final class AssistPick {
     required this.unitsAgree,
     this.components = const [],
     this.sizes = const [],
+    this.sizeIndex = -1,
     this.inBand = 1,
     this.sizeNamed = false,
     this.sizeConflict = false,
+    this.sizeRead = false,
   });
 
   /// The option's position in the match's options; -1 for a
@@ -1028,6 +1386,9 @@ final class AssistPick {
   /// for a components_sum).
   final List<AssistSize> sizes;
 
+  /// Where this pick stands in [sizes]; -1 for a components_sum.
+  final int sizeIndex;
+
   /// How many published sizes land inside the APPLY band (0.6–1.7×) of the
   /// photo estimate. Grounding cannot tell sizes apart (every size's number
   /// is on the same page), so more than one makes the pick a guess.
@@ -1040,8 +1401,15 @@ final class AssistPick {
   /// one ("~8 pieces" against "10 piece").
   final bool sizeConflict;
 
-  /// The size pick can be applied: nothing contradicts it, and the item
-  /// names it or it is the only published size inside the APPLY band.
+  /// The size, or the unit it is counted in, is known only through a
+  /// translation (大杯 is a Large, or a Grande) or an everyday word its label
+  /// happens to be ("bowl", "half"); [_sizeTags] of the item alone would
+  /// have left it open. Sure enough to offer this size with nothing to
+  /// check, not to use it without the user's tap.
+  final bool sizeRead;
+
+  /// Which size it was is no question: nothing contradicts the pick, and the
+  /// item names it or it is the only published size inside the APPLY band.
   bool get sizeUnambiguous => !sizeConflict && (sizeNamed || inBand <= 1);
 
   bool get isRange => caloriesRange != null;
@@ -1066,6 +1434,15 @@ bool _inRatio(num kcal, num vision, double lo, double hi) {
   return r >= lo - _eps && r <= hi + _eps;
 }
 
+/// One published option, once or for each of the item's qty.
+typedef _Candidate = ({
+  _Option o,
+  num multiplier,
+  bool agree,
+  num kcal,
+  bool counted,
+});
+
 AssistPick? _pickFrom(
   dynamic item,
   List<_Option> options, {
@@ -1078,8 +1455,8 @@ AssistPick? _pickFrom(
   final qty = fields.qty;
   final single = (qty - 1).abs() < _eps;
   final itemUnit = _unitKey(fields.unit);
-  final candidates =
-      <({_Option o, num multiplier, bool agree, num kcal, bool counted})>[];
+  final zhUnit = _zhUnitRe.hasMatch(cleanUnit(fields.unit));
+  final candidates = <_Candidate>[];
   void add(_Option o, num multiplier, bool agree, {bool counted = false}) =>
       candidates.add((
         o: o,
@@ -1089,15 +1466,16 @@ AssistPick? _pickFrom(
         counted: counted,
       ));
   for (final o in options) {
-    final sameUnit = itemUnit.isNotEmpty && _unitKey(o.unit) == itemUnit;
+    final unit = _unitKey(o.unit);
+    final sameUnit = _sameUnit(itemUnit, unit);
     // A published serving may itself count several of the item's unit
     // ("2 tacos", "10 piece"; the menu item's name when its one option
     // names no count: "Two Tacos"). It covers that many, never one.
     var counts = sameUnit
-        ? _unitCounts('${o.label} ${o.serving}', itemUnit)
+        ? _unitCounts('${o.label} ${o.serving}', unit)
         : const <int>{};
     if (sameUnit && counts.isEmpty && options.length == 1) {
-      counts = _unitCounts(menuItem, itemUnit);
+      counts = _unitCounts(menuItem, unit);
     }
     if (counts.isNotEmpty && !(counts.length == 1 && counts.single == 1)) {
       if (counts.length == 1 && (qty - counts.single).abs() < _eps) {
@@ -1113,6 +1491,8 @@ AssistPick? _pickFrom(
       add(o, 1, true);
     } else if (sameUnit) {
       add(o, qty, true);
+      // 个 may count something else than the published unit.
+      if (_zhCounters.contains(itemUnit)) add(o, 1, false);
     } else {
       // The option counts in something else: it may be per piece or the
       // whole order. Both are candidates; neither can apply.
@@ -1131,35 +1511,93 @@ AssistPick? _pickFrom(
     return a.o.index.compareTo(b.o.index);
   });
 
-  // A size the item names ("Large fries", "venti", "6 pieces"), or a
-  // serving counting exactly the item's qty of its unit ("2 tacos" for 2
-  // tacos), beats the nearest number, as long as it stays plausible for the
-  // photo.
-  final name = item is Map && item['name'] is String ? item['name'] : '';
-  final itemTags = _sizeTags('$name ${fields.unit}');
+  final inBand = {
+    for (final c in candidates)
+      if (_inRatio(c.kcal, vision, kAssistApplyRatioMin, kAssistApplyRatioMax))
+        c.o.index,
+  }.length;
+  final raw = item is Map ? item['name'] : null;
+  final name = raw is String ? raw : '';
+  final text = '$name ${fields.unit}';
   final anyCounted = candidates.any((c) => c.counted);
-  var chosen = candidates.first;
-  if (itemTags.isNotEmpty || anyCounted) {
-    for (final c in candidates) {
-      if ((c.counted || c.o.sizeTags.intersection(itemTags).isNotEmpty) &&
-          _inRatio(
-            c.kcal,
-            vision,
-            kAssistSuggestRatioMin,
-            kAssistSuggestRatioMax,
-          )) {
-        chosen = c;
-        break;
-      }
-    }
+  final plausible = candidates.where(
+    (c) => _inRatio(
+      c.kcal,
+      vision,
+      kAssistSuggestRatioMin,
+      kAssistSuggestRatioMax,
+    ),
+  );
+  // A size the item names, by its size words ("Large fries", "venti", 大份,
+  // "6 pieces") or by the option its name says ("soup (bowl)"), or a serving
+  // counting exactly the item's qty of its unit ("2 tacos" for 2 tacos),
+  // beats the nearest number, as long as it stays plausible for the photo.
+  ({_Candidate pick, bool named, bool conflict, bool clear}) read(
+    Set<String> tags, [
+    int? said,
+  ]) {
+    final pick =
+        plausible.where((c) => c.o.index == said).firstOrNull ??
+        plausible
+            .where(
+              (c) => c.counted || c.o.sizeTags.intersection(tags).isNotEmpty,
+            )
+            .firstOrNull ??
+        candidates.first;
+    final own = {...pick.o.sizeTags, ..._sizeTags(menuItem)};
+    final others = <String>{
+      for (final o in options)
+        if (o.index != pick.o.index) ...o.sizeTags,
+    }.difference(own);
+    final named =
+        pick.counted ||
+        pick.o.index == said ||
+        tags.intersection(own).isNotEmpty;
+    final conflict =
+        (anyCounted && !pick.counted) ||
+        (said != null && pick.o.index != said) ||
+        (tags.isNotEmpty &&
+            (tags.intersection(others).isNotEmpty ||
+                (own.isNotEmpty && !named)));
+    return (
+      pick: pick,
+      named: named,
+      conflict: conflict,
+      clear: !conflict && (named || inBand <= 1),
+    );
   }
-  final chosenTags = {...chosen.o.sizeTags, ..._sizeTags(menuItem)};
-  final otherTags = <String>{
-    for (final o in options)
-      if (o.index != chosen.o.index) ...o.sizeTags,
-  }.difference(chosenTags);
-  final named = chosen.counted || itemTags.intersection(chosenTags).isNotEmpty;
+
+  // Broken replies repeat themselves for thousands of characters.
+  final start = String.fromCharCodes(name.runes.take(kAssistNameReadMax));
+  final full = read({
+    ..._sizeTags(text.replaceAll(_otherSenseRe, ' ')),
+    ..._zhSizeTags('$start ${fields.unit}', {
+      for (final o in options) ...o.sizeTags,
+    }),
+  }, anyCounted ? null : _saidOption(options, start, menuItem));
+  final plain = read(_sizeTags(text));
+  final chosen = full.pick;
   final o = chosen.o;
+  // How many of [x] the food is: its own count when the pick has it, unless
+  // [x] counts another way (the food's two tacos are one "2 tacos" and twice
+  // "1 taco"). A pick that is one for the lot says nothing about the other
+  // sizes (one Large lies near two Small): each is as many as comes nearest
+  // the estimate, in proportion.
+  num qtyOf(_Option x) {
+    if (x.index == o.index) return chosen.multiplier;
+    final own = [
+      for (final c in candidates)
+        if (c.o.index == x.index) c.multiplier,
+    ];
+    if (chosen.multiplier == qty && own.contains(qty)) return qty;
+    double off(num count) {
+      final ratio = x.kcal * count / vision;
+      return ratio < 1 ? 1 / ratio : ratio;
+    }
+
+    return own.reduce((a, b) => off(b) < off(a) ? b : a);
+  }
+
   return AssistPick(
     optionIndex: components.isEmpty ? o.index : -1,
     label: o.label,
@@ -1172,24 +1610,15 @@ AssistPick? _pickFrom(
     unitsAgree: chosen.agree,
     components: components,
     sizes: components.isEmpty
-        ? List.unmodifiable([for (final x in options) x.asSize])
+        ? List.unmodifiable([for (final x in options) x.asSize(qtyOf(x))])
         : const [],
-    inBand: {
-      for (final c in candidates)
-        if (_inRatio(
-          c.kcal,
-          vision,
-          kAssistApplyRatioMin,
-          kAssistApplyRatioMax,
-        ))
-          c.o.index,
-    }.length,
-    sizeNamed: named,
-    sizeConflict:
-        (anyCounted && !chosen.counted) ||
-        (itemTags.isNotEmpty &&
-            (itemTags.intersection(otherTags).isNotEmpty ||
-                (chosenTags.isNotEmpty && !named))),
+    sizeIndex: components.isEmpty ? options.indexOf(o) : -1,
+    inBand: inBand,
+    sizeNamed: full.named,
+    sizeConflict: full.conflict,
+    sizeRead:
+        (zhUnit && !single) ||
+        (full.clear && !(plain.clear && plain.pick.o.index == o.index)),
   );
 }
 
@@ -1203,7 +1632,8 @@ AssistPick? _pickFrom(
 /// once, agreeing and as a named size when the count is the item's qty,
 /// else once and flagged unitsAgree false. Ties go to a single value over a
 /// range, then to agreeing units, then to the smaller value. A size the
-/// item's name or unit names wins over the nearest number while it stays
+/// item's name or unit names, by its label's words, a size word or a count,
+/// in English or Chinese, wins over the nearest number while it stays
 /// inside the suggestion band. Null when the item has no positive kcal or
 /// no option carries a usable number. [menuItem] (the published name) also
 /// counts for the size check ("Large Pepperoni Pizza").
@@ -1465,6 +1895,7 @@ final class AssistItemDecision {
     required this.applyOk,
     required this.suggestOk,
     required this.reason,
+    this.checks = const [],
   });
 
   /// The position in the meal's food_items (= the request's items).
@@ -1491,6 +1922,9 @@ final class AssistItemDecision {
 
   /// [AssistReason.ok], or the first item rule that blocked APPLY.
   final String reason;
+
+  /// Every one of [kAssistItemChecks] that holds for this food.
+  final List<String> checks;
 }
 
 /// What to do with one lookup for one meal.
@@ -1506,6 +1940,7 @@ final class AssistDecision {
     this.chainKey,
     this.brandName = '',
     this.items = const [],
+    this.checks = const [],
     this.source,
     this.sourceType = 'other',
     this.sourceYear,
@@ -1533,6 +1968,10 @@ final class AssistDecision {
   /// The covered items: apply → the items that passed every rule;
   /// suggest → the items inside the suggestion band; otherwise empty.
   final List<AssistItemDecision> items;
+
+  /// Every one of [kAssistMealChecks] that holds for the meal; a food's own
+  /// are on its [AssistItemDecision.checks].
+  final List<String> checks;
   final SourceVerdict? source;
 
   /// official | third_party | other — official only when the model said
@@ -1564,6 +2003,7 @@ final class AssistDecision {
     chainKey: chainKey,
     brandName: brandName,
     items: items,
+    checks: checks,
     source: source,
     sourceType: sourceType,
     sourceYear: sourceYear,
@@ -1865,6 +2305,13 @@ AssistDecision decideAssist(Meal meal, AssistLookup lookup, AssistContext ctx) {
     chainKey: chainKey,
     brandName: sanitizeAssistText(chain.name, kAssistBrandNameMax),
     items: List.unmodifiable(items),
+    checks: [
+      if (src.official && src.foreign) AssistReason.sourceForeign,
+      if (sourceOld) AssistReason.sourceOld,
+      if (fields.portionState != PortionState.whole)
+        AssistReason.portionNotWhole,
+      if (overlap) AssistReason.componentsOverlap,
+    ],
     source: src,
     sourceType: sourceType,
     sourceYear: oldest?.year,
@@ -2140,14 +2587,24 @@ AssistItemDecision? _evaluateItem(
         _menuKey(a.menuItem) == menuKey &&
         ctx.now.difference(a.at) < kAssistRepeatWindow,
   );
-  final comboText = [p.menuItem, pick.label];
+  final closest = p.matchType == 'closest_item';
+  // The menu item and size, or the photo's own food ("Big Mac Meal" answered
+  // with the burger alone), are a set of several items.
+  final own = item['name'] is String ? item['name'] as String : '';
+  final combo =
+      [p.menuItem, pick.label].any(_altSlashRe.hasMatch) ||
+      [p.menuItem, pick.label, own].any(
+        (t) => _wordSet(t).any(_comboWords.contains),
+      ) ||
+      own.contains('套餐');
+  final far =
+      ratio < kAssistApplyRatioMin - _eps ||
+      ratio > kAssistApplyRatioMax + _eps;
 
   String reason;
-  if (p.matchType == 'closest_item') {
+  if (closest) {
     reason = AssistReason.closestItem;
-  } else if (comboText.any(
-    (t) => _altSlashRe.hasMatch(t) || _wordSet(t).any(_comboWords.contains),
-  )) {
+  } else if (combo) {
     reason = AssistReason.combo;
   } else if (pick.isRange) {
     reason = AssistReason.range;
@@ -2174,8 +2631,7 @@ AssistItemDecision? _evaluateItem(
     reason = AssistReason.brandConflict;
   } else if (!ownBrand && p.matchType != 'exact_item') {
     reason = AssistReason.locationNeedsExactItem;
-  } else if (ratio < kAssistApplyRatioMin - _eps ||
-      ratio > kAssistApplyRatioMax + _eps) {
+  } else if (far) {
     reason = AssistReason.ratioOutOfBand;
   } else if (!skipMacros && !pub.hasMacros) {
     reason = AssistReason.macrosMissing;
@@ -2187,6 +2643,8 @@ AssistItemDecision? _evaluateItem(
     reason = AssistReason.notGrounded;
   } else if (repeat) {
     reason = AssistReason.repeat;
+  } else if (pick.sizeRead) {
+    reason = AssistReason.sizeRead;
   } else {
     reason = AssistReason.ok;
   }
@@ -2205,6 +2663,13 @@ AssistItemDecision? _evaluateItem(
         ratio >= kAssistSuggestRatioMin - _eps &&
         ratio <= kAssistSuggestRatioMax + _eps,
     reason: reason,
+    checks: [
+      if (closest) AssistReason.closestItem,
+      if (combo) AssistReason.combo,
+      if (!pick.sizeUnambiguous) AssistReason.sizeAmbiguous,
+      if (!pick.unitsAgree) AssistReason.unitMismatch,
+      if (far) AssistReason.ratioOutOfBand,
+    ],
   );
 }
 
@@ -2245,7 +2710,11 @@ List<({int index, Map stamp, Map before})>? _stamps(
 /// applied stamps and the totals equal the applied totals; for a
 /// SUGGESTED block, every covered item still equals its before stamp. Any
 /// edit, leftover or correction since makes it false — the chip, the
-/// Undo and the revert exist only while this holds.
+/// Undo and the revert exist only while this holds — except a leftover
+/// deduction that left every stamped number as it was (a suggestion's
+/// covered items eaten whole, say): the stamps still hold then, so
+/// [assistSuggestionUsable] and the screen's view (ui/assist_view.dart)
+/// read the leftover themselves.
 bool assistStampValid(dynamic analysis) {
   final block = _block(analysis);
   if (block == null) return false;
@@ -2290,6 +2759,28 @@ void _writeNumbers(Map<String, dynamic> target, Map<String, Object?> values) {
       target[e.key] = e.value;
     }
   }
+}
+
+/// The chain whose published numbers stand on the meal as they were applied
+/// ([assistStampValid]), by the names a person may look for it under: the
+/// table's English and Chinese ones, or the block's own for a chain the
+/// table no longer holds (as the meal's card names it, ui/assist_view.dart).
+/// Empty without such numbers.
+List<String> appliedChainNames(dynamic analysis) {
+  final block = _block(analysis);
+  if (block == null ||
+      block['status'] != AssistStatus.applied ||
+      !assistStampValid(analysis)) {
+    return const [];
+  }
+  final key = block['chain_key'];
+  final chain = key is String ? chainByKey(key) : null;
+  return [
+    for (final name in [chain?.name ?? block['brand_name'], chain?.zhName])
+      if (sanitizeAssistText(name, kAssistBrandNameMax) case final clean
+          when clean.isNotEmpty)
+        clean,
+  ];
 }
 
 /// [analysis] with an intact applied block undone: covered items back to
@@ -2342,10 +2833,14 @@ Map<String, Object?> _matchJson(AssistItemDecision d, {required bool applied}) {
     if (p.caloriesRange != null) 'calories_range': p.caloriesRange,
     'before': d.before.toItemJson(),
     if (applied) 'applied': d.proposed.toItemJson(),
-    // A suggestion lists every published size, so the user can pick the
-    // one they had when the photo cannot tell.
-    if (!applied && p.sizes.length > 1)
+    // A suggestion lists every published size and which one is offered, so
+    // the user can pick the one they had when the photo cannot tell, and
+    // what to check first.
+    if (!applied && p.sizes.length > 1) ...{
       'sizes': [for (final z in p.sizes) z.toJson()],
+      'size_index': p.sizeIndex,
+    },
+    if (!applied && d.checks.isNotEmpty) 'checks': d.checks,
   };
 }
 
@@ -2568,6 +3063,7 @@ Map<String, dynamic>? recordAssistDecision(
           'matches': [
             for (final d in decision.items) _matchJson(d, applied: false),
           ],
+          if (decision.checks.isNotEmpty) 'checks': decision.checks,
           'source': _sourceJson(decision),
           'grounded': decision.grounded,
           'provider': decision.provider,
@@ -2662,56 +3158,100 @@ Map<String, dynamic>? declineAssistSuggestion(
     );
 }
 
+/// True when 'Use published numbers' can write [analysis]'s assist block:
+/// exactly when [acceptAssistSuggestion] returns a meal, which reads this
+/// as its gate, so the editor's button and the write keep one rule (hunt
+/// r2assist-1: the button showed where the write refused, and the tap did
+/// nothing and said nothing). An intact SUGGESTED block
+/// ([assistStampValid]) naming a chain of the app's table, on a meal with
+/// no leftover deduction (published whole-serving numbers would wipe it,
+/// so [applyAssist] refuses it), where at least one covered item
+/// publishes a single calorie value (a range has nothing to use as is).
+bool assistSuggestionUsable(dynamic analysis) {
+  final block = _block(analysis);
+  if (block == null ||
+      block['status'] != AssistStatus.suggested ||
+      !assistStampValid(analysis)) {
+    return false;
+  }
+  final key = block['chain_key'];
+  if (key is! String || chainByKey(key) == null) return false;
+  if ((analysis as Map)['leftover'] is Map) return false;
+  // assistStampValid read every match as a map.
+  return (block['matches'] as List).any((m) {
+    final pub = (m as Map)['published'];
+    return publishedKcal((pub is Map ? pub : const {})['calories']) != null;
+  });
+}
+
+/// The published sizes a suggested block's [match] lists, by their place in
+/// the list, read as untrusted.
+Map<int, AssistSize> assistSizesOf(Map match) {
+  final raw = match['sizes'];
+  return {
+    if (raw is List)
+      for (var i = 0; i < raw.length && i < kAssistMaxOptions; i++)
+        i: ?AssistSize.read(raw[i]),
+  };
+}
+
 /// 'Use published numbers' (stage R7b): the SUGGESTED block of [analysis]
 /// applied as the user accepted it, through [applyAssist] — the same
 /// stamps, deltas and exact revert as an automatic application, reason
 /// user_accepted, decided on [now]'s date. Every value is re-read from the
 /// block as untrusted (an imported meal can carry anything): a covered
 /// item counts only with a single published calorie value (a range has
-/// nothing to use) and while it still holds its before stamp. Null —
-/// write nothing — when the block is not an intact suggestion, names a
-/// chain outside the table, has nothing usable, or the meal carries a
-/// leftover deduction.
+/// nothing to use; the others are still used) and while it still holds
+/// its before stamp. Null — write nothing — exactly when
+/// [assistSuggestionUsable] is false: the block is not an intact
+/// suggestion, names a chain outside the table, has nothing usable, or
+/// the meal carries a leftover deduction.
+///
+/// [sizes] holds the size the user chose for a food, by its item_index: the
+/// place in the food's stored sizes, used in place of the one offered. A
+/// choice for another food, or of a size with no single number, writes
+/// nothing.
 Map<String, dynamic>? acceptAssistSuggestion(
   Map<String, dynamic> analysis, {
   required DateTime now,
+  Map<int, int> sizes = const {},
 }) {
-  final block = _block(analysis);
-  if (block == null ||
-      block['status'] != AssistStatus.suggested ||
-      !assistStampValid(analysis)) {
-    return null;
-  }
-  final key = block['chain_key'];
-  final chain = key is String ? chainByKey(key) : null;
-  if (chain == null) return null;
+  if (!assistSuggestionUsable(analysis)) return null;
+  final block = _block(analysis)!;
+  final key = block['chain_key'] as String;
+  final chain = chainByKey(key)!;
   final raw = analysis['food_items'] as List;
   final grounded = block['grounded'] == true;
   final items = <AssistItemDecision>[];
+  final left = {...sizes.keys};
   for (final m in block['matches'] as List) {
     final match = m as Map;
     final index = match['item_index'] as int;
     final pub = match['published'];
-    final p = pub is Map ? pub : const {};
-    final calories = publishedKcal(p['calories']);
-    if (calories == null) continue;
-    final published = AssistNumbers(
-      calories: calories,
-      proteinG: publishedGrams(p['protein_g']),
-      carbsG: publishedGrams(p['carbs_g']),
-      fatG: publishedGrams(p['fat_g']),
-    );
-    final multiplier = coerceQty(match['qty']);
+    // The size offered, in the shape of a listed one.
+    var size = AssistSize.read({
+      ...(pub is Map ? pub : const {}),
+      'label': match['option_label'],
+      'serving': match['serving'],
+      'qty': coerceQty(match['qty']),
+    });
+    if (size?.calories == null) continue;
+    if (sizes[index] case final chosen?) {
+      size = assistSizesOf(match)[chosen];
+      if (size == null || !size.usable) return null;
+      left.remove(index);
+    }
+    final multiplier = size!.qty!;
     final type = match['match_type'];
     final pick = AssistPick(
       optionIndex: 0,
-      label: sanitizeAssistText(match['option_label'], kAssistOptionLabelMax),
-      serving: sanitizeAssistText(match['serving'], kAssistServingMax),
+      label: size.label,
+      serving: size.serving,
       unit: '',
-      published: published,
+      published: size.published,
       caloriesRange: null,
       multiplier: multiplier,
-      kcal: calories * multiplier,
+      kcal: size.calories! * multiplier,
       unitsAgree: true,
     );
     final before = AssistNumbers.ofItem(raw[index]);
@@ -2740,7 +3280,7 @@ Map<String, dynamic>? acceptAssistSuggestion(
       ),
     );
   }
-  if (items.isEmpty) return null;
+  if (items.isEmpty || left.isNotEmpty) return null;
   final source = block['source'];
   final url = normalizeSourceUrl(source is Map ? source['url'] : null);
   final host = url?.substring(8).split('/').first;
@@ -2757,7 +3297,7 @@ Map<String, dynamic>? acceptAssistSuggestion(
       provider: _code(block['provider'], _providerRe),
       decidedOn: isoDate(now),
       evidence: AssistEvidenceKind.fromWire(block['evidence']),
-      chainKey: key as String,
+      chainKey: key,
       brandName: sanitizeAssistText(chain.name, kAssistBrandNameMax),
       items: List.unmodifiable(items),
       source: url == null
@@ -2822,6 +3362,11 @@ Map<String, Object?>? supersedeAssist(dynamic assist) {
 /// what the user sent, and a correction sends them to the AI again as the
 /// user's own earlier notes — a reply carrying some is not evidence that
 /// the user wrote anything.
+/// So do the records of what was eaten: `leftover`, which a leftovers photo
+/// or the user's own share writes (core/leftover_logic.dart), with what it
+/// left of each food, and `check`, the user's Quick check choices
+/// (core/meal_check_logic.dart). Each holds the numbers "back to the whole
+/// meal" writes. A correction carries the stored meal's own over after this.
 /// Item maps are copied before a key is removed, never edited in place.
 void dropAssistClaims(
   Map<String, dynamic> analysis, {
@@ -2829,9 +3374,13 @@ void dropAssistClaims(
 }) {
   analysis.remove('assist');
   analysis.remove(kUserNotesKey);
+  analysis.remove('leftover');
+  analysis.remove(kMealCheckKey);
   final items = analysis['food_items'];
   bool claim(Object? k) =>
-      k == 'published' || (!keepUserMarks && k == 'user');
+      k == 'published' ||
+      k == kLeftFractionKey ||
+      (!keepUserMarks && k == 'user');
   if (items is! List ||
       !items.any((e) => e is Map && e.keys.any(claim))) {
     return;

@@ -1,16 +1,22 @@
-/// "Show me that meal": a tap on a Logged meals card (both phones) and,
-/// on Android, the View on the snackbar after a shared photo was logged,
-/// ask the app shell to go to the meal (HomeShell): Today, scrolled to the
-/// meal and briefly ringed, or that day in History for a meal dated
-/// another day. A tap on the cards' group summary (Android) asks for the
-/// day of the group's newest meal, with nothing ringed
-/// ([MealReveal.dayOf]).
+/// "Show me that meal": a tap on a Logged meals card (both phones), a meal
+/// logged with the + Log button, whichever way, or cut by the leftovers
+/// logged there (add_flow.dart), the View on the snackbar that answers a
+/// photo picked in the app once its screen was closed (both phones) and,
+/// on Android, the View after a shared photo was logged ask the app shell
+/// to go to the meal (HomeShell): Today, the meal on screen and briefly
+/// ringed, or that day in History for a meal dated another day. A tap on
+/// the cards' group summary (Android) asks for the day of the group's
+/// newest meal, with nothing ringed ([MealReveal.dayOf]).
+///
+/// A tap on the daily summary's card (both phones) asks for the day the
+/// card describes ([MealReveal.day]), again with nothing ringed.
 ///
 /// The shell goes there at once when it can: the screens open over the
 /// tabs that Back would close without asking (a History day, a Settings
 /// page, an editor with nothing changed) are closed for it. Nothing is
-/// closed or covered while a screen holds unsaved changes (its discard
-/// guard), a dialog, sheet or menu is open, or a text field has the focus:
+/// closed or covered while a screen holds unsaved changes or runs its own
+/// Save or Delete (its discard guard), a dialog, sheet or menu is open, or
+/// a text field has the focus:
 /// the request waits until that ends, if that is within
 /// [MealReveals.waitLimit]. The View action is offered only while the
 /// shell could go there at once ([MealReveals.canShowNow]), and is taken
@@ -21,13 +27,17 @@ import 'package:flutter/foundation.dart'
     show ChangeNotifier, Listenable, VoidCallback, immutable;
 
 import '../services/report/notifications.dart' show ReportNotifier;
+import 'format.dart' show isoDate;
 import 'photo_pipeline.dart' show PhotoOutcome, PhotoOutcomeKind;
 
 /// One meal to show, by its id in the meals table: the meal itself,
-/// ringed, or only its day ([MealReveal.dayOf]).
+/// ringed, or only its day ([MealReveal.dayOf]). Or a day by its date
+/// ([MealReveal.day]).
 @immutable
 class MealReveal {
-  const MealReveal(this.mealId) : ring = true;
+  const MealReveal(int this.mealId)
+      : ring = true,
+        day = null;
 
   /// The day [mealId] is dated on now, nothing ringed: what a tap on the
   /// Logged meals cards' group summary asks for, naming the group's newest
@@ -41,12 +51,30 @@ class MealReveal {
   /// tap on any line of the collapsed group is the summary's. A group
   /// whose meals span two days opens only the newest card's day; each
   /// card of the expanded group still goes to its own meal.
-  const MealReveal.dayOf(this.mealId) : ring = false;
+  const MealReveal.dayOf(int this.mealId)
+      : ring = false,
+        day = null;
 
-  final int mealId;
+  /// The day [day], nothing ringed: what a tap on the daily summary's card
+  /// asks for, by the day the card describes
+  /// (ReportNotifier.dayFromPayload). Today on that day. The card is often
+  /// read the next morning, when Today is a new, empty day: then the day it
+  /// describes opens in History, one with no meals too, whose page has the
+  /// button that adds one.
+  const MealReveal.day(String this.day)
+      : mealId = null,
+        ring = false;
+
+  /// Null for [MealReveal.day].
+  final int? mealId;
+
+  /// The date (YYYY-MM-DD) of [MealReveal.day]; null for the others, whose
+  /// meal says which day it is on.
+  final String? day;
 
   /// Whether the meal itself is brought on screen and briefly ringed (a
-  /// card, the View on a message); false for [MealReveal.dayOf].
+  /// card, the View on a message); false for [MealReveal.dayOf] and
+  /// [MealReveal.day].
   final bool ring;
 
   static const String _prefix = 'meal:';
@@ -54,44 +82,57 @@ class MealReveal {
   /// The payload of a Logged meals card for this meal
   /// (ReportNotifier.showMealCard): handed back by the plugin, on both
   /// phones, when the card is tapped. For [MealReveal.dayOf], the group
-  /// summary's, as the notifier posts it after the card of [mealId].
+  /// summary's, as the notifier posts it after the card of [mealId]. Not
+  /// for [MealReveal.day]: the notifier writes the daily card's, with its
+  /// slot (ReportNotifier.dailySlotPayload).
   String get payload {
+    assert(mealId != null, "the notifier writes the daily card's payload");
     final card = '$_prefix$mealId';
     return ring ? card : ReportNotifier.mealGroupPayloadFor(card);
   }
 
-  /// The meal a card's [payload] names, or the day of the meal the group
-  /// summary's names ([MealReveal.dayOf]); null for any other payload
-  /// (the daily summary's, a notice's none, anything malformed).
+  /// The meal a card's [payload] names, the day of the meal the group
+  /// summary's names ([MealReveal.dayOf]), or the day the daily summary's
+  /// card describes ([MealReveal.day]); null for any other payload (a
+  /// notice's none, a daily card's that names no day, anything malformed).
   static MealReveal? fromPayload(String? payload) {
     if (payload == null) return null;
+    final day = ReportNotifier.dayFromPayload(payload);
+    if (day != null) return MealReveal.day(isoDate(day));
     const group = ReportNotifier.mealGroupPayloadPrefix;
     if (payload.startsWith(group)) {
-      final card = _card(payload.substring(group.length));
-      return card == null ? null : MealReveal.dayOf(card.mealId);
+      final id = _cardMeal(payload.substring(group.length));
+      return id == null ? null : MealReveal.dayOf(id);
     }
-    return _card(payload);
+    final id = _cardMeal(payload);
+    return id == null ? null : MealReveal(id);
   }
 
-  /// The meal a card's own payload names.
-  static MealReveal? _card(String payload) {
+  /// The id of the meal a card's own payload names.
+  static int? _cardMeal(String payload) {
     if (!payload.startsWith(_prefix)) return null;
     final digits = payload.substring(_prefix.length);
     if (!RegExp(r'^[0-9]{1,15}$').hasMatch(digits)) return null;
     final id = int.parse(digits);
-    return id > 0 ? MealReveal(id) : null;
+    return id > 0 ? id : null;
   }
 
   @override
   bool operator ==(Object other) =>
-      other is MealReveal && other.mealId == mealId && other.ring == ring;
+      other is MealReveal &&
+      other.mealId == mealId &&
+      other.day == day &&
+      other.ring == ring;
 
   @override
-  int get hashCode => Object.hash(mealId, ring);
+  int get hashCode => Object.hash(mealId, day, ring);
 
   @override
-  String toString() =>
-      ring ? 'MealReveal($mealId)' : 'MealReveal.dayOf($mealId)';
+  String toString() => day != null
+      ? 'MealReveal.day($day)'
+      : ring
+          ? 'MealReveal($mealId)'
+          : 'MealReveal.dayOf($mealId)';
 }
 
 /// The meal a shared photo's verdict [o] logged or changed, for the View
@@ -119,10 +160,11 @@ MealReveal? revealForMeal(PhotoOutcome o) {
 /// Taps on this app's cards (both phones), turned into [MealReveal]
 /// requests: [onTap] for one tapped while this engine runs
 /// (ReportNotifier's onTap), [launch] for the one that started it. A
-/// card's [MealReveal.payload] names its meal, and the cards' group
-/// summary (Android) asks for the day of the group's newest meal
-/// ([MealReveal.dayOf]); any other card (the daily summary, a notice)
-/// asks for nothing and opens the app as before.
+/// Logged meals card's payload names its meal, the cards' group summary
+/// (Android) asks for the day of the group's newest meal
+/// ([MealReveal.dayOf]), and the daily summary's card for the day it
+/// describes ([MealReveal.day]); a notice asks for nothing and opens the
+/// app where it was left.
 ///
 /// One tap, one request: when Android recreates the activity for a tap
 /// (its process had been stopped), the tap arrives as a new intent before

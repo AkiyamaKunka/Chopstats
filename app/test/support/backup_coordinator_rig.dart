@@ -18,6 +18,7 @@ import 'package:calorie_tracker/services/backup/backup_prefs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import 'declared_pictures.dart';
 import 'fake_cloud_transport.dart';
 
 /// Another iPhone's install id.
@@ -26,11 +27,8 @@ const otherInstall = 'fedcba9876543210fedcba9876543210';
 /// A third iPhone's install id.
 const thirdInstall = 'abcdefabcdefabcdefabcdefabcdefab';
 
-/// A tiny valid JPEG, [tag] making each one different.
-Uint8List rigJpeg(int tag) => Uint8List.fromList([
-      0xFF, 0xD8, 0xFF, 0xDB, 0x00, 0x04, tag, tag, 0xFF, 0xC0, 0x00, 0x04, //
-      1, 1, 0xFF, 0xDA, 0x00, 0x04, 0, 0, 1, 2, 3, 0xFF, 0xD9,
-    ]);
+/// A meal's picture, [tag] making each one different.
+Uint8List rigJpeg(int tag) => smallJpeg(tag);
 
 class BackupCoordinatorRig {
   late Directory tmp;

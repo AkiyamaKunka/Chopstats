@@ -210,6 +210,18 @@ abstract class AppLocalizations {
   /// **'Tap \"Log\" below to add one from a photo, a description or by hand — or turn on \"Watch Camera Roll\" in Settings and new food photos log themselves.'**
   String get todayEmptyHint;
 
+  /// Today with no meal yet, instead of todayEmptyHint (and of todayEmptyHintPlay), while no AI service is set up: no API key, or no address or upload key for the user's own server. The setUpAi button stands under it. Uses fabLog.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up an AI service once, and it estimates meals from a photo or a description. Or tap \"Log\" below to enter one by hand.'**
+  String get todayEmptyHintNoAi;
+
+  /// Button that opens the settings page where the missing API key (or the own server's address and upload key) goes: under todayEmptyHintNoAi on Today, and in the picked-photo dialog titled outcomeNotSetUp, where the photo is analyzed after the user comes back.
+  ///
+  /// In en, this message translates to:
+  /// **'Set up AI'**
+  String get setUpAi;
+
   /// No description provided for @fabLog.
   ///
   /// In en, this message translates to:
@@ -222,17 +234,23 @@ abstract class AppLocalizations {
   /// **'Share today as an image'**
   String get shareDayTooltip;
 
-  /// No description provided for @shareDayFailed.
+  /// Today: snackbar when Share today as an image fails (drawing the image, saving it, or opening the share sheet); the button can be tapped again (the raw error goes to the debug log only).
   ///
   /// In en, this message translates to:
-  /// **'Could not build the image: {error}'**
-  String shareDayFailed(String error);
+  /// **'Couldn\'t share today as an image. Try again.'**
+  String get shareDayFailed;
 
   /// No description provided for @historyAverage.
   ///
   /// In en, this message translates to:
   /// **'Average: ~{kcal} kcal / day'**
   String historyAverage(String kcal);
+
+  /// History: under historyAverage at the top of the card, while today has meals that are left out of that average because the day is not over. Also on the page of this week or month.
+  ///
+  /// In en, this message translates to:
+  /// **'Doesn\'t include today yet.'**
+  String get historyAverageWithoutToday;
 
   /// No description provided for @historyNoMeals.
   ///
@@ -245,6 +263,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No meals logged in the past {days} days.'**
   String historyEmpty(int days);
+
+  /// History, and Body's weight chart: the last of the four ranges above it (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get historyRangeAll;
+
+  /// History: under the calorie chart when a bar stands for a week: the average of that week's days with meals, without today while it is not over.
+  ///
+  /// In en, this message translates to:
+  /// **'Each bar is one week\'s daily average.'**
+  String get historyBarsWeekly;
+
+  /// historyBarsWeekly for a bar that stands for a month.
+  ///
+  /// In en, this message translates to:
+  /// **'Each bar is one month\'s daily average.'**
+  String get historyBarsMonthly;
+
+  /// Finds logged meals by name: the title of the page, the hint in its search field, and the tooltip of the button in History's title bar that opens it.
+  ///
+  /// In en, this message translates to:
+  /// **'Search meals'**
+  String get historySearch;
+
+  /// Under the search field, in place of the list, when no logged meal has the words typed. query is what is typed.
+  ///
+  /// In en, this message translates to:
+  /// **'No meals match “{query}”.'**
+  String historySearchNone(String query);
 
   /// No description provided for @retry.
   ///
@@ -287,6 +335,35 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'no change'**
   String get bodyNoChange;
+
+  /// Body: on the weight card, under the latest weight. The average of the last 7 days up to today; shown with three or more weights in them.
+  ///
+  /// In en, this message translates to:
+  /// **'7-day average: {average}'**
+  String bodyAverage(String average);
+
+  /// Body: right after bodyAverage or on the line under it, the change from the average of the 7 days before; shown when they have three weights too. It is a plain fact: neither direction is praised.
+  ///
+  /// In en, this message translates to:
+  /// **'{direction, select, up{up {change} from the 7 days before} down{down {change} from the 7 days before} other{the same as the 7 days before}}'**
+  String bodyAverageChange(String direction, String change);
+
+  /// Body: in place of the weight chart when the range chosen above it (7, 30 or 90 days) holds no weight, or one, which is not enough for a line. count is 0 or 1.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No weight logged in the past {days} days.} other{Only one weight logged in the past {days} days.}}'**
+  String bodyRangeFew(int count, int days);
+
+  /// Body: what a screen reader says for the weight chart, a picture. The first and the last date drawn, and the two weights that have their number on it. Not shown on screen.
+  ///
+  /// In en, this message translates to:
+  /// **'Weight chart from {from} to {to}: highest {highest}, lowest {lowest}'**
+  String bodyChartSemantics(
+    String from,
+    String to,
+    String highest,
+    String lowest,
+  );
 
   /// No description provided for @bodyWaist.
   ///
@@ -486,7 +563,7 @@ abstract class AppLocalizations {
   /// **'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
   String get providerQuotaPaused;
 
-  /// Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is when the pause lifts, with its day, as timeToday and timeTomorrow write it ('Tomorrow 4:00 PM'), or 'MM-DD' and the clock further out.
+  /// Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is when the pause lifts, with its day, as timeToday and timeTomorrow write it ('Tomorrow 4:00 PM'), or further out the month and day before the clock ('Dec 4 4:00 PM').
   ///
   /// In en, this message translates to:
   /// **'Analyses are paused until {time} — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
@@ -495,7 +572,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsAiFooter.
   ///
   /// In en, this message translates to:
-  /// **'Photos are analyzed by the provider you pick. Its key is stored only on this phone and sent only to that provider.'**
+  /// **'Photos are analyzed by the provider you pick. Its key is stored on this phone and sent only to that provider.'**
   String get settingsAiFooter;
 
   /// No description provided for @settingsRowAiProvider.
@@ -780,6 +857,12 @@ abstract class AppLocalizations {
   /// **'Background scan is stuck — opening Chopstats once catches up.'**
   String get backgroundScanStuck;
 
+  /// Photos footer line in Settings, Android: Watch Camera Roll is on and no background scan has started for more than a day. A tap on the Background scan row opens App info. 'May', because a phone that was off or without a network shows it too; the names of the switches differ between makers, so no path is given.
+  ///
+  /// In en, this message translates to:
+  /// **'No background scan since {date}. Your phone may be holding Chopstats back: in App info, set battery use to Unrestricted, and allow auto-start if your phone has that switch.'**
+  String backgroundScanHeldBack(String date);
+
   /// iPhone, Settings › Photos: the Background scan row's value while iOS holds no request for the next background scan (it refused the last one the app made). Short: it shares the row with the title. The footer line under the group says why (backgroundScanNotScheduledUnavailable or backgroundScanNotScheduledRefused).
   ///
   /// In en, this message translates to:
@@ -909,7 +992,7 @@ abstract class AppLocalizations {
   /// No description provided for @connectionTypeFooter.
   ///
   /// In en, this message translates to:
-  /// **'An API key stays on this phone. Some providers have a free tier; others charge your account for each request. Your own server analyzes photos with the AI configured on it; this phone keeps only its address and upload key.'**
+  /// **'An API key is stored on this phone. Some providers have a free tier; others charge your account for each request. Your own server analyzes photos with the AI configured on it; this phone keeps only its address and upload key.'**
   String get connectionTypeFooter;
 
   /// No description provided for @typeApiKey.
@@ -951,7 +1034,7 @@ abstract class AppLocalizations {
   /// No description provided for @apiProviderFooter.
   ///
   /// In en, this message translates to:
-  /// **'The key stays on this phone. Some providers have a free tier; others charge for each request.'**
+  /// **'The key is stored on this phone. Some providers have a free tier; others charge for each request.'**
   String get apiProviderFooter;
 
   /// No description provided for @noteVpn.
@@ -1005,61 +1088,61 @@ abstract class AppLocalizations {
   /// No description provided for @apiKeyFooterDefault.
   ///
   /// In en, this message translates to:
-  /// **'The key saves as you type. Stored securely on this device only.'**
+  /// **'The key saves as you type. Stored securely on this phone.'**
   String get apiKeyFooterDefault;
 
   /// No description provided for @apiKeyFooterGemini.
   ///
   /// In en, this message translates to:
-  /// **'From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this device only.'**
+  /// **'From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this phone.'**
   String get apiKeyFooterGemini;
 
   /// No description provided for @apiKeyFooterOpenai.
   ///
   /// In en, this message translates to:
-  /// **'From platform.openai.com/api-keys. Pay as you go. Stored securely on this device only.'**
+  /// **'From platform.openai.com/api-keys. Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterOpenai;
 
   /// No description provided for @apiKeyFooterAnthropic.
   ///
   /// In en, this message translates to:
-  /// **'From console.anthropic.com (API keys). Pay as you go. Stored securely on this device only.'**
+  /// **'From console.anthropic.com (API keys). Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterAnthropic;
 
   /// No description provided for @apiKeyFooterQwen.
   ///
   /// In en, this message translates to:
-  /// **'From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this device only.'**
+  /// **'From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.'**
   String get apiKeyFooterQwen;
 
   /// No description provided for @apiKeyFooterDoubao.
   ///
   /// In en, this message translates to:
-  /// **'From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this device only.'**
+  /// **'From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this phone.'**
   String get apiKeyFooterDoubao;
 
   /// No description provided for @apiKeyFooterGlm.
   ///
   /// In en, this message translates to:
-  /// **'From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this device only.'**
+  /// **'From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this phone.'**
   String get apiKeyFooterGlm;
 
   /// No description provided for @apiKeyFooterDeepseek.
   ///
   /// In en, this message translates to:
-  /// **'From platform.deepseek.com (API keys). Pay as you go. Stored securely on this device only.'**
+  /// **'From platform.deepseek.com (API keys). Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterDeepseek;
 
   /// No description provided for @apiKeyFooterXai.
   ///
   /// In en, this message translates to:
-  /// **'From console.x.ai (API keys). Pay as you go. Stored securely on this device only.'**
+  /// **'From console.x.ai (API keys). Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterXai;
 
   /// No description provided for @apiKeyFooterOpenrouter.
   ///
   /// In en, this message translates to:
-  /// **'From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this device only.'**
+  /// **'From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this phone.'**
   String get apiKeyFooterOpenrouter;
 
   /// No description provided for @modelHeader.
@@ -1089,7 +1172,7 @@ abstract class AppLocalizations {
   /// No description provided for @modelHelperQwen.
   ///
   /// In en, this message translates to:
-  /// **'Default: {model}. Doubles as the cheap tier — qwen3-vl-plus is the stronger paid model.'**
+  /// **'Default: {model}. It is the cheap one — qwen3.7-plus is stronger and costs more.'**
   String modelHelperQwen(String model);
 
   /// No description provided for @modelHelperDoubao.
@@ -1263,7 +1346,7 @@ abstract class AppLocalizations {
   /// No description provided for @subInactiveFooter.
   ///
   /// In en, this message translates to:
-  /// **'An API key is currently active. This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.'**
+  /// **'This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.'**
   String get subInactiveFooter;
 
   /// No description provided for @connectDialogTitle.
@@ -1332,6 +1415,12 @@ abstract class AppLocalizations {
   /// **'Log a meal'**
   String get addSheetTitle;
 
+  /// Title of the Log sheet opened by the + of a day in History that is not today (dayAddMealTooltip): what is logged from it goes on that day. {date} is the day as its page is titled: 'Sunday, Dec 20', with the year for another year's ('Sat, Dec 20, 2025').
+  ///
+  /// In en, this message translates to:
+  /// **'Log a meal · {date}'**
+  String addSheetDayTitle(String date);
+
   /// No description provided for @addFromPhotos.
   ///
   /// In en, this message translates to:
@@ -1398,6 +1487,12 @@ abstract class AppLocalizations {
   /// **'Analyzing…'**
   String get analyzing;
 
+  /// Log › From recent photos: under 'Analyzing…', on the card that covers the screen while a picked photo is analyzed (5 to 30 s), below the photo itself. Going back to the app's other screens does not stop it: the result then comes as a message at the bottom of the screen the user is on. It promises nothing about leaving the app.
+  ///
+  /// In en, this message translates to:
+  /// **'You can go back. The result is shown when it is ready.'**
+  String get analyzingLeaveNote;
+
   /// No description provided for @reportTitle.
   ///
   /// In en, this message translates to:
@@ -1422,10 +1517,10 @@ abstract class AppLocalizations {
   /// **'Logged with Chopstats'**
   String get reportFooter;
 
-  /// intl DateFormat PATTERN for dated history-day labels, not display text. en: "Tuesday, Jul 15"; zh: "7月15日 星期二".
+  /// intl DateFormat PATTERN for dated history-day labels, not display text: the weekday with the month and day in the language's own short form, no zero before a one-digit day. en: "Friday, Dec 4"; zh: "12月4日 星期五".
   ///
   /// In en, this message translates to:
-  /// **'EEEE, MMM dd'**
+  /// **'EEEE, MMM d'**
   String get historyDayPattern;
 
   /// No description provided for @garminBurnLine.
@@ -1482,7 +1577,7 @@ abstract class AppLocalizations {
   /// **'How body weight and measurements are shown and entered. Food stays in grams and kcal either way.'**
   String get unitsFooter;
 
-  /// No description provided for @bodySince.
+  /// Body: on the weight card, under the change ('▼ 0.4 kg' or bodyNoChange), the day of the weigh-in it counts from. It stands alone, so it must read as a whole without the change.
   ///
   /// In en, this message translates to:
   /// **'since {date}'**
@@ -1667,12 +1762,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Fable — frontier'**
   String get planModelFable;
-
-  /// No description provided for @typicalDayOnly.
-  ///
-  /// In en, this message translates to:
-  /// **'Typical day: ~{typical} kcal'**
-  String typicalDayOnly(String typical);
 
   /// No description provided for @garminIdleLine.
   ///
@@ -2067,7 +2156,7 @@ abstract class AppLocalizations {
   /// No description provided for @diagFixTopUp.
   ///
   /// In en, this message translates to:
-  /// **'Add credit or turn on billing at the provider. On a free tier, wait for the daily limit to reset.'**
+  /// **'Add credit, turn on billing or raise the spending limit at the provider. On a free tier, wait for the daily limit to reset.'**
   String get diagFixTopUp;
 
   /// No description provided for @diagRateLimited.
@@ -2093,6 +2182,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Re-copy the key from the provider console, and check that it belongs to this provider (keys are not interchangeable).'**
   String get diagFixRecopyKey;
+
+  /// The key row of Test AI provider when the provider refused the short check request for a reason that says nothing about the key; what it answered is the line under this one. The text and photo checks follow.
+  ///
+  /// In en, this message translates to:
+  /// **'The provider answered the key check with an error that is not about the key. The checks below show what works.'**
+  String get diagKeyCheckUnclear;
 
   /// No description provided for @diagModelNotFound.
   ///
@@ -2250,10 +2345,10 @@ abstract class AppLocalizations {
     int later,
   );
 
-  /// Diagnostics › Recent background scans, under the counts line (diagBgRunCounts), only when the number is above 0: photos the scan listed and did not read again because a meal already has each one as its photo. iPhone only.
+  /// Diagnostics › Recent background scans, under the counts line (diagBgRunCounts), only when the number is above 0: photos the scan listed and did not read again because an earlier scan had already checked each one (it is a meal, or is not food, and so on).
   ///
   /// In en, this message translates to:
-  /// **'Already logged, not read again: {count}'**
+  /// **'Already checked, not read again: {count}'**
   String diagBgRunAlreadyLogged(int count);
 
   /// Diagnostics › Recent background scans, under the counts line of a scan that left photos for later (the 'left for later' number of diagBgRunCounts). {reasons} is one or more of the diagBgLeft* phrases, each with its count, joined by diagBgLeftJoin.
@@ -2628,11 +2723,11 @@ abstract class AppLocalizations {
   /// **'That photo could not be read (too large or removed).'**
   String get addPhotoUnreadable;
 
-  /// No description provided for @addPhotosLoadFailed.
+  /// Log › From recent photos when the photo library could not be listed (a PhotoKit or MediaStore error), above a Retry, like dayLoadFailed and todayLoadFailed. A fixed sentence: the error's own text goes to the debug log only (it used to append the error itself, a raw PlatformException in English; round 3, r3l10n-2).
   ///
   /// In en, this message translates to:
-  /// **'Could not load photos: {error}'**
-  String addPhotosLoadFailed(String error);
+  /// **'Couldn\'t load your photos.'**
+  String get addPhotosLoadFailed;
 
   /// Screen-reader label of one recent-photo grid cell; {when} is the day and clock the photo was taken.
   ///
@@ -2657,6 +2752,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Meal logged'**
   String get outcomeSaved;
+
+  /// The main button of the sheet that shows the meal a picked photo was logged as (its photo, name, numbers and foods). The meal is saved already: Done closes the sheet and goes to the meal's card on Today.
+  ///
+  /// In en, this message translates to:
+  /// **'Done'**
+  String get resultDone;
 
   /// No description provided for @outcomeSkipped.
   ///
@@ -2808,6 +2909,12 @@ abstract class AppLocalizations {
   /// **'Meal logged: {summary}'**
   String outcomeSavedMsg(String summary);
 
+  /// Snackbar after a photo was logged, in place of outcomeSavedMsg when the meal is not dated today: a photo's meal goes to the day the photo was taken, so last night's dinner logged this morning is not on Today. {day} is that day as History writes it (historyDayPattern: 'Sunday, Dec 20'; zh '12月20日 星期日'), {summary} the meal's name and calories (outcomeSavedSummary). Also in place of usualLoggedSnack, when My usual foods logged a food on another day than today: {summary} is then 'Oatmeal · 320 kcal', and the snackbar has Undo.
+  ///
+  /// In en, this message translates to:
+  /// **'Meal logged for {day}: {summary}'**
+  String outcomeSavedOnDayMsg(String day, String summary);
+
   /// No description provided for @outcomeLeftoverMsg.
   ///
   /// In en, this message translates to:
@@ -2886,6 +2993,12 @@ abstract class AppLocalizations {
   /// **'The provider rejected the API key. Check the key in Settings.'**
   String get errRejectedKey;
 
+  /// A photo was not analyzed, a leftover photo not estimated, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the saved API key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a full-width character). The app sent nothing, so it never says the provider rejected the key (errRejectedKey). Keep it short: it is also the {reason} of outcomeFailedKeptMsg, outcomeFailedKeptMsgPlay, covStoppedBecause and covStoppedLast, in a snackbar that is up for four seconds and must fit the screen at the largest text size. The whole explanation is Test This Provider's (diagKeyUnsendable). errServerKeyUnsendable says the same of the own server's upload key.
+  ///
+  /// In en, this message translates to:
+  /// **'The API key in Settings has a character that can\'t be sent — copy the key again.'**
+  String get errKeyUnsendable;
+
   /// No description provided for @errRateLimited.
   ///
   /// In en, this message translates to:
@@ -2916,6 +3029,12 @@ abstract class AppLocalizations {
   /// **'Doubao cannot find this model — Ark needs the exact versioned ID from its model list, and the model must be activated in the Volcengine console.'**
   String get errBadModelDoubao;
 
+  /// The failure line for a photo or a chat message, and the key row of Test AI provider, when Qwen accepts the key but does not let it use the selected model: Alibaba Cloud Model Studio is not activated yet, the key's workspace has no permission for the model, or the key is limited to other models. Never says the key was rejected or that the model does not exist.
+  ///
+  /// In en, this message translates to:
+  /// **'The key is fine, but Alibaba Cloud does not let it use this model. In the Model Studio console, check that the service is activated and that this key has access to the model, or choose another model in Settings.'**
+  String get errBadModelQwen;
+
   /// No description provided for @errBadModelOpenRouter.
   ///
   /// In en, this message translates to:
@@ -2925,13 +3044,13 @@ abstract class AppLocalizations {
   /// No description provided for @errBilling.
   ///
   /// In en, this message translates to:
-  /// **'The provider account is out of balance or credits — top it up in the provider\'s console. After topping up you can analyze this photo again.'**
+  /// **'The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider\'s console, then you can analyze this photo again.'**
   String get errBilling;
 
   /// No description provided for @errBillingText.
   ///
   /// In en, this message translates to:
-  /// **'The provider account is out of balance or credits — top it up in the provider\'s console.'**
+  /// **'The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider\'s console.'**
   String get errBillingText;
 
   /// No description provided for @errBadResponse.
@@ -2939,6 +3058,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The AI answered in a form the app could not use.'**
   String get errBadResponse;
+
+  /// A photo was not logged, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the AI's answer reached its length limit before it was complete. The provider bills the request, so nothing is sent again by itself. Keep it short: it is also the {reason} of outcomeFailedKeptMsg, in a snackbar.
+  ///
+  /// In en, this message translates to:
+  /// **'The AI\'s answer was too long and was cut off. Try fewer foods at a time.'**
+  String get errAnswerCutOff;
+
+  /// A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that the AI provider refused to answer, in place of nlErrorContactingAi. errContentBlocked is the same for a photo.
+  ///
+  /// In en, this message translates to:
+  /// **'The provider declined to answer. Try other words.'**
+  String get errDeclinedText;
 
   /// No description provided for @errBadPhoto.
   ///
@@ -3072,11 +3203,11 @@ abstract class AppLocalizations {
   /// **'Meta glasses'**
   String get captureMetaGlasses;
 
-  /// No description provided for @fixRequestFailed.
+  /// Fix a meal: note under the field when a request failed in a way the app did not expect, in practice a confirmed delete that could not be written. Other parts of the request may already be saved, so the note does not ask to send it again; the request stays in the field (only the error's type goes to the debug log, never its text).
   ///
   /// In en, this message translates to:
-  /// **'That request failed: {error}'**
-  String fixRequestFailed(String error);
+  /// **'That request failed.'**
+  String get fixRequestFailed;
 
   /// No description provided for @fixTitle.
   ///
@@ -3132,11 +3263,11 @@ abstract class AppLocalizations {
   /// **'This meal was just updated — please review.'**
   String get editorSaveConflict;
 
-  /// No description provided for @editorSaveFailed.
+  /// Edit meal's error card when Save fails (the database refused the write), or when a meal changed meanwhile could not be read again after editorSaveConflict. The form keeps what was typed and Save can be tapped again (the raw error goes to the debug log only, its type).
   ///
   /// In en, this message translates to:
-  /// **'Could not save: {error}'**
-  String editorSaveFailed(String error);
+  /// **'Couldn\'t save this meal. Try again.'**
+  String get editorSaveFailed;
 
   /// No description provided for @editorPhotoAlreadyLogged.
   ///
@@ -3144,11 +3275,11 @@ abstract class AppLocalizations {
   /// **'This photo was already logged — your numbers were not saved; open that meal from Today to edit it.'**
   String get editorPhotoAlreadyLogged;
 
-  /// No description provided for @editorDeleteFailed.
+  /// Edit meal's error card when deleting the meal fails; the editor stays open and Delete can be tapped again (the raw error goes to the debug log only, its type).
   ///
   /// In en, this message translates to:
-  /// **'Could not delete: {error}'**
-  String editorDeleteFailed(String error);
+  /// **'Couldn\'t delete this meal. Try again.'**
+  String get editorDeleteFailed;
 
   /// No description provided for @editorDeleteTitle.
   ///
@@ -3186,6 +3317,18 @@ abstract class AppLocalizations {
   /// **'What was it?'**
   String get editorDescriptionLabel;
 
+  /// Edit meal: what a screen reader calls the small picture beside the description, a button that opens the photo full screen, and the photo there. Never drawn.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo of this meal'**
+  String get mealPhotoLabel;
+
+  /// The full-screen photo of a meal, one line at the bottom, only when the photo itself cannot be shown (deleted from the library, no access to photos, not downloaded from iCloud in time). What shows is the small copy the app keeps with the meal, so it looks blurred.
+  ///
+  /// In en, this message translates to:
+  /// **'Only the small copy saved with this meal is available.'**
+  String get mealPhotoSmallOnly;
+
   /// No description provided for @editorTotalsHeader.
   ///
   /// In en, this message translates to:
@@ -3222,7 +3365,7 @@ abstract class AppLocalizations {
   /// **'{count, plural, =1{+1 similar photo, not counted} other{+{count} similar photos, not counted}}'**
   String editorSimilarPhotos(int count);
 
-  /// Edit meal, the button beside editorSimilarPhotos: sends the oldest of those photos to the AI service as a photo the user picked (asking for the AI consent first when needed), so it is logged as a meal of its own.
+  /// Edit meal, the button beside editorSimilarPhotos: sends the oldest of those photos to the AI service as a photo the user picked (asking for the AI consent first when needed), so it is logged as a meal of its own. Also in the add flow's outcomeAlreadyTracked dialog, for a picked photo that the log counts as the meal of another file (a copy of it that was shared, or the photo before an edit).
   ///
   /// In en, this message translates to:
   /// **'Log as a separate meal'**
@@ -3239,6 +3382,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Item'**
   String get editorItemLabel;
+
+  /// Edit meal, an open item row: the label of the field above its protein, carbs and fat, which shows how much of the food the numbers are for, as its name says it (140, with the unit beside it), and scales them when another amount is typed.
+  ///
+  /// In en, this message translates to:
+  /// **'Portion'**
+  String get editorPortionLabel;
 
   /// Edit meal, an item's row while it shows only its name and kcal (closed): the tooltip and screen-reader label of the button at the row's end. It opens the row, which then shows the item's Protein, Carbs and Fat fields and Remove item. {item} is the item's name as the form shows it. The button's state is read out as collapsed.
   ///
@@ -3341,6 +3490,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Item {n} fat'**
   String editorItemFieldFat(int n);
+
+  /// Edit meal: the Portion field of item {n} (its position on screen, from 1), as the errors Save shows name it (editorErrNotNumber and the others), and what a screen reader calls it while the item has no name.
+  ///
+  /// In en, this message translates to:
+  /// **'Item {n} portion'**
+  String editorItemFieldPortion(int n);
 
   /// No description provided for @editorItemKcalLabel.
   ///
@@ -3546,6 +3701,28 @@ abstract class AppLocalizations {
   /// **'{label} stopped after {attempted} of {total}: {reason}'**
   String covStoppedLast(String label, int attempted, int total, String reason);
 
+  /// Bulk-action snackbar in place of covStoppedBecause and covStoppedLast when the service could not be reached, was busy or over its limit, and Watch Camera Roll is off. Their {reason} then says the photo is 'kept and retried later', which only Watch Camera Roll's scans do. {reason} here is the short one (reasonNetwork, reasonServerBusy, reasonRateLimited, reasonQuotaPaused, reasonServerFailed). Also said when the run stopped on its last photo: that one was let go and can be run again. The own server's failed https handshake has covStoppedNoRetryHttps.
+  ///
+  /// In en, this message translates to:
+  /// **'{label} stopped after {attempted} of {total} ({reason}). Watch Camera Roll is off, so nothing is retried automatically — run this again later.'**
+  String covStoppedNoRetry(
+    String label,
+    int attempted,
+    int total,
+    String reason,
+  );
+
+  /// covStoppedNoRetry for the own server's failed https handshake, which fails the same way on every run until its cause is fixed. So the line gives the likely causes, those errServerCertificate and errServerNotHttps give a photo, and says to run it again once that is fixed, never later. {problem} is 'certificate' for a certificate that could not be verified, anything else for a server that does not answer in https.
+  ///
+  /// In en, this message translates to:
+  /// **'{label} stopped after {attempted} of {total}: {problem, select, certificate{the server\'s https certificate could not be verified (it may have expired or not be from an authority the phone trusts, or the phone\'s date may be wrong)} other{no https answer came from the server (the address may lead to its http port, or a Wi-Fi sign-in page may be answering)}}. Watch Camera Roll is off, so nothing is retried automatically — run this again once that is fixed.'**
+  String covStoppedNoRetryHttps(
+    String label,
+    int attempted,
+    int total,
+    String problem,
+  );
+
   /// Coverage summary when nothing is missing but some photos failed: not the all-accounted-for success state.
   ///
   /// In en, this message translates to:
@@ -3653,6 +3830,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Server: {server}\nAI: {backend}\nUpload key: ••••{keyTail}\n\nYour meal photos will be sent to this server for analysis. Confirm only if it is yours.'**
   String setupLinkBody(String server, String backend, String keyTail);
+
+  /// Paragraph of the setup-link dialog, only while another AI service is in use: {provider} is its name (Gemini, OpenAI, …). Its key stays in Settings.
+  ///
+  /// In en, this message translates to:
+  /// **'This replaces {provider}, which you use now. Its key stays saved.'**
+  String setupLinkReplacesAi(String provider);
+
+  /// Paragraph of the setup-link dialog, only when the app holds the upload key of another server: {host} is that server's name or IP address. The link's address and key are saved over it.
+  ///
+  /// In en, this message translates to:
+  /// **'This replaces your server, {host}, and its upload key.'**
+  String setupLinkReplacesServer(String host);
+
+  /// First paragraph of the setup-link dialog, only when another setup link arrived while this one was being asked about. The other link is not kept.
+  ///
+  /// In en, this message translates to:
+  /// **'Another setup link came in. This question is about the first one. To use the other, cancel and open it again.'**
+  String get setupLinkAnother;
 
   /// No description provided for @setupLinkConfirm.
   ///
@@ -3762,7 +3957,7 @@ abstract class AppLocalizations {
   /// **'This photo was not analyzed ({reason}) — pick it again later.'**
   String outcomePickRetryMsg(String reason);
 
-  /// Snackbar for a photo shared into the app that was not sent because the saved server address cannot be used: it is not https:// (errServerNeedsHttps), not a valid web address (errBadServerAddress), or the upload key was saved for another server address (errServerKeyOtherHost). {reason} is that full line, which ends by saying what to change in Settings. Sharing again fails the same way until that is changed, so unlike outcomeShareRetryMsg it never says 'later'; the shared copy is gone, so the photo has to be shared again.
+  /// Snackbar for a photo shared into the app that was not sent because the saved server address cannot be used: it is not https:// (errServerNeedsHttps), not a valid web address (errBadServerAddress), the upload key was saved for another server address (errServerKeyOtherHost), or the upload key has a character no request can carry (errServerKeyUnsendable). {reason} is that full line, which ends by saying what to change in Settings. Sharing again fails the same way until that is changed, so unlike outcomeShareRetryMsg it never says 'later'; the shared copy is gone, so the photo has to be shared again.
   ///
   /// In en, this message translates to:
   /// **'The shared photo was not analyzed. {reason} Then share it again.'**
@@ -3783,7 +3978,7 @@ abstract class AppLocalizations {
   /// No description provided for @reasonBilling.
   ///
   /// In en, this message translates to:
-  /// **'the provider account is out of balance — top it up first'**
+  /// **'the provider account needs credit or a higher spending limit'**
   String get reasonBilling;
 
   /// No description provided for @reasonNetwork.
@@ -3843,8 +4038,14 @@ abstract class AppLocalizations {
   /// No description provided for @errContentBlocked.
   ///
   /// In en, this message translates to:
-  /// **'Gemini declined to analyze this photo — you can log it manually.'**
+  /// **'The provider declined to analyze this photo — you can log it manually.'**
   String get errContentBlocked;
+
+  /// The failure line for a photo or a chat message that Gemini refused because of the Google Cloud project the key belongs to, and the key row of Test AI provider for the same: Google wants the project verified, does not offer it the free tier, denied it access, or the Gemini API is not enabled for it. Never says the key was rejected: re-copying or replacing it changes nothing.
+  ///
+  /// In en, this message translates to:
+  /// **'The key is fine, but Google does not let this project use the API. Verify it or turn on billing in AI Studio, or enable the API in Google Cloud; a new key in the same project does not help.'**
+  String get errProjectBlocked;
 
   /// No description provided for @reasonRegionBlocked.
   ///
@@ -3894,6 +4095,18 @@ abstract class AppLocalizations {
   /// **'Watch Camera Roll is paused: the AI service rejected the API key. Photos are kept — changing the key in AI Provider, or a passing Test This Provider, resumes it now (next try: {time}).'**
   String autoScanPausedKey(String time);
 
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because the AI provider does not have the selected model: a wrong name, one it switched off, or one it does not offer this account yet. Another model, key or provider in AI Provider lifts the pause, as does Test This Provider when it passes: its key check asks the model. autoScanPausedModel is the same for the user's own server, where that check never runs the model.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider, or a passing Test This Provider, resumes it now (next try: {time}).'**
+  String autoScanPausedModelMissing(String time);
+
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because the saved API key holds a character no request can carry (errKeyUnsendable says it for one photo). The app sent nothing, so it never says the AI service rejected the key (autoScanPausedKey). Saving the key again lifts the pause. Test This Provider is not offered: it cannot pass with such a key.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is paused: the saved key has a character that can\'t be sent, so nothing was sent with it. Photos are kept — copying the key again into AI Provider resumes it now (next try: {time}).'**
+  String autoScanPausedKeyUnsendable(String time);
+
   /// No description provided for @autoScanPausedRegion.
   ///
   /// In en, this message translates to:
@@ -3903,8 +4116,14 @@ abstract class AppLocalizations {
   /// No description provided for @autoScanPausedBilling.
   ///
   /// In en, this message translates to:
-  /// **'Watch Camera Roll is paused: the {provider} account is out of balance or credits. Photos are kept — after topping up, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).'**
+  /// **'Watch Camera Roll is paused: the {provider} account is out of credit or at a spending limit. Photos are kept — once you add credit or raise the limit, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).'**
   String autoScanPausedBilling(String provider, String time);
+
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because the provider refuses the key's account or project (errProjectBlocked says it for one photo): a Google project to verify or bill, a Volcengine model that is not activated, a Qwen model that is not open to the key. Test This Provider names the reason.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is paused: the key is fine, but {provider} does not let your account use the service yet. Photos are kept — once that is settled in the provider\'s console, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).'**
+  String autoScanPausedAccount(String provider, String time);
 
   /// No description provided for @autoScanPausedTitle.
   ///
@@ -3966,17 +4185,17 @@ abstract class AppLocalizations {
   /// **'Imported {meals, plural, =1{1 meal} other{{meals} meals}} ({rows, plural, =1{1 row} other{{rows} rows}} total); {kept} already here.'**
   String importDoneKept(int meals, int rows, int kept);
 
-  /// No description provided for @importFailed.
+  /// Settings › Your Data › Import when the import stops on an error that is not one of the parser's refusals (importErr*): the clipboard could not be read (shown in the import dialog), or a chosen file could not be read or the database refused the rows (a snackbar, after the line for what the files before it imported). Importing again adds nothing twice (the raw error goes to the debug log only, its type).
   ///
   /// In en, this message translates to:
-  /// **'Import failed: {error}'**
-  String importFailed(String error);
+  /// **'Import failed. Try again.'**
+  String get importFailed;
 
-  /// No description provided for @exportFailed.
+  /// Settings › Your Data › Export snackbar when the export file could not be read from the database, written (a full disk) or handed to the share sheet (the raw error goes to the debug log only, its type).
   ///
   /// In en, this message translates to:
-  /// **'Export failed: {error}'**
-  String exportFailed(String error);
+  /// **'Export failed. Try again.'**
+  String get exportFailed;
 
   /// No description provided for @exportShareSubject.
   ///
@@ -4032,10 +4251,10 @@ abstract class AppLocalizations {
   /// **'Read {size} from the clipboard'**
   String importClipboardRead(String size);
 
-  /// No description provided for @importClipboardEmpty.
+  /// Import Data dialog, under Import from clipboard, when the clipboard gave no text. It can be empty, or the phone did not allow the paste (iOS asks, and the user tapped Don't Allow Paste): the app reads nothing either way, so the line names neither as the cause and says what to do in both. Android does not ask.
   ///
   /// In en, this message translates to:
-  /// **'There is no text on the clipboard.'**
+  /// **'No text came from the clipboard. Copy the export and try again. If your phone asks, allow the paste.'**
   String get importClipboardEmpty;
 
   /// No description provided for @nlSomethingWrong.
@@ -4095,7 +4314,7 @@ abstract class AppLocalizations {
   /// No description provided for @nlDeleteAsk.
   ///
   /// In en, this message translates to:
-  /// **'🗑️ Delete {count} meal(s)?'**
+  /// **'🗑️ Delete {count, plural, =1{1 meal} other{{count} meals}}?'**
   String nlDeleteAsk(int count);
 
   /// No description provided for @nlDeleteCancelled.
@@ -4107,7 +4326,7 @@ abstract class AppLocalizations {
   /// No description provided for @nlDeletedMeals.
   ///
   /// In en, this message translates to:
-  /// **'🗑️ Deleted {count} meal(s):'**
+  /// **'🗑️ Deleted {count, plural, =1{1 meal} other{{count} meals}}:'**
   String nlDeletedMeals(int count);
 
   /// No description provided for @nlAddedManualMeal.
@@ -4140,7 +4359,7 @@ abstract class AppLocalizations {
   /// **'📊 This meal: ~{kcal}'**
   String nlThisMeal(String kcal);
 
-  /// One macro on the added-meal card, e.g. 'P: 25g'. label is macroProteinShort / macroCarbsShort / macroFatShort.
+  /// One macro, e.g. 'P: 25g' (Chinese '蛋 25g', with no colon): the chat's added-meal card, the macro chips of the meal cards on Today and Day detail, and the numbers of a My usual foods row. label is macroProteinShort / macroCarbsShort / macroFatShort; grams is the number as shown.
   ///
   /// In en, this message translates to:
   /// **'{label}: {grams}g'**
@@ -4190,7 +4409,7 @@ abstract class AppLocalizations {
   /// No description provided for @nlSomeActionsFailed.
   ///
   /// In en, this message translates to:
-  /// **'⚠️ {failed} of {total} requested action(s) failed — the rest were applied.'**
+  /// **'⚠️ {failed} of {total, plural, =1{1 requested action} other{{total} requested actions}} failed — the rest were applied.'**
   String nlSomeActionsFailed(int failed, int total);
 
   /// No description provided for @nlCannotCorrectNoMeals.
@@ -4520,7 +4739,7 @@ abstract class AppLocalizations {
   /// Consent sheet bullet (iPhone, Claude Plan): the https rule for the own server.
   ///
   /// In en, this message translates to:
-  /// **'Chain names found from the photo\'s location go to your server only over https. With an http address, lookups use printed brands only.'**
+  /// **'Chain names found from the photo\'s location go to your server only over https.'**
   String get restaurantConsentHttps;
 
   /// Consent sheet bullet (Anthropic, OpenRouter): when numbers change by themselves.
@@ -4580,7 +4799,7 @@ abstract class AppLocalizations {
   /// Meal card chip while a chain's published numbers stand on the meal (design R7b). brand is the chain's name from the app's table; count is how many items use them.
   ///
   /// In en, this message translates to:
-  /// **'{brand} numbers used for {count} item(s)'**
+  /// **'{brand} numbers used for {count, plural, =1{1 item} other{{count} items}}'**
   String assistChipApplied(String brand, int count);
 
   /// Meal card chip for a one-tap suggestion: the chain's published calories for the covered items (a number or a range like 540–620).
@@ -4625,7 +4844,7 @@ abstract class AppLocalizations {
   /// **'Not the chain\'s own website'**
   String get assistSourceNotOfficial;
 
-  /// Who looked the numbers up and when: provider is Claude Plan, Claude or OpenRouter; date is YYYY-MM-DD.
+  /// Who looked the numbers up and when: provider is Claude Plan, Claude or OpenRouter; date is a short localized date such as 'Oct 28'.
   ///
   /// In en, this message translates to:
   /// **'via {provider} · {date}'**
@@ -4696,6 +4915,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No published nutrition found — AI estimate kept'**
   String get assistContextOnly;
+
+  /// Shown in place of assistContextOnly when a lookup did find published numbers, all under 0.4 or over 2.5 times the AI's estimate (reason ratio_implausible), so none is offered. Names no restaurant.
+  ///
+  /// In en, this message translates to:
+  /// **'Published numbers found, but too far from the AI\'s estimate to use — AI estimate kept'**
+  String get assistContextFar;
 
   /// Title of the chain search after 'Wrong restaurant'. Lists only chains from the app's own table.
   ///
@@ -4805,6 +5030,36 @@ abstract class AppLocalizations {
   /// **'The published serving may not match the amount in the photo.'**
   String get assistWhyUnits;
 
+  /// Line in the confirmation of 'Use published numbers' above the chain's published sizes of one food, each to choose with its kcal, the app's guess chosen first. In place of assistWhySize, which the source card shows.
+  ///
+  /// In en, this message translates to:
+  /// **'The photo doesn\'t show which size. Choose the one you had.'**
+  String get assistWhySizeChoose;
+
+  /// Source card and confirmation line about one food of a restaurant suggestion whose published number is under 0.6 or over 1.7 times the AI's estimate (reason ratio_out_of_band).
+  ///
+  /// In en, this message translates to:
+  /// **'Far from the AI\'s estimate for this food. Check that it is the same dish and amount.'**
+  String get assistWhyFar;
+
+  /// Source card and confirmation line under a restaurant suggestion whose source is the chain's own page or file for a country other than the US (reason source_foreign).
+  ///
+  /// In en, this message translates to:
+  /// **'This is the chain\'s page for another country. Portions and recipes may differ.'**
+  String get assistWhyForeign;
+
+  /// Source card and confirmation line under a restaurant suggestion whose source is more than two years old (reason source_old). {year} is the oldest year the page shows, such as 2016.
+  ///
+  /// In en, this message translates to:
+  /// **'This page is from {year}. The numbers may have changed.'**
+  String assistWhyOld(String year);
+
+  /// Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap). Only the names are compared (chips and guacamole match the bowl's guacamole), so it says 'may'.
+  ///
+  /// In en, this message translates to:
+  /// **'Part of a dish here is also listed as its own food, so it may count twice.'**
+  String get assistWhyOverlap;
+
   /// Source card line under a suggestion not applied because the user undid or rejected the same published numbers for the same items before (reason declined_before).
   ///
   /// In en, this message translates to:
@@ -4883,13 +5138,13 @@ abstract class AppLocalizations {
   /// **'Low {low} · Medium {medium} · High {high} · Not given {unknown}'**
   String diagConfidenceLine(int low, int medium, int high, int unknown);
 
-  /// Source card's via line when the numbers came from an answer saved on this phone: provider is Claude Plan, Claude or OpenRouter; date is the YYYY-MM-DD the answer was fetched.
+  /// Source card's via line when the numbers came from an answer saved on this phone: provider is Claude Plan, Claude or OpenRouter; date is the day the answer was fetched, a short localized date such as 'Oct 28'.
   ///
   /// In en, this message translates to:
   /// **'via {provider} · saved answer from {date}'**
   String assistViaSaved(String provider, String date);
 
-  /// Source card, under 'No published nutrition found', when that answer was a saved one: date is the YYYY-MM-DD it was fetched.
+  /// Source card, under 'No published nutrition found', when that answer was a saved one: date is the day it was fetched, a short localized date such as 'Oct 28'.
   ///
   /// In en, this message translates to:
   /// **'Saved answer from {date}.'**
@@ -4901,7 +5156,7 @@ abstract class AppLocalizations {
   /// **'Search again'**
   String get assistSearchAgain;
 
-  /// Meal editor snackbar after Look up used an answer saved on this phone instead of searching: date is the YYYY-MM-DD it was fetched. Do not say 'Used': on Claude Plan it is only a suggestion.
+  /// Meal editor snackbar after Look up used an answer saved on this phone instead of searching: date is the day it was fetched, a short localized date such as 'Oct 28'. Do not say 'Used': on Claude Plan it is only a suggestion.
   ///
   /// In en, this message translates to:
   /// **'Found a saved answer from {date}. Tap Search again for a new search.'**
@@ -4997,7 +5252,7 @@ abstract class AppLocalizations {
   /// **'Your usual numbers'**
   String get usualCardTitle;
 
-  /// Meal editor card, under each food: the meal the usual numbers came from. name is that food's name; date is YYYY-MM-DD.
+  /// Meal editor card, under each food: the meal the usual numbers came from. name is that food's name; date is a short localized date such as 'Oct 28'.
   ///
   /// In en, this message translates to:
   /// **'From your {name} on {date}.'**
@@ -5045,7 +5300,7 @@ abstract class AppLocalizations {
   /// **'More'**
   String get usualMoreHeader;
 
-  /// My usual foods row, third line: on how many of the last 90 days the meal was logged, and the last day it was (a friendly day such as 'Tuesday, Nov 04').
+  /// My usual foods row, third line: on how many of the last 90 days the meal was logged, and the last day it was (a friendly day such as 'Tuesday, Nov 4').
   ///
   /// In en, this message translates to:
   /// **'{days} of the last 90 days · last logged {day}'**
@@ -5062,6 +5317,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Tap a food to log it now with these numbers. No photo, no AI.'**
   String get usualScreenHint;
+
+  /// My usual foods screen footer in place of usualScreenHint, when the screen was opened from the + of a day in History that is not today: a tap logs on that day. {day} is the day as its page is titled ('Sunday, Dec 20').
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a food to log it on {day} with these numbers, at the time you last had it. No photo, no AI.'**
+  String usualScreenHintDay(String day);
 
   /// Snackbar after a one-tap log on My usual foods, with Undo: name is the meal's title; kcal is already formatted.
   ///
@@ -5117,13 +5378,13 @@ abstract class AppLocalizations {
   /// **'All your usual foods are hidden.'**
   String get usualAllHidden;
 
-  /// Title of the dialog before a one-tap log, when a similar meal was logged in the last 3 hours.
+  /// Title of the dialog before a one-tap log, when a similar meal was logged in the last 3 hours, or on the other day the food would be logged on.
   ///
   /// In en, this message translates to:
   /// **'Log it again?'**
   String get usualAgainTitle;
 
-  /// Body of that dialog: name is the earlier meal's title; time is its clock time.
+  /// Body of that dialog: name is the earlier meal's title; time is its clock time. For another day than today, that day stands on a line above it.
   ///
   /// In en, this message translates to:
   /// **'You logged {name} at {time}.'**
@@ -5639,6 +5900,24 @@ abstract class AppLocalizations {
   /// **'Couldn\'t delete. Try again.'**
   String get bodyDeleteFailed;
 
+  /// In the place of a failed write's own sentence (editorSaveFailed, editorDeleteFailed, bodySaveFailed, bodyDeleteFailed, leftoverSaveFailed, usualLogFailed, importFailed, errPhotoNotSaved) when the phone's storage is full: until there is room, trying again ends the same way. Also after outcomeFailedKeptMsg and inside covStoppedBecause and covStoppedLast.
+  ///
+  /// In en, this message translates to:
+  /// **'Your phone\'s storage is full. Free some space, then try again.'**
+  String get errStorageFull;
+
+  /// The short why of errStorageFull, inside the parentheses of outcomeRetryLaterMsg, outcomeShareRetryMsg and outcomePickRetryMsg, as reasonPhotoNotSaved is for any other failure on the phone. Lower case, no full stop.
+  ///
+  /// In en, this message translates to:
+  /// **'your phone\'s storage is full'**
+  String get reasonStorageFull;
+
+  /// The startup error screen, under its headline and in the place of the raw error, when the food log cannot be opened because the phone's storage is full. The screen has a Retry button and also tries again when the user comes back to the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Your phone\'s storage is full, so Chopstats can\'t open your food log. Your meals are still on this phone. Free some space, then tap Retry.'**
+  String get startStorageFull;
+
   /// AI consent dialog, own server only, added after the consent text when the https switch is OFF (core/server_transport.dart kRequireHttpsServer = false) and the saved server address starts with http://. Not shown while the switch is on.
   ///
   /// In en, this message translates to:
@@ -5741,6 +6020,18 @@ abstract class AppLocalizations {
   /// **'The export could not be saved. Try Share… instead.'**
   String get exportSaveFailed;
 
+  /// Android: snackbar at the app's start. Android closed the app while its photo picker was open for Leftovers, so the photo the user chose there cannot be used (a photo chosen to be logged is logged, and says nothing).
+  ///
+  /// In en, this message translates to:
+  /// **'Android closed Chopstats while you were choosing. Choose the photo again.'**
+  String get latePickPhoto;
+
+  /// Android: the same snackbar as latePickPhoto, for a file chosen for Settings › Your Data › Import.
+  ///
+  /// In en, this message translates to:
+  /// **'Android closed Chopstats while you were choosing. Choose the file again.'**
+  String get latePickFile;
+
   /// Settings › Your Data, both platforms: a line under the section. Google Play's Health Content and Services policy asks apps to remind users to consult a healthcare professional. The policy's full not-a-medical-device disclaimer belongs in the store description, which the release lane writes; it is not part of this string.
   ///
   /// In en, this message translates to:
@@ -5795,7 +6086,7 @@ abstract class AppLocalizations {
   /// **'The photo picker can\'t open on this phone. You can still share a photo to Chopstats from your gallery app.'**
   String get addPickerUnavailable;
 
-  /// Log › From recent photos: added under the Meal logged dialog when the photo was taken before the dating window (spec §8: 45 days), so the meal was logged for today. {taken} is the day the photo was taken, with its year (e.g. 'Sep 1, 2026'); {days} is the window (45). The meal editor's date field moves the meal.
+  /// Log › From recent photos: a line under the meal's numbers on the sheet that shows the meal just logged, when the photo was taken before the dating window (spec §8: 45 days), so the meal was logged for today. {taken} is the day the photo was taken, with its year (e.g. 'Sep 1, 2026'); {days} is the window (45). The meal editor's date field moves the meal.
   ///
   /// In en, this message translates to:
   /// **'This photo was taken on {taken}, more than {days} days ago, so its meal was logged for today. To log it on its own day, open the meal and change its date.'**
@@ -5945,55 +6236,55 @@ abstract class AppLocalizations {
   /// **'Your server rejected this request ({code}). Update the app and the server to matching versions, then log the photo again.'**
   String errServerRejectedPlay(String code);
 
-  /// Google Play build: coachEmpty without 'it lands here automatically' — the Play version has no automatic camera-roll logging.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmpty without 'it lands here automatically', which is not so then.
   ///
   /// In en, this message translates to:
   /// **'Nothing logged today. Log your next meal from a photo, a description or by hand.'**
   String get coachEmptyPlay;
 
-  /// Google Play build: coachEmptyYesterday without 'it lands here automatically'.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmptyYesterday without 'it lands here automatically'.
   ///
   /// In en, this message translates to:
   /// **'Nothing logged yesterday. Log your next meal from a photo, a description or by hand.'**
   String get coachEmptyYesterdayPlay;
 
-  /// Google Play build: coachEmptyOnDay without 'it lands here automatically'.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmptyOnDay without 'it lands here automatically'.
   ///
   /// In en, this message translates to:
   /// **'Nothing logged that day. Log your next meal from a photo, a description or by hand.'**
   String get coachEmptyOnDayPlay;
 
-  /// Google Play build: settingsAiFooterPaused without 'New photos are kept and retried automatically'. The Play version has no Watch Camera Roll, catch-up or Photo Coverage, so a photo picked or shared during the pause is not analyzed and nothing retries it; the add flow says so too (outcomeQuotaPausedPickMsg).
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. settingsAiFooterPaused without 'New photos are kept and retried automatically'. Then no scan or catch-up runs (and the Play version has no Photo Coverage either), so a photo picked or shared during the pause is not analyzed and nothing retries it; the add flow says so too (outcomeQuotaPausedPickMsg).
   ///
   /// In en, this message translates to:
   /// **'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider on the AI Provider page.'**
   String get settingsAiFooterPausedPlay;
 
-  /// Google Play build: providerQuotaPaused (the banner on the AI Provider page itself) without 'New photos are kept and retried automatically', which the Play version does not do.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. providerQuotaPaused (the banner on the AI Provider page itself) without 'New photos are kept and retried automatically', which nothing does then.
   ///
   /// In en, this message translates to:
   /// **'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
   String get providerQuotaPausedPlay;
 
-  /// Google Play build: providerQuotaPausedUntil without 'New photos are kept and retried automatically'. {time} is when the pause lifts, written as for providerQuotaPausedUntil.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. providerQuotaPausedUntil without 'New photos are kept and retried automatically'. {time} is when the pause lifts, written as for providerQuotaPausedUntil.
   ///
   /// In en, this message translates to:
   /// **'Analyses are paused until {time} — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
   String providerQuotaPausedUntilPlay(String time);
 
-  /// Google Play build: diagFixWaitRateLimit (Test This Provider, the fix line under a rate-limited key) without 'photos are kept and retried automatically', which the Play version does not do.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. diagFixWaitRateLimit (Test This Provider, the fix line under a rate-limited key) without 'photos are kept and retried automatically', which nothing does then.
   ///
   /// In en, this message translates to:
   /// **'Wait a minute and re-run. A photo added meanwhile may not be analyzed: add it again afterwards.'**
   String get diagFixWaitRateLimitPlay;
 
-  /// Google Play build: diagFixPhotoTemp (Test This Provider, the fix line under a temporary photo failure) without 'photos are kept and retried automatically'.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. diagFixPhotoTemp (Test This Provider, the fix line under a temporary photo failure) without 'photos are kept and retried automatically'.
   ///
   /// In en, this message translates to:
   /// **'Usually a rate limit or a busy server — re-run in a minute, and add again any photo that was not analyzed.'**
   String get diagFixPhotoTempPlay;
 
-  /// Google Play build: diagFixQuota (Test This Provider, the fix line under a quota pause) without '(photos are kept)'.
+  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. diagFixQuota (Test This Provider, the fix line under a quota pause) without '(photos are kept)'.
   ///
   /// In en, this message translates to:
   /// **'Wait it out and add photos again afterwards (they are not analyzed meanwhile), or change the key or provider to resume immediately.'**
@@ -6065,7 +6356,7 @@ abstract class AppLocalizations {
   /// **'In Settings › AI Provider › Your own server, paste this server\'s upload key, or use the saved key for it.'**
   String get diagFixServerKeyOtherHost;
 
-  /// Android: the action on the snackbar that says a shared photo was logged (outcomeSavedMsg) or that its leftovers were deducted (outcomeLeftoverMsg). Goes to that meal: any screen open over the app's tabs with nothing unsaved closes, then Today scrolls to the meal and briefly outlines it, or the meal's day opens in History when it was logged for another day. Offered only while the app can go there at once (no screen holding unsaved changes, no dialog or sheet open, nobody typing), and taken away when that stops.
+  /// The action on the snackbar that says a photo was logged (outcomeSavedMsg) or that its leftovers were deducted (outcomeLeftoverMsg): a shared photo on Android, and on both phones a photo picked in the app whose screen was closed before the answer came. Goes to that meal: any screen open over the app's tabs with nothing unsaved closes, then Today scrolls to the meal and briefly outlines it, or the meal's day opens in History when it was logged for another day. Offered only while the app can go there at once (no screen holding unsaved changes, no dialog or sheet open, nobody typing), and taken away when that stops.
   ///
   /// In en, this message translates to:
   /// **'View'**
@@ -6244,6 +6535,12 @@ abstract class AppLocalizations {
   /// **'Removed {name}, {kcal} kcal'**
   String mealNoteItemRemoved(String name, String kcal);
 
+  /// Edit meal, the changes card: what a food saved with no name is called in mealNoteItemChanged, mealNoteItemRenamed (before the arrow) and mealNoteItemRemoved. {n} is its place in the meal, from 1.
+  ///
+  /// In en, this message translates to:
+  /// **'Food {n}'**
+  String mealNoteUnnamedFood(int n);
+
   /// Edit meal, the changes card: after six food lines, how many more foods changed (see the form).
   ///
   /// In en, this message translates to:
@@ -6322,7 +6619,7 @@ abstract class AppLocalizations {
   /// **'Notes on this meal'**
   String get mealNoteSavedHeader;
 
-  /// Edit meal: the tooltip and screen-reader label of the button beside a note kept on this meal. Removing is an unsaved change: Save removes it from the meal, and the meal's numbers stay as they are.
+  /// What the button beside a note kept on a meal was called beside every note, before each was named by its note (mealNoteRemoveNamed, C33). No screen shows it now: docs/SUPPORT.md quotes it for the App Store version, and copy_consistency_test checks the page against it, until a version with mealNoteRemoveNamed is live; then the page names the button as mealNoteRemoveNamed does, and this key can go.
   ///
   /// In en, this message translates to:
   /// **'Remove this note'**
@@ -6331,7 +6628,7 @@ abstract class AppLocalizations {
   /// First paragraph (after aiConsentUpdateLead for a version-1 grant) of the aiConsentUpdateTitle dialog for a grant given before consent text version 3 (core/ai_consent.dart aiConsentMealNoteVersion): asked at the first note sent in Edit meal (ui/ai_consent.dart ensureMealNoteConsent), and in the app shell's question to a version-1 grant. Must stay true to mealNoteFooter and to aiConsentNotNow's label in both places: Not now sends no note. At launch Not now keeps the older grant (photos go on as before), so the line must not say that Not now sends nothing.
   ///
   /// In en, this message translates to:
-  /// **'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.'**
+  /// **'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI or Estimate again. Not now sends no note.'**
   String get aiConsentUpdateLeadMealNote;
 
   /// Edit meal, an open item row: the tooltip and screen-reader label of its Remove button (a minus in a ring), naming the item as the form shows it, as editorItemShowMacros does. With no name yet, editorRemoveItemNth. It was one 'Remove item' in every row, so a Remove reached by touch did not say which food it takes out.
@@ -6352,6 +6649,30 @@ abstract class AppLocalizations {
   /// **'{label}, {field, select, calories{calories} protein{protein} carbs{carbs} other{fat}} for {item}'**
   String editorItemFieldNamed(String label, String field, String item);
 
+  /// Edit meal, under a food whose name was changed to another food's while its numbers were not: whose numbers they still are. {name} is the old name without its portion (Grilled chicken breast). Gone once a number is typed, the old name is put back or the AI's answer fills the row.
+  ///
+  /// In en, this message translates to:
+  /// **'Still the numbers for {name}.'**
+  String editorOldNumbers(String name);
+
+  /// Edit meal, the button under editorOldNumbers: asks the AI for the numbers of the food the row now names, by the path of a note (mealNoteSend), with editorRenamedNote as the note. A screen reader hears the new name after it. Named in aiConsentUpdateLeadMealNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Estimate again'**
+  String get editorEstimateAgain;
+
+  /// The note editorEstimateAgain sends to the AI, also kept with the meal like a note the user typed and shown on the changes card (mealNoteYourNote). {before} is the food's old name (Grilled chicken breast), {after} the name typed over it, with its portion (Roast duck (~140 g)).
+  ///
+  /// In en, this message translates to:
+  /// **'{before} was actually {after}'**
+  String editorRenamedNote(String before, String after);
+
+  /// Edit meal, an item row's Portion field: what a screen reader calls it (never drawn). It starts with the field's visible label (editorPortionLabel), because Voice Control users say what they see, then says for which item, by its name as the form shows it, as editorItemFieldNamed does. With no name yet, editorItemFieldPortion.
+  ///
+  /// In en, this message translates to:
+  /// **'Portion for {item}'**
+  String editorPortionNamed(String item);
+
   /// editorItemFieldNamed for a row with no name yet. {n} is the row's position on screen, from 1.
   ///
   /// In en, this message translates to:
@@ -6369,6 +6690,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Watch Camera Roll is paused: your dietary profile is too long for your server. Photos are kept — after shortening it in Settings › Dietary Profile, add one photo via Log › From recent photos to resume now (next try: {time}).'**
   String autoScanPausedProfile(String time);
+
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server refused the selected model for good (the Claude plan needs usage credits for it: the server's 503 claude_unavailable with retry false, r4contract-1). autoScanPausedModelMissing is the line for a model the AI provider does not have. Choosing another model, plan or provider in AI Provider lifts the pause, as does a photo added by hand whose analysis succeeds. Test This Provider is not offered: the own server's key check never runs the model.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider resumes it now (next try: {time}).'**
+  String autoScanPausedModel(String time);
 
   /// Settings › AI Provider › Your own server: the line under the address field, and the snackbar of Connect Claude or a plan pick, for an edit the field refuses, which is not saved (core/server_transport.dart serverAddressFieldRefuses: a path naming the API such as /api or /api/auth_check — the docs' curl URL pasted —, a query ?…, a fragment #…, or an address that does not parse, e.g. a letter O in the port). The app appends /api/… itself. Shown too under such an address saved before. The example is the field's hint text, not translated.
   ///
@@ -6412,6 +6739,12 @@ abstract class AppLocalizations {
   /// **'The code was not accepted. Tap Connect Claude to sign in again, and paste the whole code.'**
   String get connectCodeRejected;
 
+  /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the sign-in address the server sent is not an https address of Anthropic (claude.ai, claude.com, anthropic.com). Nothing was opened, and no code is asked for.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server sent a sign-in address that is not Anthropic\'s, so it was not opened.'**
+  String get connectNotAnthropic;
+
   /// Settings › AI Provider › Your own server › Connect Claude: the snackbar when the server's https certificate failed verification (expired, or not from an authority the phone trusts). Nothing was sent.
   ///
   /// In en, this message translates to:
@@ -6447,6 +6780,336 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Show again: {name}'**
   String usualUnhideNamed(String name);
+
+  /// Settings › Photos footer while Watch Camera Roll is on (and the snackbar when it is turned on), like autoScanNeedsHttps: the own server's saved address is one no request can be built on (a query ?…, a fragment #…, or it does not parse, e.g. a letter O in the port; AppSettings.autoAnalysisBadAddress), so the automatic scan does not run at all (no photo is read). The address field refuses such an address; this is for one saved before. A photo added by hand is still tried and gets errBadServerAddress. 'AI Provider' and 'Your own server' are the Settings row and page names; the example is the address field's hint text, not translated.
+  ///
+  /// In en, this message translates to:
+  /// **'Automatic logging is not running: your server address is not a valid web address, and Chopstats sends nothing to it. Enter just the server\'s address, like https://your.server, in AI Provider › Your own server.'**
+  String get autoScanBadServerAddress;
+
+  /// Test AI provider › Recent background scans: how a run ended when the own server's saved address is one no request can be built on (a query ?…, a fragment #…, or it does not parse; AppSettings.autoAnalysisBadAddress), like diagBgStopNeedsHttps: nothing was read or sent. Settings says the same with autoScanBadServerAddress.
+  ///
+  /// In en, this message translates to:
+  /// **'Not run: the server address is not a valid web address.'**
+  String get diagBgStopBadAddress;
+
+  /// Edit meal: the tooltip and screen-reader label of the button beside a note kept on this meal, naming the note by how it starts, as editorRemoveItemNamed names an item's Remove. {start} is the note as written, up to about 24 characters, cut where a word ends (Chinese between two characters), with no ellipsis; further into the note where two notes kept on the meal would start the same. It was one 'Remove this note' (mealNoteRemoveLabel) beside every note, so a screen reader or Voice Control could not tell them apart (C33). Removing is an unsaved change: Save removes it from the meal, and the meal's numbers stay as they are.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove note: {start}'**
+  String mealNoteRemoveNamed(String start);
+
+  /// Source card line under a restaurant suggestion whose covered items publish only a calorie range, no single value: 'Use published numbers' is not offered, since there is nothing to use as is. Shown in place of the reason's own line. Never picks or averages a number from the range.
+  ///
+  /// In en, this message translates to:
+  /// **'Published as a range, not one number, so there is nothing to use as is. You can type the calories yourself.'**
+  String get assistWhyRange;
+
+  /// Meal editor snackbar when 'Use published numbers' wrote nothing (the stored meal's suggestion could not be used, or the write failed). The form then shows the meal as stored.
+  ///
+  /// In en, this message translates to:
+  /// **'These published numbers can\'t be used on this meal, so nothing was changed.'**
+  String get assistAcceptNothing;
+
+  /// Source card line under a restaurant suggestion on a meal whose leftovers were deducted after the suggestion (the Leftovers flow): the published numbers are one whole serving and would wipe the deduction, so 'Use published numbers' is not offered. Shown in place of the reason's or the range's line. Wrong restaurant and Not from a restaurant stay.
+  ///
+  /// In en, this message translates to:
+  /// **'Leftovers were deducted from this meal — the published number is one whole serving, so it can\'t be used here.'**
+  String get assistWhyLeftover;
+
+  /// A photo was not analyzed (added, shared, retried in Photo Coverage or scanned automatically), or Connect Claude did not start, because the saved server upload key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a control character): nothing was sent, and the photo is kept. Says to copy the key again (Settings › AI Provider › Your own server). Also the {reason} of outcomeShareFixAddressMsg for a shared photo.
+  ///
+  /// In en, this message translates to:
+  /// **'The upload key in Settings has a character that can\'t be sent — copy the key again.'**
+  String get errServerKeyUnsendable;
+
+  /// Short reason inside parentheses, like reasonServerKeyOtherHost: the saved server upload key holds a character no request can carry, so nothing was sent.
+  ///
+  /// In en, this message translates to:
+  /// **'the upload key has a character that can\'t be sent'**
+  String get reasonServerKeyUnsendable;
+
+  /// Fix or delete a meal: the reply when the meal a correction was for changed (an Edit meal save, a leftover deduction, another fix) while the request was out. The correction is not applied: the AI built it from the meal as it was before. Nothing about the meal is changed by this reply. A meal deleted meanwhile has its own line, nlCorrectionMealDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'❌ That meal changed while I was working on your fix, so I left it as it is. Please send the fix again.'**
+  String get nlCorrectionMealChanged;
+
+  /// Fix or delete a meal: the reply when the meal a correction was for was deleted while the request was out. Nothing is changed. Must not ask the user to send the fix again: the meal it was for is gone, and the same words could now fix another day's meal of the same name.
+  ///
+  /// In en, this message translates to:
+  /// **'❌ That meal was deleted while I was working on your fix, so nothing was changed.'**
+  String get nlCorrectionMealDeleted;
+
+  /// A photo was not analyzed because the https certificate of the user's own server failed verification: it expired, it is not from an authority the phone trusts (a server's own local CA), it names another host, or the phone's date is wrong. Nothing was analyzed; the photo is kept and the automatic scan tries it again. Shown where errNetwork was shown for it before.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server\'s https certificate could not be verified: it may have expired or not be from an authority the phone trusts, or the phone\'s date may be wrong. The photo is kept and retried later.'**
+  String get errServerCertificate;
+
+  /// A photo was not analyzed because what answered at the own server's https:// address does not speak https at all: the address leads to the server's plain http port (such as :5000), or a Wi-Fi sign-in page answered in plain text. Nothing was analyzed; the photo is kept and the automatic scan tries it again. Shown where errNetwork was shown for it before.
+  ///
+  /// In en, this message translates to:
+  /// **'No https answer came from your server: the address may lead to its http port, or a Wi-Fi sign-in page may be answering. The photo is kept and retried later.'**
+  String get errServerNotHttps;
+
+  /// Short reason inside parentheses, like reasonNetwork: the own server's https certificate failed verification (errServerCertificate), so the photo was not analyzed this time.
+  ///
+  /// In en, this message translates to:
+  /// **'the server\'s https certificate could not be verified'**
+  String get reasonServerCertificate;
+
+  /// Short reason inside parentheses, like reasonNetwork: what answered at the own server's https:// address does not speak https (errServerNotHttps: its http port, or a Wi-Fi sign-in page), so the photo was not analyzed this time.
+  ///
+  /// In en, this message translates to:
+  /// **'no https answer came from the server'**
+  String get reasonServerNotHttps;
+
+  /// Short reason inside parentheses, like reasonNoServerKey: the own server's address IS saved, but no request can be built on it (it does not parse, or carries a query or a fragment), or the server answered 404 there (errBadServerAddress). Must not say that the address is missing.
+  ///
+  /// In en, this message translates to:
+  /// **'the server address is not a valid web address'**
+  String get reasonBadServerAddress;
+
+  /// Test AI provider page (Settings › AI Provider › Test AI provider), own server, Endpoint reachability stage (a failure; the checks stop): the server answered, but its https certificate failed verification (expired, not from an authority the phone trusts, for another host, or the phone's date is wrong). Must not say the server could not be reached. Shown with diagFixServerCertificate and the evidence in English below.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server\'s https certificate could not be verified.'**
+  String get diagServerCertificate;
+
+  /// Test AI provider page, own server: the fix under diagServerCertificate. The certificate is fixed on the server (renewed, or one from a public authority); a phone whose date is wrong fails every certificate check, so the phone's date and time are named too.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the https certificate on your server (it may have expired, or not be from an authority the phone trusts), and that the phone\'s date and time are right.'**
+  String get diagFixServerCertificate;
+
+  /// Test AI provider page (Settings › AI Provider › Test AI provider), own server, Endpoint reachability stage (a failure; the checks stop): something answered at the saved https:// address, but not in https: the address leads to the server's plain http port (such as :5000), or a Wi-Fi sign-in page answered in plain text. The same failure as errServerNotHttps on a photo. Must not say the server could not be reached. Shown with diagFixServerNotHttps and the evidence in English below.
+  ///
+  /// In en, this message translates to:
+  /// **'No https answer came from your server.'**
+  String get diagServerNotHttps;
+
+  /// Test AI provider page, own server: the fix under diagServerNotHttps. The address is corrected in the Settings page named ('AI Provider' and 'Your own server' are the Settings row and page names); ':5000' is the server's usual plain http port, not translated. A Wi-Fi that wants a sign-in answers in plain text, so signing in is the other fix.
+  ///
+  /// In en, this message translates to:
+  /// **'In Settings › AI Provider › Your own server, check that the address leads to the server\'s https port, not its http port (such as :5000), and sign in to the Wi-Fi if it asks you to. Then re-run.'**
+  String get diagFixServerNotHttps;
+
+  /// The add flow's dialog title for a leftover photo of a meal already cut that put calories back (more was eaten since) or changed nothing; outcomeLeftoverApplied for a cut (h1212 r2reports-1).
+  ///
+  /// In en, this message translates to:
+  /// **'Leftovers updated'**
+  String get outcomeLeftoverUpdated;
+
+  /// outcomeLeftoverMsg for a leftover photo of a meal already cut that put calories back or changed nothing: the snackbar and the add flow's dialog. {summary} is outcomeLeftoverRiseSummary or outcomeLeftoverSameSummary. English must stay word for word the pipeline's message.
+  ///
+  /// In en, this message translates to:
+  /// **'Leftovers updated: {summary}'**
+  String outcomeLeftoverUpdatedMsg(String summary);
+
+  /// The {summary} of outcomeLeftoverUpdatedMsg, and a Logged meals card's body, when a later photo of a meal already cut shows more eaten since: the meal, the calories put back and its new total.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} — +{delta} kcal, now ~{total} kcal'**
+  String outcomeLeftoverRiseSummary(String name, String delta, String total);
+
+  /// The {summary} of outcomeLeftoverUpdatedMsg, and a Logged meals card's body, when a later photo of a meal already cut changed nothing: the meal and its total.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} — no change, still ~{total} kcal'**
+  String outcomeLeftoverSameSummary(String name, String total);
+
+  /// The Leftovers screen's confirm line when a photo of a meal already cut shows more eaten since (leftoverResultLine for a cut). {pct} is the share of the original meal eaten, {was} the total the chosen meal's row shows, {now} the total after Save.
+  ///
+  /// In en, this message translates to:
+  /// **'Eaten ~{pct}% — this meal goes from {was} to {now} kcal.'**
+  String leftoverResultLineRise(String pct, String was, String now);
+
+  /// The Leftovers screen's confirm line when a photo of a meal already cut changes nothing. {pct} is the share of the original meal eaten, {now} the meal's total.
+  ///
+  /// In en, this message translates to:
+  /// **'Eaten ~{pct}% — no change, this meal stays at {now} kcal.'**
+  String leftoverResultLineSame(String pct, String now);
+
+  /// The Leftovers screen's confirm title when the photo puts calories back on a meal already cut (more eaten since) or changes nothing; leftoverResultTitle for a cut (h1212 r2reports-1).
+  ///
+  /// In en, this message translates to:
+  /// **'Update leftovers?'**
+  String get leftoverUpdateTitle;
+
+  /// The Leftovers screen's snackbar after Save when the change written put calories back on a meal already cut or changed nothing; leftoverApplied for a cut.
+  ///
+  /// In en, this message translates to:
+  /// **'Leftovers updated.'**
+  String get leftoverUpdated;
+
+  /// A Logged meals card's title for a leftover photo of a meal already cut that put calories back or changed nothing (its body is outcomeLeftoverRiseSummary or outcomeLeftoverSameSummary); mealCardLeftoverTitle for a cut.
+  ///
+  /// In en, this message translates to:
+  /// **'🍽️ Leftovers updated'**
+  String get mealCardLeftoverUpdatedTitle;
+
+  /// The add flow's snackbar after the leftover undo (outcomeUndoLeftover) took back a leftover update that had put calories back or changed nothing, so the meal's total went down or stayed; outcomeUndoLeftoverDone when the undo put calories back.
+  ///
+  /// In en, this message translates to:
+  /// **'Update undone — the earlier meal is back as it was.'**
+  String get outcomeUndoLeftoverUpdateDone;
+
+  /// Test AI provider › Configuration: the saved API key holds a character no request can carry (a zero-width or no-break space copied from a web page, an accented letter, an emoji, a tab or a line break inside it). The app sends nothing with such a key, so the check stops here; photos and the chat say it in short (errKeyUnsendable). Followed by diagFixRecopyKeyFrom.
+  ///
+  /// In en, this message translates to:
+  /// **'The saved key has a character that can\'t be sent (an invisible space or a letter picked up by a copy, perhaps), so nothing was sent with it.'**
+  String get diagKeyUnsendable;
+
+  /// Test AI provider: the fix under diagKeyUnsendable, worded like diagFixPasteKey. {site} is where the provider's keys are made, as the Settings key field's footer names it (for example platform.openai.com/api-keys); it is never translated.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy the key again from {site}, paste it in Settings, then re-run.'**
+  String diagFixRecopyKeyFrom(String site);
+
+  /// A photo whose intake failed on the phone itself (outcome_text.dart, intakeFailedReason): the meal's write, the reservation or the duplicate check threw (a full disk, a locked database). The add flow's dialog under outcomeFailed, Photo Coverage's stop line (covStoppedBecause, covStoppedLast) and the kept-for-retry snackbar (outcomeFailedKeptMsg). It replaces the exception's raw text, which named the SQL statement and the meal's values (round 3, r3l10n-1). Paired with reasonPhotoNotSaved, the same in the lines that ask for the photo again.
+  ///
+  /// In en, this message translates to:
+  /// **'Chopstats couldn\'t save this photo\'s meal on this phone.'**
+  String get errPhotoNotSaved;
+
+  /// The short why of errPhotoNotSaved, inside the parentheses of outcomeRetryLaterMsg, outcomeShareRetryMsg and outcomePickRetryMsg: a photo released because its reservation or the duplicate check failed on the phone (a full disk, a locked database), asked for again. Lower case, no full stop, like the other reason* lines.
+  ///
+  /// In en, this message translates to:
+  /// **'it couldn\'t be saved on this phone'**
+  String get reasonPhotoNotSaved;
+
+  /// Edit meal's error card and snackbar when Correct with AI (mealNoteSend) found that the meal changed since the form was loaded (editorSaveConflict, typed over a newer meal) and reading the newer meal then failed (a database error): nothing was sent, the note stays in its field and the form still shows the older meal. Sending again shows the newer meal. Used there instead of editorSaveFailed, as Save was never tapped (the raw error goes to the debug log only, its type).
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load the updated meal, so your note wasn\'t sent. Try again.'**
+  String get mealNoteReloadFailed;
+
+  /// The user's own server is missing something it needs before it can run any analysis on the plan picked (the reason of its 503 without a retry, or the readiness its key check lists; core/server_transport.dart serverSetupGap). Shown as a photo's failure line, as the red result of the key stage in Test AI provider, and in the chat after an X. The fix is on the server. gap: off, cli or npx; anything else is a key that is not set there, named in setting (GLM_PLAN_KEY).
+  ///
+  /// In en, this message translates to:
+  /// **'Your server cannot run its AI: {gap, select, off{AI analysis is switched off on it} cli{it has no claude command} npx{it has no npx command (part of Node.js)} other{{setting} is not set on it}}.'**
+  String errServerNotReady(String gap, String setting);
+
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server cannot run its AI at all (errServerNotReady says what is missing). A photo added by hand whose analysis succeeds resumes it too.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is paused: your server cannot run its AI. Photos are kept — once that is fixed on the server, a passing Test This Provider resumes it now (next try: {time}).'**
+  String autoScanPausedServer(String time);
+
+  /// The Settings footer line while the automatic scan leaves its photos waiting for some minutes, after the AI service could not take a few of them in a row (a rate limit, no connection, a busy server). reason is one of the short reason* lines Today's row shows for the same photos; time is like Today 9:30 PM.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is waiting ({reason}). Photos are kept; next try: {time}.'**
+  String autoScanWaiting(String reason, String time);
+
+  /// Title of the card that asks what a photo cannot show: how much of the meal was eaten, how much oil and sauce went in, how sweet the drink was (ui/widgets/meal_check_panel.dart). Each answer changes the meal's numbers at once, on the phone; no AI is asked.
+  ///
+  /// In en, this message translates to:
+  /// **'Quick check'**
+  String get mealCheckTitle;
+
+  /// The one line under mealCheckTitle: why it asks, and what a tap does. It promises no accuracy.
+  ///
+  /// In en, this message translates to:
+  /// **'A photo can\'t show these. One tap fixes the numbers.'**
+  String get mealCheckHint;
+
+  /// Quick check: the label of the first row. Its segments are ¼, ½, ¾ (drawn as they are in both languages) and mealCheckAteAll. Read aloud before the answer: 'I ate, half' (mealCheckShareSpoken).
+  ///
+  /// In en, this message translates to:
+  /// **'I ate'**
+  String get mealCheckAte;
+
+  /// Quick check: the last segment of the mealCheckAte row, the whole meal. It stands in a quarter of a phone's width: one short word.
+  ///
+  /// In en, this message translates to:
+  /// **'All'**
+  String get mealCheckAteAll;
+
+  /// A share of the meal in words, where a screen reader would meet the sign: ¼, ½, ¾ or mealCheckAteAll. It follows mealCheckAte ('I ate, half').
+  ///
+  /// In en, this message translates to:
+  /// **'{share, select, quarter{a quarter} half{half} threeQuarters{three quarters} other{all}}'**
+  String mealCheckShareSpoken(String share);
+
+  /// Quick check: the label of the second row, the oil, butter, dressing, dips and mayonnaise the AI counted in the foods. Its segments are mealCheckOilNone, mealCheckOilLight, mealCheckOilNormal and mealCheckOilHeavy; mealCheckCounted says the amount.
+  ///
+  /// In en, this message translates to:
+  /// **'Oil & sauces'**
+  String get mealCheckOil;
+
+  /// Quick check, a segment of the mealCheckOil row: no oil or sauce went in. It stands in a quarter of a phone's width: one short word.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get mealCheckOilNone;
+
+  /// Quick check, a segment of the mealCheckOil row: half of what the AI counted. One short word.
+  ///
+  /// In en, this message translates to:
+  /// **'Light'**
+  String get mealCheckOilLight;
+
+  /// Quick check, a segment of the mealCheckOil row: the amount the AI counted, in use until another is tapped. One short word.
+  ///
+  /// In en, this message translates to:
+  /// **'Normal'**
+  String get mealCheckOilNormal;
+
+  /// Quick check, a segment of the mealCheckOil row: half as much again as the AI counted. One short word.
+  ///
+  /// In en, this message translates to:
+  /// **'Heavy'**
+  String get mealCheckOilHeavy;
+
+  /// Quick check: the label of the third row, the sugar stirred into a drink made to order. Its segments are mealCheckSugarNone, 30%, 50%, 70% (drawn as they are in both languages) and mealCheckSugarFull, as such drinks are ordered in China.
+  ///
+  /// In en, this message translates to:
+  /// **'Sugar in the drink'**
+  String get mealCheckSugar;
+
+  /// Quick check, a segment of the mealCheckSugar row: no sugar was added. It stands in a fifth of a phone's width: one short word.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get mealCheckSugarNone;
+
+  /// Quick check, a segment of the mealCheckSugar row: the shop's usual sweetness, as the AI counted it, in use until another is tapped. One short word.
+  ///
+  /// In en, this message translates to:
+  /// **'Full'**
+  String get mealCheckSugarFull;
+
+  /// Quick check, under the label of the oil row or the sugar row: how much of it the meal's numbers hold for the answers in use. {grams} is a whole number, {kcal} the calories of that amount.
+  ///
+  /// In en, this message translates to:
+  /// **'About {grams} g counted, {kcal} kcal'**
+  String mealCheckCounted(String grams, String kcal);
+
+  /// Today: the chip on the one meal most worth a question, when that question is mealCheckOil. A tap opens Quick check. {grams} is what the AI counted.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the oil & sauces (~{grams} g)'**
+  String mealCheckChipOil(String grams);
+
+  /// As mealCheckChipOil, when the question is mealCheckSugar.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the sugar (~{grams} g)'**
+  String mealCheckChipSugar(String grams);
+
+  /// As mealCheckChipOil, when the photo shows food for several people and the question is mealCheckAte.
+  ///
+  /// In en, this message translates to:
+  /// **'Shared dish? Set your share'**
+  String get mealCheckChipShare;
+
+  /// A meal card's chip when the user said they ate a part of the meal: {share} is ¼, ½ or ¾ (read aloud with mealCheckShareSpoken). The numbers on the card are that part's.
+  ///
+  /// In en, this message translates to:
+  /// **'Ate {share}'**
+  String mealCardAte(String share);
 }
 
 class _AppLocalizationsDelegate

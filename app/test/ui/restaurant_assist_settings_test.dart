@@ -15,7 +15,7 @@
 /// withdrawn, and the dialog says so. A different recipient is left alone.
 library;
 
-import 'dart:async' show unawaited;
+import 'dart:async' show Completer, unawaited;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -77,6 +77,14 @@ class _Controls {
   AssistWhereNow where = AssistWhereNow.us;
   int clears = 0;
 
+  /// What Clear learned places answers: false is a failed delete; [clearThrows]
+  /// a store that threw past MealAssist's own catch.
+  bool clearOk = true;
+  bool clearThrows = false;
+
+  /// When set, a clear waits for it (Settings can be closed meanwhile).
+  Completer<void>? clearHold;
+
   /// How many times the own server was asked about lookups.
   int serverAsks = 0;
   final ValueNotifier<LookupSupport?> consentNeeded =
@@ -86,7 +94,9 @@ class _Controls {
         lookupSupport: () => support,
         clearLearnedPlaces: () async {
           clears++;
-          return true;
+          await clearHold?.future;
+          if (clearThrows) throw StateError('places store');
+          return clearOk;
         },
         consentNeeded: consentNeeded,
         serverState: () async {
@@ -97,6 +107,44 @@ class _Controls {
         whereNow: () => where,
         now: () => _now,
       );
+}
+
+/// Restaurant writes wait for [hold]: Settings can be closed while one saves.
+class _HeldSettings extends FakeSettings {
+  Completer<void>? hold;
+
+  @override
+  Future<void> updateRestaurantAssist({
+    String? mode,
+    bool? location,
+    DateTime? consentAt,
+    String? consentRecipient,
+    bool clearConsent = false,
+  }) async {
+    await hold?.future;
+    await super.updateRestaurantAssist(
+        mode: mode,
+        location: location,
+        consentAt: consentAt,
+        consentRecipient: consentRecipient,
+        clearConsent: clearConsent);
+  }
+}
+
+/// Back from Settings. [midSlide]: stops while Settings is still sliding
+/// away (still mounted, its route already popped).
+Future<void> _back(WidgetTester tester, NavigatorState navigator,
+    {required bool midSlide}) async {
+  navigator.pop();
+  if (midSlide) {
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 50));
+    expect(find.byType(SettingsScreen), findsOneWidget,
+        reason: 'Settings is still sliding away');
+  } else {
+    await tester.pumpAndSettle();
+    expect(find.byType(SettingsScreen), findsNothing);
+  }
 }
 
 FakeSettings _planSettings({String url = 'https://bitewise.example.test'}) =>
@@ -241,7 +289,9 @@ void main() {
               'distance are never sent.'),
           findsOneWidget);
       // The own server: the https rule, and suggestions only.
-      expect(inSheet('only over https'), findsOneWidget);
+      expect(inSheet('only over https.'), findsOneWidget);
+      expect(inSheet('http address'), findsNothing,
+          reason: 'an http:// address gets no lookup at all');
       expect(inSheet('only suggests the chain'), findsOneWidget);
       expect(inSheet('replaces your AI'), findsNothing,
           reason: 'Claude Plan never changes numbers by itself as built');
@@ -378,6 +428,143 @@ void main() {
       await tester.pumpAndSettle();
       expect(settings.restaurantAssist, 'off');
       expect(c.clears, 1);
+      expect(find.text("Couldn't delete. Try again."), findsNothing);
+      expect(find.text('That did not work. Try again later.'), findsNothing);
+    });
+
+    testWidgets('Off with the box ticked whose clear failed is Off, and says '
+        'the clear did not work', (tester) async {
+      final settings = _planSettings()
+        ..restaurantAssist = 'auto'
+        ..restaurantAssistConsentAt = DateTime(2026, 10, 1)
+        ..restaurantAssistConsentRecipient = 'claude_plan:0a1b2c3d';
+      final c = _Controls(_plan)..clearOk = false;
+      await pump(tester, settings, c);
+      await pickMode(tester, 'off');
+      await tester.tap(find.byKey(const Key('restaurantOffClearPlaces')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('restaurantOffConfirm')));
+      await tester.pumpAndSettle();
+      expect(settings.restaurantAssist, 'off');
+      expect(c.clears, 1);
+      // The line names the delete: Off itself took effect, so a generic
+      // "That did not work" would read as if Off had failed.
+      expect(find.text("Couldn't delete. Try again."), findsOneWidget);
+      expect(find.text('That did not work. Try again later.'), findsNothing);
+    });
+
+    // The clear read the screen before it ran: closed while Off was saving,
+    // the delete the user ticked never happened.
+    testWidgets('Off with the box ticked, Settings closed while Off saves: '
+        'the clear still runs, and nothing is said over the screen below',
+        (tester) async {
+      tester.view.physicalSize = const Size(800, 3200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      for (final (ok, midSlide) in [
+        (true, false),
+        (false, false),
+        (true, true),
+        (false, true),
+      ]) {
+        final settings = _HeldSettings()
+          ..provider = 'server'
+          ..serverBackend = 'claude'
+          ..serverBaseUrl = 'https://bitewise.example.test'
+          ..apiKey = 'k'
+          ..restaurantAssist = 'auto'
+          ..restaurantAssistConsentAt = DateTime(2026, 10, 1)
+          ..restaurantAssistConsentRecipient = 'claude_plan:0a1b2c3d';
+        final c = _Controls(_plan)..clearOk = ok;
+        await tester.pumpWidget(MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: Text('below')),
+        ));
+        final navigator =
+            tester.state<NavigatorState>(find.byType(Navigator));
+        unawaited(navigator.push(MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            body: SettingsScreen(
+              settings: settings,
+              analyzer: FakeAnalyzer(),
+              dao: FakeDao(),
+              requestPhotoPermission: () async => true,
+              changes: settings,
+              restaurantAssist: c.controls,
+            ),
+          ),
+        )));
+        await tester.pumpAndSettle();
+        await pickMode(tester, 'off');
+        await tester.tap(find.byKey(const Key('restaurantOffClearPlaces')));
+        await tester.pumpAndSettle();
+        final hold = settings.hold = Completer<void>();
+        await tester.tap(find.byKey(const Key('restaurantOffConfirm')));
+        await tester.pumpAndSettle();
+        // Off is still saving; the user goes back.
+        await _back(tester, navigator, midSlide: midSlide);
+        hold.complete();
+        await tester.pumpAndSettle();
+        expect(settings.restaurantAssist, 'off');
+        expect(c.clears, 1,
+            reason: 'ok: $ok, midSlide: $midSlide — the ticked clear runs');
+        expect(find.byType(SnackBar), findsNothing,
+            reason: 'ok: $ok, midSlide: $midSlide — nothing over the screen '
+                'below (#179)');
+        expect(find.text('below'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      }
+    });
+
+    testWidgets('Clear learned places, Settings closed while it clears: '
+        'nothing is said over the screen below', (tester) async {
+      tester.view.physicalSize = const Size(800, 3200);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      for (final midSlide in [false, true]) {
+        final settings = _planSettings();
+        final c = _Controls(_plan);
+        final hold = c.clearHold = Completer<void>();
+        await tester.pumpWidget(MaterialApp(
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: const Scaffold(body: Text('below')),
+        ));
+        final navigator =
+            tester.state<NavigatorState>(find.byType(Navigator));
+        unawaited(navigator.push(MaterialPageRoute<void>(
+          builder: (_) => Scaffold(
+            body: SettingsScreen(
+              settings: settings,
+              analyzer: FakeAnalyzer(),
+              dao: FakeDao(),
+              requestPhotoPermission: () async => true,
+              changes: settings,
+              restaurantAssist: c.controls,
+            ),
+          ),
+        )));
+        await tester.pumpAndSettle();
+        final row = find.byKey(const Key('clearLearnedPlacesRow'));
+        await tester.ensureVisible(row);
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('clearPlacesConfirm')));
+        await tester.pumpAndSettle();
+        // The clear is still running; the user goes back.
+        await _back(tester, navigator, midSlide: midSlide);
+        hold.complete();
+        await tester.pumpAndSettle();
+        expect(c.clears, 1);
+        expect(find.byType(SnackBar), findsNothing,
+            reason: 'midSlide: $midSlide — nothing over the screen below '
+                '(#179)');
+        expect(find.text('below'), findsOneWidget);
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      }
     });
 
     testWidgets('Off without the box keeps what was learned', (tester) async {
@@ -415,6 +602,30 @@ void main() {
       await tester.pumpAndSettle();
       expect(c.clears, 1);
       expect(find.text('Learned places cleared.'), findsOneWidget);
+    });
+
+    testWidgets(
+        'a Clear learned places that failed says so, never "cleared" and '
+        'never nothing', (tester) async {
+      for (final throws in [false, true]) {
+        final settings = _planSettings();
+        final c = _Controls(_plan)
+          ..clearOk = false
+          ..clearThrows = throws;
+        await pump(tester, settings, c);
+        final row = find.byKey(const Key('clearLearnedPlacesRow'));
+        await tester.ensureVisible(row);
+        await tester.tap(row);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('clearPlacesConfirm')));
+        await tester.pumpAndSettle();
+        expect(c.clears, 1);
+        expect(find.text('Learned places cleared.'), findsNothing);
+        expect(find.text("Couldn't delete. Try again."), findsOneWidget,
+            reason: 'throws: $throws — the tap is answered');
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpAndSettle();
+      }
     });
   });
 
@@ -971,6 +1182,16 @@ void main() {
       expect(footer(tester), contains('Not available with Gemini yet.'));
     });
 
+    // h6-zh: a server plan's name is Chinese, so no space before 暂不支持.
+    testWidgets('zh: an unsupported server plan shows no space beside its '
+        'Chinese name', (tester) async {
+      final settings = _planSettings()..serverBackend = 'doubao';
+      final c = _Controls(const LookupSupport.unsupported('needs_l1'));
+      await pump(tester, settings, c, locale: const Locale('zh'));
+      expect(footer(tester), contains('你服务器上的豆包暂不支持此功能。'));
+      expect(footer(tester), isNot(contains('豆包 暂不支持')));
+    });
+
     testWidgets('Claude Plan without an address asks for one', (tester) async {
       final settings = _planSettings(url: '');
       final c = _Controls(const LookupSupport.unsupported(
@@ -995,6 +1216,33 @@ void main() {
       expect(footer(tester),
           isNot(contains('Add your server address to use this.')));
     });
+
+    // Review of the settings lane (P6): the server client reports no usable
+    // address for one no request can be built on (a query or a fragment,
+    // saved by an older app, or one that does not parse), and the footer
+    // asked to add an address that is there. It says the address is not
+    // valid, as a photo sent there and Test AI provider say.
+    for (final locale in const [Locale('en'), Locale('zh')]) {
+      testWidgets('Claude Plan at an address no request can be built on '
+          'says it is not valid (${locale.languageCode})', (tester) async {
+        final l = lookupAppLocalizations(locale);
+        for (final url in [
+          'https://bitewise.example.test/?',
+          'https://bitewise.example.test#top',
+          'https://bitewise.example.test:5OOO',
+        ]) {
+          final settings = _planSettings(url: url);
+          final c = _Controls(const LookupSupport.unsupported(
+              LookupUnsupportedReason.noServerAddress));
+          await pump(tester, settings, c, locale: locale);
+          expect(footer(tester), contains(l.errBadServerAddress),
+              reason: url);
+          expect(footer(tester),
+              isNot(contains(l.restaurantNeedsServerAddress)),
+              reason: url);
+        }
+      });
+    }
 
     for (final (state, line) in const [
       (AssistServerState.outdated,
@@ -1509,15 +1757,16 @@ void main() {
       await pump(tester, settings, c, locale: const Locale('zh'));
       await open(tester);
       expect(
-          find.text('筷拍不再把照片、餐食文字和餐厅营养查询发送给 你服务器上的 Claude，'
+          // No space between two Chinese characters (core/cjk_spacing.dart).
+          find.text('筷拍不再把照片、餐食文字和餐厅营养查询发送给你服务器上的 Claude，'
               '「监控相册」和餐厅营养查询都会关闭，未完成的查询会被取消。'
-              '已记录的餐食仍保存在这台手机上。再向 你服务器上的 Claude '
+              '已记录的餐食仍保存在这台手机上。再向你服务器上的 Claude '
               '发送任何内容之前，筷拍会再次征求你的同意。'),
           findsOneWidget);
       await confirm(tester);
       expect(settings.restaurantAssist, 'off');
       expect(settings.restaurantAssistConsentRecipient, isNull);
-      expect(find.text('已停止 — 不再向 你服务器上的 Claude 发送任何内容，餐厅营养查询已关闭。'),
+      expect(find.text('已停止 — 不再向你服务器上的 Claude 发送任何内容，餐厅营养查询已关闭。'),
           findsOneWidget);
     });
   });
@@ -1747,7 +1996,8 @@ void main() {
       expect(inSheet('发送给你自己的服务器（它使用 Anthropic 的 Claude 网页搜索）'),
           findsOneWidget);
       expect(inSheet('照片本身、拍摄位置、城市、街道和距离都不会发送'), findsOneWidget);
-      expect(inSheet('只会通过 https 发送到你的服务器'), findsOneWidget);
+      expect(inSheet('只会通过 https 发送到你的服务器。'), findsOneWidget);
+      expect(inSheet('地址是 http'), findsNothing);
       expect(inSheet('筷拍只会建议连锁店公布的数值'), findsOneWidget);
       expect(find.text('使用位置'), findsOneWidget);
       expect(find.text('仅按品牌'), findsOneWidget);

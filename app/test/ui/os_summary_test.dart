@@ -16,6 +16,8 @@ import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/coach_strings.dart' show localizationsFor;
 import 'package:calorie_tracker/ui/di.dart' show createSettingsStore;
 import 'package:calorie_tracker/ui/os_summary.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart'
+    show PendingNotificationRequest;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -67,6 +69,15 @@ void main() {
       expect(os.pending.keys, [_id]);
       expect(os.pending[_id]!.title, 'Today: 0 kcal');
       expect(await notifier.scheduledDailyAt(), DateTime(2026, 10, 10, 21, 30));
+    });
+
+    test('every arm hands its card over, changed or not', () async {
+      final s = await settingsAt();
+      for (var visit = 0; visit < 3; visit++) {
+        await armOsDailySummary(
+            dao: dao, settings: s, notifier: notifier, now: () => fri19);
+      }
+      expect(os.handedOver(), [_id, _id, _id]);
     });
 
     test('off: arms nothing and withdraws the card the OS still holds',
@@ -217,6 +228,36 @@ void main() {
         final night = await watching(true, language, reportTime: '00:30');
         expect(
             await bodies(night, android: false), [l.coachEmptyYesterday]);
+      });
+
+      // The card armed before the switch moved kept its line until the
+      // next re-arm (a return to the app, a meal saved): Settings re-arms
+      // it as the switch moves, while the summary is on.
+      test('[$language] switched in Settings: the armed card follows at '
+          'once', () async {
+        final s = await watching(null, language);
+        var arms = 0;
+        Future<void> arm() {
+          arms++;
+          return armOsDailySummary(
+              dao: dao, settings: s, notifier: notifier, now: () => fri19);
+        }
+
+        final store = createSettingsStore(s,
+            notifier: notifier, onReportTimeChanged: arm);
+        await arm(); // the app opened
+        expect(os.pending[_id]!.body, l.coachEmptyPlay);
+        await store.update(watcherEnabled: true);
+        expect(os.pending[_id]!.body, l.coachEmpty);
+        await store.update(watcherEnabled: false);
+        expect(os.pending[_id]!.body, l.coachEmptyPlay);
+        expect(arms, 3);
+
+        await store.update(summaryEnabled: false);
+        arms = 0;
+        await store.update(watcherEnabled: true);
+        expect(arms, 0, reason: 'the summary off: nothing armed');
+        expect(os.pending, isEmpty);
       });
 
       test('[$language] the Play build: the manual wording either way',
@@ -502,6 +543,209 @@ void main() {
         for (final c in os.pending.values) {
           expect((c.when.hour, c.when.minute), (20, 0));
         }
+      });
+    });
+
+    // Every visit to the app arms up to four times, two arms as it is left
+    // and two as it comes back, and each card handed over is a call to
+    // Android's alarm service and a rewrite of the plugin's list.
+    group('a card the OS holds as it is now is not handed over again', () {
+      final noon = DateTime(2026, 11, 13, 12, 0);
+
+      test('leaving the app and coming back: none', () async {
+        final s = await settingsAt();
+        dao.seed(_meal('2026-11-13', 650));
+        await arm(s, noon); // the app opened
+        expect(os.handedOver(), ReportNotifier.dailySetIds);
+        os.asked = 0;
+        for (final at in [
+          noon.add(const Duration(minutes: 2)), // inactive, hidden, paused
+          noon.add(const Duration(minutes: 9)), // hidden, inactive, resumed
+        ]) {
+          await Future.wait([arm(s, at), arm(s, at), arm(s, at)]);
+        }
+        expect(os.handedOver(), isEmpty);
+        expect(os.asked, 4, reason: 'four arms, one question each');
+        os.deliverDue(DateTime(2026, 11, 20, 23, 0));
+        expect(os.delivered.map((c) => c.title), [
+          'Fri: 650 kcal',
+          'Sat: 0 kcal',
+          'Sun: 0 kcal',
+          'Mon: 0 kcal',
+          'Tue: 0 kcal',
+          'Wed: 0 kcal',
+          'Thu: 0 kcal',
+          'Fri: 0 kcal',
+        ]);
+      });
+
+      test('a meal logged: that night\'s card alone', () async {
+        final s = await settingsAt();
+        await arm(s, noon);
+        os.handedOver();
+        dao.seed(_meal('2026-11-13', 650));
+        await arm(s, noon.add(const Duration(minutes: 5)));
+        expect(os.handedOver(), [_id]);
+        expect(os.pending[_id]!.title, 'Fri: 650 kcal');
+        dao.seed(_meal('2026-11-15', 300)); // dated ahead: Sunday
+        await arm(s, noon.add(const Duration(minutes: 6)));
+        expect(os.handedOver(), [_id + 2]);
+        expect(os.pending[_id + 2]!.title, 'Sun: 300 kcal');
+      });
+
+      test('another time, language or day is another card: all eight',
+          () async {
+        final s = await settingsAt();
+        await arm(s, noon);
+        os.handedOver();
+        await s.setReportTime('20:00');
+        await arm(s, noon);
+        expect(os.handedOver(), ReportNotifier.dailySetIds);
+        expect(os.pending[_id]!.when, DateTime(2026, 11, 13, 20, 0));
+        await s.setAppLanguage('zh');
+        await arm(s, noon);
+        expect(os.handedOver(), ReportNotifier.dailySetIds);
+        expect(os.pending[_id]!.title, '周五：0 千卡');
+        os.deliverDue(DateTime(2026, 11, 13, 20, 30));
+        await arm(s, DateTime(2026, 11, 14, 9, 0)); // the next day
+        expect(os.handedOver(), ReportNotifier.dailySetIds);
+        expect(os.pending[_id]!.title, '周六：0 千卡');
+      });
+
+      test('the empty-day text follows Watch Camera Roll: the empty days\' '
+          'cards', () async {
+        final s = await settingsAt();
+        dao.seed(_meal('2026-11-13', 650));
+        await arm(s, noon);
+        os.handedOver();
+        await s.setWatcherEnabled(!s.watcherEnabled);
+        await arm(s, noon);
+        expect(os.handedOver(), ReportNotifier.dailySetIds.skip(1));
+      });
+
+      test('a card the OS no longer holds, or holds as another engine armed '
+          'it: that one', () async {
+        final s = await settingsAt();
+        await arm(s, noon);
+        os.handedOver();
+        os.pending.remove(_id + 3);
+        final tomorrow = os.pending[_id + 1]!;
+        os.pending[_id + 1] = (
+          title: tomorrow.title,
+          body: 'an older text',
+          when: tomorrow.when,
+          payload: tomorrow.payload,
+        );
+        await arm(s, noon);
+        expect(os.handedOver(), [_id + 1, _id + 3]);
+        expect(os.pending[_id + 1]!.body, tomorrow.body);
+      });
+
+      // A force stop takes the alarms and tells nobody: the plugin's list,
+      // which is all the app can ask, still names every card.
+      test('each start of the app hands over all eight, whatever the list '
+          'says', () async {
+        final s = await settingsAt();
+        await arm(s, noon);
+        os.handedOver();
+        final reopened = os.notifier(); // the app stopped, opened again
+        await arm(s, noon, via: reopened);
+        expect(os.handedOver(), ReportNotifier.dailySetIds);
+        await arm(s, noon, via: reopened);
+        expect(os.handedOver(), isEmpty);
+      });
+
+      test('a first arm that was cut short: the next one hands over the '
+          'cards it did not get to', () async {
+        final s = await settingsAt();
+        await arm(s, noon);
+        os.handedOver();
+        var refused = false;
+        final reopened = os.notifier(onSchedule: () async {
+          if (refused || os.log.length < 3) return;
+          refused = true;
+          throw StateError('the alarm service refused');
+        });
+        await expectLater(arm(s, noon, via: reopened), throwsStateError);
+        expect(os.handedOver(), ReportNotifier.dailySetIds.take(3));
+        await arm(s, noon, via: reopened);
+        expect(os.handedOver(), ReportNotifier.dailySetIds.skip(3));
+        await arm(s, noon, via: reopened);
+        expect(os.handedOver(), isEmpty);
+      });
+
+      // Android settles how late an inexact alarm may come when it is set:
+      // three quarters of the time then left, and only since Android 12 an
+      // hour at most. Tonight's card as it was set at 08:00 may come ten
+      // hours late, and one set again at 18:00 two and a half.
+      group('a card whose slot has come closer is handed over again', () {
+        test('the app opened in the morning and looked at in the evening, '
+            'with nothing logged: tonight\'s card, once', () async {
+          final s = await settingsAt(); // 21:30
+          await arm(s, DateTime(2026, 11, 13, 8, 0));
+          os.handedOver();
+          await arm(s, DateTime(2026, 11, 13, 9, 0));
+          expect(os.handedOver(), isEmpty, reason: 'next to nothing gained');
+          await arm(s, DateTime(2026, 11, 13, 18, 0));
+          expect(os.handedOver(), contains(_id));
+          await arm(s, DateTime(2026, 11, 13, 18, 1));
+          expect(os.handedOver(), isEmpty);
+          await arm(s, DateTime(2026, 11, 13, 21, 0)); // half an hour before
+          expect(os.handedOver(), contains(_id));
+        });
+
+        test('a new time counts from when it was set', () async {
+          final s = await settingsAt(); // 21:30
+          await arm(s, DateTime(2026, 11, 13, 8, 0));
+          await s.setReportTime('23:30');
+          os.handedOver();
+          await arm(s, DateTime(2026, 11, 13, 20, 30)); // three hours before
+          expect(os.handedOver(), ReportNotifier.dailySetIds);
+          await arm(s, DateTime(2026, 11, 13, 20, 40));
+          expect(os.handedOver(), isEmpty);
+          await arm(s, DateTime(2026, 11, 13, 22, 0)); // half of them gone
+          expect(os.handedOver(), contains(_id));
+        });
+
+        test('over two days of visits no card may come much later than one '
+            'set at that visit, and few are set', () async {
+          final s = await settingsAt();
+          final setAt = <int, DateTime>{};
+          var visits = 0, handed = 0;
+          for (var at = DateTime(2026, 11, 13, 7, 0);
+              at.isBefore(DateTime(2026, 11, 15, 0, 0));
+              at = at.add(const Duration(minutes: 47))) {
+            os.deliverDue(at);
+            visits++;
+            // Leaving the app and coming back: four arms.
+            for (var k = 0; k < 4; k++) {
+              final now = at.add(Duration(minutes: k));
+              await arm(s, now);
+              for (final id in os.handedOver()) {
+                setAt[id] = now;
+                handed++;
+              }
+              for (final id in ReportNotifier.dailySetIds) {
+                final slot = os.pending[id]!.when;
+                final allowed = slot.difference(setAt[id]!) * 0.75;
+                expect(allowed * 0.9,
+                    lessThanOrEqualTo(slot.difference(now) * 0.75),
+                    reason: 'card $id at $now, set at ${setAt[id]}');
+              }
+            }
+          }
+          expect(visits, 53);
+          expect(handed, lessThan(visits * 3),
+              reason: 'of 32 a visit, were every arm to hand over all');
+        });
+      });
+
+      test('Settings still shows the next summary when the OS will not say',
+          () async {
+        final s = await settingsAt();
+        await arm(s, noon);
+        await arm(s, noon);
+        expect(notifier.nextDailyFire, DateTime(2026, 11, 13, 21, 30));
       });
     });
 
@@ -1001,6 +1245,19 @@ class _FakeOs {
   final delivered = <_Card>[];
   final log = <String>[];
 
+  /// How often the pending cards were asked for.
+  int asked = 0;
+
+  /// The ids of the cards handed over since the last look.
+  List<int> handedOver() {
+    final ids = [
+      for (final e in log)
+        if (e.startsWith('schedule:')) int.parse(e.split(':').last)
+    ];
+    log.clear();
+    return ids;
+  }
+
   _Card card(String title, String body, DateTime when) => (
         title: title,
         body: body,
@@ -1032,9 +1289,13 @@ class _FakeOs {
           pending.remove(id);
         },
         pendingIds: () async => pending.keys.toList(),
-        pendingPayloads: () async {
+        pendingRequests: () async {
+          asked++;
           if (onPending != null) await onPending();
-          return {for (final e in pending.entries) e.key: e.value.payload};
+          return [
+            for (final MapEntry(key: id, value: c) in pending.entries)
+              PendingNotificationRequest(id, c.title, c.body, c.payload),
+          ];
         },
       );
 

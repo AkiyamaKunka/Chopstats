@@ -64,9 +64,12 @@ UsualOffer _macroOffer() => UsualOffer(
     );
 
 void main() {
-  for (final (lang, protein, carbs, fat, shortP) in const [
-    ('en', 'Protein', 'Carbs', 'Fat', 'P'),
-    ('zh', '蛋白质', '碳水', '脂肪', '蛋'),
+  // [sep]: between a meal card's (or a My usual foods row's) label and
+  // its grams, as nlMacroAmount draws them: 'P: 25g', '蛋 25g' (no ASCII
+  // colon after a Chinese label, r3l10n-4).
+  for (final (lang, protein, carbs, fat, shortP, sep) in const [
+    ('en', 'Protein', 'Carbs', 'Fat', 'P', ': '),
+    ('zh', '蛋白质', '碳水', '脂肪', '蛋', ' '),
   ]) {
     group(lang, () {
       testWidgets("a meal card's chips (Today, History)", (tester) async {
@@ -80,14 +83,14 @@ void main() {
             Scaffold(
                 body: ListView(
                     children: [MealCard(meal: meal, onTap: () {})])));
-        expect(find.text('$shortP: 25g'), findsOneWidget,
+        expect(find.text('$shortP${sep}25g'), findsOneWidget,
             reason: 'drawn as before');
         final spoken = _spoken(tester);
         expect(
             spoken,
             stringContainsInOrder(
-                ['$protein 25 g', '$carbs 40.5 g', '$fat 12 g']));
-        expect(spoken, isNot(contains('$shortP: 25g')));
+                ['$protein 25 g', '$carbs 41 g', '$fat 12 g']));
+        expect(spoken, isNot(contains('$shortP${sep}25g')));
         handle.dispose();
       });
 
@@ -107,14 +110,14 @@ void main() {
             UsualFoodsScreen(
                 usual: await makeUsualFoods(dao, clock: _clock),
                 now: _clock));
-        expect(find.textContaining('$shortP: 8.5g'), findsOneWidget,
+        expect(find.textContaining('$shortP${sep}8.5g'), findsOneWidget,
             reason: 'drawn as before');
         final spoken = _spoken(tester);
         expect(
             spoken,
             stringContainsInOrder(
-                ['$protein 8.5 g', '$carbs 12.3 g', '$fat 4 g']));
-        expect(spoken, isNot(contains('$shortP: 8.5g')));
+                ['$protein 8.5 g', '$carbs 12 g', '$fat 4 g']));
+        expect(spoken, isNot(contains('$shortP${sep}8.5g')));
         handle.dispose();
       });
 

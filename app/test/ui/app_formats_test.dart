@@ -55,6 +55,18 @@ void main() {
     }
   });
 
+  testWidgets("a month with its year: 'March 2026' / '2026年3月'",
+      (tester) async {
+    var c = await _context(tester);
+    expect(AppFormats.month(c, '2026-03-05'), 'March 2026');
+    expect(AppFormats.month(c, '2026-03-05', short: true), 'Mar 2026');
+    expect(AppFormats.month(c, '2026-3-5'), '2026-3-5',
+        reason: 'no real date: as stored');
+    c = await _context(tester, locale: const Locale('zh'));
+    expect(AppFormats.month(c, '2026-03-05'), '2026年3月');
+    expect(AppFormats.month(c, '2026-03-05', short: true), '2026年3月');
+  });
+
   testWidgets('English times follow the 24-Hour switch', (tester) async {
     var c = await _context(tester);
     const t = TimeOfDay(hour: 21, minute: 30);

@@ -9,7 +9,7 @@ import 'dart:async';
 
 import 'dart:typed_data';
 
-import 'package:flutter/foundation.dart' show compute;
+import 'package:flutter/foundation.dart' show compute, debugPrint;
 
 import '../core/coerce.dart';
 import '../core/contracts.dart';
@@ -17,7 +17,9 @@ import '../core/near_copy.dart';
 import '../core/outcome_kind.dart';
 import '../core/leftover_logic.dart';
 import '../core/restaurant_assist_logic.dart' show dropAssistClaims;
+import '../data/db.dart' show isStorageFull;
 import '../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
+import '../services/analyzer/consent_watch.dart' show sendNotAllowedMessage;
 import '../services/analyzer/platform_decode.dart';
 import '../services/photo/background_time.dart';
 import '../services/photo/capture_dating.dart'
@@ -33,6 +35,7 @@ import '../services/photo/glasses_check.dart'
     show GlassesCheckEntry, GlassesCheckOutcome;
 import '../services/photo/near_print.dart' show NearLooks, NearOther;
 import '../services/photo/photo_hash.dart' show originalBytesMd5;
+import '../services/photo/same_photo.dart';
 import '../services/photo/scan_status.dart'
     show PhotoScanStatus, ScanVerdict;
 import 'format.dart';
@@ -90,15 +93,19 @@ class PhotoOutcome {
   /// [PhotoOutcomeKind.saved] / [PhotoOutcomeKind.leftoverApplied]: the
   /// parts of [detail], so the UI says it in the app language (zh 千卡, not
   /// 'kcal'). [kcal] is the saved meal's total, or the cut meal's NEW
-  /// total; [deductedKcal] is the leftover's cut. Null when an outcome was
-  /// built without them — the UI then shows [detail].
+  /// total; [deductedKcal] is what the leftover photo changed, as the
+  /// meal stood: positive for a cut, negative when a later photo of a
+  /// meal already cut put calories back, 0 when it changed nothing
+  /// (LeftoverResult.changeKcal). Null when an outcome was built without
+  /// them — the UI then shows [detail].
   final String? mealName;
   final String? kcal;
   final int? deductedKcal;
 
   /// [PhotoOutcomeKind.leftoverApplied]: the meal that was cut, its day,
   /// and its analysis as it stood just BEFORE this deduction — what the
-  /// add flow's "not leftovers" undo writes back (revertedLeftover).
+  /// add flow's "not leftovers" undo writes back (revertedLeftover), or,
+  /// when that was this same photo's own earlier cut, that cut's snapshot.
   /// [analysis] is then the deducted analysis this run stored.
   /// [PhotoOutcomeKind.saved]: the new meal and the day it was logged for
   /// (the add flow says that day when an old photo went to today); no
@@ -116,7 +123,7 @@ class PhotoOutcome {
   final bool shared;
 
   /// [shared]'s twin for a photo PICKED in the add flow whose screen was
-  /// closed before the verdict came back (unannouncedOutcome): the
+  /// closed before the verdict came back (pickedOutcomeToSay): the
   /// snackbar asks the user to pick it again.
   final bool picked;
 
@@ -124,7 +131,8 @@ class PhotoOutcome {
   /// the model, machine-readable ([duplicateCaptureReason],
   /// [glassesPreviewReason]); null for every other verdict. Never shown:
   /// those guards act on automatic photos only, whose skips and releases
-  /// nobody announces.
+  /// nobody announces. [otherFileReason] is the one for the add flow: it
+  /// adds a button to its dialog.
   final String? reason;
 
   /// [PhotoOutcomeKind.refusedFiles]: the files and why each gave no
@@ -214,6 +222,24 @@ const String nearCopyWaitReason = 'near_copy_wait';
 /// that lost its row ([PhotoOutcomeKind.inFlight]: the next scan finds the
 /// photo settled), but nothing is left to wait for.
 const String settledElsewhereReason = 'settled_elsewhere';
+
+/// [PhotoOutcome.reason] of a photo that is "already logged" by the meal of
+/// another file: a copy of the photo that was shared (same_photo.dart), or
+/// the photo as it was before an edit in Photos. This file has no meal of
+/// its own, so the add flow offers to log it as one.
+const String otherFileReason = 'other_file';
+
+/// [PhotoOutcome.reason] of a photo whose intake threw on this phone: the
+/// meal's write, the reservation or the duplicate check (a full disk, a
+/// locked database), or any other unexpected throw the outer catch
+/// contains. Its message carries the exception for the logs only: the
+/// exception's text (sqflite's names the statement and the meal's values)
+/// is never shown; outcome_text.dart says a fixed sentence instead.
+const String intakeFailedReason = 'intake_failed';
+
+/// [intakeFailedReason] when the phone's storage is full, which the
+/// sentence then says too.
+const String intakeStorageFullReason = 'intake_storage_full';
 
 /// The Glasses check card's outcome (glasses_check.dart) for [o], or null
 /// for a verdict that is not this photo's own: already logged, being
@@ -315,23 +341,28 @@ class PhotoTurnReports {
   final void Function(IntakePhoto photo) sending;
 
   /// The photo's turn ended with [outcome]: every photo process() was
-  /// handed, sent or not.
-  final void Function(IntakePhoto photo, PhotoOutcome outcome) ended;
+  /// handed, sent or not. [hash]: the photo's ledger hash when the turn
+  /// read one (null when it ended before that), so a photo let go waiting,
+  /// say for another run that holds it, can be looked up again.
+  final void Function(IntakePhoto photo, PhotoOutcome outcome,
+      {String? hash}) ended;
 }
 
 /// The app engine's reports to [status] (services/photo/scan_status.dart).
 /// The row counts the AUTOMATIC photos: the scans', which is what it is
 /// about. A deliberate add (picked in the add flow, logged from Photo
 /// Coverage) is not counted, but once it has a verdict a photo of the same
-/// library asset that was waiting waits no longer.
+/// library asset that was waiting waits no longer. A photo let go waiting
+/// keeps its hash, by which the row finds a verdict another run gives it
+/// later (PhotoScanStatus.recheckWaiting).
 PhotoTurnReports scanStatusReports(PhotoScanStatus status) => PhotoTurnReports(
       sending: (photo) {
         if (!photo.deliberate) status.checking(photo.assetId);
       },
-      ended: (photo, outcome) {
+      ended: (photo, outcome, {hash}) {
         if (!photo.deliberate) {
           status.finished(photo.assetId, scanVerdictOf(outcome),
-              kind: outcome.errorKind);
+              kind: outcome.errorKind, hash: hash);
         } else if (!outcome.retryable) {
           status.settled(photo.assetId);
         }
@@ -339,12 +370,12 @@ PhotoTurnReports scanStatusReports(PhotoScanStatus status) => PhotoTurnReports(
     );
 
 /// What to announce for a verdict NOBODY is awaiting — a shared photo
-/// (bindStream), or a picked one whose add-flow screen was closed
-/// mid-analysis — or null when process() already announced it itself
-/// (saves, leftover deductions, permanent failures). One filter for both
-/// callers, so the kinds cannot drift apart. A transient failure comes back
-/// flagged [shared] / [picked] so the snackbar asks for the photo again:
-/// it was released, and nothing will re-offer it.
+/// (bindStream), or one Edit meal logs as a separate meal — or null when
+/// process() already announced it itself (saves, leftover deductions,
+/// permanent failures). One filter for every caller, so the kinds cannot
+/// drift apart. A transient failure comes back flagged [shared] / [picked]
+/// so the snackbar asks for the photo again: it was released, and nothing
+/// will re-offer it. A photo picked in the add flow: [pickedOutcomeToSay].
 PhotoOutcome? unannouncedOutcome(PhotoOutcome o,
         {bool shared = false, bool picked = false}) =>
     switch (o.kind) {
@@ -368,6 +399,13 @@ PhotoOutcome? unannouncedOutcome(PhotoOutcome o,
         null,
     };
 
+/// What the add flow announces for a photo it handed in itself
+/// ([IntakePhoto.callerAnnounces]) when its screen was closed before the
+/// verdict came back: every kind, since process() said none of them. A
+/// transient failure is flagged [PhotoOutcome.picked], as above.
+PhotoOutcome pickedOutcomeToSay(PhotoOutcome o) =>
+    unannouncedOutcome(o, picked: true) ?? o;
+
 /// The persisted automatic-analysis latch (AppSettings.isAnalysisBlocked),
 /// as the pipeline sees it. A rejected key or a blocked region refuses
 /// EVERY automatic photo the same way; once one came back like that, the
@@ -380,7 +418,21 @@ class AutoScanLatch {
       required this.revision,
       required this.block,
       required this.clear,
-      this.refresh});
+      this.refresh,
+      this.said,
+      this.notNow,
+      this.passesOver,
+      this.changedSince});
+
+  /// Whether credentials newer than the [revision] given were saved, read
+  /// after [refresh]: the background run's, whose settings are the ones
+  /// it loaded. Once the open app saved another key, model, plan or
+  /// provider during the run, the run's uploads used the old setup and
+  /// every arm of their refusal was dropped as stale, so each photo got
+  /// the permanent verdict (review of r4contract-1). Its photos are now
+  /// let go unsent, and the next run loads the new setup. Null (the app's
+  /// own engine, whose edits move [revision] itself; tests): never.
+  final bool Function(int revision)? changedSince;
 
   /// Re-read the latch from disk before an automatic photo is checked: the
   /// other engine (the background run is another isolate with its own
@@ -390,9 +442,13 @@ class AutoScanLatch {
   /// emulator, 2026-10-12). Null (tests) trusts [blockedKind] as is.
   final Future<void> Function()? refresh;
 
-  /// The armed latch's kind ([AnalysisErrorKind.rejectedKey],
-  /// [AnalysisErrorKind.regionBlocked], [AnalysisErrorKind.billing], or
-  /// [AnalysisErrorKind.profileTooLong] once the store knows it); null
+  /// The armed latch's kind ([AnalysisErrorKind.badModel],
+  /// [AnalysisErrorKind.rejectedKey],
+  /// [AnalysisErrorKind.unsendableKey], [AnalysisErrorKind.regionBlocked],
+  /// [AnalysisErrorKind.billing], [AnalysisErrorKind.accountBlocked], or
+  /// [AnalysisErrorKind.profileTooLong] or
+  /// [AnalysisErrorKind.modelRefused] once the store knows it), or why
+  /// the scan rests after [notNow] (services/photo/scan_wait.dart); null
   /// while automatic analysis may run. Read right after [block] to learn
   /// whether the arm held.
   final AnalysisErrorKind? Function() blockedKind;
@@ -404,6 +460,23 @@ class AutoScanLatch {
 
   /// Lift the latch (an analysis succeeded).
   final Future<void> Function() clear;
+
+  /// The pipeline has just given its notice of the pause that now holds:
+  /// recorded when the user could see it (the open app on screen), so the
+  /// background run's card does not say that pause again (h4 r4scan-3).
+  /// Null (the background run's own latch, tests): nothing is recorded.
+  final Future<void> Function()? said;
+
+  /// The AI service could not answer about an automatic photo
+  /// ([couldNotBeHad]), sent with the credentials revision given; the time
+  /// is how long it asked to wait, when it did. After a few in a row the
+  /// scan rests: [blockedKind] says why, and the others stay unread.
+  final Future<void> Function(String assetId, AnalysisErrorKind kind,
+      int revision, Duration? retryAfter)? notNow;
+
+  /// Why an automatic photo leaves its turn to one the service was asked
+  /// about less often; null: it takes its turn.
+  final AnalysisErrorKind? Function(String assetId)? passesOver;
 }
 
 /// The AI consent (App Store 5.1.2(i)) as the pipeline reads it AT THE
@@ -458,9 +531,10 @@ class PhotoPipeline {
 
   /// Notification-style surface (snackbar) for verdicts nobody awaits:
   /// process() announces saves, leftover deductions and PERMANENT failures
-  /// on every path (plus, throttled, a rejected key or blocked region on
-  /// the automatic scan), and [bindStream] (the share sheet) and the add
-  /// flow closed mid-analysis add the rest (unannouncedOutcome). Handed
+  /// of every photo but those whose caller shows the verdict itself
+  /// ([IntakePhoto.callerAnnounces]: the add flow), plus, throttled, a
+  /// rejected key or blocked region on the automatic scan; [bindStream]
+  /// (the share sheet) adds the rest (unannouncedOutcome). Handed
   /// the OUTCOME, not a sentence: the caller words it in the app language
   /// (di.dart via outcomeSnackbar). Passing [PhotoOutcome.message] here put
   /// English snackbars ("Meal logged: …") in front of the Chinese UI every
@@ -593,9 +667,10 @@ class PhotoPipeline {
   /// The food check that ran on the photo in flight, for its record.
   FoodCheck? _foodChecked;
 
-  /// Whether the photo [process] has now was hashed: its verdict was
-  /// reached by looking at it. Read and reset by [process].
-  bool _hashed = false;
+  /// The ledger hash of the photo [process] has now, once it was hashed
+  /// (its verdict was reached by looking at it); null before. Read and
+  /// reset by [process].
+  String? _hashed;
 
   final List<StreamSubscription<IntakePhoto>> _subs = [];
 
@@ -605,6 +680,19 @@ class PhotoPipeline {
 
   /// Set by [abandon]: nothing more is uploaded, settled or saved.
   bool _abandoned = false;
+
+  /// Whether this pipeline's own arm began an automatic-scan pause since
+  /// it was built (the latch held no pause of that kind before it): the
+  /// background run then records it was paused, like [heldByPause]
+  /// (ui/background_glue.dart headlessBackfillWith, h4 r4scan-3).
+  bool get armedPause => _armedPause;
+  bool _armedPause = false;
+
+  /// Whether the latch held back an automatic photo of this pipeline
+  /// (released before it was hashed) since it was built: the background
+  /// run then records it was paused, whichever engine armed the pause.
+  bool get heldByPause => _heldByPause;
+  bool _heldByPause = false;
 
   // FIFO tail: bound-stream photos process ONE at a time. A backfill batch
   // fired concurrently self-inflicts Gemini RPM 429s (free tier) and piles
@@ -680,6 +768,13 @@ class PhotoPipeline {
   /// can make it hang or throw.
   final Future<Uint8List?> Function(Uint8List original) _thumb;
 
+  /// The rule that one photo in two files is one meal (same_photo.dart).
+  late final _samePhoto = SamePhotoMeals(
+      dao,
+      (original) => deferUndecodable
+          ? orNullAfter(_thumb(original), thumbnailTimeout)
+          : _thumb(original));
+
   /// How long a saved meal may wait for its thumbnail in the iOS background
   /// run (the one [deferUndecodable] marks). The meal is already committed,
   /// but process() has not returned: its notification card and the
@@ -687,11 +782,11 @@ class PhotoPipeline {
   /// thumb that is not ready by then is skipped (the meal shows without
   /// one), never waited on.
   ///
-  /// Every other run awaits the thumb to the end, as before: platform_decode
-  /// bounds its own native and engine steps, and the pure-Dart step always
-  /// finishes. Abandoning that step (a 50 MP JPEG on a slow Android phone)
-  /// would leave its full decode running in the isolate while the next
-  /// photo's starts — the memory the serialized pipeline exists to save.
+  /// Every other run awaits the thumb to the end: platform_decode bounds each
+  /// of its steps, and stops the pure-Dart one at its own deadline. Leaving
+  /// that step earlier (a 50 MP JPEG on a slow Android phone) would keep its
+  /// full decode running in the isolate while the next photo's starts — the
+  /// memory the serialized pipeline exists to save.
   static const thumbnailTimeout = Duration(seconds: 8);
 
   /// How long the pipeline waits on [foodCheck] (the native check gives up
@@ -709,7 +804,10 @@ class PhotoPipeline {
 
   /// When the automatic scan last told the user their key was rejected or
   /// their region blocked: a backlog of 40 photos against a revoked key is
-  /// ONE problem, not 40 stacked snackbars.
+  /// ONE problem, not 40 stacked snackbars. Said once per pause the latch
+  /// arms (a key re-entered and rejected again within the interval is a
+  /// new pause, h4 r4scan-2), and once per [rejectedKeyNoticeInterval]
+  /// where no latch holds the kind (tests, a refused arm).
   DateTime? _lastRejectedKeyNotice;
   static const rejectedKeyNoticeInterval = Duration(minutes: 10);
 
@@ -720,12 +818,23 @@ class PhotoPipeline {
   /// and never said why logging stopped (run 7, B6). And a dietary profile
   /// too long for the own server (413 profile_too_large, r171 C22): each
   /// automatic photo was uploaded, burned to 'failed' and announced, one
-  /// by one, until the profile was shortened.
+  /// by one, until the profile was shortened. And a model the own
+  /// server's plan refuses for good (it needs usage credits, r4contract-1):
+  /// the same, and a closed-app run burned the backlog in silence. And a
+  /// key with a character no request can carry, which the app itself
+  /// refuses: nothing is sent for any photo until the key is changed. And an
+  /// account or project the provider does not let use the API or the model:
+  /// all are refused until that is settled in its console. And an own server
+  /// that cannot run its AI at all, until it is fixed there.
   static bool _refusesEveryPhoto(AnalysisErrorKind k) =>
       k == AnalysisErrorKind.rejectedKey ||
+      k == AnalysisErrorKind.unsendableKey ||
       k == AnalysisErrorKind.regionBlocked ||
       k == AnalysisErrorKind.billing ||
-      k == AnalysisErrorKind.profileTooLong;
+      k == AnalysisErrorKind.accountBlocked ||
+      k == AnalysisErrorKind.profileTooLong ||
+      k == AnalysisErrorKind.modelRefused ||
+      k == AnalysisErrorKind.serverNotReady;
 
   /// Wire the watcher intake with BACKPRESSURE: the intake awaits each
   /// photo's turn through the same global FIFO the share stream uses, so
@@ -760,8 +869,8 @@ class PhotoPipeline {
   /// them as a dialog; a share that ended the same way showed nothing at
   /// all, indistinguishable from a share that silently failed, and invited
   /// a re-share that re-analyzed the photo just as silently (2026-10-10).
-  /// process() keeps announcing saves, leftover deductions and permanent
-  /// failures itself (every path), so none of those is said twice, and the
+  /// process() announces a shared photo's save, leftover deduction or
+  /// permanent failure itself, so none of those is said twice, and the
   /// watcher's bind() stays quiet about them.
   ///
   /// BACKPRESSURE (review 171, C2): the subscription is paused from each
@@ -908,11 +1017,6 @@ class PhotoPipeline {
         now;
   }
 
-  /// How many days either side of a photo's own day the duplicate-capture
-  /// guard looks for a meal of the same shutter press: the two files may
-  /// have been dated differently (one by its import time).
-  static const int sameShotWindowDays = 2;
-
   /// How far a meal's clock may run ahead of the photo's and the meal still
   /// ride along to the leftover check: the two are not read off one clock
   /// (a meal typed by hand, another camera's EXIF).
@@ -947,12 +1051,7 @@ class PhotoPipeline {
   /// the guard must never cost a photo.
   Future<bool> _sameShotLogged(String key, DateTime clock) async {
     try {
-      final from = isoDate(
-          DateTime(clock.year, clock.month, clock.day - sameShotWindowDays));
-      final to = isoDate(
-          DateTime(clock.year, clock.month, clock.day + sameShotWindowDays));
-      final ids = await dao.mealIdsWithShutterKey(key, from, to);
-      return ids.isNotEmpty;
+      return (await mealsOfShot(dao, key, clock)).isNotEmpty;
     } catch (_) {
       return false;
     }
@@ -1226,28 +1325,29 @@ class PhotoPipeline {
     _running++;
     try {
       _foodChecked = null;
-      _hashed = false;
+      _hashed = null;
       final time = backgroundTime;
+      Future<PhotoOutcome> run() => time == null
+          ? _process(photo)
+          : time.guard('photo', () => _process(photo));
       final outcome = !photo.deliberate && _inBackground()
           ? _waitsForForeground
           : !photo.deliberate && _intakeIsHeld()
               ? _heldForBackup
-              : await (time == null
-                  ? _process(photo)
-                  : time.guard('photo', () => _process(photo)));
+              : await (photo.deliberate ? run() : forScanPhoto(run));
       // Settled or released by now: no reservation is held past process().
       _held = null;
       final checked = _foodChecked;
       _foodChecked = null;
-      final hashed = _hashed;
-      _hashed = false;
+      final hash = _hashed;
+      _hashed = null;
       try {
         onOutcome?.call(photo, outcome);
       } catch (_) {}
       try {
-        scanReports?.ended(photo, outcome);
+        scanReports?.ended(photo, outcome, hash: hash);
       } catch (_) {}
-      await _recordGlasses(photo, outcome, checked, hashed: hashed);
+      await _recordGlasses(photo, outcome, checked, hashed: hash != null);
       return outcome;
     } finally {
       _running--;
@@ -1305,10 +1405,19 @@ class PhotoPipeline {
           // Unreadable store: fall back to this engine's own copy.
         }
       }
-      final latched = gate?.blockedKind();
+      final latched =
+          gate?.blockedKind() ?? gate?.passesOver?.call(photo.assetId);
       if (latched != null) {
+        _heldByPause = true;
         return PhotoOutcome(PhotoOutcomeKind.failed, _latchedMessage,
             retryable: true, errorKind: latched, detail: _latchedMessage);
+      }
+      // The background run's settings are older than the ones the open
+      // app saved since ([AutoScanLatch.changedSince]): an upload now
+      // would use the old key, model, plan or provider. Let go unsent;
+      // the next run loads the new setup.
+      if (gate != null && _credentialsChangedSince(gate.revision())) {
+        return _setupChanged;
       }
       // Design G2b, AUTOMATIC Meta glasses photos only — a deliberate add
       // is the user's call. Another file of the same shutter press (a
@@ -1316,18 +1425,21 @@ class PhotoPipeline {
       // HERE, before the reservation and without the model; the photo is
       // tombstoned 'skipped' below once its reservation is ours. The meal
       // clock it needs is read now only for such a photo: the EXIF scan
-      // behind it is not repeated for the already-logged photos every
+      // behind it is not repeated for the already-logged photos a
       // catch-up re-offers.
       final shotKey = _guardedShutterKey(photo);
       final shotClock = shotKey == null ? null : _mealClock(photo);
       final sameShot =
           shotKey != null && await _sameShotLogged(shotKey, shotClock!);
       hash = normalizeImageHash(await _hash(photo.bytes));
-      _hashed = true;
+      _hashed = hash;
+      try {
+        photo.onHashed?.call(hash);
+      } catch (_) {}
       // A glasses preview copy (< 2 MP) waits once for its full-size
       // version: released with no ledger row and nothing sent. Only a
-      // photo no run has settled waits. Every catch-up offers the photos
-      // of the lookback window again, and one the ledger already holds a
+      // photo no run has settled waits. A catch-up can offer a photo of
+      // the lookback window again, and one the ledger already holds a
       // verdict for goes on to the reservation, which answers "already
       // logged" as for any photo. Asked about its hold first, such a photo
       // was released as retryable — the frontier stopped in front of a
@@ -1356,11 +1468,16 @@ class PhotoPipeline {
       final reservation = await dao.reservePhotoHash(hash,
           source: source,
           reclaimDeliberate: photo.deliberate,
+          separateMeal: photo.separateMeal,
           assetId: photo.deliberate ? '' : photo.assetId,
           capturedAt: photo.deliberate ? null : photo.capturedAt);
       switch (reservation.kind) {
         case PhotoReservation.claimed:
-          return _alreadyTracked;
+          return photo.deliberate &&
+                  !photo.separateMeal &&
+                  await _isOtherFiles(hash)
+              ? _trackedByOtherFile
+              : _alreadyTracked;
         case PhotoReservation.inFlight:
           // Not ours and not a verdict: another run is mid-analysis, or
           // iOS killed one mid-analysis and its row has not gone stale yet
@@ -1438,6 +1555,20 @@ class PhotoPipeline {
 
       // The day this photo belongs to ([_mealClock]).
       final when = shotClock ?? _mealClock(photo);
+      // The same photo in another file is a meal already (same_photo.dart:
+      // an iPhone's HEIC and the JPEG copy of it that was shared). This
+      // file is ledgered as that meal's, as an edited copy is: Photo
+      // Coverage counts it as logged, and deleting the meal settles it.
+      // After the near-copy check, which has noted the photo by now: a
+      // second shot of it is still compared with it.
+      final sameAs = await _samePhoto.mealOf(photo, when);
+      if (_abandoned) return await _whenAbandoned();
+      if (sameAs != null) {
+        await dao.markPhotoHash(hash, IngestionStatus.saved,
+            mealId: sameAs, ownerStamp: stamp);
+        _held = null;
+        return _trackedByOtherFile;
+      }
       // AUTOMATIC leftover check (2026-08-05): the meals of the day the
       // photo was TAKEN ride along as compacts; the model may answer
       // leftover_of instead of a new meal. The SNAPSHOT is captured here —
@@ -1544,8 +1675,9 @@ class PhotoPipeline {
       final autoIdx =
           autoLeftoverIndex(analysis, candidateCount: recent.length);
       if (autoIdx != null) {
-        final applied = await _applyAutoLeftover(recent[autoIdx], analysis,
-            hash: hash, stamp: stamp, shared: photo.shareDelivery != null);
+        final applied = await _applyAutoLeftover(
+            photo, recent[autoIdx], analysis,
+            hash: hash, stamp: stamp);
         if (applied != null) return applied;
       }
       // A leftover-shaped reply nothing was applied from (unsure, a meal
@@ -1560,9 +1692,7 @@ class PhotoPipeline {
         await dao.markPhotoHash(hash, IngestionStatus.failed,
             ownerStamp: stamp);
         _held = null;
-        try {
-          notify?.call(_leftoverUnsure);
-        } catch (_) {}
+        _say(photo, _leftoverUnsure);
         return _leftoverUnsure;
       }
 
@@ -1605,23 +1735,67 @@ class PhotoPipeline {
               ownerStamp: stamp);
         } catch (_) {}
       }
-      return PhotoOutcome(PhotoOutcomeKind.failed, 'Photo intake failed: $e',
+      // The type only: a DatabaseException's text names the statement and
+      // the meal's values.
+      debugPrint('Photo intake failed: ${e.runtimeType}');
+      // Said as a fixed sentence (intakeFailedReason), never the
+      // exception's text.
+      final failed = PhotoOutcome(
+          PhotoOutcomeKind.failed, 'Photo intake failed: $e',
           retryable: !reserved, errorKind: AnalysisErrorKind.unknown,
-          detail: '$e');
+          detail: '$e',
+          reason:
+              isStorageFull(e) ? intakeStorageFullReason : intakeFailedReason);
+      // Burned to failed under our reservation: a permanent failure, which
+      // process() announces like every other (unannouncedOutcome leaves
+      // those to it). Unsaid, a meal the automatic scan could not
+      // write (a full disk after the analysis) failed in silence. Nothing
+      // on this path announced before the throw, so it is said once; a
+      // released photo is not (a later scan offers it again).
+      if (reserved) _say(photo, failed);
+      return failed;
+    }
+  }
+
+  /// Whether the key, model, plan or provider was saved since [revision]
+  /// was read: in this engine ([AutoScanLatch.revision] moved), or in the
+  /// other one ([AutoScanLatch.changedSince]). Never throws: no latch or
+  /// no revision (tests, the add flow's own instance) is no change.
+  bool _credentialsChangedSince(int? revision) {
+    final gate = latch;
+    if (gate == null || revision == null) return false;
+    try {
+      return gate.revision() != revision ||
+          (gate.changedSince?.call(revision) ?? false);
+    } catch (_) {
+      return false;
     }
   }
 
   /// Arms the latch for [kind] with the credentials [revision] read before
-  /// the analysis; whether it now holds [kind]. Never throws: no latch
-  /// (tests, the add flow's own instance) or a refused arm is false.
-  Future<bool> _armLatch(AnalysisErrorKind kind, int? revision) async {
+  /// the analysis: whether it now [holds] [kind], and whether this arm
+  /// began that pause ([began]: the latch held no [kind] before it; a
+  /// pause of another kind, or none, did). Never throws: no latch (tests,
+  /// the add flow's own instance) or a refused arm holds nothing.
+  Future<({bool holds, bool began})> _armLatch(
+      AnalysisErrorKind kind, int? revision) async {
+    const nothing = (holds: false, began: false);
     final gate = latch;
-    if (gate == null || revision == null) return false;
+    if (gate == null || revision == null) return nothing;
+    AnalysisErrorKind? before;
+    try {
+      before = gate.blockedKind();
+    } catch (_) {
+      // Unknown: an arm that holds is taken for a new pause.
+    }
     try {
       await gate.block(kind, revision);
-      return gate.blockedKind() == kind;
+      final holds = gate.blockedKind() == kind;
+      final began = holds && before != kind;
+      if (began) _armedPause = true;
+      return (holds: holds, began: began);
     } catch (_) {
-      return false;
+      return nothing;
     }
   }
 
@@ -1637,19 +1811,44 @@ class PhotoPipeline {
     required int? revision,
     required int gpuOffSkips,
   }) async {
+    // The consent went while the analyzer decoded the photo: as at the gate.
+    if (outcome.error == sendNotAllowedMessage) {
+      await dao.releasePhotoHash(hash, ownerStamp: stamp);
+      return _notAllowed;
+    }
     final why = outcome.error ?? 'Analysis failed.';
     final errorKind = classifyAnalysisError(outcome.error);
+    // A model the provider does not have refuses every automatic photo, as
+    // the kinds of [_refusesEveryPhoto] do: each was uploaded, burned to
+    // 'failed' and announced, one by one.
+    final missingModel = isModelMissing(outcome.error);
     // A profile too long for the own server is let go only once the latch
     // holds it, so the latch is armed first. Let go with nothing to hold
     // the next scan back, each photo would be uploaded again on every
     // catch-up; a latch that cannot hold the kind leaves the photo the
-    // permanent verdict below, the one it always got.
-    final latchFirst = errorKind == AnalysisErrorKind.profileTooLong;
-    final held =
-        latchFirst && !photo.deliberate && await _armLatch(errorKind, revision);
+    // permanent verdict below, the one it always got. So is a model the
+    // own server's plan refuses for good (r4contract-1), and a missing one.
+    final latchFirst = missingModel ||
+        errorKind == AnalysisErrorKind.profileTooLong ||
+        errorKind == AnalysisErrorKind.modelRefused;
+    final firstArm = latchFirst && !photo.deliberate
+        ? await _armLatch(errorKind, revision)
+        : null;
+    // The arm did not hold because the setup was changed while this photo
+    // was at the server (another model, plan or provider): the refusal
+    // was of the old one. Let go, unannounced, for the new setup to try;
+    // the permanent verdict below lost it (review of r4contract-1). A
+    // refusal of the new setup arms with its own revision.
+    if (firstArm != null &&
+        !firstArm.holds &&
+        _credentialsChangedSince(revision)) {
+      await dao.releasePhotoHash(hash, ownerStamp: stamp);
+      return PhotoOutcome(PhotoOutcomeKind.failed, why,
+          retryable: true, errorKind: errorKind, detail: why);
+    }
     if (!photo.deliberate &&
-        _refusesEveryPhoto(errorKind) &&
-        (!latchFirst || held)) {
+        (missingModel || _refusesEveryPhoto(errorKind)) &&
+        (!latchFirst || firstArm!.holds)) {
       // A rejected key (or a region the provider does not serve) is
       // the USER's state, like a missing key: every photo of the
       // automatic scan would fail the same way. Burning each to
@@ -1657,23 +1856,37 @@ class PhotoPipeline {
       // reclaims) and stacked one snackbar per photo. Release instead —
       // fixing the key / VPN brings them all back — arm the latch so
       // the rest of this scan and later scans stop uploading, and say
-      // it once per [rejectedKeyNoticeInterval], since a retryable
-      // failure is otherwise never announced. The analyzer still calls
-      // the key non-retryable (probeKey/diagnostics read that);
-      // deliberate adds keep their own verdict below.
+      // so for each pause this arms (a new key rejected too, or another
+      // kind), else once per [rejectedKeyNoticeInterval], since a
+      // retryable failure is otherwise never announced. The analyzer
+      // still calls the key non-retryable (probeKey/diagnostics read
+      // that); deliberate adds keep their own verdict below.
       await dao.releasePhotoHash(hash, ownerStamp: stamp);
       final released = PhotoOutcome(PhotoOutcomeKind.failed, why,
           retryable: true, errorKind: errorKind, detail: why);
-      if (!latchFirst) await _armLatch(errorKind, revision);
+      final arm = firstArm ?? await _armLatch(errorKind, revision);
       final now = _clock();
       final last = _lastRejectedKeyNotice;
-      if (last == null ||
+      if (arm.began ||
+          last == null ||
           now.isBefore(last) ||
           now.difference(last) >= rejectedKeyNoticeInterval) {
         _lastRejectedKeyNotice = now;
+        var given = false;
         try {
-          notify?.call(released);
+          final sink = notify;
+          if (sink != null) {
+            sink(released);
+            given = true;
+          }
         } catch (_) {}
+        // Said where the user may see it: the background run leaves that
+        // pause to this notice ([AutoScanLatch.said]).
+        if (given && arm.holds) {
+          try {
+            await latch?.said?.call();
+          } catch (_) {}
+        }
       }
       return released;
     }
@@ -1695,6 +1908,14 @@ class PhotoPipeline {
       // photo. Burning it to 'failed' would drop it forever on the
       // automated path (watch intake never reclaims, spec §2.3).
       await dao.releasePhotoHash(hash, ownerStamp: stamp);
+      if (!photo.deliberate && revision != null && couldNotBeHad(errorKind)) {
+        try {
+          await latch?.notNow?.call(
+              photo.assetId, errorKind, revision, outcome.retryAfter);
+        } catch (_) {
+          // Not noted: the next photo is asked about, as ever.
+        }
+      }
       return PhotoOutcome(PhotoOutcomeKind.failed, why,
           retryable: true, errorKind: errorKind, detail: why);
     }
@@ -1704,27 +1925,36 @@ class PhotoPipeline {
         ownerStamp: stamp);
     final failed = PhotoOutcome(PhotoOutcomeKind.failed, why,
         errorKind: errorKind, detail: why);
-    // Shielded like the save paths below: the failed mark is already
-    // committed, and a throwing snackbar must not turn this verdict
-    // into the outer catch's "Photo intake failed".
-    try {
-      notify?.call(failed);
-    } catch (_) {}
+    _say(photo, failed);
     return failed;
+  }
+
+  /// Says [outcome], [photo]'s verdict, on the snackbar ([notify]), unless
+  /// whoever handed the photo in shows it itself
+  /// ([IntakePhoto.callerAnnounces]). Contained: what it says is already
+  /// written, and a throwing snackbar must not fall into the outer catch,
+  /// which flipped a committed ledger row saved→failed and told the user
+  /// the intake failed (pressure-test find, 2026-08-03).
+  void _say(IntakePhoto photo, PhotoOutcome outcome) {
+    if (photo.callerAnnounces) return;
+    try {
+      notify?.call(outcome);
+    } catch (_) {}
   }
 
   /// AUTOMATIC leftover application (2026-08-05): the model's leftover_of
   /// verdict for [candidate] applied in place, under the photo's
   /// reservation. The leftover outcome once it is applied, the released
   /// photo's outcome once the meal kept changing, or null when the verdict
-  /// is unusable (the caller saves the reply as a meal instead). [shared]:
-  /// the photo was shared (PhotoOutcome.shared).
+  /// is unusable (the caller saves the reply as a meal instead). [photo]:
+  /// whether it was shared (PhotoOutcome.shared), and who says the verdict
+  /// ([_say]).
   Future<PhotoOutcome?> _applyAutoLeftover(
+    IntakePhoto photo,
     Meal candidate,
     Map<String, dynamic> analysis, {
     required String hash,
     required String? stamp,
-    required bool shared,
   }) async {
     // Design R6a: [recent] is as old as the model call (10–60 s). The
     // deduction is re-based on the meal as stored NOW — same model
@@ -1740,7 +1970,7 @@ class PhotoPipeline {
     for (var attempt = 0; attempt < 2 && cut == null; attempt++) {
       final snap = await dao.mealSnapshot(candidate.id);
       if (snap == null) break;
-      final applied = applyLeftover(snap.meal.analysis, analysis,
+      final applied = applyFoundLeftover(snap.meal.analysis, analysis,
           leftoverPhotoMd5: hash, appliedAtIso: appliedAt);
       if (applied == null) {
         unusable = true;
@@ -1770,26 +2000,39 @@ class PhotoPipeline {
       final newKcal = formatKcal(
           safeNumber(applied.adjusted['total_calories']).round());
       final name = mealDescription(original.analysis);
-      final summary = '$name — −${formatKcal(applied.deductedKcal)} '
-          'kcal, now ~$newKcal kcal';
+      // The change to the meal as the user saw it (outcome_text.dart
+      // leftoverSummary says the same in the app language). A second
+      // photo of a meal already cut is re-based on its original, so it
+      // can put calories back (more eaten since) or change nothing:
+      // "−150 kcal" was said of a meal that went from 665 up to 815
+      // (h1212 r2reports-1).
+      final change = applied.changeKcal;
+      final summary = change > 0
+          ? '$name — −${formatKcal(change)} kcal, now ~$newKcal kcal'
+          : change < 0
+              ? '$name — +${formatKcal(-change)} kcal, now ~$newKcal kcal'
+              : '$name — no change, still ~$newKcal kcal';
       final leftover = PhotoOutcome(
-          PhotoOutcomeKind.leftoverApplied, 'Leftovers deducted: $summary',
+          PhotoOutcomeKind.leftoverApplied,
+          change > 0
+              ? 'Leftovers deducted: $summary'
+              : 'Leftovers updated: $summary',
           analysis: applied.adjusted,
           detail: summary,
           mealName: name,
           kcal: newKcal,
-          deductedKcal: applied.deductedKcal,
+          deductedKcal: change,
           mealId: original.id,
           mealDate: original.date,
           // The row as THIS application found it, not
           // leftover.original: undoing a wrong second deduction
-          // must keep an earlier, correct one.
+          // must keep an earlier, correct one. A repeat of this same
+          // photo's cut is undone to before that cut
+          // (revertedLeftover).
           previousAnalysis: original.analysis,
-          shared: shared);
-      try {
-        notify?.call(leftover);
-        onMealSaved?.call();
-      } catch (_) {}
+          shared: photo.shareDelivery != null);
+      _say(photo, leftover);
+      _tellSaved();
       return leftover;
     }
     return null;
@@ -1809,7 +2052,7 @@ class PhotoPipeline {
     // Backdating: a valid capturedAt (validated by the intake module,
     // spec §6.3) sets date/time; timestamp stays now (spec §2.2).
     // When BOTH §6.3 sources failed (share-sheet photo, no timestamp in
-    // the filename), the JPEG's own EXIF shutter time is the last truth
+    // the filename), the photo's own EXIF shutter time is the last truth
     // before intake-time dating — same validation window (§9 app-only,
     // 2026-07-31). This is what keeps a 23:50 photo shared after
     // midnight on YESTERDAY's total.
@@ -1863,15 +2106,16 @@ class PhotoPipeline {
         mealId: id,
         mealDate: isoDate(when),
         shared: photo.shareDelivery != null);
-    // Same shield as the thumbnail: these run AFTER the commit, so a
-    // throwing callback must not fall into the outer catch — that
-    // flipped the committed ledger row saved→failed and told the user
-    // the intake failed (pressure-test find, 2026-08-03).
+    _say(photo, saved);
+    _tellSaved();
+    return saved;
+  }
+
+  /// [onMealSaved], contained as [_say] is: it runs after the commit.
+  void _tellSaved() {
     try {
-      notify?.call(saved);
       onMealSaved?.call();
     } catch (_) {}
-    return saved;
   }
 
   /// What a run that lost its reservation says, read from the ledger NOW
@@ -1907,14 +2151,24 @@ class PhotoPipeline {
     final outcome = verdict.outcome;
     if (retried) {
       // Lost twice: report what is there, never a third try.
-      return switch (status) {
-        IngestionStatus.skipped => _notFood,
-        IngestionStatus.failed => PhotoOutcome(
-            PhotoOutcomeKind.failed, outcome.error ?? 'Analysis failed.',
-            errorKind: classifyAnalysisError(outcome.error),
-            detail: outcome.error ?? 'Analysis failed.'),
-        _ => _inFlight,
-      };
+      if (status != IngestionStatus.failed) {
+        return status == IngestionStatus.skipped ? _notFood : _inFlight;
+      }
+      // A verdict with no error carried an analysis: it is the row another
+      // run burned that failed, not this run's analysis. Said as the fixed
+      // sentence of a photo this phone could not save (intakeFailedReason),
+      // never the bare English 'Analysis failed.' in either language.
+      final failed = PhotoOutcome(
+          PhotoOutcomeKind.failed, outcome.error ?? 'Analysis failed.',
+          errorKind: classifyAnalysisError(outcome.error),
+          detail: outcome.error ?? 'Analysis failed.',
+          reason: outcome.error == null ? intakeFailedReason : null);
+      // A permanent failure, which process() announces like every other
+      // (unannouncedOutcome leaves those to it): unsaid, a share was never
+      // told. Neither settle got as far as its own notice, so it is said
+      // once.
+      _say(photo, failed);
+      return failed;
     }
     if (outcome.analysis == null && outcome.retryable) {
       // A transient failure settles as a release: nothing to re-write, and
@@ -1930,6 +2184,25 @@ class PhotoPipeline {
 
   static const _alreadyTracked = PhotoOutcome(
       PhotoOutcomeKind.alreadyTracked, 'This photo was already logged.');
+
+  /// [_alreadyTracked] by the meal of another file ([otherFileReason]).
+  static const _trackedByOtherFile = PhotoOutcome(
+      PhotoOutcomeKind.alreadyTracked, 'This photo was already logged.',
+      reason: otherFileReason);
+
+  /// Whether the ledger counts the photo [hash] as the meal of another
+  /// file. A lookup that fails says no: "already logged", and no more.
+  Future<bool> _isOtherFiles(String hash) async {
+    try {
+      final row = await dao.photoStatus(hash);
+      final mealId = row?.mealId;
+      if (row?.status != IngestionStatus.saved || mealId == null) return false;
+      final meal = (await dao.mealSnapshot(mealId))?.meal;
+      return meal?.imageHash != hash;
+    } catch (_) {
+      return false;
+    }
+  }
 
   static const _notFood =
       PhotoOutcome(PhotoOutcomeKind.skipped, 'No food detected in this photo.');
@@ -2026,13 +2299,23 @@ class PhotoPipeline {
       detail: 'leftover conflict',
       reason: leftoverConflictReason);
 
+  /// An automatic photo of a background run whose settings are older than
+  /// the ones the open app saved since ([AutoScanLatch.changedSince]): let
+  /// go unsent and untouched, retryable, for the next run.
+  static const _setupChanged = PhotoOutcome(PhotoOutcomeKind.failed,
+      'Nothing was sent: the AI settings changed during this run. The '
+      'next run uses the new ones.',
+      retryable: true,
+      errorKind: AnalysisErrorKind.unknown,
+      detail: 'settings changed');
+
   /// A photo whose AI recipient was not allowed when its turn came
   /// ([AiSendGate]): let go unsent and untouched, retryable. A shared or
-  /// picked one is announced by its caller (unannouncedOutcome), which
-  /// asks for it again — and adding it again asks for the consent first.
-  static const _notAllowed = PhotoOutcome(PhotoOutcomeKind.failed,
-      'Nothing was sent: this AI service is not allowed to receive your '
-      'photos. Chopstats asks first the next time you add one.',
+  /// picked one is announced by its caller (unannouncedOutcome,
+  /// pickedOutcomeToSay), which asks for it again — and adding it again
+  /// asks for the consent first.
+  static const _notAllowed = PhotoOutcome(
+      PhotoOutcomeKind.failed, sendNotAllowedMessage,
       retryable: true,
       errorKind: AnalysisErrorKind.unknown,
       detail: 'not allowed',

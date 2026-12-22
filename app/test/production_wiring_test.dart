@@ -14,8 +14,13 @@
 // Whitespace and trailing commas are free; the wiring is not.
 import 'dart:io';
 
+import 'package:calorie_tracker/core/contracts.dart' show IngestionStatus;
+import 'package:calorie_tracker/services/local_store.dart'
+    show LocalNoBackupStore;
 import 'package:calorie_tracker/services/photo/photo_changes.dart'
     show recordLateImportPass;
+import 'package:calorie_tracker/services/photo/photo_hash_memory.dart'
+    show PhotoHashMemory;
 import 'package:calorie_tracker/services/photo/scan_status.dart'
     show PhotoScanStatus;
 import 'package:calorie_tracker/services/photo/watcher.dart';
@@ -207,6 +212,26 @@ void main() {
       );
     });
 
+    // Review of h4 r4scan-3: a pause notice the app engine gives with the
+    // app on screen is recorded with its pause, and the background run
+    // posts no card for that pause; one given with the app in the
+    // background (Android analyzes there) is the run's card to say. The
+    // run's own latch records nothing (auto_scan_latch_test pins it).
+    test('the latch records a pause notice given with the app on screen',
+        () {
+      expect(
+        init(),
+        _wired(
+          r'latch: autoScanLatchFor\(settings, onScreen: '
+          r'appEngineInForeground\)',
+        ),
+      );
+      expect(
+        _source('lib/ui/background_glue.dart'),
+        isNot(contains('onScreen:')),
+      );
+    });
+
     test(
       'a verdict here forgets a photo the background run kept deferring',
       () {
@@ -221,17 +246,23 @@ void main() {
       },
     );
 
+    // h4 review: and at a photo of it that pauses the scan, on both
+    // phones; the rest of the window was read only to be let go.
     test('the launch catch-up is foregroundCatchUp (it moves the background '
-        'watermark), stopping on iOS once the app is left', () {
+        'watermark), stopping on iOS once the app is left, and at a photo '
+        'that pauses the scan', () {
       expect(
         init(),
         _wired(
           // iCloud Backup: held while a restore offer or a restore is open,
           // asked inside the catch-up and again before each photo.
           r'if \(await cloudBackup\?\.holdsCatchUp\(\) \?\? false\) return; '
+          r'(//[^\n]*\n\s*)*'
           r'await foregroundCatchUp\(photoIntake, shouldContinue: '
-          r'Platform\.isIOS \? \(\) => appEngineInForeground\(\) && '
-          r'!\(cloudBackup\?\.holdsCatchUpNow \?\? false\) : null\)',
+          r'Platform\.isIOS \? \(\) => settings\.canAutoAnalyze && '
+          r'appEngineInForeground\(\) && '
+          r'!\(cloudBackup\?\.holdsCatchUpNow \?\? false\) '
+          r': \(\) => settings\.canAutoAnalyze\)',
         ),
       );
       expect(
@@ -273,7 +304,7 @@ void main() {
         after,
         _wired(
           r'await foregroundCatchUp\(photoIntake, shouldContinue: \(\) => '
-          r'appEngineInForeground\(\) && '
+          r'settings\.canAutoAnalyze && appEngineInForeground\(\) && '
           r'!\(cloudBackup\?\.holdsCatchUpNow \?\? false\)\)',
         ),
       );
@@ -301,8 +332,9 @@ void main() {
       expect(
         init(),
         _wired(
-          r'backgroundSchedule: Platform\.isIOS \? lastBackgroundSchedule : '
-          r'null,',
+          r'backgroundSchedule: backgroundRunIsIOS\(\) \? \(\) async \{ '
+          r'await scanAsked\.future; return lastBackgroundSchedule\(\); \} '
+          r': null,',
         ),
       );
       final shell = _source('lib/ui/app.dart');
@@ -317,7 +349,9 @@ void main() {
         ),
       );
       // The launch and every Watch Camera Roll or look-back edit: what iOS
-      // made of workmanager's submit is asked right behind it.
+      // made of workmanager's submit is asked right behind it, also when
+      // one of workmanager's calls fails, and never of a check that was
+      // already on its way.
       final sync = _body(
         _source('lib/ui/background_glue.dart'),
         'Future<void> syncBackgroundScan(AppSettings settings) async {',
@@ -325,8 +359,9 @@ void main() {
       expect(
         sync,
         _wired(
-          r'await enableBackgroundScan\([^;]*\); '
-          r'await keepBackgroundScanScheduled\(settings\);',
+          r'try \{ await enableBackgroundScan\([^;]*\); \} '
+          r'finally \{ await keepBackgroundScanScheduled\(settings, '
+          r'fresh: true\); \}',
         ),
       );
     });
@@ -385,6 +420,30 @@ void main() {
       );
     });
 
+    // Without them each start of the app, and each Photo Coverage check,
+    // reads every photo of the window in full again (settled_photos_test
+    // tests what they do with it).
+    test('the scans and Photo Coverage share one memory of the photos\' '
+        'hashes, and the scans ask the ledger by it', () {
+      expect(
+        init(),
+        _wired(
+          r'final photoHashes = PhotoHashMemory\(store: '
+          r'LocalNoBackupStore\.platform\(\)\);',
+        ),
+      );
+      expect('PhotoHashMemory('.allMatches(_source('lib/ui/di.dart')),
+          hasLength(1), reason: 'one memory for the engine');
+      expect(
+        _call(init(), 'createPhotoIntake('),
+        _wired(
+          r'photoHashes: photoHashes, ledgerStatus: scanStatus\.ledgerStatus,',
+        ),
+      );
+      expect(_call(init(), 'CoverageAuditor('),
+          _wired(r'photoHashes: photoHashes,'));
+    });
+
     // 2026-11-27: Today read "0 kcal" while the catch-up worked through a
     // day's photos, and a photo the server refused was dropped without a
     // word. The row is behaviour-tested on a rig that wires the intake
@@ -394,7 +453,24 @@ void main() {
     test('Today\'s "Checking photos" row: one status hears the intake\'s '
         'scans and the pipeline\'s photos, and reaches Today with its Retry',
         () {
-      expect(init(), _wired(r'final scanStatus = PhotoScanStatus\(\);'));
+      // A photo it let go waiting is looked up in the ledger again, as
+      // each scan begins and on the meals-changed signal (h1212 race-3:
+      // behaviour-tested in scan_status_test and scan_status_flow_test).
+      expect(
+        init(),
+        _wired(
+          r'final scanStatus = PhotoScanStatus\( ledgerStatus: \(hash\) '
+          r'async => \(await dao\.photoStatus\(hash\)\)\?\.status, '
+          r'resting: \(\) => settings\.autoScanRestKind\);',
+        ),
+      );
+      expect(
+        init(),
+        _wired(
+          r'mealsChangedSignal \.addListener\(\(\) => '
+          r'unawaited\(scanStatus\.recheckWaiting\(\)\)\);',
+        ),
+      );
       expect('PhotoScanStatus('.allMatches(_source('lib/ui/di.dart')),
           hasLength(1), reason: 'one status for the engine');
       final intake = _call(init(), 'createPhotoIntake(');
@@ -422,6 +498,7 @@ void main() {
       expect(
         retry,
         _wired(
+          r'await settings\.endScanWait\(\); '
           r'if \(await cloudBackup\?\.holdsCatchUp\(\) \?\? false\) return; '
           r'await catchUpAfterHold\(\);',
         ),
@@ -440,6 +517,45 @@ void main() {
       final today = _call(_source('lib/ui/app.dart'), 'TodayScreen(');
       expect(today, _wired(r'scanStatus: s\.photoScanStatus,'));
       expect(today, _wired(r'onRetryScan: s\.retryPhotoScan,'));
+    });
+
+    // The rule and the timer are behaviour-tested (scan_wait_test,
+    // scan_rest_test); these lines hand them to the app.
+    test('a scan that rests while the AI service cannot answer: the open app '
+        'looks again when the rest is over, and a launch and a return are new '
+        'visits', () {
+      expect(
+        init(),
+        _wired(
+          r'final lookAgain = LookAgainTimer\( '
+          r'at: \(\) => settings\.autoScanLookAt, look: \(\) async \{ '
+          r'await settings\.startScanVisit\(\); '
+          r'if \(await cloudBackup\?\.holdsCatchUp\(\) \?\? false\) return; '
+          r'await catchUpAfterHold\(\); \}\); '
+          r'settings\.addListener\(lookAgain\.sync\);',
+        ),
+      );
+      expect(
+        init(),
+        _wired(
+          r'await settings\.startScanVisit\(\); lookAgain\.sync\(\);',
+        ),
+      );
+      // After a launch Today still says that the refused photos wait.
+      expect(
+        init(),
+        _wired(
+          r'for \(final assetId in settings\.autoScanRefused\) \{ '
+          r'scanStatus\.finished\(assetId, ScanVerdict\.waiting, '
+          r'kind: settings\.autoScanRestKind\); \}',
+        ),
+      );
+      expect(
+        _source('lib/ui/di.dart'),
+        _wired(
+          r'await _s\.reloadAnalysisBlock\(\); await _s\.startScanVisit\(\);',
+        ),
+      );
     });
 
     // The catch-up holds one round over the window scan and the late-import
@@ -512,13 +628,31 @@ void main() {
       for (final later in [
         'if (Platform.isIOS) {',
         'final analyzer =',
-        'await syncBackgroundScan(settings);',
+        'syncBackgroundScan(settings)',
       ]) {
         expect(body.indexOf(later), greaterThan(body.indexOf(start)),
             reason: later);
       }
       expect(_source('lib/ui/background_glue.dart'),
           isNot(contains('AppLanguageSync')));
+    });
+
+    // app_settings_test covers which installs start in pounds. It asks for
+    // the app's language, so it comes after the step above, which also
+    // reads the phone's own region; and it writes a preference, so it too
+    // comes after the notification ask's settling. The phone's own clock
+    // is the second word on where the phone is.
+    test("a new install takes its region's units at launch", () {
+      final body = init();
+      const start = 'await settings.startUnits('
+          'phoneRegionNow(), DateTime.now().timeZoneOffset);';
+      expect(start.allMatches(body), hasLength(1));
+      expect(body.indexOf(start),
+          greaterThan(body.indexOf('await AppLanguageSync.startForApp(')));
+      expect(body.indexOf(start),
+          lessThan(body.indexOf('final analyzer =')));
+      expect(_source('lib/ui/background_glue.dart'),
+          isNot(contains('startUnits')));
     });
   });
 
@@ -567,11 +701,9 @@ void main() {
         // (review 2026-10-25: a region-less 'zh_Hans' read as not the US);
         // on Android 13 and later from the phone's own languages, which a
         // language picked for the app never changes (review of PR 79:
-        // 中文 (中国) picked in Android's settings read as CN).
-        r'country: \(\) => phoneRegion\( phoneLocales: '
-            r'PhoneSettings\.locales, localeName: Platform\.localeName, '
-            r'countryCodes: PlatformDispatcher\.instance\.locales\.map\(\(l\) '
-            r'=> l\.countryCode\) \),',
+        // 中文 (中国) picked in Android's settings read as CN): the shared
+        // reading, pinned below.
+        r'country: phoneRegionNow,',
         r'repliesInChinese: \(\) => settings\.repliesInChinese,',
         // R6c: the location path is iOS only; Android is brand-only.
         r'location: Platform\.isIOS \? PhotoLocationReader\(photoLibrary\) '
@@ -585,6 +717,15 @@ void main() {
       ]) {
         expect(build, _wired(wire), reason: wire);
       }
+      expect(
+        _source('lib/ui/phone_region.dart'),
+        _wired(
+          r'String\? phoneRegionNow\(\) => phoneRegion\( phoneLocales: '
+          r'PhoneSettings\.locales, localeName: Platform\.localeName, '
+          r'countryCodes: PlatformDispatcher\.instance\.locales\.map\(\(l\) '
+          r'=> l\.countryCode\) \);',
+        ),
+      );
       expect(
         source,
         _wired(
@@ -916,8 +1057,43 @@ void main() {
     });
   });
 
+  // Edit meal shows the meal's photo, from where the cards get theirs. In
+  // the Play build that has no library behind it, and the photo itself is
+  // read only where the library may be read, asked without a prompt.
+  test("Today, History and the day hand the meal's pictures on to Edit meal",
+      () {
+    final app = _source('lib/ui/app.dart');
+    expect(_call(app, 'TodayScreen('), _wired(r'thumbs: s\.thumbs,'));
+    expect(_call(app, 'HistoryScreen('), _wired(r'thumbs: s\.thumbs,'));
+    expect(
+        _call(_source('lib/ui/screens/history_screen.dart'),
+            'DayDetailScreen('),
+        _wired(r'thumbs: widget\.thumbs,'));
+    for (final screen in ['today_screen.dart', 'day_detail_screen.dart']) {
+      expect(_call(_source('lib/ui/screens/$screen'), 'MealEditorScreen('),
+          _wired(r'thumbs: widget\.thumbs,'),
+          reason: screen);
+    }
+    expect(_source('lib/ui/meal_thumbs.dart'),
+        _wired(r'Function\(\) access = photoLibraryAccess\}'));
+  });
+
+  // h4 review: the switch's sweep stops at a photo that pauses the scan,
+  // as every catch-up does.
+  test('the Watch Camera Roll switch sweep stops at a photo that pauses '
+      'the scan', () {
+    expect(
+      _source('lib/ui/screens/settings_screen.dart'),
+      _wired(
+        r'\?\.backfillScan\(shouldContinue: \(\) => '
+        r'settings\.canAutoAnalyze\)',
+      ),
+    );
+  });
+
   group('lib/ui/app.dart (the resume catch-up)', () {
-    test('is foregroundCatchUp, stopping on iOS once the app is left', () {
+    test('is foregroundCatchUp, stopping on iOS once the app is left, and '
+        'at a photo that pauses the scan', () {
       final resume = _body(
         _source('lib/ui/app.dart'),
         'Future<void> _resumeCatchUp() async {',
@@ -927,9 +1103,13 @@ void main() {
         resume,
         _wired(
           r'if \(await backup\?\.holdsCatchUp\(\) \?\? false\) return; '
+          r'(//[^\n]*\n\s*)*'
+          r'final settings = s\.settings; '
           r'await foregroundCatchUp\(intake, shouldContinue: '
-          r'Platform\.isIOS \? \(\) => appEngineInForeground\(\) && '
-          r'!\(backup\?\.holdsCatchUpNow \?\? false\) : null\)',
+          r'Platform\.isIOS \? \(\) => settings\.canAutoAnalyze && '
+          r'appEngineInForeground\(\) && '
+          r'!\(backup\?\.holdsCatchUpNow \?\? false\) '
+          r': \(\) => settings\.canAutoAnalyze\)',
         ),
       );
       expect(resume, isNot(contains('.backfillScan(')));
@@ -1186,6 +1366,26 @@ void main() {
       );
     });
 
+    // Hunt 2026-12-12: the Timer fallback (a host with no OS scheduler)
+    // words the empty day by the rule the OS card uses (os_summary.dart
+    // _armOnce, behaviour-tested in os_summary_test): with Watch Camera
+    // Roll off, nothing lands anywhere automatically.
+    test('di.dart\'s Timer fallback words the empty day by Watch Camera '
+        'Roll, as the OS card does', () {
+      final init = _body(
+        _source('lib/ui/di.dart'),
+        'static Future<AppServices> init(',
+        indent: '  ',
+      );
+      expect(
+        _call(init, 'maybePostDailySummary('),
+        _wired(
+          r'strings: coachStringsFor\( settings\.appLanguage, '
+          r'watcherEnabled: settings\.watcherEnabled\),',
+        ),
+      );
+    });
+
     // Android 13+ asks for the notification permission once, in context:
     // the first meal saved with the app in front is one of the moments
     // (notification_permission.dart). Never in a background run. On the
@@ -1219,7 +1419,7 @@ void main() {
         _wired(
           r'final settings = await AppSettings\.load\(\);\s*'
           r'(//[^\n]*\n\s*)*await settleNotificationAskAtLaunch\(\);\s*'
-          r'final MealsDao dao = await createMealsDao\(\);',
+          r'(//[^\n]*\n\s*)*final MealsDao dao = await openFoodLog\(\);',
         ),
       );
       final glue = _source('lib/ui/background_glue.dart');
@@ -1390,7 +1590,10 @@ void main() {
           r'loggedAssetIds: inFlight\.loggedAssetIds, '
           r'(//[^\n]*\n\s*)*'
           r'scanSkipsLogged: ios, '
-          r'onScanSkippedLogged: recorder\.alreadyLogged\)',
+          r'onScanSkippedLogged: recorder\.alreadyLogged, '
+          r'(//[^\n]*\n\s*)*'
+          r'photoHashes: PhotoHashMemory\(store: localStore\), '
+          r'ledgerStatus: inFlight\.ledgerStatus\)',
         ),
       );
       // The app's own engine does not: its scans are as they were.
@@ -1463,9 +1666,10 @@ void main() {
       expect(
         drain,
         _wired(
-          r'scanCompleted = true;[^}]*if \(lateImports && roomLeft\(\)\) \{\s*'
+          r'scanCompleted = true;[^}]*if \(lateImports && roomLeft\(\) && '
+          r'!\(resting\?\.call\(\) \?\? false\)\) \{\s*'
           r'try \{\s*await intake\.lateImportScan\('
-          r'shouldContinue: timed \? budgetLeft : null\);',
+          r'shouldContinue: asks \? readsNext : null\);',
         ),
       );
       final catchUp = _body(glue(), 'Future<DateTime?> foregroundCatchUp(');
@@ -1546,14 +1750,18 @@ void main() {
           r'unawaited\(otherEngineMeals\.check\(\)\); \},',
         ),
       );
-      // The shell's looks: only while a background scan can exist.
+      // The shell's looks: the note only while a background scan can
+      // exist, and Today's waiting photos looked up at each (h1212 race-3
+      // review: otherEngineLookFor, behaviour-tested in
+      // scan_status_flow_test 'the shell's look').
       expect(
         init,
         _wired(
-          r'mealsChangedElsewhere: photoLibraryInBuild \? \(\) => '
-          r'settings\.watcherEnabled \? '
-          r'otherEngineMeals\.check\(force: true\) : '
-          r'Future<bool>\.value\(false\) : null,',
+          r'mealsChangedElsewhere: photoLibraryInBuild \? '
+          r'otherEngineLookFor\( '
+          r'watcherEnabled: \(\) => settings\.watcherEnabled, '
+          r'meals: otherEngineMeals, '
+          r'scanStatus: scanStatus\) : null,',
         ),
       );
     });
@@ -1623,8 +1831,17 @@ void main() {
         _body(glue(), 'Future<BackfillDrain> drainBackfill('),
         _wired(
           r'frontier = await intake\.backfillScan\( lookbackDays: lookbackDays, '
-          r'since: since, shouldContinue: timed \? budgetLeft : null, '
+          r'since: since, shouldContinue: asks \? readsNext : null, '
           r'recentFirst: recentFirst\);',
+        ),
+      );
+      // What is asked before each photo: the scan's rest, then the budget.
+      expect(
+        _body(glue(), 'Future<BackfillDrain> drainBackfill('),
+        _wired(
+          r'bool readsNext\(\) \{ if \(resting\?\.call\(\) \?\? false\) \{ '
+          r'restReleases\+\+; return false; \} return budgetLeft\(\); \} '
+          r'final asks = timed \|\| resting != null;',
         ),
       );
     });
@@ -1661,8 +1878,8 @@ void main() {
       expect(
         headless,
         _wired(
-          r'released: o\.retryable, '
-          r'left: o\.retryable \? backgroundLeftFor\(o\) : null\);',
+          r'final left = o\.retryable \? backgroundLeftFor\(o\) : null;'
+          r'[^}]*released: o\.retryable, left: left\);',
         ),
       );
       // Review, 2026-11-28: said only for a photo the record shows in
@@ -1738,7 +1955,7 @@ void main() {
       expect(
         body,
         _wired(
-          r'await dao\.reclaimStaleProcessing\(\);\s*'
+          r'final MealsDao dao = await openFoodLog\(\);\s*'
           r'(//[^\n]*\n\s*)*'
           r'final prefs = await SharedPreferences\.getInstance\(\);\s*'
           r'try \{ await retireWatchCameraRoll\(settings, prefs\); \}',
@@ -1754,9 +1971,9 @@ void main() {
           reason: 'nothing reads the switch before it is settled');
       final retire = body.indexOf('retireWatchCameraRoll(');
       for (final later in [
-        'await photoIntake.start();',
+        'photoIntake.start)',
         'launchCatchUp()',
-        'await syncBackgroundScan(settings);',
+        'syncBackgroundScan(settings)',
       ]) {
         expect(body.indexOf(later), greaterThan(retire), reason: later);
       }
@@ -1766,7 +1983,7 @@ void main() {
         body,
         _wired(
           r'if \(settings\.watcherEnabled && photoLibraryInBuild\) \{ '
-          r'await photoIntake\.start\(\);',
+          r"await _contained\('the photo watcher', photoIntake\.start\);",
         ),
       );
       expect(
@@ -1974,6 +2191,29 @@ void main() {
       );
     });
 
+    // The add flow says the verdict of a photo whose screen was closed
+    // (add_flow.dart _sayWhenGone) through a sink of its own. With the
+    // pipeline's there, a picked photo's meal has no View on any phone.
+    test('a picked photo left before its verdict has a sink of its own, '
+        'which offers View on both phones', () {
+      final source = init();
+      expect(
+        source,
+        _wired(
+          r'final void Function\(PhotoOutcome\)\? announcePicked = '
+          r'notify == null \? null : '
+          r'outcomeAnnouncer\( l10n: \(\) => '
+          r'localizationsFor\(settings\.appLanguage\), notify: notify, '
+          r'reveals: mealReveals, revealFor: revealForMeal, '
+          r'notifyView: notifyView\)',
+        ),
+      );
+      expect(source, _wired(r'\n\s*announceOutcome: announcePicked,'));
+      // The pipeline and the similar photos keep the first.
+      expect(source, _wired(r'\n\s*notify: announce,'));
+      expect(source, _wired(r'announce: announce\)'));
+    });
+
     test('a card tapped while the app runs, and one that started it, ask '
         'for its meal, on both phones', () {
       final source = init();
@@ -2116,6 +2356,32 @@ void main() {
   );
 
   test(
+    'createPhotoIntake hands the remembered hashes and the ledger\'s word on '
+    'them to the intake, and gives it neither unless asked',
+    () async {
+      SharedPreferences.setMockInitialValues({});
+      final settings = await AppSettings.load(
+        prefs: await SharedPreferences.getInstance(),
+        keyStore: _Keys(),
+      );
+      final hashes = PhotoHashMemory(store: LocalNoBackupStore.platform());
+      Future<IngestionStatus?> status(String hash) async => null;
+      final intake =
+          createPhotoIntake(
+                settings,
+                photoHashes: hashes,
+                ledgerStatus: status,
+              )
+              as LibraryPhotoIntake;
+      expect(intake.photoHashes, same(hashes));
+      expect(intake.ledgerStatus, same(status));
+      final without = createPhotoIntake(settings) as LibraryPhotoIntake;
+      expect(without.photoHashes, isNull);
+      expect(without.ledgerStatus, isNull);
+    },
+  );
+
+  test(
     'createPhotoIntake hands the scan status and the checked-through mark '
     'to the intake, and gives it neither unless asked',
     () async {
@@ -2173,14 +2439,27 @@ void main() {
       // automatic analysis could succeed (canAutoAnalyze), like every
       // other automatic trigger.
       final gate = ios.liveLateShouldContinue!;
-      expect(settings.canAutoAnalyze, isFalse, reason: 'no key yet');
-      expect(gate(), isFalse);
-      await settings.setGeminiApiKey('test-key');
-      expect(settings.canAutoAnalyze, isTrue);
-      expect(gate(), isTrue);
+      // h4 r4scan-1: the scan after each change has the same gate, on
+      // both platforms.
+      final scan = ios.liveScanShouldContinue!;
       final android =
           createPhotoIntake(settings, loggedAssetIds: logged, isIOS: false)
               as LibraryPhotoIntake;
+      final androidScan = android.liveScanShouldContinue!;
+      expect(settings.canAutoAnalyze, isFalse, reason: 'no key yet');
+      expect(gate(), isFalse);
+      expect(scan(), isFalse);
+      expect(androidScan(), isFalse);
+      await settings.setGeminiApiKey('test-key');
+      expect(settings.canAutoAnalyze, isTrue);
+      expect(gate(), isTrue);
+      expect(scan(), isTrue);
+      expect(androidScan(), isTrue);
+      await settings.blockAutomaticAnalysis('rejectedKey');
+      expect(settings.canAutoAnalyze, isFalse, reason: 'the latch');
+      expect(scan(), isFalse);
+      expect(androidScan(), isFalse);
+      await settings.clearAnalysisBlock();
       expect(android.lateImports, isNull);
       expect(android.onLateImportPass, isNull);
       expect(android.metaAlbumIds, isNull);
@@ -2190,8 +2469,8 @@ void main() {
   );
 
   testWidgets(
-    'the live late-import gate is closed while the app is in the '
-    'background, even with a key',
+    'the live late-import gate, and on iOS the live scan\'s, is closed '
+    'while the app is in the background, even with a key',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       final settings = await AppSettings.load(
@@ -2199,15 +2478,26 @@ void main() {
         keyStore: _Keys(),
       );
       await settings.setGeminiApiKey('test-key');
-      final gate =
-          (createPhotoIntake(settings, isIOS: true) as LibraryPhotoIntake)
-              .liveLateShouldContinue!;
+      final ios =
+          createPhotoIntake(settings, isIOS: true) as LibraryPhotoIntake;
+      final gate = ios.liveLateShouldContinue!;
+      // h4 r4scan-1: on iOS the live scan too, where the pipeline lets an
+      // automatic photo go in the background; Android analyzes there.
+      final scan = ios.liveScanShouldContinue!;
+      final androidScan =
+          (createPhotoIntake(settings, isIOS: false) as LibraryPhotoIntake)
+              .liveScanShouldContinue!;
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       expect(gate(), isTrue);
+      expect(scan(), isTrue);
+      expect(androidScan(), isTrue);
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.paused);
       expect(gate(), isFalse);
+      expect(scan(), isFalse);
+      expect(androidScan(), isTrue, reason: 'Android scans in the background');
       tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
       expect(gate(), isTrue);
+      expect(scan(), isTrue);
     },
   );
 }

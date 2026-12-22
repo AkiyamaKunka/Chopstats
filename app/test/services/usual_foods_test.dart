@@ -10,6 +10,7 @@ import 'package:calorie_tracker/services/assist/meal_assist.dart'
     show AssistMode, AssistSettingsView;
 import 'package:calorie_tracker/services/nl/executor.dart';
 import 'package:calorie_tracker/services/usual/usual_foods.dart';
+import 'package:calorie_tracker/ui/meal_edit_logic.dart' show MealDraft;
 import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
@@ -536,6 +537,193 @@ void main() {
       expect(await usual.hiddenMeals(), isEmpty);
     });
 
+    // Found by the 2026-12-12 hunt (r2usual-3): Hide stored only the
+    // merged row's id, so the meals came back under their own key once
+    // the alias lapsed.
+    group('a meal hidden while an alias merged it', () {
+      void renamed(String date, {String name = 'Overnight oats'}) => seed([
+            item(name, 350, p: 12, c: 50, f: 14, user: {
+              ...mark([350, 12, 50, 14], at: '${date}T13:00:00.000Z'),
+              'ai_name': 'Oatmeal',
+            })
+          ], date: date, source: MealSource.appPhoto, corrected: true,
+              desc: name);
+
+      /// September's renames confirm oatmeal -> overnight oats; October's
+      /// AI "Oatmeal" photos join that row. Hidden on Nov 15.
+      Future<UsualMeal> hiddenOnNov15() async {
+        renamed('2026-09-01');
+        renamed('2026-09-02');
+        for (final date in ['2026-10-20', '2026-10-21']) {
+          seed([item('Oatmeal', 300)], date: date,
+              desc: 'Oatmeal with berries');
+        }
+        clock = DateTime(2026, 11, 15, 12, 0);
+        final row = [...(await usual.frequentMeals()).more].single;
+        expect(row.key, 'oat overnight');
+        expect(row.title, 'Oatmeal with berries');
+        expect(row.mergedHideIds, {usualHideId('oatmeal')});
+        await usual.hide(row);
+        expect((await usual.frequentMeals()).isEmpty, isTrue);
+        return row;
+      }
+
+      test('stays hidden once the renames leave the 90 days, and Show '
+          'again shows it', () async {
+        await hiddenOnNov15();
+        clock = DateTime(2026, 12, 5, 12, 0);
+        expect((await usual.index()).aliases, isEmpty);
+        final list = await usual.frequentMeals();
+        expect((list.isEmpty, list.hiddenCount), (true, 1));
+        final sheet = await usual.hiddenMeals();
+        expect([for (final m in sheet) m.title], ['Oatmeal with berries']);
+        await usual.unhide(sheet.single);
+        final shown = await usual.frequentMeals();
+        expect([for (final m in [...shown.around, ...shown.more]) m.title],
+            ['Oatmeal with berries']);
+        expect(shown.hiddenCount, 0);
+      });
+
+      test('stays hidden when a second rename target drops the alias',
+          () async {
+        await hiddenOnNov15();
+        renamed('2026-11-16', name: 'Porridge');
+        renamed('2026-11-17', name: 'Porridge');
+        signal.value++;
+        clock = DateTime(2026, 11, 17, 12, 0);
+        expect((await usual.index()).aliases, isEmpty);
+        final list = await usual.frequentMeals();
+        expect([for (final m in [...list.around, ...list.more]) m.title],
+            ['Porridge']);
+      });
+
+      test('Undo of the hide clears every id it stored', () async {
+        final row = await hiddenOnNov15();
+        await usual.unhide(row);
+        expect(choices.view().hidden, isEmpty);
+        clock = DateTime(2026, 12, 5, 12, 0);
+        expect((await usual.frequentMeals()).hiddenCount, 0);
+      });
+    });
+
+    // Found by the 2026-12-12 hunt (r2usual-4): "cookie" and "cookies" are
+    // one food now, under a new key; what 1.9.0 stored for the row holds.
+    test('a row hidden in 1.9.0 under "chip chocolate cookie" stays hidden '
+        'once plurals fold, and Show again clears that id', () async {
+      for (final date in ['2026-11-05', '2026-11-06']) {
+        seed([item('Chocolate chip cookie', 220)],
+            date: date, desc: 'Chocolate chip cookie');
+      }
+      seed([item('Chocolate chip cookies', 440)],
+          date: '2026-11-07', desc: 'Chocolate chip cookies');
+      // What 1.9.0's Hide stored: the hash of the row's key then.
+      await choices.hide(usualHideId('chip chocolate cookie'));
+      final list = await usual.frequentMeals();
+      expect((list.isEmpty, list.hiddenCount), (true, 1));
+      final sheet = await usual.hiddenMeals();
+      expect(sheet.single.key, 'chip chocolate cooky');
+      expect(sheet.single.days90, 3);
+      await usual.unhide(sheet.single);
+      expect(choices.view().hidden, isEmpty);
+      final shown = await usual.frequentMeals();
+      expect([for (final m in [...shown.around, ...shown.more]) m.key],
+          ['chip chocolate cooky']);
+    });
+
+    // Found in review of r2usual-4: 1.9.0 read that row's key through a
+    // confirmed alias (the AI's "Oatmeal" is the owner's "Overnight
+    // oats"), and the key holds an -ie word.
+    test('a row hidden in 1.9.0 under a key an alias read stays hidden once '
+        'plurals fold, and Show again clears that id', () async {
+      for (final date in ['2026-10-01', '2026-10-02']) {
+        seed([
+          item('Overnight oats', 350, p: 12, c: 50, f: 14, user: {
+            ...mark([350, 12, 50, 14], at: '${date}T13:00:00.000Z'),
+            'ai_name': 'Oatmeal',
+          })
+        ], date: date, source: MealSource.appPhoto, corrected: true,
+            desc: 'Overnight oats');
+      }
+      for (final date in ['2026-11-05', '2026-11-06']) {
+        seed([item('Oatmeal', 300), item('Brownie', 200)],
+            date: date, desc: 'Oatmeal and brownie');
+      }
+      // What 1.9.0's Hide stored: the hash of the row's key then, its
+      // oatmeal read through the alias.
+      await choices.hide(usualHideId('brownie + oat overnight'));
+      final list = await usual.frequentMeals();
+      expect([for (final m in [...list.around, ...list.more]) m.title],
+          ['Overnight oats']);
+      expect(list.hiddenCount, 1);
+      final sheet = await usual.hiddenMeals();
+      expect(sheet.single.key, 'browny + oat overnight');
+      await usual.unhide(sheet.single);
+      expect(choices.view().hidden, isEmpty);
+      final shown = await usual.frequentMeals();
+      expect([for (final m in [...shown.around, ...shown.more]) m.title],
+          unorderedEquals(['Oatmeal and brownie', 'Overnight oats']));
+    });
+
+    // Found by the 2026-12-12 hunt (r2usual-2): once a rename aliased the
+    // AI's name, a re-log read only the renamed food's older numbers.
+    test('Today\'s offer and Log again agree: the owner\'s newer numbers for '
+        'a food the AI names, though a rename aliased that name', () async {
+      // October: the AI's "Oatmeal" renamed to "Overnight oats" at 350 on
+      // two meals, a confirmed alias.
+      for (final date in ['2026-10-01', '2026-10-02']) {
+        seed([
+          item('Overnight oats', 350, p: 12, c: 50, f: 14, user: {
+            ...mark([350, 12, 50, 14], at: '${date}T13:00:00.000Z'),
+            'ai_name': 'Oatmeal',
+          })
+        ], date: date, source: MealSource.appPhoto, corrected: true);
+      }
+      // Nov 4: in Edit meal the owner types 320 on the AI's own "Oatmeal"
+      // row, with no rename, and saves.
+      clock = DateTime(2026, 11, 4, 8, 30);
+      final nov4 = seed([item('Oatmeal', 300)], date: '2026-11-04');
+      final before = dao.byId(nov4);
+      final draft = MealDraft.fromMeal(before);
+      draft.items.single
+        ..calories = '320'
+        ..protein = '11'
+        ..carbs = '48'
+        ..fat = '12';
+      draft
+        ..calories = '320'
+        ..protein = '11'
+        ..carbs = '48'
+        ..fat = '12';
+      expect(
+          await dao.updateMealFieldsIfUnchanged(nov4,
+              expectedRaw: dao.rawOf(before),
+              analysis: draft.toAnalysis(now: clock),
+              date: draft.dateIso,
+              time: draft.time),
+          isTrue);
+      signal.value++;
+      // Today: a photo of "Oatmeal" is offered 320, and the owner taps Use.
+      clock = DateTime(2026, 11, 7, 12, 30);
+      final photo = seed([item('Oatmeal', 260)]);
+      final offer = (await usual.offerFor(dao.byId(photo)))!;
+      expect(offer.items.single.mine.kcal, 320);
+      expect((await usual.accept(photo, shown: offer)).status,
+          UsualAcceptStatus.written);
+      // Tomorrow that meal is My usual foods' template: the row shows 320,
+      // and one tap logs 320.
+      clock = DateTime(2026, 11, 8, 12, 30);
+      usual.invalidate();
+      final list = await usual.frequentMeals();
+      final row = [...list.around, ...list.more].single;
+      expect(row.template.id, photo);
+      expect(row.numbers.kcal, 320);
+      final r = (await usual.logAgain(row))!;
+      expect(r.kcal, 320);
+      final logged = (dao.byId(r.mealId).analysis['food_items'] as List).single
+          as Map;
+      expect((logged['estimated_calories'], logged['protein_g']), (320, 11));
+    });
+
     test('logAgain saves one app_repeat meal now, with no photo and no '
         'ledger row, and signals', () async {
       seed([item('Oat milk latte', 190, p: 6, c: 24, f: 7)],
@@ -622,6 +810,133 @@ void main() {
       await dao.updateMealAnalysis(
           id, {...dao.byId(id).analysis, 'is_food': false});
       expect(await usual.loggedRecently(tea), isNull);
+    });
+  });
+
+  // The + of a past day in History.
+  group('My usual foods on another day than today', () {
+    /// Oatmeal on two mornings, the last one at [last].
+    Future<UsualMeal> oatmeal({String last = '07:45 AM'}) async {
+      seed([item('Oatmeal', 320)],
+          date: '2026-11-03', time: '07:40 AM', desc: 'Oatmeal');
+      seed([item('Oatmeal', 320)],
+          date: '2026-11-05', time: last, desc: 'Oatmeal');
+      return (await usual.frequentMeals()).more.single;
+    }
+
+    Future<(String, String)> loggedOn(UsualMeal m, String? day) async {
+      final r = (await usual.logAgain(m, day: day))!;
+      final meal = dao.byId(r.mealId);
+      return (meal.date, meal.time);
+    }
+
+    test('a log goes on that day, at the clock the food was last eaten; '
+        'Undo takes it back', () async {
+      final m = await oatmeal();
+      clock = DateTime(2026, 11, 7, 20, 41, 4);
+      final before = signal.value;
+      final r = (await usual.logAgain(m, day: '2026-11-06'))!;
+      final saved = dao.byId(r.mealId);
+      expect((saved.date, saved.time), ('2026-11-06', '07:45 AM'));
+      expect(saved.timestamp, clock.toIso8601String(),
+          reason: 'when it was entered');
+      expect(saved.source, MealSource.appRepeat);
+      expect((saved.imageHash, saved.fileId, saved.corrected), ('', '', false));
+      expect(saved.analysis['logged_again'], usualStamp(clock));
+      expect(saved.analysis['total_calories'], 320);
+      expect(signal.value, before + 1);
+      expect(await usual.undoLog(r), isTrue);
+      expect(dao.deletedIds, [r.mealId]);
+      expect(signal.value, before + 2);
+    });
+
+    test('a last clock that cannot be read: the time it is now; one written '
+        'another way is stored as the app writes it', () async {
+      clock = DateTime(2026, 11, 7, 20, 41);
+      final m = await oatmeal(last: 'breakfast');
+      expect(m.lastTime, 'breakfast');
+      expect(await loggedOn(m, '2026-11-06'), ('2026-11-06', '08:41 PM'));
+      dao.meals.clear();
+      signal.value++;
+      final n = await oatmeal(last: '7:05 a.m.');
+      expect(await loggedOn(n, '2026-11-06'), ('2026-11-06', '07:05 AM'));
+    });
+
+    test('today, named or not, is now; past midnight the day named is '
+        'yesterday', () async {
+      final m = await oatmeal();
+      clock = DateTime(2026, 11, 7, 23, 58);
+      expect(await loggedOn(m, null), (today, '11:58 PM'));
+      expect(await loggedOn(m, today), (today, '11:58 PM'));
+      clock = DateTime(2026, 11, 8, 0, 2);
+      expect(await loggedOn(m, null), ('2026-11-08', '12:02 AM'));
+      expect(await loggedOn(m, today), (today, '07:45 AM'));
+    });
+
+    test('tomorrow is a day of its own', () async {
+      final m = await oatmeal();
+      expect(await loggedOn(m, '2026-11-08'), ('2026-11-08', '07:45 AM'));
+    });
+
+    test('loggedRecently looks at that whole day, and at no other', () async {
+      final oats = await oatmeal();
+      final before = dao.betweenCalls.length;
+      seed([item('Oatmeal', 320)], time: '12:20 PM'); // today, just now
+      expect(await usual.loggedRecently(oats, day: '2026-11-06'), isNull);
+      expect(dao.betweenCalls.skip(before), [('2026-11-06', '2026-11-06')]);
+      seed([item('Tomato soup', 200)], date: '2026-11-06', time: '12:00 PM');
+      expect(await usual.loggedRecently(oats, day: '2026-11-06'), isNull);
+      seed([item('Oatmeal', 320)], date: '2026-11-06', time: 'breakfast');
+      expect((await usual.loggedRecently(oats, day: '2026-11-06'))?.time,
+          'breakfast',
+          reason: 'a time that cannot be read is still that day');
+      seed([item('Blueberry oatmeal', 300)],
+          date: '2026-11-06', time: '12:10 AM');
+      seed([item('Oatmeal', 320)], date: '2026-11-06', time: '09:15 PM');
+      seed([item('Oatmeal', 320)], date: '2026-11-06', time: '07:30 AM');
+      expect((await usual.loggedRecently(oats, day: '2026-11-06'))?.time,
+          '09:15 PM',
+          reason: 'the latest of them');
+    });
+
+    test('loggedRecently for today keeps the 3 hours', () async {
+      final oats = await oatmeal();
+      seed([item('Oatmeal', 320)], time: '09:29 AM');
+      expect(await usual.loggedRecently(oats, day: today), isNull);
+      seed([item('Oatmeal', 320)], time: '09:31 AM');
+      expect(await usual.loggedRecently(oats, day: today), isNotNull);
+    });
+
+    test('the list has no "Around this time": that is about now', () async {
+      for (final date in ['2026-11-04', '2026-11-05', '2026-11-06']) {
+        seed([item('Oatmeal', 320)],
+            date: date, time: '07:45 AM', desc: 'Oatmeal');
+      }
+      for (final date in ['2026-11-05', '2026-11-06']) {
+        seed([item('Tomato soup', 200)],
+            date: date, time: '12:15 PM', desc: 'Tomato soup');
+      }
+      Future<List<List<String>>> listed(String? day) async {
+        final list = await usual.frequentMeals(day: day);
+        return [
+          for (final rows in [list.around, list.more])
+            [for (final m in rows) m.title],
+        ];
+      }
+
+      const now = [
+        ['Tomato soup'],
+        ['Oatmeal'],
+      ];
+      const otherDay = [
+        <String>[],
+        ['Oatmeal', 'Tomato soup'],
+      ];
+      expect(await listed(null), now);
+      expect(await listed(today), now);
+      expect(await listed('2026-11-02'), otherDay);
+      clock = DateTime(2026, 11, 8, 12, 30);
+      expect(await listed(today), otherDay, reason: 'yesterday by now');
     });
   });
 

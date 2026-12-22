@@ -18,9 +18,11 @@ Usage:
 
 import base64
 import binascii
+import errno
 import functools
 import io
 import ipaddress
+import itertools
 import json
 import hashlib
 import hmac
@@ -28,6 +30,7 @@ import logging
 import os
 import random
 import re
+import shutil
 import signal
 import socket
 import statistics
@@ -42,6 +45,8 @@ from typing import Dict, List, Optional
 
 import threading
 from flask import Flask, request, jsonify
+from werkzeug.exceptions import ClientDisconnected
+from werkzeug.serving import ThreadedWSGIServer, WSGIRequestHandler
 
 import requests
 from google import genai
@@ -82,8 +87,11 @@ from config import (
     ANDROID_API_KEY_RETIRING,
     REPORTS_DIR,
     SUPPORTED_EXTENSIONS,
+    is_placeholder_secret,
 )
 from utils import (
+    ConnectionCapMixIn,
+    ConnectionDeadlineMixIn,
     build_recent_meals_block,
     compact_leftover_original,
     compact_recent_meals,
@@ -92,9 +100,11 @@ from utils import (
     parse_ai_json,
     parse_boolish,
     push_wechat,
+    report_number,
     safe_food_items,
     safe_number,
     telegram_message_chunks,
+    telegram_polling_enabled,
     utf16_len,
 )
 # Values shared with the app via shared/constants.json (single source of
@@ -182,6 +192,19 @@ API_ANALYZE_MAX_BYTES = _env_int(
 API_TEXT_MAX_CHARS = _env_int("API_TEXT_MAX_CHARS", 200_000, 1000, 2_000_000)
 # The dietary-profile appendix the app may contribute to the photo prompt.
 API_PROFILE_MAX_CHARS = _env_int("API_PROFILE_MAX_CHARS", 4000, 100, 40_000)
+# Decoded-size budget for an uploaded image (r3ssec-2): a 0.5 MB PNG can
+# claim 13000 x 13000 pixels, about 1.4 GB once decoded and copied, an OOM
+# on the 1 GB VM. The size is estimated from the header (after the JPEG
+# draft reduction, and with what the decoder keeps beside the picture), and
+# an image over the budget is refused undecoded.
+IMAGE_DECODE_BUDGET_MB_DEFAULT = 200
+
+
+def _read_image_decode_budget_mb() -> int:
+    return _env_int("IMAGE_DECODE_BUDGET_MB", IMAGE_DECODE_BUDGET_MB_DEFAULT, 16, 2048)
+
+
+IMAGE_DECODE_BUDGET_MB = _read_image_decode_budget_mb()
 # Admission control for photo-analysis fan-out: every analysis thread pins its
 # full image bytes for its whole life, and the threads convoy on the Claude
 # CLI lock — a 10-photo album on the 1GB host is an OOM. Slots are taken
@@ -918,7 +941,11 @@ def _extract_retry_delay_seconds(error: Exception) -> int:
 
 def _is_retryable_gemini_error(error: Exception) -> bool:
     """Return True for transient Gemini rate-limit/quota/service errors."""
-    if _is_daily_free_tier_quota_error(error):
+    if (
+        _is_daily_free_tier_quota_error(error)
+        or _is_gemini_billing_stop(error)
+        or _is_gemini_project_blocked(error)
+    ):
         return False
 
     error_text = str(error).upper()
@@ -937,11 +964,15 @@ def _classify_gemini_error(error: Exception) -> str:
 
     # No full reply from Gemini was read, so it is network trouble whatever
     # the OS's words ("[Errno -3] Temporary failure in name resolution"
-    # names no connection), never a key, quota or model problem: those
-    # come back as replies.
+    # names no connection), never a billing, project, key, quota or model
+    # problem: those come back as replies.
     if isinstance(error, _GEMINI_TRANSPORT_ERRORS):
         return "network_service"
 
+    if _is_gemini_billing_stop(error):
+        return "billing"
+    if _is_gemini_project_blocked(error):
+        return "project_blocked"
     if _is_daily_free_tier_quota_error(error):
         return "daily_quota_exhausted"
 
@@ -955,6 +986,43 @@ def _classify_gemini_error(error: Exception) -> str:
     if any(token in error_text for token in ("INVALID_ARGUMENT", "MODEL_NOT_FOUND", "NOT_FOUND")):
         return "model_error"
     return "unknown"
+
+
+def _is_gemini_billing_stop(error: Exception) -> bool:
+    """Return True when Gemini refuses because the account cannot pay.
+
+    An HTTP 402 (a prepaid balance at 0, as Google's billing and error pages
+    have it), or one of two sentences that also come with a 429
+    RESOURCE_EXHAUSTED, the status of a short rate limit. Google's pages do
+    not quote them, only the replies people post in its developer forum do,
+    so nothing wider is matched: the 10-minute spending rate limit is a 429
+    too, and passes by itself. The app's twin is isGeminiBillingStop;
+    shared/vectors/gemini_errors.json holds the replies for both."""
+    error_text = str(error).upper()
+    return (
+        re.match(r"402\b", error_text) is not None
+        or "PREPAYMENT CREDITS ARE DEPLETED" in error_text
+        or "EXCEEDED ITS MONTHLY SPENDING CAP" in error_text
+    )
+
+
+def _is_gemini_project_blocked(error: Exception) -> bool:
+    """Return True when Gemini refuses the key's project, not the key.
+
+    Google wants the project verified, does not offer it the free tier, or
+    denied it access: the code and the sentence of its troubleshooting page,
+    and a sentence users post in its developer forum. Or the Gemini API is
+    not turned on for the project: the reason every Google API gives for it.
+    A new key in the same project is refused the same way. The app's twin is
+    isGeminiProjectBlocked; shared/vectors/gemini_errors.json holds the
+    replies for both."""
+    error_text = str(error).upper()
+    return (
+        "SERVICE_DISABLED" in error_text
+        or "FREE_TIER_VERIFICATION_REQUIRED" in error_text
+        or "PROJECT HAS BEEN DENIED ACCESS" in error_text
+        or "FREE TIER IS NOT AVAILABLE FOR THIS PROJECT" in error_text
+    )
 
 
 def _is_daily_free_tier_quota_error(error: Exception) -> bool:
@@ -986,10 +1054,28 @@ def _parse_health_datetime(value: Optional[str]) -> Optional[datetime]:
         return None
 
 
+def _live_quota_pause_until(value: Optional[str]) -> Optional[datetime]:
+    """The stored pause end while it holds. No pause outlasts the cooldown it
+    was armed for: an end further out was written while the clock read ahead,
+    and held Gemini off until the clock caught up (h1213 r3time3-3, the app's
+    twin). Minutes of slack for NTP nudges. A success still clears the stored
+    end (_record_gemini_health)."""
+    pause_until = _parse_health_datetime(value)
+    if not pause_until:
+        return None
+    now = datetime.now()
+    if pause_until <= now:
+        return None
+    longest = timedelta(seconds=GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS) + timedelta(minutes=5)
+    if pause_until > now + longest:
+        return None
+    return pause_until
+
+
 def _gemini_quota_pause() -> Optional[Dict]:
     gemini = _load_service_health().get("gemini", {})
-    pause_until = _parse_health_datetime(gemini.get("quota_pause_until"))
-    if not pause_until or pause_until <= datetime.now():
+    pause_until = _live_quota_pause_until(gemini.get("quota_pause_until"))
+    if not pause_until:
         return None
     return {
         "until": pause_until,
@@ -1025,8 +1111,43 @@ def _update_service_health(mutate) -> Dict:
     return service_health.update(mutate, SERVICE_HEALTH_PATH, warn=log.warning)
 
 
+def _pacific_midnight(day: date) -> datetime:
+    """Midnight Pacific time on a UTC day: 07:00 UTC under daylight saving
+    time (after the second Sunday of March, up to the first Sunday of
+    November), else 08:00. Computed, because a host may have no time-zone
+    data."""
+    def sunday(month: int, nth: int) -> date:
+        first = date(day.year, month, 1)
+        return first + timedelta(days=(6 - first.weekday()) % 7 + 7 * (nth - 1))
+
+    daylight = sunday(3, 2) < day <= sunday(11, 1)
+    return datetime(day.year, day.month, day.day, 7 if daylight else 8,
+                    tzinfo=timezone.utc)
+
+
+def _gemini_quota_pause_end(now: datetime, longest: timedelta) -> datetime:
+    """When the requests of a used-up daily free limit are back, for a refusal
+    at `now` (UTC). Google counts from midnight to midnight Pacific time
+    (aistudio.google.com/docs/rate-limits); five minutes are left for its
+    clock. The new count was once seen to start about an hour late
+    (discuss.ai.google.dev, topic 197849), so a refusal in the first two
+    hours of the day is tried again after one. Never further away than
+    `longest`. The app's twin is geminiQuotaPauseEnd
+    (shared/vectors/gemini_errors.json)."""
+    reset = _pacific_midnight(now.date())
+    if now - reset >= timedelta(hours=2):
+        reset = _pacific_midnight(now.date() + timedelta(days=1))
+    end = (reset + timedelta(minutes=5) if reset > now
+           else now + timedelta(hours=1))
+    return min(end, now + longest)
+
+
 def _set_gemini_daily_quota_pause(error: Exception) -> str:
-    pause_until = datetime.now() + timedelta(seconds=GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS)
+    # Stored as local time without a zone, as every time in the health file.
+    pause_until = _gemini_quota_pause_end(
+        datetime.now(timezone.utc),
+        timedelta(seconds=GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS),
+    ).astimezone().replace(tzinfo=None)
 
     def mutate(data):
         gemini = data.setdefault("gemini", {})
@@ -1036,6 +1157,42 @@ def _set_gemini_daily_quota_pause(error: Exception) -> str:
 
     _update_service_health(mutate)
     return pause_until.isoformat(timespec="seconds")
+
+
+_QUOTA_PAUSE_FIELDS = ("quota_pause_until", "quota_pause_set_at", "quota_pause_reason")
+
+
+def _clear_gemini_quota_pause_at_start():
+    """Clear the stored Gemini daily-quota pause when the bot process starts.
+
+    Only a success cleared it, so a new GEMINI_API_KEY plus a restart still
+    waited out the old key's pause, up to 12 h (#186). Only the three pause
+    fields go; every other health field stays. Nothing is written when there
+    is no pause, and a missing or unreadable file never stops the start.
+    daily_report.py must never call this: it runs on a timer, and a pause it
+    cleared would never hold (pinned in tests/test_quota_pause_boot.py)."""
+    cleared = []
+
+    def mutate(data):
+        gemini = data.get("gemini")
+        if not isinstance(gemini, dict):
+            return
+        for field in _QUOTA_PAUSE_FIELDS:
+            if field in gemini:
+                gemini.pop(field)
+                cleared.append(field)
+
+    try:
+        gemini = _load_service_health().get("gemini")
+        if not (isinstance(gemini, dict)
+                and any(field in gemini for field in _QUOTA_PAUSE_FIELDS)):
+            return
+        _update_service_health(mutate)
+    except Exception as e:
+        log.warning(f"Could not clear the Gemini quota pause at start ({type(e).__name__}).")
+        return
+    if cleared:
+        log.info("Gemini quota pause cleared at start: the next photo tries Gemini again.")
 
 
 def _record_gemini_health(
@@ -1152,9 +1309,9 @@ def _gemini_health_label_from(gemini: Dict) -> str:
     last_ok = gemini.get("last_ok_at")
     last_error = gemini.get("last_error_at")
     last_error_type = gemini.get("last_error_type", "unknown")
-    pause_until = _parse_health_datetime(gemini.get("quota_pause_until"))
+    pause_until = _live_quota_pause_until(gemini.get("quota_pause_until"))
 
-    if pause_until and pause_until > datetime.now():
+    if pause_until:
         return f"🟠 daily quota paused until {pause_until.isoformat(timespec='minutes')}"
 
     if consecutive == 0 and last_ok:
@@ -1182,30 +1339,254 @@ def _gemini_failure_context() -> str:
     return "\n".join(lines)
 
 
-def _normalize_photo_for_analysis(image_bytes: bytes) -> Optional[bytes]:
+class ImageTooLarge(ValueError):
+    """An uploaded image that would decode over IMAGE_DECODE_BUDGET_MB."""
+
+
+# The image formats the server decodes: what phones, the app and Telegram
+# send. Pillow has more than 40 decoders and picks one by the first bytes of
+# the file, whatever its name says. Some of the others start a program (EPS
+# runs Ghostscript) or can take far more memory than the size in the header
+# (MSP, a TIFF with one huge tile, an AVIF with a false size), so a file from
+# outside must never reach them. HEIF is HEIC too. An MPO, the dual-picture
+# JPEG of some phones, opens as JPEG.
+PHOTO_FORMATS = ("JPEG", "PNG", "WEBP", "HEIF", "GIF")
+
+# The marker of a JPEG segment that has data, and the length of that data.
+_JPEG_SEGMENT = re.compile(rb"\xff([^\x00\x01\xd0-\xd9\xff])(..)", re.DOTALL)
+# A photo has a few dozen segments before its picture, a crafted file millions.
+_JPEG_MAX_SEGMENTS = 2000
+# The segments that only describe the picture: comments, and every APPn but
+# JFIF (APP0) and Adobe (APP14), which say how the colours are stored.
+_JPEG_METADATA = frozenset({*range(0xE1, 0xEE), 0xEF, 0xFE})
+_JPEG_XMP = b"http://ns.adobe.com/xap/1.0/\0"
+# The PNG chunks that make up the picture, and the EXIF.
+_PNG_CHUNKS = frozenset({b"IHDR", b"PLTE", b"tRNS", b"eXIf", b"IDAT", b"IEND"})
+_PNG_XMP = b"XML:com.adobe.xmp\0"
+
+
+def _jpeg_segments(data: bytes):
+    """(marker, start, end) of each segment of a JPEG, up to and with the
+    header of its first scan."""
+    found = _JPEG_SEGMENT.search(data, 2)
+    while found:
+        marker, start = found[1][0], found.start()
+        end = start + 2 + max(2, int.from_bytes(found[2], "big"))
+        yield marker, start, end
+        if marker == 0xDA:
+            return
+        found = _JPEG_SEGMENT.search(data, end)
+
+
+def _plain_jpeg(data: bytes):
+    """A JPEG as a file without its metadata, and its EXIF, not read yet. The
+    XMP stays: like the EXIF it can say which way is up. A file with more
+    than _JPEG_MAX_SEGMENTS loses its picture here, so it does not open."""
+    file, view, exif = io.BytesIO(), memoryview(data), b""
+    file.write(view[:2])
+    for marker, start, end in itertools.islice(
+            _jpeg_segments(data), _JPEG_MAX_SEGMENTS):
+        if marker == 0xDA:
+            file.write(view[start:])
+        elif marker == 0xE1 and data.startswith(b"Exif\0\0", start + 4):
+            exif = exif or data[start + 4:end]
+        elif (marker not in _JPEG_METADATA
+              or data.startswith(_JPEG_XMP, start + 4)):
+            file.write(view[start:end])
+    return file, exif
+
+
+def _plain_png(data: bytes):
+    """A PNG as a file with only the chunks of its picture, its EXIF and its
+    XMP. Of an animated one this is the first picture."""
+    file, view, at = io.BytesIO(), memoryview(data), 8
+    file.write(view[:8])
+    while at < len(data):
+        end = at + 12 + int.from_bytes(view[at:at + 4], "big")
+        if (data[at + 4:at + 8] in _PNG_CHUNKS
+                or data.startswith(_PNG_XMP, at + 8)):
+            file.write(view[at:end])
+        at = end
+    return file
+
+
+def _open_photo(image_bytes: bytes):
+    """Open bytes from outside as one of PHOTO_FORMATS; only the header is
+    read. Anything else is PIL's UnidentifiedImageError, like bytes that are
+    no image at all.
+
+    Pillow gets a JPEG and a PNG without their metadata. It works through
+    that while it opens the file, before the size can be checked, and a
+    crafted file makes this expensive: an animated PNG of 127 bytes takes
+    over 600 MB, and so does a JPEG of 0.3 MB whose EXIF entries all name
+    the same data.
+
+    Image.open raises KeyError for a listed format that is not registered
+    (HEIF without pillow_heif), so those are left out. init() registers
+    every format Pillow has; it does so once."""
+    exif = b""
+    if image_bytes.startswith(b"\xff\xd8\xff"):
+        file, exif = _plain_jpeg(image_bytes)
+    elif image_bytes.startswith(b"\x89PNG\r\n\x1a\n"):
+        file = _plain_png(image_bytes)
+    else:
+        file = io.BytesIO(image_bytes)
+    Image.init()
+    img = Image.open(file, formats=[f for f in PHOTO_FORMATS if f in Image.OPEN])
+    if exif:
+        img.info["exif"] = exif
+    return img
+
+
+def _orientation_only(exif: bytes) -> bytes:
+    """EXIF that holds the orientation of [exif] and nothing else, or empty
+    when there is none. Pillow copies the data of every entry it reads, and
+    thousands of entries can name the same data."""
+    tiff = exif[6 * exif[:12].count(b"Exif\0\0"):]
+    order = "little" if tiff[:2] == b"II" else "big"
+
+    def number(at: int, size: int) -> int:
+        return int.from_bytes(tiff[at:at + size], order)
+
+    first = number(4, 4) + 2
+    for entry in range(first, first + 12 * number(first - 2, 2), 12):
+        if number(entry, 2) == 0x0112:
+            is_long = number(entry + 2, 2) == 4
+            only = Image.Exif()
+            only[0x0112] = number(entry + 8, 4 if is_long else 2)
+            return only.tobytes()
+    return b""
+
+
+def _upright(img):
+    """The picture turned the way its EXIF or XMP says."""
+    img.load()  # a PNG can carry its EXIF behind the picture
+    if img.info.get("exif"):
+        img.info["exif"] = _orientation_only(img.info["exif"])
+    return ImageOps.exif_transpose(img)
+
+
+# What a decoder holds beside Pillow's own copy of the picture, in bytes a
+# pixel. WebP: two canvases and a copy of one, 4 bytes each. HEIF: the picture
+# and a copy, 3 bytes each; it counts as 4, so that the 24-megapixel photos of
+# an iPhone (about 260 MB at their peak) stay inside the default budget. GIF:
+# the background of the next picture. JPEG and PNG are decoded row by row.
+_DECODER_BYTES_PER_PIXEL = {"WEBP": 12, "HEIF": 4, "GIF": 1}
+
+
+def _decoded_bytes_estimate(img) -> int:
+    """What load() and the resize after it allocate for img at its current
+    (header or draft) size: Pillow keeps 1 byte a pixel for 1/L/P, 2 for
+    the I;16 modes and 4 for every other mode (RGB is stored as RGBX).
+    LA and RGBA count twice: resize premultiplies a full-size copy first.
+    The decoder's share comes on top, twice for more than 8 bits a colour."""
+    if img.mode in ("1", "L", "P"):
+        per_pixel = 1
+    elif img.mode.startswith("I;16"):
+        per_pixel = 2
+    elif img.mode in ("LA", "RGBA"):
+        per_pixel = 8
+    else:
+        per_pixel = 4
+    share = _DECODER_BYTES_PER_PIXEL.get(img.format, 0)
+    per_pixel += share * (2 if img.info.get("bit_depth", 8) > 8 else 1)
+    width, height = img.size
+    return width * height * per_pixel
+
+
+def _jpeg_coefficient_bytes(img, image_bytes: bytes) -> int:
+    """What libjpeg keeps of a JPEG with several scans until it has read the
+    last one: every coefficient of the full picture, 2 bytes each, however
+    small the picture is then drawn. Several scans are a progressive JPEG,
+    and one whose first scan leaves colours out. 0 for any other."""
+    *_, (_, first_scan, _) = _jpeg_segments(image_bytes)
+    colours_in_it = image_bytes[first_scan + 4]
+    if not img.info.get("progressive") and colours_in_it == img.layers:
+        return 0
+    # Each colour is sampled across and down relative to the finest one.
+    finest = (max(across for _, across, _, _ in img.layer)
+              * max(down for _, _, down, _ in img.layer))
+    samples = sum(across * down for _, across, down, _ in img.layer)
+    width, height = img.size
+    return 2 * width * height * samples // max(finest, 1)
+
+
+def _open_image_within_budget(image_bytes: bytes, max_dimension: int):
+    """Open lazily (the header only), let a JPEG decode at the smallest DCT
+    scale that still covers max_dimension, and raise ImageTooLarge before
+    any pixel is decoded when the decode would be over the budget. draft()
+    needs an aspect-corrected box: PIL only engages the cheap DCT-domain
+    downscale when BOTH dims stay >= the request, so a square box on a 4:3
+    image never bites. PIL's own bomb limit is a refusal too."""
+    try:
+        img = _open_photo(image_bytes)
+    except Image.DecompressionBombError as e:
+        raise ImageTooLarge(str(e)) from e
+    _draft_within_budget(img, image_bytes, max_dimension)
+    return img
+
+
+def _draft_within_budget(img, image_bytes: bytes, max_dimension: int) -> None:
+    """The draft and the budget check of _open_image_within_budget, for an
+    image already opened lazily from [image_bytes]. Only a JPEG is asked for
+    a draft: pillow_heif answers one by decoding a thumbnail of the file,
+    which can be nearly as large as the picture."""
+    width, height = img.size
+    needed = 0
+    if img.format == "JPEG":
+        needed = _jpeg_coefficient_bytes(img, image_bytes)
+        scale = max_dimension / max(width, height, 1)
+        if 0 < scale < 1:
+            img.draft("RGB", (max(1, round(width * scale)), max(1, round(height * scale))))
+    needed += _decoded_bytes_estimate(img)
+    if needed > IMAGE_DECODE_BUDGET_MB * 1024 * 1024:
+        raise ImageTooLarge(
+            f"{width}x{height} {img.mode} would decode over the "
+            f"{IMAGE_DECODE_BUDGET_MB} MB budget (IMAGE_DECODE_BUDGET_MB)")
+
+
+def _image_over_decode_budget(image_bytes: bytes) -> bool:
+    """True when the image would decode over IMAGE_DECODE_BUDGET_MB even
+    after the JPEG draft reduction. Reads the header only; bytes PIL cannot
+    open are left to the paths that already handle them."""
+    try:
+        _open_image_within_budget(image_bytes, NORMALIZE_MAX_DIMENSION_PX)
+    except ImageTooLarge:
+        return True
+    except Exception:
+        return False
+    return False
+
+
+def _normalize_photo_for_analysis(image_bytes: bytes,
+                                  raise_too_large: bool = False) -> Optional[bytes]:
     """Single-decode normalize: EXIF-upright, <=1568px, JPEG quality 85.
 
     Computed once per photo and reused by every consumer (Claude temp file,
     Gemini inline blob, chat echo), replacing three separate full-size PIL
     decodes — the biggest RAM spike on the 1GB host. 1568px matches the
     Anthropic API's own server-side cap (accuracy-neutral for Claude) and is
-    comfortably above Gemini's needs. draft() needs an aspect-corrected box:
-    PIL only engages the cheap DCT-domain downscale when BOTH dims stay >=
-    the request, so a square (1568,1568) box on a 4:3 image never bites.
+    comfortably above Gemini's needs. The decoded size is checked against
+    IMAGE_DECODE_BUDGET_MB from the header first, and the image is made
+    small BEFORE the EXIF transpose, so the transpose copies the small
+    image, not the full one (r3ssec-2).
     Returns None on any failure — callers fall back to the original bytes
-    and the pre-existing per-consumer preparation paths.
+    and the pre-existing per-consumer preparation paths, which refuse an
+    image over the budget too. With raise_too_large, an image over the
+    budget raises ImageTooLarge instead (the app API answers 413).
     """
     try:
-        img = Image.open(io.BytesIO(image_bytes))
-        width, height = img.size
-        scale = NORMALIZE_MAX_DIMENSION_PX / max(width, height)
-        if 0 < scale < 1:
-            img.draft("RGB", (max(1, round(width * scale)), max(1, round(height * scale))))
-        img = ImageOps.exif_transpose(img)
+        img = _open_image_within_budget(image_bytes, NORMALIZE_MAX_DIMENSION_PX)
         img.thumbnail((NORMALIZE_MAX_DIMENSION_PX, NORMALIZE_MAX_DIMENSION_PX))
+        img = _upright(img)
         buf = io.BytesIO()
         img.convert("RGB").save(buf, format="JPEG", quality=NORMALIZE_JPEG_QUALITY)
         return buf.getvalue()
+    except ImageTooLarge as e:
+        if raise_too_large:
+            raise
+        log.warning(f"Photo not decoded: {e}")
+        return None
     except Exception as e:
         log.warning(f"Could not normalize photo for analysis; using originals: {e}")
         return None
@@ -1220,14 +1601,17 @@ def _prepare_image_for_gemini(image_bytes: bytes) -> Image.Image:
     back to the original un-resized image — but let a genuinely unreadable
     image raise the same error the un-resized path would have raised.
     """
-    img = Image.open(io.BytesIO(image_bytes))
+    img = _open_photo(image_bytes)
     try:
-        img = ImageOps.exif_transpose(img)
+        _draft_within_budget(img, image_bytes, 1024)
         img.thumbnail((1024, 1024))
+        img = _upright(img)
         return img.convert("RGB")
+    except ImageTooLarge:
+        raise
     except Exception as e:
         log.warning(f"Could not downscale image for Gemini; sending original: {e}")
-        return Image.open(io.BytesIO(image_bytes))
+        return _open_photo(image_bytes)
 
 
 def _compress_photo_for_echo(image_bytes: bytes) -> Optional[bytes]:
@@ -1238,12 +1622,15 @@ def _compress_photo_for_echo(image_bytes: bytes) -> Optional[bytes]:
     to a text-only meal card).
     """
     try:
-        img = Image.open(io.BytesIO(image_bytes))
-        img = ImageOps.exif_transpose(img)
+        img = _open_image_within_budget(image_bytes, 1280)
         img.thumbnail((1280, 1280))
+        img = _upright(img)
         buf = io.BytesIO()
         img.convert("RGB").save(buf, format="JPEG", quality=82)
         return buf.getvalue()
+    except ImageTooLarge as e:
+        log.warning(f"Photo not echoed: {e}")
+        return None
     except Exception as e:
         log.warning(f"Could not compress photo for echo: {e}")
         # Pass the original through only when Telegram will actually accept
@@ -1347,14 +1734,17 @@ def analyze_food_photo_with_retries(
     writes it to the temp file (accuracy-neutral — the API caps at 1568px
     server-side, and it stays under the API's 5MB reject limit) and Gemini
     sends it inline. None means "normalize failed/unavailable": both legs
-    fall back to the original bytes and their old preparation paths.
+    fall back to the original bytes and their old preparation paths, but
+    Claude is not shown a format it cannot read (_claude_cannot_read).
     """
     # Entry stamp bounds the watchdog-visible gap across the Claude leg:
     # the CLI is single-flight with a contended-caller bypass, so the longest
     # legitimate silence here is one CLI run (~120s), well inside the hang
     # threshold when measured from here.
     _stamp_progress()
-    if claude_analyzer.is_configured():
+    if not normalized_bytes and _claude_cannot_read(image_bytes):
+        log.warning("Photo not sent to Claude: no JPEG could be made of it.")
+    elif claude_analyzer.is_configured():
         result = claude_analyzer.analyze_food_photo(normalized_bytes or image_bytes)
         if result is not None:
             # Inert provenance marker: nothing reads it yet, but it lands in
@@ -1373,6 +1763,13 @@ def analyze_food_photo_with_retries(
     pause = _gemini_quota_pause()
     if pause:
         log.warning("Skipping Gemini photo analysis because daily quota pause is active.")
+        return None
+
+    # Without the normalized JPEG, Gemini's own preparation would decode
+    # the original: one over the decode budget is not a Gemini failure,
+    # so it is not tried (and not counted against Gemini's health).
+    if not normalized_bytes and _image_over_decode_budget(image_bytes):
+        log.warning("Photo not sent to Gemini: it would decode over IMAGE_DECODE_BUDGET_MB.")
         return None
 
     max_attempts = max(1, max_attempts)
@@ -1575,9 +1972,15 @@ def _vpn_status_from_request() -> tuple[Optional[bool], str]:
 
 def _authorized_api_request() -> bool:
     """Check phone upload API auth without leaking timing detail."""
-    if not ANDROID_API_KEY:
+    return _api_key_accepted(request.headers.get("X-API-Key", ""))
+
+
+def _api_key_accepted(provided) -> bool:
+    """Whether an X-API-Key value [provided] is an accepted upload key
+    (_authorized_api_request's check, also the API server's deadline)."""
+    # No key, or still the docs' public example key: no entry (r3ssec-3).
+    if not ANDROID_API_KEY or is_placeholder_secret(ANDROID_API_KEY):
         return False
-    provided = request.headers.get("X-API-Key", "")
     # BYTES, not str: hmac.compare_digest raises TypeError on non-ASCII
     # str arguments, and Werkzeug decodes headers as latin-1 — so a key
     # pasted with a smart quote or an accented character made EVERY
@@ -1591,8 +1994,11 @@ def _authorized_api_request() -> bool:
     provided_b = str(provided).encode("utf-8")
     ok_current = hmac.compare_digest(
         provided_b, str(ANDROID_API_KEY).encode("utf-8"))
-    ok_retiring = bool(ANDROID_API_KEY_RETIRING) and hmac.compare_digest(
-        provided_b, str(ANDROID_API_KEY_RETIRING).encode("utf-8"))
+    ok_retiring = (
+        bool(ANDROID_API_KEY_RETIRING)
+        and not is_placeholder_secret(ANDROID_API_KEY_RETIRING)
+        and hmac.compare_digest(
+            provided_b, str(ANDROID_API_KEY_RETIRING).encode("utf-8")))
     return ok_current or ok_retiring
 
 
@@ -1952,6 +2358,14 @@ def _looks_like_image(data: bytes) -> bool:
         or data[:4] in (b"II*\x00", b"MM\x00*")         # TIFF
         or (data[:4] == b"RIFF" and data[8:12] == b"WEBP")  # WebP
     )
+
+
+def _claude_cannot_read(data: bytes) -> bool:
+    """HEIC/HEIF, AVIF and TIFF, by their first bytes. Claude reads JPEG,
+    PNG, WebP and GIF. Asked about a photo it cannot read it answers "not
+    food" (_api_jpeg_bytes), and an uploaded photo that is not food is
+    deleted without a word."""
+    return data[4:8] == b"ftyp" or data[:4] in (b"II*\x00", b"MM\x00*")
 
 
 def _parse_captured_at(raw: str) -> Optional[datetime]:
@@ -2794,6 +3208,25 @@ def format_saved_reports(limit: int = 8) -> str:
     return "\n".join(lines)
 
 
+def _escaped_tail(text: str, budget: int = 3500) -> str:
+    """The newest end of ``text``, HTML-escaped, within ``budget`` UTF-16 units.
+
+    Slicing BEFORE escaping let /logs grow past send_long_message's chunk
+    size: every quote, '<' or '&' escapes to 4-6 characters, and a split
+    inside the <pre> block leaves two messages Telegram refuses to parse.
+    Escaping one character at a time never cuts an entity.
+    """
+    pieces = []
+    units = 0
+    for ch in reversed(text):
+        piece = escape(ch)
+        units += utf16_len(piece)
+        if units > budget:
+            break
+        pieces.append(piece)
+    return "".join(reversed(pieces))
+
+
 def format_recent_logs(line_count: int = 30) -> str:
     line_count = _parse_positive_int(str(line_count), 30, 1, 80)
     cmd = [
@@ -2817,14 +3250,14 @@ def format_recent_logs(line_count: int = 30) -> str:
         return (
             "🧾 <b>Recent Logs</b>\n\n"
             f"journalctl exited with {result.returncode}:\n"
-            f"<pre>{escape(error_text[-3500:])}</pre>"
+            f"<pre>{_escaped_tail(error_text)}</pre>"
         )
 
     if not output:
         output = "(no recent logs)"
     return (
         f"🧾 <b>Recent Logs</b> ({line_count}, {escape(BOT_SERVICE_NAME)})\n"
-        f"<pre>{escape(output[-3500:])}</pre>"
+        f"<pre>{_escaped_tail(output)}</pre>"
     )
 
 
@@ -2910,6 +3343,10 @@ def format_recent_meals(chat_id: int, limit: int = 10, days: int = 3) -> str:
         analysis = meal.get("analysis", {})
         desc = analysis.get("meal_description", "Unknown")
         calories = analysis.get("total_calories") or 0
+        # A whole float total (a model's 550.0) prints bare, '~550 kcal',
+        # by the delete label's bounded rule; 612.4 and ints as before.
+        if isinstance(calories, float) and calories.is_integer() and abs(calories) < 1e15:
+            calories = int(calories)
         corrected = " ✏️" if meal.get("corrected") else ""
         lines.append(
             f"[{index}] <b>{escape(str(desc))}</b> "
@@ -3050,10 +3487,13 @@ def format_daily_totals(chat_id: int) -> str:
     total_p = sum(max(0, safe_number(m["analysis"].get("total_protein_g"))) for m in meals)
     total_c = sum(max(0, safe_number(m["analysis"].get("total_carbs_g"))) for m in meals)
     total_f = sum(max(0, safe_number(m["analysis"].get("total_fat_g"))) for m in meals)
+    # report_number: a sum printed its binary noise, 'C: 0.30000000000000004g'
+    # (h1213 review of r4math-1/2).
     lines = [
         f"📋 <b>Today's Total ({len(meals)} meals):</b>",
-        f"🔥 {total_cal:,} kcal",
-        f"🥩 P: {total_p}g | 🍞 C: {total_c}g | 🧈 F: {total_f}g",
+        f"🔥 {report_number(total_cal):,} kcal",
+        f"🥩 P: {report_number(total_p)}g | 🍞 C: {report_number(total_c)}g"
+        f" | 🧈 F: {report_number(total_f)}g",
     ]
     return "\n".join(lines)
 
@@ -3061,7 +3501,12 @@ def format_daily_totals(chat_id: int) -> str:
 # ─── Formatting ────────────────────────────────────────────────────
 def _daily_calorie_totals(chat_id: int, start_date: str, end_date: str) -> Dict[str, int]:
     """Sum food-meal calories per user-local day over an inclusive date window."""
-    meals = database.get_meals(chat_id, start_date, end_date)
+    return day_calorie_totals(database.get_meals(chat_id, start_date, end_date))
+
+
+def day_calorie_totals(meals: List[Dict]) -> Dict[str, int]:
+    """Food-meal calories per day. The app's dailyCalorieTotals is the same
+    rule, and the cases in shared/vectors/report_formulas.json test both."""
     totals: Dict[str, int] = {}
     for m in meals:
         analysis = m.get("analysis", {})
@@ -3071,6 +3516,16 @@ def _daily_calorie_totals(chat_id: int, start_date: str, end_date: str) -> Dict[
         # max(0, ...): negative hallucinated totals must not subtract from a day.
         totals[d] = totals.get(d, 0) + max(0, safe_number(analysis.get("total_calories")))
     return totals
+
+
+def typical_day_median(day_totals: Dict[str, int]) -> Optional[int]:
+    """The median of the day totals, cut to whole kcal, or None under two
+    logged days. Median rather than mean: under-logged days would bias a
+    mean low. The app's typicalDayKcal is the same rule, tested by the same
+    cases as day_calorie_totals."""
+    if len(day_totals) < 2:
+        return None
+    return int(statistics.median(day_totals.values()))
 
 
 # ─── Fitness & diet command surface ────────────────────────────────
@@ -3105,20 +3560,33 @@ WEIGHT_TREND_WINDOW_DAYS = 7
 
 _ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
-# Deterministic read-only fitness questions answered with ZERO Gemini spend.
+# Deterministic read-only fitness questions answered with ZERO Gemini spend,
+# only when the question IS the whole message: an optional greeting before
+# it, a few filler words and punctuation after. Matched anywhere, "drank a
+# protein shake, how's my protein now?" got the macro card and the shake was
+# never logged, and "how's my fat loss going?" got the macro card too (hunt
+# r2nlchat-6). ’ is the apostrophe phone keyboards type.
+_QUERY_HEAD = r"^\W*(?:(?:hey|hi|ok(?:ay)?|so)\b\W*)?"
+_QUERY_TAIL = r"(?:\s+(?:today|now|so\s+far|looking|doing|going|intake))*\W*$"
 _RUN_QUERY_RE = re.compile(
-    r"(what\s+(?:should|do)\s+i\s+run|today'?s\s+run|todays\s+run|"
-    r"what'?s\s+my\s+run|my\s+run\s+today)",
+    _QUERY_HEAD
+    + r"(?:what\s+(?:should|do)\s+i\s+run|(?:what['’]?s\s+)?today['’]?s\s+run|"
+    r"(?:what['’]?s\s+)?todays\s+run|what['’]?s\s+my\s+run|(?:what['’]?s\s+)?my\s+run\s+today)"
+    + _QUERY_TAIL,
     re.IGNORECASE,
 )
 _MACRO_QUERY_RE = re.compile(
-    r"(how(?:'s|s|\s+is|\s+are)\s+my\s+(?:protein|macros?|carbs?|fat)|"
-    r"macros?\s+(?:today|so\s+far)|my\s+macros)",
+    _QUERY_HEAD
+    + r"(?:how(?:['’]s|s|\s+is|\s+are)\s+my\s+(?:protein|macros?|carbs?|fat)|"
+    r"(?:(?:what\s+are\s+)?my\s+)?macros?(?:\s+(?:today|so\s+far))?)"
+    + _QUERY_TAIL,
     re.IGNORECASE,
 )
 _PLAN_QUERY_RE = re.compile(
-    r"(this\s+week'?s\s+(?:run\s+)?plan|week'?s\s+plan|"
-    r"my\s+(?:training\s+)?plan\s+this\s+week)",
+    _QUERY_HEAD
+    + r"(?:(?:what['’]?s\s+)?this\s+week['’]?s\s+(?:run\s+)?plan|(?:what['’]?s\s+)?week['’]?s\s+plan|"
+    r"(?:what['’]?s\s+)?my\s+(?:training\s+)?plan\s+this\s+week)"
+    + _QUERY_TAIL,
     re.IGNORECASE,
 )
 # Logging-shaped messages (any number, or an ate/had/burned/log/weigh/hit
@@ -3941,10 +4409,13 @@ def _maybe_answer_fitness_query(bot: TelegramBot, chat_id: int, text: str) -> bo
     """
     if not isinstance(text, str) or not text.strip():
         return False
-    # A message that looks like it LOGS something (numbers, eating/burning/
-    # logging verbs) must reach the NL pipeline so the meal/activity is saved;
-    # answering it here would silently drop the log. Worst case a wordy
-    # question falls through to Gemini and is still answered — just not free.
+    # Free answers are for a question that is the whole message (the query
+    # regexes are anchored); anything else (a food, an activity, a longer
+    # question) must reach the NL pipeline so the meal/activity is saved;
+    # answering it here would silently drop the log. The guard below (a
+    # number or a logging verb) is a second line of defence. Worst case a
+    # wordy question falls through to Gemini and is still answered — just
+    # not free.
     if _FITNESS_LOG_GUARD_RE.search(text):
         return False
     if _RUN_QUERY_RE.search(text):
@@ -3974,12 +4445,14 @@ def format_today_summary(chat_id: int) -> str:
     total_c = sum(safe_number(m["analysis"].get("total_carbs_g")) for m in meals)
     total_f = sum(safe_number(m["analysis"].get("total_fat_g")) for m in meals)
 
+    # report_number: a sum of one-decimal values printed its binary noise,
+    # 'Carbs: 0.30000000000000004g' (h1213 review of r4math-1/2).
     lines = [
         "📋 <b>Today's Summary</b>\n",
-        f"🔥 <b>{total_cal:,} kcal</b>",
-        f"🥩 Protein: {total_p}g",
-        f"🍞 Carbs: {total_c}g",
-        f"🧈 Fat: {total_f}g",
+        f"🔥 <b>{report_number(total_cal):,} kcal</b>",
+        f"🥩 Protein: {report_number(total_p)}g",
+        f"🍞 Carbs: {report_number(total_c)}g",
+        f"🧈 Fat: {report_number(total_f)}g",
         f"📸 Meals: {len(meals)}",
     ]
 
@@ -3999,21 +4472,19 @@ def format_today_summary(chat_id: int) -> str:
         lines.append("🏃 Activity: " + " · ".join(bits))
 
     # Typical-day comparison over the prior 7 user-local days (today excluded).
-    # Median rather than mean: under-logged days would bias a mean low.
     local_today = database.user_local_today()
-    prior_totals = _daily_calorie_totals(
+    typical = typical_day_median(_daily_calorie_totals(
         chat_id,
         (local_today - timedelta(days=7)).isoformat(),
         (local_today - timedelta(days=1)).isoformat(),
-    )
-    if len(prior_totals) >= 2:
-        typical = int(statistics.median(prior_totals.values()))
+    ))
+    if typical is not None:
         lines.append("")
         lines.append(f"📊 Typical day: ~{typical:,} kcal")
         if total_cal <= typical:
-            lines.append(f"⏳ ~{typical - total_cal:,} kcal headroom vs typical")
+            lines.append(f"⏳ ~{report_number(typical - total_cal):,} kcal headroom vs typical")
         else:
-            lines.append(f"📈 ~{total_cal - typical:,} kcal above typical")
+            lines.append(f"📈 ~{report_number(total_cal - typical):,} kcal above typical")
 
     return "\n".join(lines)
 
@@ -4043,7 +4514,8 @@ def format_meals_list(chat_id: int) -> str:
         lines.append(f"   ~{cal} kcal | P:{p}g C:{c}g F:{f}g")
 
     lines.append("\n━━━━━━━━━━━━━━━━━━")
-    lines.append(f"🔥 <b>Total: ~{total_cal:,} kcal</b> ({len(meals)} meals)")
+    # report_number: a day's sum printed its binary noise (h1213).
+    lines.append(f"🔥 <b>Total: ~{report_number(total_cal):,} kcal</b> ({len(meals)} meals)")
     return "\n".join(lines)
 
 
@@ -4067,7 +4539,8 @@ def format_history(chat_id: int, days: int = 7) -> str:
                 friendly_date = "Today"
         except ValueError:
             friendly_date = _html(d)
-        lines.append(f"• {friendly_date}: <b>~{daily_cals[d]} kcal</b>")
+        # report_number: a day's sum printed its binary noise (h1213).
+        lines.append(f"• {friendly_date}: <b>~{report_number(daily_cals[d])} kcal</b>")
         
     avg = sum(daily_cals.values()) / len(daily_cals)
     lines.append(f"\n📊 <b>Average:</b> ~{int(avg)} kcal / day")
@@ -4132,11 +4605,32 @@ def _nl_correction(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict],
     # raise after update_meal_analysis already ran (the user was told the
     # request failed although the row had been rewritten).
     old_analysis = meals[meal_index]["analysis"]
+    # A correction with no name (missing, null or blank) keeps the meal's
+    # own: the write erased it while the reply said it was kept (hunt
+    # r2nlchat-5; the app's executor is the same).
+    written = new_analysis.get("meal_description")
+    if written is None or (isinstance(written, str) and not written.strip()):
+        kept = old_analysis.get("meal_description")
+        if kept is None:
+            new_analysis.pop("meal_description", None)
+        else:
+            new_analysis["meal_description"] = kept
     old_cal = safe_number(old_analysis.get("total_calories"), 0)
     new_cal = safe_number(new_analysis.get("total_calories"), 0)
     old_desc = old_analysis.get("meal_description", "Unknown")
     new_desc = new_analysis.get("meal_description", old_desc)
-    diff = new_cal - old_cal
+    # The change to 0.1 kcal, a whole one bare: a total with a decimal
+    # printed the raw float difference, '(-32.39999999999998)' (h1213
+    # r4math-2). The magnitude is rounded and the sign put back, as the
+    # app's executor does (its round half to even matches only that way).
+    # The old and new totals read the same way, so a whole float total is
+    # '550', not '550.0', next to a bare change (h1213 review of r4math-2).
+    def tenth(x):
+        mag = round(abs(x), 1)
+        v = -mag if x < 0 else mag
+        return int(v) if isinstance(v, float) and v.is_integer() else v
+
+    diff = tenth(new_cal - old_cal)
     diff_str = f"+{diff}" if diff > 0 else str(diff)
 
     # Update by the DB id from the snapshot Gemini indexed, so a meal
@@ -4147,7 +4641,7 @@ def _nl_correction(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict],
         f"✏️ <b>Corrected meal {meal_index + 1}!</b>",
         "",
         f"<b>{_html(old_desc)}</b> → <b>{_html(new_desc)}</b>",
-        f"🔥 {_html(old_cal)} kcal → {_html(new_cal)} kcal ({_html(diff_str)})",
+        f"🔥 {_html(tenth(old_cal))} kcal → {_html(tenth(new_cal))} kcal ({_html(diff_str)})",
     ]
     if reason:
         reply_lines.append(f"\n💬 {_html(reason)}")
@@ -4185,10 +4679,16 @@ def _nl_delete(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict], res
             meal = meals[index]
             analysis = meal.get("analysis", {})
             ids.append(meal["id"])
+            # A whole float total reads bare, as the correction line says
+            # it: '~550 kcal', not '~550.0 kcal' (h1213 review of
+            # r4math-2). Bounded so the app's executor prints the same.
+            total = analysis.get('total_calories') or 0
+            if isinstance(total, float) and total.is_integer() and abs(total) < 1e15:
+                total = int(total)
             labels.append(
                 f"{analysis.get('meal_description', 'Unknown meal')} "
                 f"({meal.get('date', '?')} {meal.get('time', '?')}, "
-                f"~{analysis.get('total_calories') or 0} kcal)"
+                f"~{total} kcal)"
             )
 
     if not ids:
@@ -4218,14 +4718,15 @@ def _nl_delete(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict], res
     )
 
 
-def _nl_new_meal(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict], result: Dict):
+def _nl_new_meal(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict], result: Dict,
+                 sent_at: Optional[datetime] = None):
     analysis = result.get("analysis", {})
     if isinstance(analysis, dict) and analysis.get("is_food"):
         # A hostile food_items shape persisted here would crash every later
         # prompt build over the edit window; store dicts only.
         if "food_items" in analysis:
             analysis["food_items"] = safe_food_items(analysis)
-        save_meal(chat_id, analysis, "manual_text", "text", "")
+        save_meal(chat_id, analysis, "manual_text", "text", "", captured_at=sent_at)
         log.info(f"  ✅ Manual Food: {analysis.get('meal_description')} (~{analysis.get('total_calories')} kcal)")
         result_text = format_food_result(chat_id, analysis)
         bot.send_message(chat_id, "✅ Added new manual meal:\n\n" + result_text)
@@ -4233,7 +4734,8 @@ def _nl_new_meal(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict], r
         bot.send_message(chat_id, "🚫 I couldn't detect food in that description.")
 
 
-def _nl_log_weight(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict], result: Dict):
+def _nl_log_weight(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict], result: Dict,
+                   sent_at: Optional[datetime] = None):
     kg = nutrition.parse_weight_kg(text)
     if kg is None:  # fall back to the model's structured field
         field = safe_number(result.get("weight_kg"), 0)
@@ -4246,13 +4748,14 @@ def _nl_log_weight(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict],
             "Try “I weigh 72.5 kg”.",
         )
         return
-    today = database.user_local_today()
+    today = sent_at.date() if sent_at else database.user_local_today()
     database.save_body_weight(chat_id, today.isoformat(), kg, source="telegram")
     bot.send_message(chat_id, f"⚖️ Logged <b>{kg:g} kg</b> for {today.isoformat()}.")
     log.info(f"  ⚖️ NL weight logged: {kg} kg")
 
 
-def _nl_log_activity(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict], result: Dict):
+def _nl_log_activity(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict], result: Dict,
+                     sent_at: Optional[datetime] = None):
     kcal = _clamp(safe_number(result.get("active_calories")), 0, ACTIVITY_KCAL_MAX)
     steps = int(round(_clamp(safe_number(result.get("steps")), 0, ACTIVITY_STEPS_MAX)))
     km = _clamp(safe_number(result.get("distance_km")), 0, ACTIVITY_KM_MAX)
@@ -4263,7 +4766,7 @@ def _nl_log_activity(bot: TelegramBot, chat_id: int, text: str, meals: List[Dict
             "Try “burned 450 kcal running 5 km”.",
         )
         return
-    today = database.user_local_today()
+    today = sent_at.date() if sent_at else database.user_local_today()
     raw = {"steps": steps} if steps else None
     database.save_activity(
         chat_id, today.isoformat(), source="manual", activity_type="manual",
@@ -4299,6 +4802,10 @@ _NL_INTENT_HANDLERS = {
     "log_weight": _nl_log_weight,
     "log_activity": _nl_log_activity,
 }
+# Logged on the day (a new meal at the clock) the prompt called today, when
+# the request was sent, not when the reply landed: a request sent at 23:59
+# whose reply came after midnight went to the next day (hunt r2nlchat-3).
+_NL_DATED_HANDLERS = (_nl_new_meal, _nl_log_weight, _nl_log_activity)
 
 # A compound message ("correct meal 2 AND delete meal 3") expands into at
 # most NL_MAX_ACTIONS actions (shared with the app, imported at the top);
@@ -4466,7 +4973,10 @@ def handle_text_message(
         intent = action.get("intent")
         handler = _NL_INTENT_HANDLERS.get(intent, _nl_chat) if isinstance(intent, str) else _nl_chat
         try:
-            handler(bot, chat_id, text, meals, action)
+            if handler in _NL_DATED_HANDLERS:
+                handler(bot, chat_id, text, meals, action, sent_at=local_now)
+            else:
+                handler(bot, chat_id, text, meals, action)
         except Exception as e:
             # One malformed action must not abort its siblings (or the bot).
             failures += 1
@@ -4781,6 +5291,17 @@ def handle_photo_message(
             )
             return True
 
+        # Header only: an image that would decode over the budget is turned
+        # away before any decode, hash or reservation (r3ssec-2).
+        if _image_over_decode_budget(image_bytes):
+            log.warning("  Photo refused: it would decode over IMAGE_DECODE_BUDGET_MB")
+            bot.send_message(
+                chat_id,
+                "❌ That image is too large for me to analyze. "
+                "Please send a smaller photo.",
+            )
+            return True
+
         # Duplicate detection
         img_hash = hashlib.md5(image_bytes).hexdigest()
         if is_duplicate_photo(chat_id, img_hash):
@@ -4967,6 +5488,55 @@ def _api_bind_host() -> str:
         return "0.0.0.0"
 
 
+# The API's connection limits (r3ssec-1). Flask's app.run served it with
+# werkzeug's threaded server: a thread per connection, no socket timeout and
+# no cap. A connection that never finished its request (a probe, a phone
+# gone from the network mid-upload) held its thread and file descriptor
+# forever, before the key gate could run; about a thousand from anywhere
+# used up the process's descriptors (sqlite, Telegram, the CLI spawn).
+# _API_SOCKET_TIMEOUT_S bounds each socket read or write, and also the
+# request line and headers in all, and a request without the key in all
+# (answer and werkzeug's read-out of its unread body included): one sent a
+# byte at a time no longer keeps its slot. A keyed request is bounded per
+# read only: a slow upload, or a run of several minutes that touches no
+# socket, still gets its answer; werkzeug closes every connection after
+# its one answer (no keep-alive to cut short). The cap protects the
+# descriptors with room to spare under the usual limit of 1024.
+_API_SOCKET_TIMEOUT_S = 30
+_API_MAX_CONNECTIONS = 256
+
+
+class _ApiServer(ConnectionCapMixIn, ThreadedWSGIServer):
+    """werkzeug's threaded server, as app.run builds it, with a cap."""
+
+
+def _make_api_server(app, host: str, port: int) -> _ApiServer:
+    """The phone API's server: what app.run(threaded=True) served, plus a
+    socket timeout, a deadline and a connection cap (all read here, at
+    build time)."""
+
+    class _ApiRequestHandler(ConnectionDeadlineMixIn, WSGIRequestHandler):
+        timeout = _API_SOCKET_TIMEOUT_S
+
+        def may_stay(self) -> bool:
+            # The key gate's own check, on the same header.
+            return _api_key_accepted(self.headers.get("X-API-Key", ""))
+
+    return _ApiServer(host, port, app, handler=_ApiRequestHandler,
+                      max_connections=_API_MAX_CONNECTIONS,
+                      deadline_s=_API_SOCKET_TIMEOUT_S)
+
+
+def _serve_api(app, host: str, port: int) -> None:
+    """Serve the phone API on a thread of its own until the process ends.
+
+    The port is opened on the caller's thread: when werkzeug cannot open it,
+    it prints the reason and raises SystemExit, which ends only the thread
+    it is raised on."""
+    server = _make_api_server(app, host, port)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
 # ─── Flask REST API ───────────────────────────────────────────────
 
 # date -> (monotonic stamp, DailyActivity|None). Shared across requests;
@@ -4982,6 +5552,22 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
     @app.errorhandler(413)
     def payload_too_large(error):
         return jsonify({"error": "Photo too large"}), 413
+
+    @app.errorhandler(ClientDisconnected)
+    def upload_incomplete(error):
+        """The body stopped part way: the phone hung up, or its network
+        stalled past _API_SOCKET_TIMEOUT_S and the read timed out (a lift,
+        a tunnel). werkzeug answers that with an HTML 400, which the app
+        reads as "this request is wrong, never retry": the photo was given
+        up for good over a network hiccup. A 503 without a reason is what
+        it keeps and tries again; a reason would be shown verbatim, in
+        English, in the Chinese UI. Only a keyed request reads its body.
+        """
+        log.warning(
+            f"{request.endpoint} body stopped part way (answered 503, the "
+            f"app tries again); client="
+            f"{request.headers.get('X-Client-Platform') or 'unknown'}.")
+        return jsonify({"error": "upload_incomplete"}), 503
 
     def _api_bad_request(endpoint, code):
         """A 400 the app can act on — and LOGGED. These branches used to
@@ -5135,10 +5721,12 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
         return jsonify({"ok": True,
                         "cancelled": claude_auth.cancel_session()})
 
-    def _api_come_back_later(reason):
+    def _api_come_back_later(reason, retry_after=None):
         """503 for a TEMPORARY refusal: the plan's closed usage window, a
         CLI timeout, a run that no model answered (AnalyzerUnavailable).
-        "retry": "later" is deliberately NOT a bool.
+        "retry": "later" is deliberately NOT a bool. [retry_after], when
+        known, goes out as the Retry-After header: until then the app's
+        automatic photos get the same answer, without a run.
 
         The installed app's ServerAnalyzer.unavailableRetry accepts bools
         only, so a non-bool lands on its "no verdict" branch: the photo
@@ -5149,9 +5737,12 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
         burned the photo for good while its UI promised an automatic
         retry. Backward compatible with every shipped app build.
         """
-        return jsonify({"error": "claude_unavailable",
-                        "reason": reason,
-                        "retry": "later"}), 503
+        reply = jsonify({"error": "claude_unavailable",
+                         "reason": reason,
+                         "retry": "later"})
+        if retry_after is None:
+            return reply, 503
+        return reply, 503, {"Retry-After": str(retry_after)}
 
     def _api_plan_refused(refusal):
         """The plan itself said no. Credits (a model this plan does not
@@ -5163,7 +5754,7 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             return jsonify({"error": "claude_unavailable",
                             "reason": refusal.reason,
                             "retry": False}), 503
-        return _api_come_back_later(refusal.reason)
+        return _api_come_back_later(refusal.reason, refusal.retry_after)
 
     def _api_jpeg_bytes(data):
         """The bytes the analyzer may be shown, or None when unusable.
@@ -5179,7 +5770,8 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
         """
         if data[:3] == b"\xff\xd8\xff" or not _looks_like_image(data):
             return data
-        return _normalize_photo_for_analysis(data)
+        # An image over IMAGE_DECODE_BUDGET_MB raises ImageTooLarge, a 413.
+        return _normalize_photo_for_analysis(data, raise_too_large=True)
 
     def _plan_model_effort(payload, backend):
         """Validate the app's optional model/effort choice (2026-08-05).
@@ -5247,12 +5839,15 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
                           retry "later": no model answered either (the
                           plan's sign-in or key was refused, the API
                           failed or was overloaded, the CLI could not
-                          start or was killed). Its reason says which;
-                          until 2026-12-12 these were the empty result
-                          below, and the app burned every such photo.
+                          start or was killed, a GLM vision tool did not
+                          start, or the cool-down after that holds).
+                          Its reason says which; until 2026-12-12 these
+                          were the empty result below (a blind GLM run
+                          until 2026-12-13), and the app burned every
+                          such photo.
           empty result    retry False: the run HAPPENED and failed (a reply
-                          that broke the contract, a blind GLM run, a
-                          request the API refused as such: 400, 413).
+                          that broke the contract, a request the API
+                          refused as such: 400, 413).
                           Retrying spends another full CLI run (up to 120 s
                           of the subscription) on a request that already
                           answered, so the app stops at one.
@@ -5292,8 +5887,10 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
         """
         prompt = None
         backend = "claude"
+        automatic = False
         if request.is_json:
-            # The app's shape: {image_b64, dietary_profile, backend?}. The
+            # The app's shape: {image_b64, dietary_profile, backend?,
+            # automatic?: true for a photo that its scan found}. The
             # caller may NOT supply a whole prompt: the analysis prompt is
             # composed HERE from the server's own shared/ copy plus a
             # bounded profile appendix. A caller-authored prompt would be
@@ -5328,6 +5925,7 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             if localized is not base_prompt:
                 prompt = localized
             backend = payload.get("backend") or "claude"
+            automatic = payload.get("automatic") is True
             model, effort, bad = _plan_model_effort(payload, backend)
             if bad:
                 return bad
@@ -5341,7 +5939,10 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             return _api_bad_request("analyze_photo", "no_image")
         if len(data) > API_ANALYZE_MAX_BYTES:
             return jsonify({"error": "image_too_large"}), 413
-        data = _api_jpeg_bytes(data)
+        try:
+            data = _api_jpeg_bytes(data)
+        except ImageTooLarge:
+            return jsonify({"error": "image_too_large"}), 413
         if data is None:
             return _api_bad_request("analyze_photo", "bad_image_format")
         if backend not in claude_analyzer.SUBSCRIPTION_BACKENDS:
@@ -5358,7 +5959,7 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             lambda: claude_analyzer.analyze_food_photo(
                 data, prompt, allow_file_fallback=False, backend=backend,
                 raise_on_busy=True, model=model, effort=effort,
-                memo_scope=memo_scope),
+                memo_scope=memo_scope, automatic=automatic),
             busy_reason="the analyzer is busy with another photo",
             empty_reason="the analysis ran but produced no usable result")
         if refused is not None:
@@ -5393,7 +5994,10 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             return _api_bad_request("analyze_leftover", "no_image")
         if len(data) > API_ANALYZE_MAX_BYTES:
             return jsonify({"error": "image_too_large"}), 413
-        data = _api_jpeg_bytes(data)
+        try:
+            data = _api_jpeg_bytes(data)
+        except ImageTooLarge:
+            return jsonify({"error": "image_too_large"}), 413
         if data is None:
             return _api_bad_request("analyze_leftover", "bad_image_format")
         compact = compact_leftover_original(payload.get("original_analysis"))
@@ -5752,7 +6356,9 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
                     failed_path = _keep_failed_api_upload(staged_path, hsh)
                     database.mark_photo_hash_status(ALLOWED_CHAT_ID, hsh, "failed", source="api_upload")
                     log.error(f"  ❌ API Upload: Analysis failed; kept upload at {failed_path}")
-                    if _gemini_quota_pause():
+                    too_large = (normalized_bytes is None
+                                 and _image_over_decode_budget(bytes_data))
+                    if _gemini_quota_pause() and not too_large:
                         _send_saved_upload_decision(
                             bot,
                             ALLOWED_CHAT_ID,
@@ -5761,11 +6367,18 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
                             source_label=device,
                         )
                     else:
+                        reason = (
+                            "The picture is too large for this server to open. Send a smaller "
+                            "photo, or raise <code>IMAGE_DECODE_BUDGET_MB</code>, restart the "
+                            "server and retry."
+                            if too_large else
+                            f"I retried Gemini {GEMINI_ANALYSIS_MAX_ATTEMPTS} time(s), but it still failed.\n\n"
+                            f"{_gemini_failure_context()}"
+                        )
                         bot.send_message(
                             ALLOWED_CHAT_ID,
                             f"⚠️ <b>Auto-upload from {device_display} could not be analyzed.</b>\n\n"
-                            f"I retried Gemini {GEMINI_ANALYSIS_MAX_ATTEMPTS} time(s), but it still failed.\n\n"
-                            f"{_gemini_failure_context()}\n\n"
+                            f"{reason}\n\n"
                             "The photo was not logged, but I kept it on the server for manual retry/debugging:\n"
                             f"<code>{_html(failed_path)}</code>\n"
                             f"Hash: <code>{_html(hsh)}</code>\n\n"
@@ -5976,6 +6589,66 @@ def _sleep_with_progress_stamps(seconds):
             _stamp_progress()
 
 
+def _if_chat_answers(sentence: str) -> str:
+    """[sentence], which names a chat command, for a message that a start
+    sends; nothing while TELEGRAM_POLLING=0, when a command gets no answer."""
+    return sentence if telegram_polling_enabled() else ""
+
+
+# How often a chat bot looks whether its database opens again.
+DATABASE_RETRY_SECONDS = 60
+
+
+def _wait_for_database(bot: TelegramBot, why: str):
+    """Return once the meal database can be opened. The chat bot can do
+    nothing without it, and tells its owner once [why] it does not answer.
+
+    It waits here instead of ending. systemd would start it again every few
+    seconds, and on a full disk nobody would be told: the crash alert counts
+    those starts in a file."""
+    told = False
+    while database.init_error:
+        if not told:
+            told = bot.send_message(
+                ALLOWED_CHAT_ID,
+                "⚠️ <b>I cannot open my meal database.</b>\n\n"
+                f"<code>{escape(why)}</code>\n\n"
+                "Until it opens, this chat and the app get no answer. "
+                "I try again every minute.",
+            ) is not None
+        _sleep_with_progress_stamps(DATABASE_RETRY_SECONDS)
+        database.open_or_keep_error()
+    log.info("The meal database is open.")
+    if told:
+        bot.send_message(ALLOWED_CHAT_ID, "✅ My meal database is open again.")
+
+
+def _why_no_database(error: Exception) -> str:
+    """Why the meal database does not open. SQLite says "unable to open
+    database file" on a full disk, so a full disk is named here."""
+    why = f"{type(error).__name__}: {error}"
+    try:
+        full = shutil.disk_usage(database.DB_PATH.parent).free < 1024 * 1024
+    except OSError:
+        full = False
+    return f"the disk is full ({why})" if full else why
+
+
+def _why_no_port(stopped: SystemExit) -> str:
+    """Why the API's port could not be opened. werkzeug prints the error and
+    ends the program from inside its handler, so the error is the context of
+    that exit, [stopped]."""
+    error = stopped.__context__
+    if isinstance(error, OSError):
+        if error.errno == errno.EADDRINUSE:
+            return "another program uses it" + (
+                ", on a Mac often AirPlay Receiver"
+                if sys.platform == "darwin" else "")
+        if error.strerror:
+            return error.strerror
+    return "the server's log says why"
+
+
 def _sweep_stranded_pending_uploads(bot: TelegramBot):
     """Recover uploads stranded mid-processing by a previous shutdown.
 
@@ -6046,8 +6719,9 @@ def _sweep_stranded_pending_uploads(bot: TelegramBot):
         lines.append(f"• <code>{escape(name)}</code>")
     if len(moved) > 10:
         lines.append(f"...and {len(moved) - 10} more.")
-    lines.append("\nRecover them with <code>/retry_failed latest</code> or <code>/retry_all_failed 3</code>.")
-    bot.send_message(ALLOWED_CHAT_ID, "\n".join(lines))
+    lines.append(_if_chat_answers(
+        "\nRecover them with <code>/retry_failed latest</code> or <code>/retry_all_failed 3</code>."))
+    bot.send_message(ALLOWED_CHAT_ID, "\n".join(lines).rstrip())
 
 
 # ─── Main Bot Loop ────────────────────────────────────────────────
@@ -6236,10 +6910,36 @@ def _record_boot_and_maybe_alert(bot: TelegramBot):
                 ALLOWED_CHAT_ID,
                 f"⚠️ <b>I have crash-restarted {state['n']} times in the last 10 minutes.</b>\n\n"
                 "Something may be crashing me repeatedly. "
-                "Check recent errors with <code>/logs 20</code>.",
+                + (_if_chat_answers("Check recent errors with <code>/logs 20</code>.")
+                   or "The server's journal says why."),
             )
         except Exception:
             log.error("Could not send the rapid-restart alert.")
+
+
+# A reply is a call to Telegram from the poll loop, and the owner's next
+# message waits for it. So a stranger gets one reply a day, and at most
+# this many strangers get one in a day.
+STRANGER_REPLY_INTERVAL_SECONDS = 24 * 60 * 60
+STRANGER_REPLY_MAX_CHATS = 32
+# Chat id -> when it was answered (time.monotonic). In memory only.
+_stranger_replied_at: Dict[object, float] = {}
+
+
+def _should_answer_stranger(chat_id) -> bool:
+    """Whether [chat_id], a chat that is not the owner's, gets a reply now.
+    A yes is noted: the next one comes a day later."""
+    if not isinstance(chat_id, (int, str)):
+        return False  # no chat id at all
+    now = time.monotonic()
+    for chat, at in list(_stranger_replied_at.items()):
+        if now - at >= STRANGER_REPLY_INTERVAL_SECONDS:
+            del _stranger_replied_at[chat]
+    if (chat_id in _stranger_replied_at
+            or len(_stranger_replied_at) >= STRANGER_REPLY_MAX_CHATS):
+        return False
+    _stranger_replied_at[chat_id] = now
+    return True
 
 
 def _process_update(gemini_client, bot: TelegramBot, update: Dict):
@@ -6270,11 +6970,12 @@ def _process_update(gemini_client, bot: TelegramBot, update: Dict):
 
     # ─── Security Check ──────────────────────────────
     if chat_id != ALLOWED_CHAT_ID:
-        log.warning(f"Unauthorized access attempt from chat_id: {chat_id} (User: {user})")
-        bot.send_message(
-            chat_id,
-            "🚫 You are not authorized to use this bot. This is a private instance.",
-        )
+        if _should_answer_stranger(chat_id):
+            log.warning(f"Unauthorized access attempt from chat_id: {chat_id} (User: {user})")
+            bot.send_message(
+                chat_id,
+                "🚫 You are not authorized to use this bot. This is a private instance.",
+            )
         return
 
     text = message.get("text")
@@ -6508,7 +7209,7 @@ def main():
     # process exists to serve the phone's /api/* endpoints, and demanding
     # a Telegram token or a Gemini key for that would mean a deleted
     # credential takes the app's analysis down with it.
-    polling_enabled = parse_boolish(os.environ.get("TELEGRAM_POLLING", "1")) is not False
+    polling_enabled = telegram_polling_enabled()
 
     if polling_enabled and not BOT_TOKEN:
         log.error(
@@ -6541,6 +7242,14 @@ def main():
             "Generate a random value and set it on both the server and phone clients."
         )
         sys.exit(1)
+    if is_placeholder_secret(ANDROID_API_KEY):
+        # The docs' example value is public: a server on it is open to
+        # anyone who read the repo. Never print it (or any key).
+        log.error(
+            "ANDROID_API_KEY is still the example value from the docs. "
+            "Generate a random value and set it on both the server and phone clients."
+        )
+        sys.exit(1)
 
     # Initialize
     bot = TelegramBot(BOT_TOKEN)
@@ -6558,6 +7267,15 @@ def main():
     # must still count as a crash boot, or a boot-time crash loop restarts
     # forever without ever feeding the alert.
     _record_boot_and_maybe_alert(bot)
+    if database.init_error:
+        why = _why_no_database(database.init_error)
+        log.error(f"The meal database cannot be opened: {why}")
+        if polling_enabled:
+            _wait_for_database(bot, why)
+    # The pause belonged to the key the last process used; this start may
+    # run on a new one (#186). The bot process only, never daily_report.
+    _clear_gemini_quota_pause_at_start()
+    claude_auth.remove_unfinished_env_saves()
     # None when the key is absent: every call site already treats a failed
     # Gemini attempt as "fall back / report", so a missing client degrades
     # to "no fallback" instead of crashing the process.
@@ -6568,26 +7286,47 @@ def main():
     # non-daemon upload threads so in-flight uploads finish before exit.
     signal.signal(signal.SIGTERM, _raise_keyboard_interrupt)
 
-    _sweep_stranded_pending_uploads(bot)
+    if not database.init_error:
+        _sweep_stranded_pending_uploads(bot)
+    # Counted before the API can add one that fails from now on.
+    leftover_failed = len(_failed_upload_items())
+
+    app = _build_api_app(bot, gemini_client)
+
+    bind_host = _api_bind_host()
+    try:
+        _serve_api(app, bind_host, 5000)
+    except SystemExit as stopped:
+        why = _why_no_port(stopped)
+        log.error(f"The phone API is not running: port 5000 on {bind_host} "
+                  f"could not be opened ({why}).")
+        if not polling_enabled:
+            raise
+        bot.send_message(
+            ALLOWED_CHAT_ID,
+            "⚠️ <b>The app cannot reach this server.</b>\n\n"
+            f"Port 5000 could not be opened ({escape(why)}), so only this chat "
+            "works. Put that right, then restart the server.",
+        )
+    else:
+        log.info("🚀 Flask REST API started on port 5000"
+                 + (" (loopback only)" if ipaddress.ip_address(bind_host).is_loopback else ""))
+    # A photo after a quiet hour must not wait for the CLI's program to be
+    # read back from the disk.
+    claude_analyzer.start_cli_keep_warm()
+
     # Parked (slot-denied) photos survive a restart only as failed-dir files;
     # the in-memory drain queue does not. One boot notice keeps the "queued —
     # will analyze automatically" promise from becoming silent meal loss.
-    leftover_failed = len(_failed_upload_items())
+    # Only once the server runs: systemd starts one that ends again every few
+    # seconds, and each start would send it.
     if leftover_failed:
         bot.send_message(
             ALLOWED_CHAT_ID,
             f"📂 <b>{leftover_failed} saved upload(s) on disk from before the restart</b> "
-            "(including any photos that were queued for auto-analysis).\n\n"
-            "Drain them with <code>/retry_all_failed 3</code>.",
+            "(including any photos that were queued for auto-analysis)."
+            + _if_chat_answers("\n\nDrain them with <code>/retry_all_failed 3</code>."),
         )
-
-    app = _build_api_app(bot, gemini_client)
-
-    # Start Flask in a background thread
-    bind_host = _api_bind_host()
-    threading.Thread(target=lambda: app.run(host=bind_host, port=5000, debug=False, use_reloader=False), daemon=True).start()
-    log.info("🚀 Flask REST API started on port 5000"
-             + (" (loopback only)" if ipaddress.ip_address(bind_host).is_loopback else ""))
 
     # API-ONLY mode: the phone app's /api/* endpoints and the Telegram
     # chat bot share ONE process, so `systemctl stop` would take the app's
@@ -6596,7 +7335,7 @@ def main():
     # stamps progress: the watchdog kills a process whose stamp goes stale
     # (WATCHDOG_HANG_THRESHOLD_SECONDS), and "idle on purpose" must not
     # look like "hung".
-    if parse_boolish(os.environ.get("TELEGRAM_POLLING", "1")) is False:
+    if not polling_enabled:
         log.info("Telegram polling is OFF (TELEGRAM_POLLING=0) — serving "
                  "the phone API only. Chat commands will not be answered.")
         try:

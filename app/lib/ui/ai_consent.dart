@@ -37,6 +37,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../core/ai_consent.dart';
+import '../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../core/contracts.dart' show IntakePhoto, ShareDeliveries;
 import '../core/server_transport.dart'
     show isCleartextServerUrl, serverAddressRefused;
@@ -88,10 +89,12 @@ String aiConsentText(AppLocalizations l,
     recipient = company;
   }
   final body = l.aiConsentBody(recipient);
-  final text = aiRoutesInMainlandChina
+  // zh puts an ASCII space beside {recipient} and {company}; drop it where
+  // both neighbours are CJK (core/cjk_spacing.dart). Display only.
+  final text = joinCjkSpaces(aiRoutesInMainlandChina
           .contains(aiConsentRoute(provider, serverBackend))
       ? '$body\n\n${l.aiConsentChinaNote(company)}'
-      : body;
+      : body);
   final transport = provider != 'server'
       ? null
       : serverAddressRefused(serverBaseUrl)
@@ -219,9 +222,9 @@ Future<bool> confirmAiRecipientChange(BuildContext context,
       serverBackend: serverBackend,
       serverBaseUrl: settings.serverBaseUrl,
       // The camera-roll notice first: it is why this is asked now.
-      appendix: l.watcherDisclosureBody(
+      appendix: joinCjkSpaces(l.watcherDisclosureBody(
           providerDisplayLabel(l, provider, serverBackend),
-          settings.lookbackDays.clamp(1, 30)),
+          settings.lookbackDays.clamp(1, 30))),
       leadWithAppendix: true);
   if (!ok) return false;
   await settings.setAiConsent(route, granted: true);
@@ -263,9 +266,9 @@ String _updateAppendix(
     [
       ...aiConsentUpdateLeads(l, version),
       if (settings.watcherEnabled)
-        l.watcherDisclosureBody(
+        joinCjkSpaces(l.watcherDisclosureBody(
             providerDisplayLabel(l, settings.provider, settings.serverBackend),
-            settings.lookbackDays.clamp(1, 30)),
+            settings.lookbackDays.clamp(1, 30))),
     ].join('\n\n');
 
 /// The one-time question for [aiConsentUpdateNeeded], under a title saying

@@ -10,14 +10,19 @@
 // different app and wipes its data).
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/data/db.dart';
 import 'package:calorie_tracker/data/meals_dao_impl.dart';
 import 'package:calorie_tracker/data/meals_logic.dart';
+import 'package:calorie_tracker/services/photo/coverage.dart';
 import 'package:calorie_tracker/ui/meal_edit_logic.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+import '../photo/watcher_test.dart' show FakeAsset, FakePhotoLibrary, bytesOf;
+import '../support/meal_writes.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -262,6 +267,73 @@ void main() {
       expect(again.totalAdded, 0);
       expect(await dbB.query('photo_ingestions'), before);
     });
+
+    // h1213 r3db-1: this phone's own automatic run settled the photo as
+    // 'skipped' (not food, a near-copy) or 'failed', the other phone logged
+    // it, and the import brought that meal here. The file's 'saved' row is
+    // skipped by identity (our row exists), so the ledger kept its old
+    // verdict beside the meal, and Photo Coverage listed a photo that is
+    // on Today under "Judged not food" or "Failed".
+    Future<void> judgeOnB(String hash, IngestionStatus verdict) async {
+      final held = await daoB.reservePhotoHash(hash,
+          source: MealSource.appWatch,
+          assetId: 'asset-$hash',
+          capturedAt: now);
+      expect(held.kind, PhotoReservation.reserved);
+      await daoB.markPhotoHash(hash, verdict, ownerStamp: held.stamp);
+    }
+
+    for (final verdict in [IngestionStatus.skipped, IngestionStatus.failed]) {
+      test('a photo this phone judged ${verdict.name} names the meal the '
+          'import brought (h1213 r3db-1)', () async {
+        await seed(daoA, date: '2026-07-29', cal: 650, hash: 'h1');
+        await judgeOnB('h1', verdict);
+        final summary = await daoB.importJson(await daoA.exportJson());
+        expect(summary.added['meals'], 1);
+        final meal = await dbB
+            .query('meals', where: 'image_hash = ?', whereArgs: ['h1']);
+        final status = await daoB.photoStatus('h1');
+        expect(status?.status, IngestionStatus.saved,
+            reason: 'the meal is on Today; a stale ${verdict.name} row '
+                'files it under the wrong Photo Coverage heading');
+        expect(status?.mealId, meal.single['id']);
+      });
+    }
+
+    test('verdicts with no meal, live runs and a re-import are left as they '
+        'are (h1213 r3db-1)', () async {
+      await seed(daoA, date: '2026-07-29', cal: 650, hash: 'h1');
+      await seed(daoA, date: '2026-07-29', cal: 400, hash: 'h2');
+      await judgeOnB('h1', IngestionStatus.skipped);
+      // Judged not food here, and no meal of it anywhere.
+      await judgeOnB('alone', IngestionStatus.skipped);
+      await judgeOnB('alone-failed', IngestionStatus.failed);
+      // A run still analyzing h2 here keeps its row: its own saveMeal
+      // finds the imported meal ('an import landing MID-ANALYSIS').
+      expect(
+          (await daoB.reservePhotoHash('h2', source: MealSource.appWatch))
+              .kind,
+          PhotoReservation.reserved);
+      final payload = await daoA.exportJson();
+      await daoB.importJson(payload);
+
+      final alone = await daoB.photoStatus('alone');
+      expect(alone?.status, IngestionStatus.skipped);
+      expect(alone?.mealId, isNull);
+      final aloneFailed = await daoB.photoStatus('alone-failed');
+      expect(aloneFailed?.status, IngestionStatus.failed);
+      expect(aloneFailed?.mealId, isNull);
+      final live = await daoB.photoStatus('h2');
+      expect(live?.status, IngestionStatus.processing);
+      expect(live?.mealId, isNull);
+
+      final before =
+          await dbB.query('photo_ingestions', orderBy: 'image_hash');
+      expect((await daoB.importJson(payload)).totalAdded, 0);
+      expect(await dbB.query('photo_ingestions', orderBy: 'image_hash'),
+          before,
+          reason: 'a second import of the same file changes no ledger row');
+    });
   });
 
   test('an EDITED meal does not re-import as a duplicate of its backup',
@@ -326,6 +398,73 @@ void main() {
         await daoC.mealsBetween('2026-07-01', '2026-07-31'), hasLength(1));
   });
 
+  // h1213 r3db-2: the edited-meal check above is answered from one read of
+  // the photoless meals here instead of one chat-wide query per file row.
+  // It must still see what the same import inserted, and odd value shapes
+  // still go to SQLite's own comparison.
+  group('the edited-meal check, read once per import (h1213 r3db-2)', () {
+    Map<String, Object?> typed(int cal, {Object corrected = 0}) => {
+          'chat_id': localChatId,
+          'date': '2026-07-29',
+          'time': '12:00 PM',
+          'timestamp': '2026-07-29T12:00:00.123456',
+          'source': 'manual_text',
+          'image_hash': '',
+          'analysis': '{"is_food":true,"total_calories":$cal}',
+          'corrected': corrected,
+        };
+    String file(List<Map<String, Object?>> meals) => jsonEncode({
+          'format': kExportFormat,
+          'version': 1,
+          'tables': {'meals': meals},
+        });
+
+    for (final (label, rows) in [
+      ('the plain copy first', [typed(600), typed(450, corrected: 1)]),
+      ('the edited copy first', [typed(450, corrected: 1), typed(600)]),
+    ]) {
+      test('two copies of one typed meal in ONE file stay one meal '
+          '($label)', () async {
+        final summary = await daoB.importJson(file(rows));
+        expect(summary.added['meals'], 1);
+        expect(summary.skipped['meals'], 1,
+            reason: 'the second row sees the meal this import just added');
+        expect(await daoB.mealsBetween('2026-07-01', '2026-07-31'),
+            hasLength(1));
+      });
+    }
+
+    test('a chat_id written as text still finds the edited meal here',
+        () async {
+      await daoB.importJson(file([typed(450, corrected: 1)]));
+      // "1" is read as the number 1.0, which only SQLite's comparison
+      // matches to the stored integer 1.
+      final summary =
+          await daoB.importJson(file([{...typed(600), 'chat_id': '1'}]));
+      expect(summary.added['meals'], 0);
+      expect(await daoB.mealsBetween('2026-07-01', '2026-07-31'),
+          hasLength(1));
+    });
+
+    test('a row written with a text chat_id is seen by a later row of the '
+        'same file', () async {
+      final summary = await daoB.importJson(file([
+        {...typed(450, corrected: 1), 'chat_id': '1'},
+        typed(600),
+      ]));
+      expect(summary.added['meals'], 1);
+      expect(summary.skipped['meals'], 1);
+    });
+
+    test('an edit on a DIFFERENT timestamp is a different meal', () async {
+      await daoB.importJson(file([typed(450, corrected: 1)]));
+      final summary = await daoB.importJson(file([
+        {...typed(600), 'timestamp': '2026-07-29T12:00:00.123457'},
+      ]));
+      expect(summary.added['meals'], 1);
+    });
+  });
+
   test('an import landing MID-ANALYSIS does not double the photo meal',
       () async {
     // The reinstall sequence: 监控相册 is flipped on, backfillScan reserves
@@ -354,6 +493,216 @@ void main() {
         where: 'image_hash = ?', whereArgs: ['h1']);
     expect(ledger.single['status'], 'saved');
     expect(ledger.single['meal_id'], id);
+  });
+
+  // h1213 r3db-1 review: the same import, but the analysis then fails or
+  // answers not food. The run's verdict lands after the import, so the
+  // import's repair never saw it; it yields to the imported meal at the
+  // write, or Photo Coverage listed a photo that is on Today under
+  // "Failed" (whose Retry is refused as already logged) or "Judged not
+  // food" until some later import.
+  for (final verdict in [IngestionStatus.skipped, IngestionStatus.failed]) {
+    test('an import landing MID-ANALYSIS, then a ${verdict.name} verdict: '
+        'the photo names the imported meal (h1213 r3db-1 review)', () async {
+      await seed(daoA, date: '2026-07-29', cal: 610, hash: 'h1');
+      final held =
+          await daoB.reservePhotoHash('h1', source: MealSource.appWatch);
+      expect(held.kind, PhotoReservation.reserved);
+      final payload = await daoA.exportJson();
+      expect((await daoB.importJson(payload)).added['meals'], 1);
+
+      // Another run's stamp still settles nothing, meal or not.
+      await expectLater(
+          daoB.markPhotoHash('h1', verdict, ownerStamp: 'not-the-stamp'),
+          throwsA(isA<ReservationLost>()));
+      expect((await daoB.photoStatus('h1'))?.status,
+          IngestionStatus.processing);
+
+      await daoB.markPhotoHash('h1', verdict, ownerStamp: held.stamp);
+      final meal = await dbB
+          .query('meals', where: 'image_hash = ?', whereArgs: ['h1']);
+      expect(meal, hasLength(1));
+      final status = await daoB.photoStatus('h1');
+      expect(status?.status, IngestionStatus.saved,
+          reason: 'the imported meal is on Today; a ${verdict.name} row '
+              'files it under the wrong Photo Coverage heading');
+      expect(status?.mealId, meal.single['id']);
+      final before = await dbB.query('photo_ingestions');
+      await daoB.importJson(payload);
+      expect(await dbB.query('photo_ingestions'), before,
+          reason: 'the state no longer waits for a later import');
+    });
+  }
+
+  // h1213 r4regress-2: the automatic leftover verdict is the third writer
+  // of a held 'skipped' row. The same import lands, then the run's model
+  // answers "leftovers of lunch": the deduction still lands on lunch, and
+  // the photo names the meal the import brought. Written (skipped, no
+  // meal), Photo Coverage counted a photo whose meal is on Today as a
+  // leftover instead of logged, and deleting lunch then tombstoned it
+  // 'deleted', which no import repairs.
+  test('an import landing MID-ANALYSIS, then a leftover verdict: the photo '
+      'names the imported meal, also after the cut meal is deleted '
+      '(h1213 r4regress-2)', () async {
+    final lunch =
+        await seed(daoB, date: '2026-07-29', cal: 800, hash: 'lunch');
+    await seed(daoA, date: '2026-07-29', cal: 610, hash: 'h1');
+    final held =
+        await daoB.reservePhotoHash('h1', source: MealSource.appWatch);
+    expect(held.kind, PhotoReservation.reserved);
+    final payload = await daoA.exportJson();
+    expect((await daoB.importJson(payload)).added['meals'], 1);
+    const cut = {
+      'is_food': true,
+      'total_calories': 600,
+      'leftover': {'leftover_photo_md5': 'h1'},
+    };
+    Future<num?> lunchKcal() async =>
+        (await daoB.mealSnapshot(lunch))!.meal.analysis['total_calories']
+            as num?;
+
+    // Another run's stamp still settles nothing and cuts nothing.
+    await expectLater(
+        daoB.applyLeftoverVerdict('h1', lunch, cut,
+            ownerStamp: 'not-the-stamp'),
+        throwsA(isA<ReservationLost>()));
+    // A meal that changed since the run read it rolls the settle back
+    // with the deduction: the photo stays held for the re-based retry.
+    expect(
+        await daoB.applyLeftoverVerdict('h1', lunch, cut,
+            ownerStamp: held.stamp, expectedRaw: '{"stale":true}'),
+        isFalse);
+    expect((await daoB.photoStatus('h1'))?.status,
+        IngestionStatus.processing);
+    expect(await lunchKcal(), 800);
+
+    expect(
+        await daoB.applyLeftoverVerdict('h1', lunch, cut,
+            ownerStamp: held.stamp),
+        isTrue);
+    expect(await lunchKcal(), 600, reason: 'the deduction lands');
+    final meal =
+        await dbB.query('meals', where: 'image_hash = ?', whereArgs: ['h1']);
+    expect(meal, hasLength(1));
+    var status = await daoB.photoStatus('h1');
+    expect(status?.status, IngestionStatus.saved,
+        reason: "the photo's own meal is on Today; the import's own repair "
+            'writes the same row as (saved, that meal)');
+    expect(status?.mealId, meal.single['id']);
+    final before = await dbB.query('photo_ingestions');
+    await daoB.importJson(payload);
+    expect(await dbB.query('photo_ingestions'), before,
+        reason: 'the state no longer waits for a later import');
+
+    await daoB.deleteMeal(lunch);
+    status = await daoB.photoStatus('h1');
+    expect(status?.status, IngestionStatus.saved,
+        reason: "the photo's own meal is still on Today; a 'deleted' row "
+            'is never repaired by an import');
+    expect(status?.mealId, meal.single['id']);
+  });
+
+  // h1213 r4regress review: the hold can also end with NO verdict. A
+  // transient failure (or a deferral) releases the photo, and the next cold
+  // launch's sweep releases or fails a row whose run is gone. The import
+  // skipped the file's own 'saved' row (ours was there), so deleting ours
+  // left the imported meal with no ledger row: Photo Coverage listed a
+  // photo on Today as not logged (its Log answered "already logged"), and
+  // once that meal was deleted nothing tombstoned the photo, so the scan
+  // logged it again. A photo with no meal here is released (or failed) as
+  // before.
+  group('an import landing MID-ANALYSIS, then no verdict: the photo names '
+      'the imported meal (h1213 r4regress review)', () {
+    Future<String?> held(String hash, String source) async {
+      final r = await daoB.reservePhotoHash(hash,
+          source: source, reclaimDeliberate: source == MealSource.appPhoto);
+      expect(r.kind, PhotoReservation.reserved);
+      return r.stamp;
+    }
+
+    Future<void> importA() async {
+      expect((await daoB.importJson(await daoA.exportJson())).added['meals'],
+          1);
+    }
+
+    Future<void> expectNamesImportedMeal() async {
+      final meal =
+          await dbB.query('meals', where: 'image_hash = ?', whereArgs: ['h1']);
+      expect(meal, hasLength(1));
+      final status = await daoB.photoStatus('h1');
+      expect(status?.status, IngestionStatus.saved,
+          reason: 'the imported meal is on Today');
+      expect(status?.mealId, meal.single['id']);
+      // The user deletes that meal: the photo is tombstoned, so the scan
+      // does not log it again.
+      await daoB.deleteMeal(meal.single['id'] as int);
+      expect((await daoB.photoStatus('h1'))?.status, IngestionStatus.deleted);
+      expect(
+          (await daoB.reservePhotoHash('h1', source: MealSource.appWatch))
+              .kind,
+          PhotoReservation.claimed);
+    }
+
+    test('released after a transient failure', () async {
+      await seed(daoA, date: '2026-07-29', cal: 610, hash: 'h1');
+      final stamp = await held('h1', MealSource.appWatch);
+      await importA();
+
+      // Another run's stamp still releases nothing, meal or not.
+      await expectLater(
+          daoB.releasePhotoHash('h1', ownerStamp: 'not-the-stamp'),
+          throwsA(isA<ReservationLost>()));
+      expect((await daoB.photoStatus('h1'))?.status,
+          IngestionStatus.processing);
+
+      await daoB.releasePhotoHash('h1', ownerStamp: stamp);
+      final library = FakePhotoLibrary()
+        ..assets = [
+          FakeAsset('a1', 'IMG_1.jpg', DateTime(2026, 7, 29, 12), bytesOf(1))
+        ];
+      final report = await CoverageAuditor(
+              library: library,
+              dao: daoB,
+              hasher: (bytes) async => 'h${bytes.first}',
+              clock: () => now)
+          .audit(lookbackDays: 7);
+      expect(report.logged.map((i) => i.assetId).toList(), ['a1']);
+      expect(report.missing, isEmpty);
+      await expectNamesImportedMeal();
+    });
+
+    test('released without a stamp (Leftovers lets go of a run that holds '
+        'the photo)', () async {
+      await seed(daoA, date: '2026-07-29', cal: 610, hash: 'h1');
+      await held('h1', MealSource.appWatch);
+      await held('h2', MealSource.appWatch);
+      await importA();
+      await daoB.releasePhotoHash('h1');
+      await daoB.releasePhotoHash('h2');
+      expect(await daoB.photoStatus('h2'), isNull);
+      await expectNamesImportedMeal();
+    });
+
+    // [source] and how long after the hold the sweep runs pick which of
+    // its three writes meets the row; 'h2' has no meal and goes as before.
+    for (final (source, later, h2After) in [
+      (MealSource.appWatch, const Duration(minutes: 25), null),
+      (MealSource.appPhoto, Duration.zero, null),
+      (MealSource.appPhoto, const Duration(minutes: 25),
+          IngestionStatus.failed),
+    ]) {
+      test('the launch sweep, $source row held ${later.inMinutes} min',
+          () async {
+        await seed(daoA, date: '2026-07-29', cal: 610, hash: 'h1');
+        await held('h1', source);
+        await held('h2', source);
+        await importA();
+        await SqfliteMealsDao(dbB, clock: () => now.add(later))
+            .reclaimStaleProcessing();
+        expect((await daoB.photoStatus('h2'))?.status, h2After);
+        await expectNamesImportedMeal();
+      });
+    }
   });
 
   test('two photoless meals in the same minute stay distinct', () async {
@@ -580,6 +929,141 @@ void main() {
     expect(summary.added['meals'], 1);
     expect(summary.skipped['meals'], 1);
     expect(await daoB.mealsBetween('2026-07-01', '2026-07-31'), hasLength(1));
+  });
+
+  group('a long file is counted exactly: rows that repeat, rows that do not '
+      'fit, and the same file again', () {
+    // The photo ledger and the body tables are imported some hundred rows
+    // to a database call, so a repeat can fall in the same call as its
+    // first copy or in a later one, and a row that does not fit has good
+    // ones on both sides. The counts are the user's only proof that a
+    // transfer worked.
+    String day(int i) => isoDate(DateTime.utc(2020).add(Duration(days: i)));
+    String file(String table, List<Map<String, Object?>> rows) => jsonEncode({
+          'format': kExportFormat,
+          'version': kExportVersion,
+          'tables': {table: rows},
+        });
+    final makers = <String, Map<String, Object?> Function(int key, String mark)>{
+      'photo_ingestions': (key, mark) => {
+            'chat_id': localChatId,
+            'image_hash': 'photo$key',
+            'first_seen_at': '2026-07-30T12:00:00.000',
+            'last_seen_at': '2026-07-30T12:00:05.000',
+            'source': mark,
+            'status': 'skipped',
+            'meal_id': key,
+          },
+      'body_weight': (key, mark) => {
+            'id': key,
+            'chat_id': localChatId,
+            'date': day(key),
+            'weight_kg': 72.4,
+            'source': 'manual',
+            'note': mark,
+            'logged_at': '${day(key)}T07:00:00.000',
+          },
+      'body_measurements': (key, mark) => {
+            'id': key,
+            'chat_id': localChatId,
+            'date': day(key),
+            'waist_cm': 80.5,
+            'note': mark,
+            'logged_at': '${day(key)}T07:00:00.000',
+          },
+    };
+
+    for (final MapEntry(key: table, value: row) in makers.entries) {
+      final (keyColumn, stamp, mark) = table == 'photo_ingestions'
+          ? ('image_hash', 'first_seen_at', 'source')
+          : ('date', 'logged_at', 'note');
+      // Rows that are skipped, each on a photo or a day of its own.
+      final doesNotFit = <Map<String, Object?> Function(int key)>[
+        (_) => {},
+        (key) => {...row(key, 'bad'), keyColumn: null},
+        (key) => {...row(key, 'bad'), stamp: null},
+        (key) => row(key, 'bad')..remove(stamp),
+        (key) => {...row(key, 'bad'), keyColumn: ['a list']},
+        (key) => {...row(key, 'bad'), 'chat_id': 'me'},
+        (key) => {...row(key, 'bad'), 'a_later_column': 1},
+        // SQLite fails on this one (the trigger below), as it might on a
+        // row nobody thought of.
+        (key) => row(key, 'an error'),
+        if (keyColumn == 'date')
+          (key) => {...row(key, 'bad'), 'date': '2026-02-30'},
+      ];
+
+      for (final android in [false, true]) {
+        test('$table${android ? ', with the ids Android gives' : ''}',
+            () async {
+          final dao = android
+              ? SqfliteMealsDao(_AndroidDatabase(dbB), clock: () => now)
+              : daoB;
+          await dbB.execute('CREATE TRIGGER refuse BEFORE INSERT ON $table '
+              "WHEN NEW.$mark = 'an error' "
+              "BEGIN SELECT RAISE(ABORT, 'refused'); END");
+          final rows = <Map<String, Object?>>[];
+          final keys = <int>{};
+          for (var i = 0; rows.length < 1000; i++) {
+            for (final key in [4 * i, 4 * i + 1, 4 * i + 2]) {
+              rows.add(row(key, 'first'));
+              keys.add(key);
+            }
+            // One of these three again, one from half as far into the file,
+            // and one that does not fit.
+            rows
+              ..add(row(4 * i + 1, 'again'))
+              ..add(row(i ~/ 2 * 4, 'again'))
+              ..add(doesNotFit[i % doesNotFit.length](4 * i + 3));
+          }
+
+          final first = await dao.importJson(file(table, rows));
+          expect(first.added[table], keys.length);
+          expect(first.skipped[table], rows.length - keys.length);
+          final stored = await dbB.query(table, orderBy: 'rowid');
+          expect([for (final r in stored) r[keyColumn]],
+              [for (final key in keys) row(key, 'first')[keyColumn]]);
+          expect({for (final r in stored) r[mark]}, {'first'},
+              reason: 'the first copy in the file is the one that stays');
+
+          final again = await dao.importJson(file(table, rows));
+          expect(again.added[table], 0);
+          expect(again.skipped[table], rows.length);
+          expect(await dbB.query(table, orderBy: 'rowid'), stored);
+        });
+      }
+
+      if (keyColumn != 'date') continue;
+      // An old phone's export: the rows an import of 1.9.0 or before stored
+      // without their zeros come first, the user's own entries after them.
+      test('$table, days in both spellings: the entry written in full is the '
+          "day's, however far into the file it is", () async {
+        final days = [
+          for (var i = 0; i < 1000; i++)
+            if (day(i).contains('-0')) i,
+        ];
+        final own = [for (final i in days) if (i.isEven) i];
+        final rows = [
+          for (final i in days)
+            {...row(i, 'no zeros'), 'date': day(i).replaceAll('-0', '-')},
+          for (final i in own) row(i, 'in full'),
+        ];
+
+        final first = await daoB.importJson(file(table, rows));
+        expect(first.added[table], days.length);
+        expect(first.skipped[table], own.length);
+        final stored = {
+          for (final r in await dbB.query(table)) r['date']: r[mark],
+        };
+        expect(stored, {
+          for (final i in days) day(i): i.isEven ? 'in full' : 'no zeros',
+        });
+
+        final again = await daoB.importJson(file(table, rows));
+        expect(again.added[table], 0);
+        expect(again.skipped[table], rows.length);
+      });
+    }
   });
 
   group('one badly typed value skips its row, never the whole import', () {
@@ -877,6 +1361,502 @@ void main() {
     });
   });
 
+  // Hunt r3import-1 (2026-12-13). sqflite writes each key of an insert's
+  // map into the statement as it is (it quotes only SQL keywords), and a
+  // key with no column used to reach the insert, for SQLite to refuse. A
+  // key is SQL text there: one crafted row in a file copied or rewrote
+  // every meal on the phone. And a key matched its column whatever its
+  // case, while the id scrub matched 'id' exactly: 'ID' chose the meal's
+  // id (at the int64 maximum no meal could be saved again, for good:
+  // AUTOINCREMENT keeps it), and 'MEAL_ID' a ledger row's meal link.
+  group("a file's keys never become SQL (hunt r3import-1)", () {
+    String file(String table, List<Map<String, Object?>> rows) => jsonEncode({
+          'format': kExportFormat,
+          'version': kExportVersion,
+          'exported_at': '2026-07-31T10:00:00.000',
+          'tables': {table: rows},
+        });
+
+    Future<List<num>> calories() async => [
+          for (final m in await daoB.mealsBetween('2026-07-01', '2026-07-31'))
+            m.analysis['total_calories'] as num,
+        ]..sort();
+
+    Map<String, Object?> textMeal(int cal) => {
+          'chat_id': localChatId,
+          'date': '2026-07-29',
+          'time': '12:00 PM',
+          'timestamp': '2026-07-29T12:00:00.000',
+          'source': 'app_manual',
+          'analysis': '{"is_food":true,"total_calories":$cal}',
+        };
+
+    setUp(() async {
+      await seed(daoB, date: '2026-07-30', cal: 640, hash: 'h1');
+      await seed(daoB, date: '2026-07-30', time: '01:00 PM', cal: 300);
+    });
+
+    test('a key that is SQL does not copy the meals here', () async {
+      const key = 'chat_id, date, time, timestamp, analysis) '
+          'SELECT chat_id, date, time, timestamp, analysis FROM meals '
+          'WHERE ? --';
+      final summary = await daoB.importJson(file('meals', [
+        {key: 1}
+      ]));
+      expect(await calories(), [300, 640],
+          reason: 'every meal here was copied: the day counted twice');
+      expect(summary.added['meals'], 0);
+      expect(summary.skipped['meals'], 1);
+    });
+
+    test('a key that is SQL does not rewrite the meals here', () async {
+      const key = 'chat_id, date, time, timestamp, analysis, id) '
+          'SELECT chat_id, date, time, timestamp, ?, id FROM meals '
+          'WHERE true ON CONFLICT(id) DO UPDATE SET '
+          'analysis = excluded.analysis --';
+      final summary = await daoB.importJson(file('meals', [
+        {key: '{"is_food":true,"total_calories":0}'}
+      ]));
+      expect(await calories(), [300, 640],
+          reason: 'the import set every meal here to 0 kcal');
+      expect(summary.skipped['meals'], 1);
+    });
+
+    test("an 'ID' key never sets the meal's id, and meals can still be "
+        'saved afterwards', () async {
+      const int64Max = 9223372036854775807;
+      final summary = await daoB.importJson(file('meals', [
+        {'ID': int64Max, ...textMeal(100)},
+      ]));
+      expect(summary.added['meals'], 1,
+          reason: 'the id is dropped as "id" is; the meal lands');
+      final ids = [for (final r in await dbB.query('meals')) r['id']];
+      expect(ids, isNot(contains(int64Max)));
+      // At the int64 maximum every later save failed with SQLITE_FULL.
+      await seed(daoB, date: '2026-07-31', cal: 200);
+      expect(await calories(), [100, 200, 300, 640]);
+    });
+
+    test("a 'MEAL_ID' key never links a photo to the file's meal id",
+        () async {
+      // The ledger row comes before the scrub's own 'meal_id' key, so
+      // SQLite took the file's 999 (it keeps the first of two).
+      final payload = jsonEncode({
+        'format': kExportFormat,
+        'version': kExportVersion,
+        'exported_at': '2026-07-31T10:00:00.000',
+        'tables': {
+          'meals': [
+            {...textMeal(410), 'image_hash': 'h9', 'source': 'app_photo'},
+          ],
+          'photo_ingestions': [
+            {
+              'MEAL_ID': 999,
+              'chat_id': localChatId,
+              'image_hash': 'h9',
+              'first_seen_at': '2026-07-29T12:00:00.000',
+              'last_seen_at': '2026-07-29T12:00:00.000',
+              'source': 'app_photo',
+              'status': 'saved',
+            }
+          ],
+        },
+      });
+      await daoB.importJson(payload);
+      final local = await dbB
+          .query('meals', where: 'image_hash = ?', whereArgs: ['h9']);
+      final ledger = await dbB.query('photo_ingestions',
+          where: 'image_hash = ?', whereArgs: ['h9']);
+      expect(ledger.single['meal_id'], local.single['id'],
+          reason: 'the link is the LOCAL meal, never the 999 of the file');
+    });
+
+    test('a key that is a column only with a space or a quote, or a row '
+        'that names a column twice, is skipped', () async {
+      final summary = await daoB.importJson(file('meals', [
+        {' id': 7, ...textMeal(101)},
+        {...textMeal(102)}
+          ..remove('date')
+          ..['date '] = '2026-07-29',
+        {...textMeal(103)}
+          ..remove('date')
+          ..['date"'] = '2026-07-29',
+        {...textMeal(104), 'DATE': '2026-07-28'},
+      ]));
+      expect(summary.added['meals'], 0);
+      expect(summary.skipped['meals'], 4);
+      expect(await calories(), [300, 640]);
+      expect([for (final r in await dbB.query('meals')) r['id']],
+          isNot(contains(7)));
+    });
+
+    test('controls: a plain column this version lacks still skips its row, '
+        'and a column in capitals is still that column', () async {
+      final summary = await daoB.importJson(file('meals', [
+        {...textMeal(105), 'edited_at': '2026-07-30T08:00:00.000'},
+        {
+          for (final MapEntry(:key, :value) in textMeal(106).entries)
+            key.toUpperCase(): value,
+        },
+      ]));
+      expect(summary.added['meals'], 1);
+      expect(summary.skipped['meals'], 1);
+      expect(await calories(), [106, 300, 640]);
+    });
+
+    test('control: a full export moves as it did', () async {
+      await seed(daoA, date: '2026-07-28', cal: 410);
+      await seed(daoA, date: '2026-07-29', cal: 610, hash: 'h1');
+      await seed(daoA, date: '2026-07-29', cal: 720, hash: 'h2');
+      final gone = await seed(daoA, date: '2026-07-29', cal: 300, hash: 'h3');
+      await daoA.deleteMeal(gone);
+      await daoA.saveBodyWeight('2026-07-30', 72.4);
+      await daoA.saveActivity('2026-07-30', steps: 8000, activeCalories: 300);
+      final summary = await daoB.importJson(await daoA.exportJson());
+      expect(summary.added, {
+        'meals': 2,
+        'photo_ingestions': 2,
+        'body_weight': 1,
+        'body_measurements': 0,
+        'workouts': 0,
+        'activities': 1,
+        'fitness_profile': 0,
+      });
+      expect(summary.skipped, {
+        'meals': 1,
+        'photo_ingestions': 1,
+        'body_weight': 0,
+        'body_measurements': 0,
+        'workouts': 0,
+        'activities': 0,
+        'fitness_profile': 0,
+      });
+      expect(summary.mealsSkippedDeleted, 0);
+      expect(await calories(), [300, 410, 640, 720]);
+    });
+  });
+
+  // Every read of a day compares its date as text, so '2026-7-3' was on no
+  // day: the meal had a row of its own in History, under the text as
+  // written, and was missing from Today, reports and the chart.
+  group('a date written without its zeros', () {
+    const dated = [
+      'meals',
+      'body_weight',
+      'body_measurements',
+      'workouts',
+      'activities',
+    ];
+
+    /// One row per dated table (a photo meal and a typed one), on [date].
+    Map<String, List<Map<String, Object?>>> rowsOn(Object? date) => {
+          'meals': [
+            {
+              'chat_id': localChatId,
+              'date': date,
+              'time': '12:00 PM',
+              'timestamp': '2026-07-03T12:00:00.000',
+              'source': 'app_photo',
+              'image_hash': 'h1',
+              'analysis': '{"is_food":true,"total_calories":600}',
+            },
+            {
+              'chat_id': localChatId,
+              'date': date,
+              'time': '12:30 PM',
+              'timestamp': '2026-07-03T12:30:00.000',
+              'source': 'app_manual',
+              'analysis': '{"is_food":true,"total_calories":90}',
+            },
+          ],
+          'body_weight': [
+            {
+              'chat_id': localChatId,
+              'date': date,
+              'weight_kg': 72.4,
+              'logged_at': '2026-07-03T08:00:00.000',
+            }
+          ],
+          'body_measurements': [
+            {
+              'chat_id': localChatId,
+              'date': date,
+              'waist_cm': 80,
+              'logged_at': '2026-07-03T08:00:00.000',
+            }
+          ],
+          'workouts': [
+            {
+              'chat_id': localChatId,
+              'date': date,
+              'workout_type': 'strength',
+              'logged_at': '2026-07-03T18:00:00.000',
+            }
+          ],
+          'activities': [
+            {
+              'chat_id': localChatId,
+              'date': date,
+              'source': 'manual',
+              'active_calories': 300,
+              'logged_at': '2026-07-03T19:00:00.000',
+            }
+          ],
+        };
+
+    String file(Map<String, List<Map<String, Object?>>> tables) => jsonEncode({
+          'format': kExportFormat,
+          'version': kExportVersion,
+          'exported_at': '2026-07-31T10:00:00.000',
+          'tables': tables,
+        });
+
+    Future<Map<String, List<Object?>>> storedDates() async => {
+          for (final table in dated)
+            table: [
+              for (final r in await dbB.query(table, orderBy: 'id')) r['date'],
+            ],
+        };
+
+    const onTheDay = {
+      'meals': ['2026-07-03', '2026-07-03'],
+      'body_weight': ['2026-07-03'],
+      'body_measurements': ['2026-07-03'],
+      'workouts': ['2026-07-03'],
+      'activities': ['2026-07-03'],
+    };
+
+    test('every dated row is stored on its day, and the same file again '
+        'adds nothing', () async {
+      for (final date in ['2026-7-3', '2026-07-3', '2026-7-03']) {
+        final summary = await daoB.importJson(file(rowsOn(date)));
+        expect(await storedDates(), onTheDay, reason: date);
+        // The first file adds them; the other two write the same day.
+        expect(summary.totalAdded, date == '2026-7-3' ? 6 : 0, reason: date);
+        expect(summary.totalSkipped, date == '2026-7-3' ? 0 : 6,
+            reason: date);
+      }
+      final day = await daoB.mealsBetween('2026-07-03', '2026-07-03');
+      expect([for (final m in day) m.analysis['total_calories']], [600, 90]);
+      expect((await daoB.listBodyWeights('2026-07-03', '2026-07-03')).single.kg,
+          72.4);
+    });
+
+    test('a date that is no calendar day skips its row, in every table',
+        () async {
+      for (final bad in <Object?>[
+        '2026-02-30',
+        '2026-7-32',
+        '2026-13-1',
+        '2026/7/3',
+        'yesterday',
+        '',
+        20260703,
+        null,
+      ]) {
+        final summary = await daoB.importJson(file(rowsOn(bad)));
+        expect(summary.totalAdded, 0, reason: '$bad');
+        expect(
+            summary.skipped,
+            {
+              'meals': 2,
+              for (final table in dated.skip(1)) table: 1,
+            },
+            reason: '$bad');
+      }
+      // A good row beside a bad one lands.
+      final summary = await daoB.importJson(file({
+        'body_weight': [
+          ...rowsOn('2026-7-32')['body_weight']!,
+          ...rowsOn('2026-7-3')['body_weight']!,
+        ],
+      }));
+      expect(summary.added['body_weight'], 1);
+      expect(summary.skipped['body_weight'], 1);
+    });
+
+    /// The rows of [rowsOn] stored on [db] under the date as written, as an
+    /// import of 1.9.0 or before stored them.
+    Future<void> storedAsWritten(String date, {Database? db}) async {
+      for (final MapEntry(key: table, value: rows)
+          in rowsOn(date).entries) {
+        for (final row in rows) {
+          await (db ?? dbB).insert(table, row);
+        }
+      }
+    }
+
+    /// What the new phone's (or [dao]'s) 3 July holds.
+    Future<List<Object?>> kcalOnTheDay([SqfliteMealsDao? dao]) async => [
+          for (final m in await (dao ?? daoB)
+              .mealsBetween('2026-07-03', '2026-07-03'))
+            m.analysis['total_calories'],
+        ];
+    Future<double> kgOnTheDay() async =>
+        (await daoB.listBodyWeights('2026-07-03', '2026-07-03')).single.kg;
+    Future<double?> waistOnTheDay() async =>
+        (await daoB.listBodyMeasurements('2026-07-03', '2026-07-03'))
+            .single
+            .waistCm;
+
+    for (final written in ['2026-7-3', '2026-07-3', '2026-07-03']) {
+      test('rows an earlier version stored as written move to their day, and '
+          'a file that writes it "$written" adds none a second time',
+          () async {
+        await storedAsWritten('2026-7-3');
+        final summary = await daoB.importJson(file(rowsOn(written)));
+        expect(await storedDates(), onTheDay);
+        expect(summary.totalAdded, 0);
+        expect(summary.totalSkipped, 6);
+      });
+    }
+
+    test('they move whatever the file holds of their day', () async {
+      await storedAsWritten('2026-7-3');
+      await daoB.importJson(file({
+        for (final table in dated) table: rowsOn('2026-07-20')[table]!,
+      }));
+      expect(await kcalOnTheDay(), [600, 90]);
+      expect(await kgOnTheDay(), 72.4);
+      expect(await waistOnTheDay(), 80);
+    });
+
+    test('a typed meal edited here since moves with its numbers, and of its '
+        'copies under two such spellings one moves', () async {
+      await storedAsWritten('2026-7-3');
+      final typed = (await dbB.query('meals', where: 'image_hash IS NULL'))
+          .single['id'] as int;
+      await daoB.updateMealFields(typed,
+          analysis: {'is_food': true, 'total_calories': 120});
+      await dbB.insert('meals', rowsOn('2026-07-3')['meals']!.last);
+      await daoB.importJson(await daoB.exportJson());
+      expect(await kcalOnTheDay(), [600, 120]);
+      expect((await storedDates())['meals'],
+          ['2026-07-03', '2026-07-03', '2026-07-3']);
+    });
+
+    test('a weigh-in already on that day stays, whatever an earlier version '
+        'stored beside it', () async {
+      await daoB.saveBodyWeight('2026-07-03', 71.0);
+      await storedAsWritten('2026-7-3');
+      final summary = await daoB.importJson(file(rowsOn('2026-7-3')));
+      expect(summary.added['body_weight'], 0);
+      expect(await kgOnTheDay(), 71.0);
+    });
+
+    // The app writes every day in full, so of two entries for one day the
+    // one written in full is the user's own. A file has its rows in the
+    // order they were stored, the older ones first, and the first took the
+    // day: on the new phone the user's own entry was gone.
+    test('a file with a day in both spellings: the entry written in full is '
+        'the day\'s (an old phone\'s export on a new one)', () async {
+      await storedAsWritten('2026-7-3', db: dbA);
+      await daoA.saveBodyWeight('2026-07-03', 71.0);
+      await daoA.saveBodyMeasurements('2026-07-03', waistCm: 85);
+      final summary = await daoB.importJson(await daoA.exportJson());
+      expect(await kgOnTheDay(), 71.0);
+      expect(await waistOnTheDay(), 85);
+      expect(await storedDates(), onTheDay);
+      expect(summary.skipped['body_weight'], 1);
+      expect(summary.skipped['body_measurements'], 1);
+    });
+
+    test('an entry the file has for that day in full goes before one an '
+        'earlier version stored here as written, which stays as it is',
+        () async {
+      await storedAsWritten('2026-7-3');
+      final theirs = rowsOn('2026-07-03');
+      await daoB.importJson(file({
+        'body_weight': [
+          {...theirs['body_weight']!.single, 'weight_kg': 71.0}
+        ],
+        'body_measurements': [
+          {...theirs['body_measurements']!.single, 'waist_cm': 85}
+        ],
+      }));
+      expect(await kgOnTheDay(), 71.0);
+      expect(await waistOnTheDay(), 85);
+      expect((await storedDates())['body_weight'], ['2026-7-3', '2026-07-03']);
+    });
+
+    // 1.9.0 imported a file with such dates and then its corrected copy:
+    // the typed meal, the workout and the activity are here twice, once on
+    // no day. Moved as well, they would count twice.
+    group('a row that is on its day already is not moved onto it', () {
+      setUp(() async {
+        await storedAsWritten('2026-7-3');
+        final corrected = rowsOn('2026-07-03');
+        await dbB.insert('meals', corrected['meals']!.last);
+        await dbB.insert('workouts', corrected['workouts']!.single);
+        await dbB.insert('activities', corrected['activities']!.single);
+        // One only the first file had.
+        await dbB.insert('meals', {
+          ...rowsOn('2026-7-3')['meals']!.last,
+          'timestamp': '2026-07-03T19:00:00.000',
+          'analysis': '{"is_food":true,"total_calories":700}',
+        });
+      });
+
+      Future<List<int>> onTheDayIn(List<String> tables) async => [
+            for (final table in tables)
+              (await dbB.query(table,
+                      where: 'date = ?', whereArgs: ['2026-07-03']))
+                  .length,
+          ];
+
+      test('by an import of this phone\'s own export, nor on a new phone',
+          () async {
+        final export = await daoB.exportJson();
+        final summary = await daoB.importJson(export);
+        expect(summary.totalAdded, 0);
+        expect(await kcalOnTheDay(), [600, 90, 700]);
+        expect(await onTheDayIn(['workouts', 'activities']), [1, 1]);
+        await daoA.importJson(export);
+        expect(await kcalOnTheDay(daoA), [600, 90, 700]);
+      });
+
+      test('by the first file, or the corrected one, again', () async {
+        for (final written in ['2026-7-3', '2026-07-03']) {
+          final summary = await daoB.importJson(file(rowsOn(written)));
+          expect(summary.totalAdded, 0, reason: written);
+          expect(await kcalOnTheDay(), [600, 90, 700], reason: written);
+          expect(await onTheDayIn(['workouts', 'activities']), [1, 1],
+              reason: written);
+        }
+      });
+
+      test('nor when the one on the day was edited, or moved to another day, '
+          'since', () async {
+        final typed = (await dbB.query('meals',
+                where: "date = '2026-07-03' AND image_hash IS NULL"))
+            .single['id'] as int;
+        await daoB.updateMealFields(typed,
+            analysis: {'is_food': true, 'total_calories': 120});
+        await daoB.importJson(await daoB.exportJson());
+        expect(await kcalOnTheDay(), [600, 120, 700]);
+        await daoB.updateMealFields(typed, date: '2026-07-04');
+        await daoB.importJson(await daoB.exportJson());
+        expect(await kcalOnTheDay(), [600, 700]);
+      });
+    });
+
+    test('a row stored here that names no day, or holds a badly typed '
+        'value, stays as it is and stops nothing', () async {
+      await storedAsWritten('2026/7/3');
+      // On the phone, an import before 2026-12-12 stored a list as bytes.
+      await dbB.insert('meals', {
+        ...rowsOn('2026-7-3')['meals']!.last,
+        'image_hash': Uint8List.fromList([1, 2]),
+      });
+      final summary = await daoB.importJson(file(rowsOn('2026-7-3')));
+      expect(await kcalOnTheDay(), [90]);
+      expect((await storedDates())['meals'],
+          ['2026/7/3', '2026/7/3', '2026-7-3', '2026-07-03']);
+      // The photo's meal is here already, on whatever day.
+      expect(summary.totalAdded, 5);
+    });
+  });
+
   group('a large export (a year of meals)', () {
     test('decodes off the UI isolate and imports every row', () async {
       for (var d = 0; d < 365; d++) {
@@ -933,4 +1913,64 @@ void main() {
               (e) => e.refusal, 'refusal', ExportRefusal.notJson)));
     });
   });
+}
+
+/// [_db] with the id Android gives an insert that OR IGNORE dropped: -1,
+/// where iOS and the engine of these tests give none. Only what the import
+/// of the photo ledger and the body tables calls.
+class _AndroidDatabase implements Database {
+  _AndroidDatabase(this._db);
+  final Database _db;
+
+  @override
+  Future<T> transaction<T>(Future<T> Function(Transaction txn) action,
+          {bool? exclusive}) =>
+      _db.transaction((txn) => action(_AndroidTransaction(txn)));
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _AndroidTransaction implements Transaction {
+  _AndroidTransaction(this._txn);
+  final Transaction _txn;
+
+  @override
+  Batch batch() => _AndroidBatch(_txn.batch());
+
+  @override
+  Future<List<Map<String, Object?>>> rawQuery(String sql,
+          [List<Object?>? arguments]) =>
+      _txn.rawQuery(sql, arguments);
+
+  @override
+  Future<int> rawUpdate(String sql, [List<Object?>? arguments]) =>
+      _txn.rawUpdate(sql, arguments);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _AndroidBatch implements Batch {
+  _AndroidBatch(this._batch);
+  final Batch _batch;
+
+  @override
+  int get length => _batch.length;
+
+  @override
+  void insert(String table, Map<String, Object?> values,
+          {String? nullColumnHack, ConflictAlgorithm? conflictAlgorithm}) =>
+      _batch.insert(table, values, conflictAlgorithm: conflictAlgorithm);
+
+  @override
+  Future<List<Object?>> commit(
+          {bool? exclusive, bool? noResult, bool? continueOnError}) async =>
+      [
+        for (final id in await _batch.commit(continueOnError: continueOnError))
+          id ?? -1,
+      ];
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

@@ -51,10 +51,10 @@ String _addPhotoScreenProbe(WidgetTester tester) {
   mark(find.text('Recent photos'), 'Recent photos screen shown');
   mark(find.text('No recent photos found.'), 'empty-grid message');
   mark(find.byType(CircularProgressIndicator), 'spinner');
-  final err = find.textContaining('Could not load photos');
-  if (err.evaluate().isNotEmpty) {
-    markers.add('error="${tester.widget<Text>(err.first).data}"');
-  }
+  // The screen shows a fixed sentence there, not the error; the app's
+  // debug log names the error's type.
+  mark(find.byKey(const Key('addPhotosLoadError')),
+      'recent photos could not be listed (see the debug log for its type)');
   final outcomeTitles = [
     'Meal logged',
     'No food detected',
@@ -63,7 +63,7 @@ String _addPhotoScreenProbe(WidgetTester tester) {
     'Analysis failed',
   ];
   for (final t in outcomeTitles) {
-    mark(find.text(t), 'outcome dialog "$t"');
+    mark(find.text(t), 'outcome "$t"');
   }
   return markers.isEmpty ? 'none of the known markers' : markers.join(', ');
 }
@@ -160,27 +160,33 @@ void main() {
           probe: () => _addPhotoScreenProbe(tester));
       await tester.pump(const Duration(milliseconds: 300));
       await tester.tap(find.byKey(const Key('recentPhoto0')));
-      // LIVE Gemini vision call: analyzing overlay, then the outcome dialog.
+      // LIVE Gemini vision call: analyzing overlay, then the result sheet.
       final analysisSw = Stopwatch()..start();
-      await pumpUntilFound(tester, find.text('Meal logged'),
-          what: '"Meal logged" outcome dialog after LIVE photo analysis',
+      await pumpUntilFound(tester, find.byKey(const Key('mealResultDone')),
+          what: 'the logged meal on the result sheet after LIVE photo '
+              'analysis',
           timeout: const Duration(seconds: 120),
           probe: () => _addPhotoScreenProbe(tester));
       // ignore: avoid_print
       print('E2E TIMING photo analysis wall: '
           '${(analysisSw.elapsedMilliseconds / 1000).toStringAsFixed(1)}s');
-      // Dialog content: 'Logged meal #N: <description> — ~<kcal> kcal'.
-      final dialogText = tester
+      expect(
+          tester
+              .widget<Text>(find.byKey(const Key('mealResultName')))
+              .data
+              ?.trim(),
+          isNotEmpty,
+          reason: 'the result sheet should name the meal');
+      final numbers = tester
           .widgetList<Text>(find.descendant(
-              of: find.byType(AlertDialog), matching: find.byType(Text)))
+              of: find.byKey(const Key('mealResultCard')),
+              matching: find.byType(Text)))
           .map((t) => t.data ?? '')
           .join(' ');
-      expect(RegExp(r'~\d+ kcal').hasMatch(dialogText), isTrue,
-          reason: 'outcome dialog should contain a kcal estimate');
-      expect(RegExp(r'Logged meal #\d+: .+ —').hasMatch(dialogText), isTrue,
-          reason: 'outcome dialog should contain a meal description');
-      await tester.pump(const Duration(milliseconds: 300)); // dialog settle
-      await tester.tap(find.text('OK'));
+      expect(RegExp(r'~[\d,.]+ kcal').hasMatch(numbers), isTrue,
+          reason: 'the result sheet should show a kcal estimate');
+      await tester.pump(const Duration(milliseconds: 500)); // sheet settle
+      await tester.tap(find.byKey(const Key('mealResultDone')));
       _pass('C photo -> live Gemini analysis -> meal saved', sw);
 
       // ── Stage D: Today totals header + meal card ──

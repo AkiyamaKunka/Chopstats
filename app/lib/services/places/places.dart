@@ -14,14 +14,12 @@
 /// logged or shown (Apple developer license, Attachment 6 §2.4–2.5), so
 /// [NearbyPlace.toString] leaves the name and the country out.
 ///
-/// Android has no places in v1: [NullPlaces] answers unsupported.
+/// Android has no places in v1: the app asks none there (ui/di.dart).
 ///
 /// Every call answers; none throws. A missing plugin, a platform error, a
 /// timeout or a reply of the wrong shape all come back as
 /// [PlacesStatus.error].
 library;
-
-import 'dart:io' show Platform;
 
 import 'package:flutter/foundation.dart' show immutable, visibleForTesting;
 import 'package:flutter/services.dart'
@@ -48,8 +46,7 @@ enum PlacesStatus {
   /// Anything else that went wrong; [NearbyFood.errorCode] says what.
   error,
 
-  /// No places on this platform, or none of the categories asked for
-  /// exists on this OS.
+  /// None of the categories asked for exists on this OS.
   unsupported,
 }
 
@@ -186,21 +183,6 @@ abstract class PlaceResolver {
   Future<NearbyFood> nearbyFood(PhotoPoint point,
       {int radiusM = 100, Set<PlaceCategory> categories = defaultFoodCategories});
 }
-
-/// Android (and anything else that is not iOS): no places in v1.
-class NullPlaces implements PlaceResolver {
-  const NullPlaces();
-
-  @override
-  Future<NearbyFood> nearbyFood(PhotoPoint point,
-          {int radiusM = 100,
-          Set<PlaceCategory> categories = defaultFoodCategories}) async =>
-      const NearbyFood(PlacesStatus.unsupported);
-}
-
-/// Apple Maps on iOS; [NullPlaces] elsewhere.
-PlaceResolver platformPlaceResolver({bool? isIOS}) =>
-    (isIOS ?? Platform.isIOS) ? MapKitPlaces() : const NullPlaces();
 
 /// How long a call may take before it counts as an error. The native search
 /// gives up after 3 s; the rest is the hop back.

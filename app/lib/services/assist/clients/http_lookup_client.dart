@@ -9,6 +9,8 @@ import 'dart:convert';
 import 'package:http/http.dart' as http;
 
 import '../../../core/coerce.dart' show parseAiJson;
+import '../../analyzer/api_key_chars.dart';
+import '../../http_reply.dart';
 import 'citation_check.dart';
 import 'http_failure.dart';
 import 'lookup_client.dart';
@@ -94,15 +96,18 @@ final List<RegExp> _citationLinks = [
 ];
 
 /// The JSON object inside a model's answer text: fences stripped, then the
-/// outermost `{…}` (parseAiJson's rules). When that cut is not an object —
-/// a citation link before or after the JSON widens it, one inside breaks
-/// it — the first `{` whose brace-balanced object decodes once the citation
-/// links outside its strings are left out. A link INSIDE a string is that
-/// string's value and stays. Null when neither finds one.
+/// outermost `{…}` (parseAiJson's rules up to its cut, without its
+/// one-object fallback). When that cut is not an object — a citation link
+/// before or after the JSON widens it, one inside breaks it — the first `{`
+/// whose brace-balanced object decodes once the citation links outside its
+/// strings are left out. A link INSIDE a string is that string's value and
+/// stays. Null when neither finds one. (parseAiJson's fallback would read a
+/// later clean object before the answer a link broke: r3parse-1 review,
+/// 2026-12-13.)
 Object? decodeAnswerJson(String text) {
   Object? cut;
   try {
-    cut = parseAiJson(text);
+    cut = parseAiJson(text, loneValue: false);
     if (cut is Map) return cut;
   } on FormatException {
     cut = null;
@@ -244,6 +249,20 @@ abstract class HttpLookupClient implements LookupClient {
               message: 'No $providerLabel API key — add one in Settings.'),
           run);
     }
+    if (!apiKeySendable(key)) {
+      // A key no header can carry (a zero-width space from a copy, an
+      // accented letter, a line break): dart:io would refuse it before
+      // anything left the phone, and the error read as a dropped
+      // connection, transient, charged against the day and asked again.
+      // Refused here like a rejected key: zero calls, nothing counted, a
+      // line that never quotes the key (services/analyzer/api_key_chars).
+      return _failed(
+          LookupFailure(LookupFailureCode.auth,
+              transient: false,
+              message: apiKeyUnsendableMessage(providerLabel,
+                  apiKeySites[recipient.wire] ?? "$providerLabel's site")),
+          run);
+    }
     if (request.items.isEmpty) {
       return _failed(
           const LookupFailure(LookupFailureCode.badRequest,
@@ -358,7 +377,7 @@ abstract class HttpLookupClient implements LookupClient {
     void chargeUnanswered() => run.add(LookupCost(estimatedUsd: worstCaseUsd));
     final http.Response resp;
     try {
-      final send = client.send(req).then(http.Response.fromStream);
+      final send = client.send(req).then(readReply);
       resp = await Future.any<http.Response>([
         send,
         if (cancel != null)
@@ -416,9 +435,8 @@ abstract class HttpLookupClient implements LookupClient {
   }
 
   /// [text] parsed as a §5 result, or a malformed-reply abort.
-  LookupResult parseResult(String text, LookupRequest request) {
-    final r = LookupResult.parse(decodeAnswerJson(text),
-        itemCount: request.items.length.clamp(0, kLookupMaxItems));
+  LookupResult parseResult(String text) {
+    final r = LookupResult.parse(decodeAnswerJson(text));
     if (r == null) {
       throw const LookupAbort(LookupFailure(LookupFailureCode.malformedReply,
           transient: false, message: 'answer is not a lookup result'));

@@ -4,8 +4,10 @@
 ///   across the last 7 days, so "meal 2" can rewrite yesterday's lunch;
 /// - the API Key page's footer does not say every photo is billed right
 ///   under the free-tier rows;
+/// - no footer says that a key is only on this phone: an iPhone's own
+///   backups hold it too;
 /// - the Today empty state names Watch Camera Roll exactly as Settings
-///   does, and offers the no-AI path too;
+///   does, and offers the no-AI path too, also with no AI service set up;
 /// - plain emphasis instead of ALL CAPS in the strings that shouted;
 /// - Chinese quotes a button name or an example in corner brackets 「」,
 ///   never ASCII straight quotes (L7) nor curly ones (review r171);
@@ -52,7 +54,7 @@ void main() {
     expect(en.apiProviderFooter, isNot(contains('every photo')));
     expect(en.apiProviderFooter, isNot(contains('billed')));
     expect(en.apiProviderFooter, contains('free tier'));
-    expect(en.apiProviderFooter, contains('stays on this phone'));
+    expect(en.apiProviderFooter, contains('stored on this phone'));
     expect(zh.apiProviderFooter, isNot(contains('每张照片都是')));
     expect(zh.apiProviderFooter, isNot(contains('按张计费')));
     expect(zh.apiProviderFooter, contains('免费额度'));
@@ -73,7 +75,7 @@ void main() {
       expect(text, isNot(contains('按张计费')), reason: text);
     }
     expect(en.connectionTypeFooter,
-        startsWith('An API key stays on this phone. Some providers have a '
+        startsWith('An API key is stored on this phone. Some providers have a '
             'free tier; others charge your account for each request.'));
     expect(zh.connectionTypeFooter,
         startsWith('API Key 保存在这台手机上。有的服务商提供免费额度，有的按次向你的账户计费。'));
@@ -89,6 +91,36 @@ void main() {
     expect(zh.apiInactiveFooter, '当前使用的是你自己的服务器。在上方选择一家服务商即可切换为 API Key。');
   });
 
+  // The keys are in the Keychain class that an iPhone's own backups carry
+  // (keystore_migration_test: never a this-device class), as
+  // docs/PRIVACY.md says. Where a key is stored and who gets it is true on
+  // both phones; that it is nowhere else is not.
+  test('no footer says that a key is only on this phone', () {
+    final onlyHere = RegExp(r'\bonly on this\b|\b(?:phone|device) only\b|'
+        r'\bstays on this\b|\bnever leaves\b|'
+        '[仅只][^，。]{0,6}(?:本机|手机)|不会离开');
+    for (final MapEntry(key: tag, value: l) in locales.entries) {
+      for (final text in [
+        l.settingsAiFooter,
+        l.connectionTypeFooter,
+        l.apiProviderFooter,
+        l.apiKeyFooterDefault,
+        l.apiKeyFooterGemini,
+        l.apiKeyFooterOpenai,
+        l.apiKeyFooterAnthropic,
+        l.apiKeyFooterQwen,
+        l.apiKeyFooterDoubao,
+        l.apiKeyFooterGlm,
+        l.apiKeyFooterDeepseek,
+        l.apiKeyFooterXai,
+        l.apiKeyFooterOpenrouter,
+      ]) {
+        expect(text, isNot(matches(onlyHere)), reason: tag);
+        expect(text, matches(RegExp('on this phone|本机|这台手机')), reason: tag);
+      }
+    }
+  });
+
   test('the Today empty state names Watch Camera Roll as Settings does', () {
     for (final MapEntry(key: tag, value: l) in locales.entries) {
       expect(l.todayEmptyHint, contains(l.settingsRowWatch), reason: tag);
@@ -96,6 +128,27 @@ void main() {
     }
     expect(en.todayEmptyHint, contains('by hand'));
     expect(zh.todayEmptyHint, contains('手动输入'));
+  });
+
+  test('with no AI service set up, the Today empty state still offers Log, '
+      'by hand, and nothing that needs the AI', () {
+    for (final MapEntry(key: tag, value: l) in locales.entries) {
+      expect(l.todayEmptyHintNoAi, contains(l.fabLog), reason: tag);
+      // Watch Camera Roll logs nothing without an AI service, and the Play
+      // build, which shows this text too, has no such switch.
+      expect(l.todayEmptyHintNoAi, isNot(contains(l.settingsRowWatch)),
+          reason: tag);
+    }
+    expect(en.todayEmptyHintNoAi, contains('by hand'));
+    expect(zh.todayEmptyHintNoAi, contains('手动输入'));
+  });
+
+  // It is shown while no own server is chosen, which a phone with no AI
+  // service set up is too: it said an API key was in use.
+  test('the own-server footer does not say what is in use', () {
+    expect(en.subInactiveFooter, isNot(contains('active')));
+    expect(en.subInactiveFooter, isNot(contains('current')));
+    expect(zh.subInactiveFooter, isNot(contains('当前')));
   });
 
   // Review r171: Log all on one never-scanned photo asked "Log 1 photo?",
@@ -116,11 +169,38 @@ void main() {
         '❌ Invalid meal index (3). You have 1 recent meal.');
     expect(en.nlInvalidMealIndex('9', 4),
         '❌ Invalid meal index (9). You have 4 recent meals.');
+    // These four printed 'meal(s)', 'action(s)' and 'item(s)'.
+    expect(en.nlDeleteAsk(1), '🗑️ Delete 1 meal?');
+    expect(en.nlDeleteAsk(2), '🗑️ Delete 2 meals?');
+    expect(en.nlDeletedMeals(1), '🗑️ Deleted 1 meal:');
+    expect(en.nlDeletedMeals(2), '🗑️ Deleted 2 meals:');
+    expect(en.nlSomeActionsFailed(1, 2),
+        '⚠️ 1 of 2 requested actions failed — the rest were applied.');
+    expect(en.assistChipApplied('Chipotle', 1),
+        'Chipotle numbers used for 1 item');
+    expect(en.assistChipApplied('Chipotle', 5),
+        'Chipotle numbers used for 5 items');
     // Chinese has no plural forms: unchanged.
     expect(zh.covDone('记录', 1), '记录完成（1 张照片）。');
     expect(zh.covLoggedAsMeals(1), '已记录 1 餐');
     expect(zh.covLeftoverCount(1), '1 张剩菜照片（已从原餐扣除）');
     expect(zh.nlInvalidMealIndex('3', 1), '❌ 餐次编号无效（3）。你最近有 1 顿餐。');
+    expect(zh.nlDeleteAsk(1), '🗑️ 删除 1 顿餐？');
+    expect(zh.nlDeletedMeals(1), '🗑️ 已删除 1 顿餐：');
+    expect(zh.nlSomeActionsFailed(1, 2), '⚠️ 请求的 2 项操作中有 1 项失败——其余已生效。');
+    expect(zh.assistChipApplied('Chipotle', 5),
+        '已采用 Chipotle 公布的数值（5 项）');
+  });
+
+  // A count is a plural in the ARB ('{count, plural, …}'), never '(s)'.
+  test('no English string prints "(s)"', () {
+    final arb = (jsonDecode(File('lib/l10n/app_en.arb').readAsStringSync())
+            as Map)
+        .cast<String, Object?>();
+    for (final MapEntry(:key, :value) in arb.entries) {
+      if (key.startsWith('@') || value is! String) continue;
+      expect(value, isNot(contains('(s)')), reason: key);
+    }
   });
 
   // Review r171: the footer shown while iCloud Backup copies nothing said
@@ -232,9 +312,12 @@ void main() {
     // drift apart unnoticed.
     final fromPhotos = '「${zh.fabLog} › ${zh.addFromPhotos}」';
     expect(zh.autoScanPausedKey('9:00'), contains('「${zh.testProvider}」'));
+    expect(zh.autoScanPausedModelMissing('9:00'),
+        contains('「${zh.testProvider}」'));
     for (final text in [
       zh.autoScanPausedRegion('OpenAI', '9:00'),
       zh.autoScanPausedBilling('OpenAI', '9:00'),
+      zh.autoScanPausedAccount('OpenAI', '9:00'),
     ]) {
       expect(text, contains('「${zh.testProvider}」'));
       expect(text, contains(fromPhotos));
@@ -321,7 +404,10 @@ void main() {
         en.serverKeyRemoveKept,
         en.serverUploadKeyLabel,
         en.subPageTitle,
-        // Correct with a note, and removing a note.
+        // Correct with a note, and removing a note. The App Store
+        // version's name for a note's ×: main names each one by its note
+        // (mealNoteRemoveNamed), and mealNoteRemoveLabel stays only for
+        // this check until that version is live (RELEASING.md § 12).
         en.mealNoteHeader,
         en.mealNoteSend,
         en.mealNoteRemoveLabel,
@@ -335,6 +421,19 @@ void main() {
       expect(support, contains('*Saved without its server address*'));
       expect(support, contains('Uninstalling does not delete it'));
       expect(support, contains('iCloud Drive › Chopstats'));
+    });
+
+    // Review of 25d3a74e (C33): main names each kept note's × by how the
+    // note starts, and the page still says VoiceOver calls it 'Remove this
+    // note', as the App Store version does. Only § 12 tells the release-day
+    // docs PR to change that line; this keeps it there while the page
+    // quotes the old name. That PR deletes mealNoteRemoveLabel, the § 12
+    // paragraph and this test.
+    test("a kept note's Remove: the page's old name waits in § 12", () {
+      expect(support, contains('**${en.mealNoteRemoveLabel}**'));
+      expect(s12, contains('`mealNoteRemoveNamed`'));
+      expect(s12, contains('`mealNoteRemoveLabel`'));
+      expect(s12, contains(en.mealNoteRemoveNamed('…')));
     });
 
     // iPhone 1.9.0 went live on 2026-12-07, and the page took what it
@@ -408,12 +507,9 @@ void main() {
       expect(backup, contains('It copies everything an export holds'));
     });
 
-    // Review r171, second pass: § 12 sent the releaser to "items 1–4" of
-    // the README's release-tied lines. That list had more, and the Android
-    // release (5) and the tag under For developers (6) changed with 1.8.0
-    // too, so § 12 names each list by its heading, not by numbers. Since
-    // 1.8.0 is in the App Store, § 12 says what that day put on the page
-    // and waits for no version.
+    // § 12 names the README's and the slides' lists by their headings, not
+    // by item numbers, so that a releaser goes through all of each list,
+    // however long it gets.
     test("§ 12 points to the README's and the slides' whole lists", () {
       expect(releasing, contains(heading));
       expect(releasing, isNot(contains('When 1.7.0 ships')));

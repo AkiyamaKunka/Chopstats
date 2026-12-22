@@ -1,4 +1,4 @@
-// LINK-1 (2026-11-22): app_links 7.2.1 answers every initial-link read with
+// LINK-1 (2026-11-22): app_links 7.2.2 answers every initial-link read with
 // the first link it was given, for as long as the plugin lives, and each
 // HomeShell reads it in initState: a second or rebuilt shell asked about
 // that setup link again (RCREL-V-1). di.dart reads the plugin through

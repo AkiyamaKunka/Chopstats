@@ -19,8 +19,9 @@ import 'dart:math' as math;
 import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
+import '../../core/leftover_logic.dart' show largestRemainder;
 import '../app_formats.dart';
-import '../format.dart' show formatKcal, formatOneDecimal, isoDate;
+import '../format.dart' show formatGrams, formatKcal, isoDate;
 import '../l10n.dart';
 // Energy per gram (Atwater), shared with the editor's linked numbers: the
 // bar segments by CALORIE share, not gram share.
@@ -83,6 +84,17 @@ List<MacroSlice> macroSlices({
       MacroSlice(labels.$3, fatG, fatG * kcalPerGramFat, palette.fat),
     ];
 
+/// [kcal] as whole percents of their sum, in the order given. They add up
+/// to 100 (largest remainder: each rounded down, then a point more to those
+/// that lost the most, the earlier one first when equal); rounded each on
+/// its own, a meal's three shares could print 99 or 101. No kcal is 0%, and
+/// so is every share when there are none at all.
+List<int> macroPercents(List<num> kcal) {
+  final total = kcal.fold<num>(0, (a, k) => a + k);
+  if (total <= 0) return List.filled(kcal.length, 0);
+  return largestRemainder([for (final k in kcal) k / total * 100], total: 100);
+}
+
 /// Horizontal stacked bar: what this meal's energy is made of.
 ///
 /// Falls back to an explanatory line when every macro is zero/unknown — an
@@ -129,6 +141,7 @@ class MacroBreakdownBar extends StatelessWidget {
           style: theme.textTheme.bodySmall
               ?.copyWith(color: colors.secondaryLabel));
     }
+    final percents = macroPercents([for (final s in slices) s.kcal]);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -153,13 +166,13 @@ class MacroBreakdownBar extends StatelessWidget {
           spacing: 14,
           runSpacing: 4,
           children: [
-            for (final s in slices)
+            for (final (i, s) in slices.indexed)
               _LegendEntry(
                 color: s.color,
                 text: [
                   s.label,
-                  if (gramsInLegend) '${formatOneDecimal(s.grams)} g ·',
-                  '${(s.kcal / totalKcal * 100).round()}%',
+                  if (gramsInLegend) '${formatGrams(s.grams)} g ·',
+                  '${percents[i]}%',
                 ].join(' '),
               ),
           ],
@@ -311,11 +324,14 @@ class CalorieTrendChart extends StatelessWidget {
     this.height = 132,
     this.onDayTap,
     this.average,
+    this.startLabel,
+    this.endLabel,
   });
 
   /// date (YYYY-MM-DD) → kcal. Rendered in ascending date order, one
   /// equal slot per entry — a caller that wants calendar gaps visible
-  /// passes them as 0 (an empty slot, no bar, no label).
+  /// passes them as 0 (an empty slot, no bar, no label). A bar that stands
+  /// for a week or a month goes by its first day.
   final Map<String, num> dayTotals;
 
   /// The PLOT's height, where the bars are. The value labels get a band
@@ -328,6 +344,11 @@ class CalorieTrendChart extends StatelessWidget {
   /// caller that pads gap days with 0 passes its own mean so the line
   /// still matches the days-with-data average it prints.
   final num? average;
+
+  /// What the date axis says at the left (when there is more than one bar)
+  /// and at the right. Null: the first and the last bar's day.
+  final String? startLabel;
+  final String? endLabel;
 
   /// Chart labels follow Dynamic Type up to 2x; past that they would eat
   /// the plot (design spec: text never shrinks except in the ring and
@@ -358,12 +379,15 @@ class CalorieTrendChart extends StatelessWidget {
     final labelHeight = probe.height;
     probe.dispose();
     // The date axis: where the span starts, and where it ends — 'Today'
-    // when it ends today, as it always does on History.
-    final endLabel = dates.last == isoDate(DateTime.now())
-        ? l.tabToday
-        : AppFormats.shortDate(context, dates.last);
-    final startLabel =
-        dates.length > 1 ? AppFormats.shortDate(context, dates.first) : null;
+    // when it ends today. History ends at tomorrow only when tomorrow has
+    // meals; that end is labelled by its date.
+    final end = endLabel ??
+        (dates.last == isoDate(DateTime.now())
+            ? l.tabToday
+            : AppFormats.shortDate(context, dates.last));
+    final start = dates.length > 1
+        ? startLabel ?? AppFormats.shortDate(context, dates.first)
+        : null;
     final totalHeight = trendChartHeight(height,
         labelHeight: labelHeight, axisLabelHeight: labelHeight);
     return LayoutBuilder(
@@ -401,8 +425,8 @@ class CalorieTrendChart extends StatelessWidget {
                 labelStyle: labelStyle,
                 labelBacking: colors.cell,
                 labelHeight: labelHeight,
-                startLabel: startLabel,
-                endLabel: endLabel,
+                startLabel: start,
+                endLabel: end,
                 textDirection: textDirection,
                 textScaler: textScaler,
               ),
@@ -468,7 +492,9 @@ class _TrendPainter extends CustomPainter {
     final layout = trendChartLayout(size,
         labelHeight: labelHeight, axisLabelHeight: labelHeight);
     final plot = layout.plot;
-    final scaleMax = math.max(1.0, maxValue.toDouble());
+    // A caller's average can be above every bar (History's counts months
+    // that are too far back to have one): its line stays in the plot.
+    final scaleMax = math.max(1.0, math.max(maxValue.toDouble(), average));
     final slot = size.width / values.length;
     // 2-pt gap between bars, capped width for sparse spans.
     final barW = math.min(maxBarWidth, math.max(2.0, slot - 2));

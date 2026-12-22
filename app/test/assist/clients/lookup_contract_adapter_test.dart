@@ -1,16 +1,41 @@
 // The contract seam: the clients send lane B's composed request and
-// prompt (no second composer), read the §5 enums from the shared schema,
-// and coerce an answer with lane B's acceptance limits.
+// prompt (no second composer), check an answer's status against the
+// shared schema, and hand the answer on as sent (no second reader).
 import 'dart:convert';
 
+import 'package:calorie_tracker/core/restaurant_assist_logic.dart';
 import 'package:calorie_tracker/core/restaurant_lookup_contract.dart'
     as contract;
 import 'package:calorie_tracker/core/shared_generated.dart';
+import 'package:calorie_tracker/services/assist/clients/lookup_client.dart';
 import 'package:calorie_tracker/services/assist/clients/lookup_contract_adapter.dart';
 import 'package:calorie_tracker/services/assist/clients/lookup_cost.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'support.dart';
+
+const String _page = 'https://www.mcdonalds.com/big-mac.html';
+
+/// A §5 answer to [bigMacRequest], with [over] in place of its fields.
+Map<String, dynamic> _answer(Map<String, dynamic> over) => {
+      'status': 'found',
+      'chain_key': 'mcdonalds',
+      'matches': <dynamic>[],
+      'source_url': _page,
+      ...over,
+    };
+
+/// What the app decides when the one match of an answer has [fields].
+AssistDecision _decided(Map<String, Object?> fields) => decide(LookupOutcome(
+      kind: LookupOutcomeKind.done,
+      provider: LookupRecipient.anthropic,
+      result: LookupResult.parse(_answer({
+        'matches': [
+          {'item_index': 0, 'menu_item': 'Big Mac', ...fields}
+        ],
+      })),
+      citedUrls: const [_page],
+    ));
 
 void main() {
   group('the request is lane B\'s', () {
@@ -147,157 +172,112 @@ void main() {
       expect(itemRequest('Pho').chainDomains, isEmpty);
     });
 
-    test('the §5 enums are the shared schema\'s', () {
+    test('the statuses are the shared schema\'s', () {
       final schema = jsonDecode(sharedRestaurantLookupSchema) as Map;
       final props = schema['properties'] as Map;
       expect(kLookupStatuses, (props['status'] as Map)['enum']);
-      expect(kLookupSourceTypes, (props['source_type'] as Map)['enum']);
-      expect(kLookupMatchTypes,
-          {'exact_item', 'closest_item', 'components_sum'});
     });
   });
 
   group('LookupResult.parse', () {
-    // Round-tripped through JSON so nested collections are dynamic, as a
-    // decoded reply's are.
-    Map<String, dynamic> base() => jsonDecode(jsonEncode({
-          'status': 'found',
-          'chain_key': 'mcdonalds',
-          'restaurant_name': "McDonald's",
-          'matches': [
-            {
-              'item_index': 0,
-              'menu_item': 'Big Mac',
-              'match_type': 'exact_item',
-              'is_drink': false,
-              'components': [],
-              'options': [
-                {
-                  'label': 'Big Mac',
-                  'serving': '1 sandwich',
-                  'unit': 'sandwich',
-                  'calories': 590,
-                  'calories_range': null,
-                  'protein_g': 25,
-                  'carbs_g': 46,
-                  'fat_g': 34
-                }
-              ]
-            }
-          ],
-          'source_url': ' https://www.mcdonalds.com/us/en-us/product/big-mac.html ',
-          'source_title': 'Big Mac',
-          'source_type': 'official_site',
-          'source_year': 2026,
-          'match_confidence': 0.95,
-          'notes': '',
-        })) as Map<String, dynamic>;
-
-    test('a clean result', () {
-      final r = LookupResult.parse(base(), itemCount: 1)!;
+    test('the status, the chain, the claimed page and the answer as sent', () {
+      final sent = _answer({
+        'source_url': ' $_page ',
+        'notes': 'n\u0007',
+        'source_year': 1850,
+      });
+      final r = LookupResult.parse(sent)!;
       expect(r.found, isTrue);
       expect(r.chainKey, 'mcdonalds');
-      expect(r.matches.single.publishedCalories, 590);
-      expect(r.matches.single.allFigures, [590]);
-      expect(r.sourceUrl,
-          'https://www.mcdonalds.com/us/en-us/product/big-mac.html');
-      expect(r.sourceType, 'official_site');
-      expect(r.sourceYear, 2026);
-      expect(r.matchConfidence, 0.95);
+      expect(r.sourceUrl, _page);
+      expect(r.json, sent, reason: 'lane B reads the rest, uncut');
     });
 
     test('no valid status → null (malformed)', () {
-      expect(LookupResult.parse({'status': 'great'}, itemCount: 1), isNull);
-      expect(LookupResult.parse([1, 2], itemCount: 1), isNull);
-      expect(LookupResult.parse(null, itemCount: 1), isNull);
-      expect(LookupResult.parse({'status': 'not_published'}, itemCount: 1)!
-          .matches, isEmpty);
+      expect(LookupResult.parse({'status': 'great'}), isNull);
+      expect(LookupResult.parse([1, 2]), isNull);
+      expect(LookupResult.parse(null), isNull);
+      expect(LookupResult.parse({'status': 'not_published'})!.found, isFalse);
     });
 
-    test('a match for an item we never sent, or an unknown type, is dropped',
-        () {
-      final j = base();
-      (j['matches'] as List).addAll([
-        {'item_index': 3, 'menu_item': 'Fries', 'match_type': 'exact_item'},
-        {'item_index': 0, 'menu_item': 'Fries', 'match_type': 'similar'},
-        {'item_index': '0', 'menu_item': 'Fries', 'match_type': 'exact_item'},
-        {'item_index': 0, 'menu_item': '', 'match_type': 'exact_item'},
-      ]);
-      expect(LookupResult.parse(j, itemCount: 1)!.matches, hasLength(1));
+    test('a chain outside our table, and an empty page, read as none', () {
+      final r = LookupResult.parse(
+          _answer({'chain_key': 'not_a_table_chain', 'source_url': ' '}))!;
+      expect(r.chainKey, isNull);
+      expect(r.sourceUrl, isNull);
+    });
+  });
+
+  // decideAssist is the one reader of the matches: what the contract says
+  // about them is checked on its decision.
+  group('the matches of an answer, as lane B reads them', () {
+    Map<String, Object?> part(Object? kcal) =>
+        {'name': 'Part', 'calories': kcal};
+
+    test('every match type of the shared schema, and no other', () {
+      final schema = jsonDecode(sharedRestaurantLookupSchema) as Map;
+      final matches = (schema['properties'] as Map)['matches'] as Map;
+      final fields = (matches['items'] as Map)['properties'] as Map;
+      final types = (fields['match_type'] as Map)['enum'] as List;
+      List<String> read(Object? type) => [
+            for (final item in _decided({
+              'match_type': type,
+              'options': [
+                {'label': 'Big Mac', 'calories': 590}
+              ],
+              'components': [part(590)],
+            }).items)
+              item.matchType
+          ];
+      expect(types, isNotEmpty);
+      for (final type in types) {
+        expect(read(type), [type]);
+      }
+      expect(read('similar_item'), isEmpty);
+      expect(read(null), isEmpty);
     });
 
-    test('numbers: negative, huge, fractional, bool → null; ranges kept', () {
-      final j = base();
-      final opts =
-          ((j['matches'] as List).single as Map)['options'] as List;
-      opts
-        ..clear()
-        ..addAll([
-          {'label': 'a', 'calories': -5},
-          {'label': 'b', 'calories': 99999},
-          {'label': 'c', 'calories': 590.5},
-          {'label': 'd', 'calories': true, 'protein_g': 'lots'},
-          {'label': 'e', 'calories': 590.0, 'calories_range': [450, 1100]},
-          {'label': 'f', 'calories_range': [900, 100]},
-        ]);
-      final m = LookupResult.parse(j, itemCount: 1)!.matches.single;
-      // Lane B's reading: an option without a published calorie value is
-      // skipped (a, b, c, d, f), and a valid range wins over a value given
-      // next to it (e).
-      expect([for (final o in m.options) o.label], ['e']);
-      expect(m.options.single.calories, isNull);
-      expect(m.options.single.caloriesRange, [450, 1100]);
-      expect(m.publishedCalories, isNull, reason: 'a range');
-      expect(m.allFigures, [450, 1100]);
+    test('the first 12 sizes and the first 20 parts', () {
+      final sizes = _decided({
+        'match_type': 'exact_item',
+        'options': [
+          for (var i = 0; i < 15; i++) {'label': 'Kind', 'calories': 500 + i}
+        ],
+      }).items.single.pick.sizes;
+      expect([for (final s in sizes) s.calories],
+          [for (var i = 0; i < 12; i++) 500 + i]);
+      final sum = _decided({
+        'match_type': 'components_sum',
+        'components': [for (var i = 0; i < 25; i++) part(20)],
+      }).items.single.pick;
+      expect(sum.published.calories, 20 * 20);
     });
 
-    test('enums, bounds and caps', () {
-      final j = base()
-        ..['source_type'] = 'blog'
-        ..['source_year'] = 1850
-        ..['match_confidence'] = 7
-        ..['notes'] = 'n\u0007' * 300
-        ..['restaurant_name'] = 'R' * 100
-        ..['chain_key'] = 'not_a_table_chain';
-      final r = LookupResult.parse(j, itemCount: 1)!;
-      expect(r.sourceType, 'other');
-      expect(r.sourceYear, isNull);
-      expect(r.matchConfidence, 1.0);
-      expect(r.notes.length, lessThanOrEqualTo(200));
-      expect(r.notes.contains('\u0007'), isFalse);
-      expect(r.restaurantName, hasLength(60));
-      expect(r.chainKey, isNull, reason: 'not a key of our table');
-    });
-
-    test('lane B\'s caps: 12 options, 20 components, unusable components '
-        'kept', () {
-      final j = base();
-      final m = (j['matches'] as List).single as Map;
-      m['options'] = [
-        for (var i = 0; i < 15; i++) {'label': 'o$i', 'calories': 100 + i}
-      ];
-      m['components'] = [
-        {'name': '', 'calories': 5},
-        {'name': 'Rice'},
-        'junk',
-        for (var i = 0; i < 25; i++) {'name': 'c$i', 'calories': 10},
-      ];
-      final parsed = LookupResult.parse(j, itemCount: 1)!.matches.single;
-      expect(parsed.options, hasLength(12));
-      // The first 20 entries, as lane B reads them; a non-map is skipped,
-      // an entry without a name or calories is kept (it voids the sum).
-      expect(parsed.components, hasLength(19));
-      expect(parsed.components[1].name, 'Rice');
-      expect(parsed.components[1].calories, isNull);
-    });
-
-    test('a single ranged option has no single figure', () {
-      final j = base();
-      final o = (((j['matches'] as List).single as Map)['options'] as List)
-          .single as Map;
-      o['calories_range'] = [540, 640];
-      expect(LookupResult.parse(j, itemCount: 1)!.matches.single
-          .publishedCalories, isNull);
+    test('a part without a calorie number leaves no total, never a smaller '
+        'one', () {
+      AssistDecision sum(List<Object?> parts) =>
+          _decided({'match_type': 'components_sum', 'components': parts});
+      expect(sum([part(240), part(350)]).items.single.pick.published.calories,
+          590);
+      for (final bad in [
+        {'name': 'Sauce'},
+        part(-5),
+        part('90'),
+        'Sauce',
+      ]) {
+        final d = sum([part(240), part(350), bad]);
+        expect(d.items, isEmpty, reason: '$bad');
+        expect(d.reason, AssistReason.noUsableMatch, reason: '$bad');
+      }
+      // One without a name still counts.
+      expect(
+          sum([part(240), {'calories': 350}])
+              .items
+              .single
+              .pick
+              .published
+              .calories,
+          590);
     });
   });
 }

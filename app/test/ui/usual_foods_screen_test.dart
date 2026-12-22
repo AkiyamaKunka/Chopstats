@@ -71,19 +71,53 @@ class _ScriptedUsual extends UsualFoods {
   int listCalls = 0;
 
   @override
-  Future<UsualList> frequentMeals() {
+  Future<UsualList> frequentMeals({String? day}) {
     listCalls++;
     return list();
   }
 }
 
+/// loggedRecently and hiddenMeals wait for [gate] while it is set.
+class _GatedReadsUsual extends UsualFoods {
+  _GatedReadsUsual(BaseFakeDao dao, UsualChoices choices)
+      : this._(dao, choices, ValueNotifier<int>(0));
+  _GatedReadsUsual._(BaseFakeDao dao, UsualChoices choices,
+      ValueNotifier<int> changed)
+      : super(
+          dao: dao,
+          choices: choices,
+          mealsChanged: changed,
+          onMealsChanged: () => changed.value++,
+          lookupTakesIt: (_) => false,
+          clock: clock,
+        );
+
+  Completer<void>? gate;
+
+  @override
+  Future<Meal?> loggedRecently(UsualMeal m, {String? day}) async {
+    final g = gate;
+    if (g != null) await g.future;
+    return super.loggedRecently(m, day: day);
+  }
+
+  @override
+  Future<List<UsualMeal>> hiddenMeals() async {
+    final g = gate;
+    if (g != null) await g.future;
+    return super.hiddenMeals();
+  }
+}
+
 void main() {
-  Future<void> pump(WidgetTester tester, UsualFoods usual) async {
+  Future<void> pump(WidgetTester tester, UsualFoods usual,
+      {void Function(int mealId)? onLogged}) async {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(
-      home: UsualFoodsScreen(key: UniqueKey(), usual: usual, now: clock),
+      home: UsualFoodsScreen(
+          key: UniqueKey(), usual: usual, now: clock, onLogged: onLogged),
     ));
     await tester.pumpAndSettle();
   }
@@ -99,7 +133,8 @@ void main() {
   List<Meal> relogs(FakeDao dao) =>
       [for (final m in dao.meals) if (m.source == MealSource.appRepeat) m];
 
-  testWidgets('a row prints whole grams bare, else to 0.1 g', (tester) async {
+  testWidgets('a row prints whole grams from 10 g up, else to 0.1 g',
+      (tester) async {
     final dao = FakeDao();
     for (final (id, date) in [(10, '2026-11-03'), (11, '2026-11-05')]) {
       dao.seed(foodMeal(
@@ -109,7 +144,7 @@ void main() {
           items: [foodItem('Greek yogurt', 150, p: 8.5, c: 12.34, f: 4.0)]));
     }
     await pump(tester, await makeUsualFoods(dao, clock: clock));
-    expect(find.text('150 kcal · P: 8.5g · C: 12.3g · F: 4g'), findsOneWidget);
+    expect(find.text('150 kcal · P: 8.5g · C: 12g · F: 4g'), findsOneWidget);
   });
 
   testWidgets('rows: the title, the numbers a log writes, how often and '
@@ -131,7 +166,7 @@ void main() {
           '${friendly(tester, '2026-11-05')}'),
       findsOneWidget,
     );
-    expect(friendly(tester, '2026-11-05'), 'Thursday, Nov 05');
+    expect(friendly(tester, '2026-11-05'), 'Thursday, Nov 5');
     expect(
       find.text('Tap a food to log it now with these numbers. No photo, no '
           'AI.'),
@@ -224,6 +259,36 @@ void main() {
     expect(relogs(dao), isEmpty);
     expect(dao.meals, hasLength(before));
     expect(find.byKey(const Key('usualLoggedCheck')), findsNothing);
+  });
+
+  testWidgets('onLogged: told each meal once it is in the log, and nothing '
+      'else', (tester) async {
+    final dao = usualDao();
+    final told = <int>[];
+    await pump(tester, await makeUsualFoods(dao, clock: clock), onLogged: (id) {
+      expect(dao.meals.map((m) => m.id), contains(id),
+          reason: 'in the log already');
+      told.add(id);
+    });
+    await tester.tap(row('Oatmeal with blueberries'));
+    await tester.pumpAndSettle();
+    final first = relogs(dao).single.id;
+    expect(told, [first]);
+
+    // "Log it again?", answered with Cancel, then with Log again.
+    for (final answer in ['usualAgainCancel', 'usualAgainConfirm']) {
+      await tester.tap(row('Oatmeal with blueberries'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key(answer)));
+      await tester.pumpAndSettle();
+    }
+    expect(relogs(dao), hasLength(2));
+    expect(told, [first, relogs(dao).last.id]);
+
+    await tester.tap(find.text('Undo'));
+    await tester.pumpAndSettle();
+    expect(relogs(dao), hasLength(1));
+    expect(told, hasLength(2), reason: 'Undo is no log');
   });
 
   testWidgets('the newest result is the snackbar on screen, with its own '
@@ -338,6 +403,97 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('You logged Blueberry oatmeal at 11:15 AM.'),
         findsOneWidget);
+  });
+
+  // h3-life review: Back during a read popped the screen, which stays
+  // mounted for its exit transition, and "Log it again?" (or Hidden foods)
+  // then opened over the screen below; its Log again found the screen
+  // gone and logged nothing.
+  group('Back during a read (the screen is popped, still mounted)', () {
+    Future<_GatedReadsUsual> pushed(WidgetTester tester, FakeDao dao) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      SharedPreferences.setMockInitialValues({});
+      final prefs = await SharedPreferences.getInstance();
+      final usual = _GatedReadsUsual(dao, UsualChoices(prefs, clock: clock));
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: Center(
+              child: TextButton(
+                key: const Key('openUsual'),
+                onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                        builder: (_) =>
+                            UsualFoodsScreen(usual: usual, now: clock))),
+                child: const Text('home'),
+              ),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.byKey(const Key('openUsual')));
+      await tester.pumpAndSettle();
+      return usual;
+    }
+
+    Future<void> backWhileHeld(WidgetTester tester, Completer<void> gate,
+        Future<void> Function() tap) async {
+      await tap();
+      await tester.pump();
+      await tester.binding.handlePopRoute();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 60));
+      expect(find.byType(UsualFoodsScreen), findsOneWidget,
+          reason: 'premise: popped, still mounted for its exit transition');
+      gate.complete();
+      await tester.pumpAndSettle();
+      expect(find.byType(UsualFoodsScreen), findsNothing);
+      expect(find.byKey(const Key('openUsual')), findsOneWidget);
+    }
+
+    testWidgets('"Log it again?" is not asked over the screen below, and '
+        'nothing is logged', (tester) async {
+      final dao = usualDao();
+      final usual = await pushed(tester, dao);
+      final gate = usual.gate = Completer<void>();
+      await backWhileHeld(
+          tester, gate, () => tester.tap(row('Chicken salad')));
+      expect(find.byKey(const Key('usualAgainDialog')), findsNothing);
+      expect(relogs(dao), isEmpty);
+    });
+
+    testWidgets('a meal with no similar one of the last 3 h is still '
+        'logged, with Undo', (tester) async {
+      final dao = usualDao();
+      final usual = await pushed(tester, dao);
+      final gate = usual.gate = Completer<void>();
+      await backWhileHeld(
+          tester, gate, () => tester.tap(row('Oatmeal with blueberries')));
+      expect(relogs(dao), hasLength(1));
+      expect(find.byKey(const Key('usualLoggedSnack')), findsOneWidget);
+    });
+
+    testWidgets('Hidden foods does not open over the screen below',
+        (tester) async {
+      final dao = usualDao();
+      final usual = await pushed(tester, dao);
+      await tester.tap(find.descendant(
+          of: row('Oatmeal with blueberries'),
+          matching:
+              find.byTooltip('More actions for Oatmeal with blueberries')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Hide from this list'));
+      await tester.pumpAndSettle();
+      ScaffoldMessenger.of(tester.element(find.byType(UsualFoodsScreen)))
+          .removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+      final gate = usual.gate = Completer<void>();
+      await backWhileHeld(
+          tester, gate, () => tester.tap(find.text('Hidden foods (1)')));
+      expect(find.byKey(const Key('usualHiddenSheet')), findsNothing);
+    });
   });
 
   testWidgets('Hide from this list, with Undo; Hidden foods (1) shows it '

@@ -7,8 +7,10 @@
 /// in spec §4.10 and mirrored under test/nl/.
 library;
 
+import 'dart:convert' show jsonEncode;
 import 'dart:math' as math;
 
+import '../../core/cjk_spacing.dart';
 import '../../core/coerce.dart';
 import '../../core/contracts.dart';
 import '../../core/meal_correction.dart'
@@ -24,7 +26,10 @@ import '../../core/prompts.dart';
 import '../../core/restaurant_assist_logic.dart'
     show dropAssistClaims, supersedeAssist;
 import '../../core/server_transport.dart'
-    show isServerKeyOtherHostMessage, isServerNeedsHttpsMessage;
+    show
+        isServerKeyOtherHostMessage,
+        isServerKeyUnsendableMessage,
+        isServerNeedsHttpsMessage;
 import '../../core/shared_generated.dart';
 import '../../l10n/app_localizations.dart';
 import '../../ui/coach_strings.dart' show localizationsFor;
@@ -32,10 +37,12 @@ import '../../ui/format.dart'
     show byMealClock, displayClock, kStoredMealPlaceholder;
 import '../../ui/outcome_text.dart'
     show
+        accountBlockedText,
         badModelText,
         dayTimeLabel,
         isBadServerAddress,
         regionProvider,
+        serverNotReadyText,
         serverReason;
 import '../settings/app_settings.dart';
 
@@ -63,11 +70,16 @@ NlExecutor createExecutor(
     DefaultNlExecutor(dao, analyzer, settings);
 
 class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
-  DefaultNlExecutor(this.dao, this.analyzer, this.settings, {this.l10n});
+  DefaultNlExecutor(this.dao, this.analyzer, this.settings,
+      {this.l10n, DateTime Function()? clock})
+      : _now = clock ?? DateTime.now;
 
   final MealsDao dao;
   final AnalyzerService analyzer;
   final AppSettings settings;
+
+  /// The phone's clock; a test seam.
+  final DateTime Function() _now;
 
   /// Test seam only. Every reply template below used to be an English
   /// literal, so the whole chat spoke English inside the Chinese UI (testing
@@ -94,10 +106,10 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   String _kcal(dynamic v) => _l.kcalAmount('$v');
 
   /// A meal name for the reply, or null when the analysis has none. Nothing
-  /// guarantees meal_description: a direct-provider photo reply or a partial
-  /// chat correction (updateMealAnalysis replaces the JSON wholesale) can
-  /// leave a food row with the key missing or blank. The placeholder Edit
-  /// meal stores for a meal saved with no description
+  /// guarantees meal_description: a direct-provider photo reply can leave a
+  /// food row with the key missing or blank, and so did a partial chat
+  /// correction until it kept the stored name (hunt r2nlchat-5). The
+  /// placeholder Edit meal stores for a meal saved with no description
   /// ([kStoredMealPlaceholder], 'Meal') is no name either: every screen
   /// shows that meal as 未命名的一餐 / Unnamed meal (format.mealDescription),
   /// and the chat said 'Meal' (hunt 2026-12-12). Nor is a value that is not
@@ -138,7 +150,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     if (settings.provider == AiProvider.server) {
       return _l.nlMissingServer;
     }
-    return _l.nlMissingKey(settings.providerDisplayName);
+    return joinCjkSpaces(_l.nlMissingKey(settings.providerDisplayName));
   }
 
   Future<List<NlReply>> _handleTextInner(String userText) async {
@@ -157,7 +169,13 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     // first (spec §9). Every index in every action resolves against THIS
     // list — the prompt and executeParsed share it (spec §4.2).
     final meals = byMealClock(await dao.recentMeals(days: textEditWindowDays));
-    final prompt = buildPrompt(meals, userText, DateTime.now());
+    // The clock is read once, when the request is sent: the prompt tells
+    // the model 'today is' this day, and a weigh-in, a workout or a new
+    // meal from the reply is logged on it (a new meal at this clock), not
+    // on the day the reply lands (a request sent at 23:59 whose reply came
+    // after midnight went to the next day; hunt r2nlchat-3).
+    final sentAt = _now();
+    final prompt = buildPrompt(meals, userText, sentAt);
 
     final TextIntentOutcome reply;
     try {
@@ -172,21 +190,23 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       // except for the causes a retry cannot fix.
       return [NlReply(_textFailure(reply.error))];
     }
-    return executeParsed(result, userText, meals);
+    return executeParsed(result, userText, meals, now: sentAt);
   }
 
   /// The failed-text-request line. Spec §4 step 4's "Error contacting AI.
   /// Please try again." stays for network, busy, rate-limit, parse and
-  /// unknown failures — a retry can fix those. A rejected key or model, or
-  /// an empty provider balance, cannot be retried away: say so in the photo
-  /// path's words, or a friend with a wrong key is told to retry forever
-  /// (loop find 2026-10-08).
+  /// unknown failures — a retry can fix those. A rejected key or model, an
+  /// empty provider balance, or an account the provider does not let use the
+  /// service, cannot be retried away: say so in the photo path's words, or a
+  /// friend with a wrong key is told to retry forever (loop find 2026-10-08).
   /// Of the server's refusals only the plan's credits one is named (the
   /// selected model needs credits this plan lacks — the CLI's own words);
   /// busy, "later" and a reply that came back unusable can retry. A saved
   /// server address that is not https:// (nothing is sent to it) or not a
-  /// web address, or an upload key saved for another address, is named
-  /// too, as the photo path names it.
+  /// web address, an upload key saved for another address, or a key with a
+  /// character no request can carry, is named too, as the photo path names
+  /// it. So is an answer that was cut off or declined: the same words sent
+  /// again are billed again and most likely end the same way.
   String _textFailure(String? error) {
     final reason = error == null ? null : serverReason(error);
     return switch (classifyAnalysisError(error)) {
@@ -196,11 +216,22 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
         '❌ ${_l.errServerKeyOtherHost}',
       AnalysisErrorKind.noServerKey when isBadServerAddress(error!) =>
         '❌ ${_l.errBadServerAddress}',
+      AnalysisErrorKind.noServerKey when isServerKeyUnsendableMessage(error) =>
+        '❌ ${_l.errServerKeyUnsendable}',
       AnalysisErrorKind.rejectedKey => '❌ ${_l.errRejectedKey}',
+      AnalysisErrorKind.unsendableKey => '❌ ${_l.errKeyUnsendable}',
       AnalysisErrorKind.badModel => '❌ ${badModelText(_l, error)}',
+      AnalysisErrorKind.answerCutOff => '❌ ${_l.errAnswerCutOff}',
+      AnalysisErrorKind.contentBlocked => '❌ ${_l.errDeclinedText}',
       AnalysisErrorKind.billing => '❌ ${_l.errBillingText}',
+      AnalysisErrorKind.accountBlocked =>
+        '❌ ${accountBlockedText(_l, error)}',
       AnalysisErrorKind.regionBlocked =>
-        '❌ ${_l.errRegionBlocked(regionProvider(_l, error))}',
+        '❌ ${joinCjkSpaces(_l.errRegionBlocked(regionProvider(_l, error)))}',
+      AnalysisErrorKind.modelRefused when reason != null =>
+        _l.nlServerModelRefused(reason),
+      AnalysisErrorKind.serverNotReady =>
+        '❌ ${serverNotReadyText(_l, error!)}',
       AnalysisErrorKind.serverError
           when reason != null && reason.toLowerCase().contains('credit') =>
         _l.nlServerModelRefused(reason),
@@ -258,11 +289,13 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       // contacting AI", which sent the user to retry a request that went
       // through (iPhone check, 2026-11-24). Only where the app itself read
       // the AI's text: the own server's 503 "... produced no usable
-      // result" is one body for a reply in prose and for a run that never
-      // answered (a lapsed login, an overloaded API, a crashed CLI), so it
-      // stays "Error contacting AI", as Fix meals and Describe say it; its
-      // "Try saying it another way" would not help those (review,
-      // 2026-11-24).
+      // result" stays "Error contacting AI", as Fix meals and Describe say
+      // it, because a server from before 2026-12-12 sends that one body
+      // for a reply in prose and for a run that never answered (a lapsed
+      // login, an overloaded API, a crashed CLI); its "Try saying it
+      // another way" would not help those (review, 2026-11-24). A newer
+      // server answers a run no model answered with retry "later" and its
+      // own reason.
       if (reply.notJson) {
         return const MealNoteOutcome(reply: MealReplyUnusable());
       }
@@ -349,19 +382,27 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   /// (spec §4.1/§4.2/§4.9). Public and dynamically typed because production
   /// models have returned bare JSON arrays despite the prompt (spec §4.1);
   /// [snapshot] must be the same list the prompt showed so indices resolve
-  /// to DB ids that earlier actions can never shift (spec §4.2).
+  /// to DB ids that earlier actions can never shift (spec §4.2), and [now]
+  /// the moment the prompt was built (its 'today'): the entries the reply
+  /// adds are logged then. Without it, the clock now.
   Future<List<NlReply>> executeParsed(
-      dynamic result, String userText, List<Meal> snapshot) async {
+      dynamic result, String userText, List<Meal> snapshot,
+      {DateTime? now}) async {
+    final sentAt = now ?? _now();
     final actions = normalizeActions(result);
     if (actions.isEmpty) {
       return [NlReply(_l.nlNoActions)];
     }
 
     final replies = <NlReply>[];
+    // What this reply's own corrections wrote, by meal id: a second
+    // correction of the same meal builds on the first (see _correction).
+    final ownWrites = <int, Map<String, dynamic>>{};
     var failures = 0;
     for (final action in actions) {
       try {
-        replies.add(await _dispatch(action, userText, snapshot));
+        replies.add(
+            await _dispatch(action, userText, snapshot, sentAt, ownWrites));
       } catch (_) {
         // One malformed action must not abort its siblings (spec §4.9).
         failures++;
@@ -378,27 +419,31 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     return replies;
   }
 
-  Future<NlReply> _dispatch(Map action, String text, List<Meal> meals) {
+  Future<NlReply> _dispatch(Map action, String text, List<Meal> meals,
+      DateTime sentAt, Map<int, Map<String, dynamic>> ownWrites) {
     // Non-string / unknown intents fall back to chat (spec §4.2); switching
     // on the dynamic value cannot throw for list/map-typed intents.
     switch (action['intent']) {
       case 'correction':
-        return _correction(text, meals, action);
+        return _correction(text, meals, action, ownWrites);
       case 'delete':
         return _delete(text, meals, action);
       case 'new_meal':
-        return _newMeal(action);
+        return _newMeal(action, sentAt);
       case 'log_weight':
-        return _logWeight(text, action);
+        return _logWeight(text, action, sentAt);
       case 'log_activity':
-        return _logActivity(action);
+        return _logActivity(action, sentAt);
       default:
         return _chat(action);
     }
   }
 
-  /// _nl_correction (spec §4.4, telegram_bot.py:3974-4032).
-  Future<NlReply> _correction(String text, List<Meal> meals, Map action) async {
+  /// _nl_correction (spec §4.4, telegram_bot.py:3974-4032). [ownWrites]
+  /// holds what this reply's earlier corrections wrote, by meal id; a
+  /// landed write is added to it.
+  Future<NlReply> _correction(String text, List<Meal> meals, Map action,
+      Map<int, Map<String, dynamic>> ownWrites) async {
     final mealIndex =
         coerceMealIndex(action.containsKey('meal_index') ? action['meal_index'] : 0);
     final dynamic newAnalysis =
@@ -433,15 +478,35 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     }
 
     // Compute EVERY reply input BEFORE the write: safeNumber means a
-    // hallucinated string calorie can no longer throw after
-    // updateMealAnalysis already ran (the user would be told "failed" for a
-    // change that happened — spec §4.4.5).
+    // hallucinated string calorie can no longer throw after the write
+    // already ran (the user would be told "failed" for a change that
+    // happened — spec §4.4.5).
     final target = meals[mealIndex];
     final old = target.analysis;
-    // The row as it is NOW, for what the correction carries over: the
-    // prompt's snapshot was taken before the model call, and a restaurant
-    // lookup may have landed on this meal since (design R6a).
-    final current = await _currentAnalysis(target.id) ?? old;
+    // The row as it is NOW, for what the correction carries over and for
+    // the compare-and-set write: the prompt's snapshot was taken before
+    // the model call. A restaurant lookup may have landed on this meal
+    // since (design R6a; it never marks a meal corrected), and the
+    // correction supersedes it below. Any other write that landed (an Edit
+    // meal save, a leftover deduction, another fix: each marks the meal
+    // corrected), or a delete, means the model's numbers were built from a
+    // meal that is no longer there: the fix is not applied, as every other
+    // analysis writer refuses a meal that changed under it (hunt
+    // r2nlchat-4; meal_in_use.dart). A meal deleted meanwhile says so:
+    // 'send the fix again' would now fix another day's meal of that name.
+    // When this reply's own earlier action corrected the meal ('那碗面是
+    // 牛肉面，而且只有600千卡': two corrections of one meal), the row is
+    // what that action wrote, and this one builds on it.
+    final snap = await dao.mealSnapshot(target.id);
+    if (snap == null) return NlReply(_l.nlCorrectionMealDeleted);
+    if (snap.corrected &&
+        !_sameAnalysis(snap.meal.analysis, ownWrites[target.id] ?? old)) {
+      return NlReply(_l.nlCorrectionMealChanged);
+    }
+    final current = snap.meal.analysis;
+    // The app's own blocks are none of the model's: what it wrote there is
+    // dropped first, then the stored meal's are carried over.
+    dropAssistClaims(sanitized);
     // How the photo was taken (analysis.capture, design G2a) is the
     // intake's reading of the photo's own bytes, never a model's: the chat
     // model never even sees it (buildMealsList leaves it out). So the
@@ -454,12 +519,24 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     if (capture is Map) {
       sanitized['capture'] = Map<String, dynamic>.from(capture);
     }
+    // The leftover record (analysis.leftover: the leftover photo's md5,
+    // what the cut left, the meal before the cut) is the leftover flow's,
+    // never a model's: the chat model never sees it (buildMealsList leaves
+    // it out). So the stored record is carried over, as Edit meal's Save
+    // keeps it, and anything the model wrote there is dropped. Without it
+    // Photo Coverage offered the leftover photo as 'not food' to analyze
+    // again, and a second leftover photo cut from the remainder (hunt
+    // r2nlchat-1). leftoverBase's applied_total stamp decides whether the
+    // record's original still applies after this correction.
+    // finiteAnalysis is a deep copy that never throws: an imported row
+    // can hold 1e999, which jsonEncode refuses.
+    final leftover = current['leftover'];
+    if (leftover is Map) sanitized['leftover'] = finiteAnalysis(leftover);
     // The restaurant assist's block (design R6a), likewise never shown to
     // the model: whatever the model wrote there, or as a `published` flag,
     // is dropped, and the stored block is kept as provenance — an applied
     // or suggested one marked 'superseded', since its stamps describe
     // numbers this correction replaces.
-    dropAssistClaims(sanitized);
     final assist = supersedeAssist(current['assist']);
     if (assist != null) sanitized['assist'] = assist;
     // The notes the user corrected this meal with in Edit meal
@@ -467,22 +544,43 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     // never sees them (buildMealsList leaves them out), and whatever it
     // wrote there was dropped above. They stay exactly as stored.
     keepUserNotes(sanitized, current);
+    // A correction with no name (missing, null or blank: the model sent
+    // only the numbers it changed) keeps the meal's own. The write erased
+    // it while the line said '白粥 → 白粥', and every card then read
+    // 未命名的一餐 (hunt r2nlchat-5); Edit meal's note path reads a missing
+    // description the same way (MealCorrectionProposal.description).
+    // telegram_bot.py is the same.
+    final written = sanitized['meal_description'];
+    if (written == null || (written is String && written.trim().isEmpty)) {
+      final kept = current['meal_description'];
+      if (kept == null) {
+        sanitized.remove('meal_description');
+      } else {
+        sanitized['meal_description'] = kept;
+      }
+    }
     final oldCal = safeNumber(old['total_calories']);
     final newCal = safeNumber(sanitized['total_calories']);
     final oldDesc = _desc(old);
     // The name the meal's card shows after the write. The placeholder
     // 'Meal' and a value that is not text are stored as the model wrote
     // them and every card reads them as unnamed, so the line says so; the
-    // old name would claim it was kept. A missing, null or blank name
-    // still shows the old one, as telegram_bot.py's
-    // get('meal_description', old_desc) does for a missing one.
-    final rawNew = sanitized['meal_description'];
-    final newDesc = _namedDesc(rawNew) ??
-        (rawNew == null || (rawNew is String && rawNew.trim().isEmpty)
-            ? oldDesc
-            : _l.nlUnnamedMeal);
-    final diff = newCal - oldCal;
-    final diffStr = diff > 0 ? '+$diff' : '$diff';
+    // old name would claim it was kept.
+    final newDesc = _desc(sanitized);
+    // The change to 0.1 kcal, a whole one bare: a total with a decimal
+    // (typed in Edit meal, or as the model answered it) printed the raw
+    // double difference, '(-32.39999999999998)' (h1213 r4math-2). The
+    // magnitude is rounded and the sign put back, so a tie goes to even
+    // either way, as telegram_bot.py's round() does. The old and new
+    // totals read the same way, so a whole double total is '550', not
+    // '550.0', next to a bare change (h1213 review of r4math-2).
+    double tenth(num v) {
+      final mag = _round1(v.abs());
+      return v < 0 ? -mag : mag;
+    }
+
+    final diff = tenth(newCal - oldCal);
+    final diffStr = diff > 0 ? '+${_g(diff)}' : _g(diff);
     // Which day's row was rewritten. A correction has no confirmation step
     // (unlike delete, whose modal lists date and time), and over the
     // seven-day window the same dish recurs — without this line the owner
@@ -491,30 +589,35 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     final when = '${target.date} ${_clock(target.time)}';
 
     // Update by the snapshot row's DB id, so a meal logged mid-conversation
-    // cannot shift the target (spec §4.4.6). The DAO sets corrected=1
-    // unconditionally (spec §2.4).
-    await dao.updateMealAnalysis(target.id, sanitized);
+    // cannot shift the target (spec §4.4.6), and only while the row is the
+    // one just read: a write that lands in between is never overwritten.
+    // The DAO sets corrected=1 (spec §2.4).
+    if (!await dao.updateMealAnalysisIfUnchanged(target.id,
+        expectedRaw: snap.rawAnalysis, analysis: sanitized)) {
+      return NlReply(await dao.mealSnapshot(target.id) == null
+          ? _l.nlCorrectionMealDeleted
+          : _l.nlCorrectionMealChanged);
+    }
+    ownWrites[target.id] = sanitized;
 
     final lines = <String>[
       _l.nlCorrectedMeal(mealIndex + 1),
       '📅 $when',
       '',
       '$oldDesc → $newDesc',
-      _l.nlKcalChange(_kcal(oldCal), _kcal(newCal), diffStr),
+      _l.nlKcalChange(
+          _kcal(_g(tenth(oldCal))), _kcal(_g(tenth(newCal))), diffStr),
     ];
     if (isTruthy(reason)) lines.add('\n💬 $reason');
     return NlReply(lines.join('\n'), applied: true);
   }
 
-  /// The stored analysis of meal [mealId] right now, or null when it is
-  /// gone or cannot be read (the caller falls back to its snapshot).
-  Future<Map<String, dynamic>?> _currentAnalysis(int mealId) async {
-    try {
-      return (await dao.mealSnapshot(mealId))?.meal.analysis;
-    } catch (_) {
-      return null;
-    }
-  }
+  /// Whether two stored analyses hold the same JSON. Both come decoded
+  /// from the meal's text, so an unchanged row reads identically;
+  /// finiteAnalysis, because jsonEncode refuses the Infinity an imported
+  /// row's 1e999 decodes to.
+  static bool _sameAnalysis(Map a, Map b) =>
+      jsonEncode(finiteAnalysis(a)) == jsonEncode(finiteAnalysis(b));
 
   /// _nl_delete (spec §4.5, telegram_bot.py:4035-4094). Stages ids + labels
   /// and returns needsDeleteConfirmation — the executor NEVER deletes here;
@@ -553,11 +656,15 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
         final meal = meals[index];
         final a = meal.analysis;
         ids.add(meal.id);
+        // A whole double total reads bare, as the Fix meals line says it:
+        // '~550 kcal', not '~550.0 kcal' (h1213 review of r4math-2).
+        // Bounded as telegram_bot.py is, so both print the same.
+        final total = _orElse(a['total_calories'], 0);
         labels.add(_l.nlMealLabel(
             _desc(a),
             meal.date,
             _clock(meal.time),
-            _kcal(_orElse(a['total_calories'], 0))));
+            _kcal(total is double && total.abs() < 1e15 ? _g(total) : total)));
       }
     }
     if (ids.isEmpty) return NlReply(_l.nlDeleteNoMatch);
@@ -597,8 +704,9 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     ].join('\n');
   }
 
-  /// _nl_new_meal (spec §4.6, telegram_bot.py:4097-4109).
-  Future<NlReply> _newMeal(Map action) async {
+  /// _nl_new_meal (spec §4.6, telegram_bot.py:4097-4109), logged at
+  /// [sentAt], when the request was sent.
+  Future<NlReply> _newMeal(Map action, DateTime sentAt) async {
     final dynamic analysis =
         action.containsKey('analysis') ? action['analysis'] : <String, dynamic>{};
     if (analysis is! Map || !isTruthy(analysis['is_food'])) {
@@ -612,43 +720,62 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     }
     // A text meal has no photo and no lookup behind it: a capture or
     // assist block the model wrote is not evidence of either (design R6a).
+    // Nor was it photographed half-eaten: a leftover record is the
+    // leftover flow's, never a model's (as in _correction).
     sanitized.remove('capture');
+    sanitized.remove('leftover');
     dropAssistClaims(sanitized);
-    final now = DateTime.now();
+    final date = isoDate(sentAt);
+    final time = formatClock(sentAt);
     await dao.saveMeal(Meal(
       id: 0, // assigned by the DAO
-      date: isoDate(now),
-      time: formatClock(now),
-      timestamp: now.toIso8601String(),
+      date: date,
+      time: time,
+      // The insert moment, as before: a photoless meal's import identity
+      // keys on it (meals_dao_impl.dart _importRowExists), so two meals
+      // from one reply must not share it.
+      timestamp: _now().toIso8601String(),
       source: MealSource.manualText, // spec §4.6
       imageHash: '',
       fileId: '',
       analysis: sanitized,
     ));
+    // The day it went to, as a correction's reply names its row's: a past
+    // day in the request ("yesterday I had…") does not move the meal, and
+    // the user has to see that.
     return NlReply(
-        '${_l.nlAddedManualMeal}\n\n'
+        '${_l.nlAddedManualMeal}\n'
+        '📅 $date ${_clock(time)}\n\n'
         '${formatFoodResult(sanitized, _l)}',
         applied: true);
   }
 
   /// _nl_log_weight (spec §4.7, telegram_bot.py:4112-4128): deterministic
   /// text parse first; the model's weight_kg is only a bounded-numeric
-  /// fallback (string numerics are deliberately NOT trusted).
-  Future<NlReply> _logWeight(String text, Map action) async {
-    var kg = parseWeightKg(text);
+  /// fallback (string numerics are deliberately NOT trusted). Logged for
+  /// the day of [sentAt], when the request was sent. A bare number is read
+  /// in the unit the Body tab shows (ui/units.dart useImperial: pounds only
+  /// in the English UI). Pounds are stored exactly ([storedWeightKg]); the
+  /// reply is the weight stored, in kg to one decimal, as Body shows it.
+  Future<NlReply> _logWeight(String text, Map action, DateTime sentAt) async {
+    final bareInPounds =
+        settings.units == 'imperial' && !_l.localeName.startsWith('zh');
+    var kg = parseWeightKg(text, bareInPounds: bareInPounds);
     if (kg == null) {
       final field = safeNumber(action['weight_kg']);
       if (field >= minWeightKg && field <= maxWeightKg) kg = _round1(field);
     }
     if (kg == null) return NlReply(_l.nlWeightUnreadable);
-    final date = isoDate(DateTime.now());
+    final stored = storedWeightKg(text, kg, bareInPounds: bareInPounds);
+    final date = isoDate(sentAt);
     // Upsert-by-day (spec §2.1 body_weight: re-log overwrites).
-    await dao.saveBodyWeight(date, kg);
-    return NlReply(_l.nlWeightLogged(_g(kg), date), applied: true);
+    await dao.saveBodyWeight(date, stored);
+    return NlReply(_l.nlWeightLogged(_g(_round1(stored)), date), applied: true);
   }
 
-  /// _nl_log_activity (spec §4.8, telegram_bot.py:4131-4158).
-  Future<NlReply> _logActivity(Map action) async {
+  /// _nl_log_activity (spec §4.8, telegram_bot.py:4131-4158), for the day
+  /// of [sentAt], when the request was sent.
+  Future<NlReply> _logActivity(Map action, DateTime sentAt) async {
     final kcal = _clamp(safeNumber(action['active_calories']), 0, activityKcalMax);
     final steps =
         _clamp(safeNumber(action['steps']), 0, activityStepsMax).round();
@@ -656,7 +783,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     if (kcal <= 0 && steps <= 0 && km <= 0) {
       return NlReply(_l.nlActivityUnreadable);
     }
-    final date = isoDate(DateTime.now());
+    final date = isoDate(sentAt);
     // Zeros store as null; steps ride in raw={"steps": n} inside the DAO.
     await dao.saveActivity(date,
         activeCalories: kcal > 0 ? kcal : null,

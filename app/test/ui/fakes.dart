@@ -14,6 +14,7 @@ import 'package:calorie_tracker/core/ai_consent.dart'
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/meal_correction.dart'
     show MealCorrectionInput, MealNoChange;
+import 'package:calorie_tracker/core/outcome_kind.dart' show AnalysisErrorKind;
 import 'package:calorie_tracker/core/server_transport.dart'
     show
         serverAddressRefused,
@@ -23,21 +24,28 @@ import 'package:calorie_tracker/core/server_transport.dart'
         serverKeyShownAt;
 import 'package:calorie_tracker/services/analysis_keep_alive.dart'
     show AnalysisKeepAlive;
+import 'package:calorie_tracker/services/backup/file_pick_channel.dart'
+    show LatePick;
 import 'package:calorie_tracker/services/backup/save_file_channel.dart'
     show SaveFileStatus;
+import 'package:calorie_tracker/services/describe_draft.dart';
 import 'package:calorie_tracker/services/photo/photo_library.dart';
+import 'package:calorie_tracker/services/photo/photo_hash.dart'
+    show originalBytesMd5;
 import 'package:calorie_tracker/services/photo/scan_status.dart'
     show PhotoScanStatus;
 import 'package:calorie_tracker/services/usual/usual_foods.dart'
     show UsualChoices, UsualFoods;
 import 'package:calorie_tracker/ui/meal_in_use.dart';
+import 'package:calorie_tracker/ui/meal_reveal.dart' show MealReveals;
+import 'package:calorie_tracker/ui/meal_thumbs.dart' show MealThumbResolver;
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/restaurant_assist_controls.dart';
 import 'package:calorie_tracker/ui/services.dart';
 
 import '../support/fake_meals_dao.dart';
 
-export '../support/fake_meals_dao.dart' show BaseFakeDao;
+export '../support/fake_meals_dao.dart' show BaseFakeDao, MealWrites;
 
 /// The ui suite's DAO: everything from [BaseFakeDao] plus the cascade-style
 /// `seed(Meal)` these tests use. (The base deliberately declares no seed —
@@ -179,6 +187,7 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
   bool get canAutoAnalyze =>
       canAnalyze &&
       autoScanBlockedKind == null &&
+      autoScanRestUntil == null &&
       // As AppSettings.autoAnalysisNeedsHttps.
       !(provider == 'server' && serverAddressRefused(serverBaseUrl)) &&
       // As AppSettings.autoAnalysisBadAddress.
@@ -193,6 +202,17 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
   int reloadAutoScanBlockCalls = 0;
   @override
   Future<void> reloadAutoScanBlock() async => reloadAutoScanBlockCalls++;
+  @override
+  AnalysisErrorKind? autoScanRestKind;
+  @override
+  DateTime? autoScanRestUntil;
+  @override
+  Future<void> endAutoScanRest() async {
+    autoScanRestKind = null;
+    autoScanRestUntil = null;
+    notifyListeners();
+  }
+
   /// One entry per [credentialsProven] call: its reachedGeneration.
   final List<bool> credentialsProvenCalls = [];
   @override
@@ -403,7 +423,7 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
               'gemini': model,
               'openai': 'gpt-6-luna',
               'anthropic': 'claude-sonnet-5-5',
-              'qwen': 'qwen3-vl-flash',
+              'qwen': 'qwen3.8-flash',
               'doubao': 'doubao-seed-2-0-mini-260428',
               'glm': 'glm-4.6v-flash',
               'server': 'server',
@@ -597,6 +617,10 @@ class FakeIntake implements PhotoIntake {
   Future<void> stop() async => started = false;
 }
 
+/// [UiServices.hashPhoto] for widget tests: here, not on a worker isolate.
+Future<String> hashPhotoHere(Uint8List original) async =>
+    originalBytesMd5(original);
+
 UiServices makeServices({
   FakeDao? dao,
   FakeAnalyzer? analyzer,
@@ -609,13 +633,19 @@ UiServices makeServices({
   void Function(PhotoOutcome outcome)? announceOutcome,
   Future<void> Function()? openSystemSettings,
   PhotoLibrary? photoLibrary,
+  Future<String> Function(Uint8List original) hashPhoto = hashPhotoHere,
   MealInUseRegistry? mealInUse,
   RestaurantAssistControls? restaurantAssist,
   UsualFoods? usualFoods,
   AnalysisKeepAlive? analysisKeepAlive,
   Future<SaveFileStatus?> Function()? lateSaveResult,
+  Future<LatePick?> Function()? latePick,
+  DescribeDraft? describeDraft,
   PhotoScanStatus? photoScanStatus,
   Future<void> Function()? retryPhotoScan,
+  MealReveals? mealReveals,
+  MealThumbResolver? thumbs,
+  Stream<Uri>? setupLinks,
 }) {
   final s = settings ?? FakeSettings();
   return UiServices(
@@ -633,13 +663,19 @@ UiServices makeServices({
     announceOutcome: announceOutcome,
     openSystemSettings: openSystemSettings,
     photoLibrary: photoLibrary,
+    hashPhoto: hashPhoto,
     mealInUse: mealInUse,
     restaurantAssist: restaurantAssist,
     usualFoods: usualFoods,
     analysisKeepAlive: analysisKeepAlive,
     lateSaveResult: lateSaveResult,
+    latePick: latePick,
+    describeDraft: describeDraft,
     photoScanStatus: photoScanStatus,
     retryPhotoScan: retryPhotoScan,
+    mealReveals: mealReveals,
+    thumbs: thumbs,
+    setupLinks: setupLinks,
   );
 }
 

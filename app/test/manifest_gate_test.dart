@@ -478,6 +478,57 @@ void main() {
     });
   });
 
+  // The app dates a photo by its file name and tells a Meta glasses photo by
+  // it (photo_library_names_test.dart), so photo_manager must give the name
+  // the photo was saved under: on the iPhone the original resource's
+  // originalFilename, on Android MediaStore's DISPLAY_NAME. Its iOS side
+  // must not read PHAsset's own "filename" by key instead: no public header
+  // has that name, and App Review takes no private API (guideline 2.5.1).
+  test('photo_manager gives a photo the name it was saved under, through '
+      'public API', () {
+    final root = _pluginRoot('photo_manager');
+    final ios = {
+      for (final f in Directory('$root/ios/photo_manager/Sources')
+          .listSync(recursive: true)
+          .whereType<File>())
+        if (f.path.endsWith('.m') || f.path.endsWith('.h'))
+          f.uri.pathSegments.last: _kotlinCode(f.readAsStringSync()),
+    };
+    String method(String file, String signature) {
+      final code = ios[file] ?? '';
+      final start = code.indexOf(signature);
+      expect(start, isNonNegative, reason: '$file: $signature');
+      return code.substring(start, code.indexOf(' - (', start));
+    }
+
+    ios.forEach((name, code) {
+      expect(code, isNot(contains(RegExp(r'valueForKey(Path)?: ?@"filename"'))),
+          reason: name);
+    });
+    expect(
+        method('PMManager.m', '- (NSString *)getTitleAsyncWithAssetId:'),
+        contains('return [asset filenameWithOptions:subtype '
+            'isOrigin:isOrigin fileType:fileType];'));
+    const asset = 'PHAsset+PM_COMMON.m';
+    final name = method(asset, '- (NSString *)filenameWithOptions:');
+    expect(name,
+        contains('else if (isOrigin) { resource = [self getRawResource]; }'));
+    expect(name, contains('NSString *filename = resource.originalFilename;'));
+    expect(
+        method(asset, '- (PHAssetResource *)getRawResource {'),
+        contains('if (self.isImage && res.isImage && '
+            'res.type == PHAssetResourceTypePhoto) { return res; }'));
+
+    String kotlin(String path) => _kotlinCode(
+        File('$root/android/src/main/kotlin/com/fluttercandies/'
+                'photo_manager/$path')
+            .readAsStringSync());
+    expect(kotlin('extension/CursorExtensions.kt'),
+        contains('val displayName = getString(DISPLAY_NAME)'));
+    expect(kotlin('core/utils/ConvertUtils.kt'),
+        contains('"title" to entity.displayName,'));
+  });
+
   // The background scan decodes HEIC through ImageIOPlugin.swift: the
   // headless engine's GPU is off for the whole run, and dart:ui decoding
   // never finishes there (2026-10-18). Nothing in Dart can see a Swift file
@@ -2289,9 +2340,14 @@ void main() {
         safe,
         contains('return@forEachIndexed } if '
             '(IntakeRules.isOwnShareOut(uri.scheme, uri.authority, '
-            'packageName)) return@forEachIndexed val name = shareName(uri) '),
+            'packageName)) return@forEachIndexed val name = nameOf(uri) '),
         reason: 'skipped before anything is read or copied, and not '
             'counted as refused');
+    expect(
+        code,
+        contains('private fun withSafeShares(intent: Intent, nameOf: (Uri) -> '
+            'String? = { shareName(it) }): Intent {'),
+        reason: "a share's copies take their provider's name");
     expect(safe,
         contains('if (copies.isEmpty() && refused.isEmpty()) return '
             'emptyShare(intent)'));
@@ -2333,7 +2389,7 @@ void main() {
     for (final refused in [
       'if (uri == null) { refused.add(IntakeRules.refusedSharePath('
           'IntakeRules.ShareRefusal.UNREADABLE)) return@forEachIndexed }',
-      'val name = shareName(uri) if (name == null) { refused.add('
+      'val name = nameOf(uri) if (name == null) { refused.add('
           'IntakeRules.refusedSharePath(IntakeRules.ShareRefusal.UNREADABLE)) '
           'return@forEachIndexed } named = name val itemType = ',
       'if (itemType?.startsWith("image") != true) { refused.add('
@@ -2668,7 +2724,8 @@ void main() {
     expect(
         code,
         contains('"pickImages" -> pickImages( (call.argument<Any?>("max") as? '
-            'Number)?.toInt() ?: 1, result, )'));
+            'Number)?.toInt() ?: 1, call.argument<Any?>("forLog") == true, '
+            'result, )'));
     expect(code, contains('const val PICKED_PHOTO_FOLDER = "picked_photos"'));
     expect(code, contains('const val PHOTO_PICK_REQUEST = 4208'));
     expect(code, contains('PHOTO_PICK_REQUEST -> onPhotosPicked(resultCode, data)'));
@@ -2694,8 +2751,8 @@ void main() {
             'photoPickAnswer("unavailable")) return } val call = '
             'photoPicks.open { result.success(it) } ?: return '
             'result.success(photoPickAnswer("busy")) photoPickCall = call '
-            'photoPickMax = max try { startActivityForResult(intent, '
-            'PHOTO_PICK_REQUEST) } catch (e: Exception) { '
+            'photoPickMax = max photoPickForLog = forLog try { '
+            'startActivityForResult(intent, PHOTO_PICK_REQUEST) } catch (e: Exception) { '
             'photoPicks.answer(call, photoPickAnswer("unavailable")) } }'));
     expect(
         _kotlinFunction(code, 'private fun systemPickLimit('),
@@ -2711,8 +2768,7 @@ void main() {
     final picked = _kotlinFunction(code, 'private fun onPhotosPicked(');
     expect(
         picked,
-        startsWith('{ if (!photoPicks.isOpen) return val call = '
-            'photoPickCall val max = photoPickMax '));
+        startsWith('{ val max = photoPickMax val picked: List<Uri> = try { '));
     expect(picked,
         contains('ActivityResultContracts.PickVisualMedia().parseResult('
             'resultCode, data)'));
@@ -2722,8 +2778,10 @@ void main() {
     expect(
         picked,
         contains('val uris = IntakeRules.firstPicks(picked, max) if '
-            '(resultCode != Activity.RESULT_OK || uris.isEmpty()) { '
-            'photoPicks.answer(call, photoPickAnswer("cancelled")) return }'));
+            '(!photoPicks.isOpen) return onLatePhotos(uris) val call = '
+            'photoPickCall if (resultCode != Activity.RESULT_OK || '
+            'uris.isEmpty()) { photoPicks.answer(call, '
+            'photoPickAnswer("cancelled")) return }'));
     expect(
         picked,
         contains('val root = File(cacheDir, PICKED_PHOTO_FOLDER) '
@@ -2777,6 +2835,55 @@ void main() {
         '"com.google.android.gms.metadata.MODULE_DEPENDENCIES"'));
     expect(service, contains('<meta-data android:name='
         '"photopicker_activity:0:required" android:value=""'));
+  });
+
+  // Android may close the app while a picker is up, to free memory. The
+  // activity is recreated for the picker's result, but the call that
+  // opened it died with its engine, and the result was dropped without a
+  // word: the photo the user chose was never logged, the file never
+  // imported. A photo for the log now goes the way of a shared one (safe
+  // copies, held until share intake listens, then the same consent and
+  // ledger), named by when it was taken. A photo for Leftovers is never
+  // logged as a meal: like a file for Import it is asked for again, once
+  // ("takeLatePick"; test/ui/late_pick_test.dart). What the pick was for
+  // outlives the activity in its saved state; unknown reads as not for
+  // the log.
+  test('a pick that comes back to a recreated MainActivity is logged, or '
+      'asked for again', () {
+    final code = _kotlinCode(_mainActivity());
+    expect(
+        _kotlinFunction(code, 'private fun onLatePhotos('),
+        '{ when (IntakeRules.latePick(uris.size, photoPickForLog)) { '
+        'IntakeRules.LatePick.NOTHING -> {} '
+        'IntakeRules.LatePick.CHOOSE_AGAIN -> latePick = LATE_PHOTO '
+        'IntakeRules.LatePick.LOG -> { '
+        'val picked = Intent(Intent.ACTION_SEND_MULTIPLE).apply { '
+        'type = "image/*" '
+        'putParcelableArrayListExtra(Intent.EXTRA_STREAM, ArrayList(uris)) '
+        'putExtra(Intent.EXTRA_MIME_TYPES, Array(uris.size) { "image/*" }) } '
+        'val share = withSafeShares(picked) { uri -> '
+        'shareName(uri)?.let { IntakeRules.datedName(it, dateTaken(uri), '
+        'TimeZone.getDefault()) } } '
+        'if (share.action != null && heldShares.pass(share)) '
+        'super.onNewIntent(share) } } }');
+    final create = _kotlinFunction(code, 'override fun onCreate(');
+    expect(
+        create,
+        contains('photoPickForLog = savedInstanceState?.getBoolean('
+            'STATE_PHOTO_PICK_FOR_LOG) ?: false photoPickMax = '
+            'savedInstanceState?.getInt(STATE_PHOTO_PICK_MAX, 1) ?: 1 '));
+    expect(
+        _kotlinFunction(code, 'private fun onFilesPicked('),
+        startsWith('{ val reply = pickReply if (reply == null) { if '
+            '(resultCode == Activity.RESULT_OK && data != null) latePick = '
+            'LATE_FILE return } '));
+    expect(
+        code,
+        contains('"takeLatePick" -> { result.success(latePick) latePick = '
+            'null }'));
+    expect(code, contains('const val LATE_PHOTO = "photo"'));
+    expect(code, contains('const val LATE_FILE = "file"'));
+    _expectJvmTests(['IntakeRules.latePick(', 'IntakeRules.datedName(']);
   });
 
   // Export › Save to device: a stock Pixel's sharesheet has no "save to
@@ -2859,7 +2966,9 @@ void main() {
         'outState.putString(STATE_SAVE_SOURCE, it.path) } '
         'outState.putBoolean(STATE_FIRST_HOME_START, homeStarts.first) '
         'outState.putBoolean(STATE_LATEST_HOME_START, homeStarts.latest) '
-        'outState.putBoolean(STATE_COVERED_IN_TASK, coveredInTask) }');
+        'outState.putBoolean(STATE_COVERED_IN_TASK, coveredInTask) '
+        'outState.putBoolean(STATE_PHOTO_PICK_FOR_LOG, photoPickForLog) '
+        'outState.putInt(STATE_PHOTO_PICK_MAX, photoPickMax) }');
     final create = _kotlinFunction(code, 'override fun onCreate(');
     expect(
         create,

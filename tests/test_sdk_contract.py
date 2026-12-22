@@ -221,6 +221,13 @@ GEMINI_ERRORS = {
                 "valid API key.",
                 [{"@type": "type.googleapis.com/google.rpc.ErrorInfo",
                   "reason": "API_KEY_INVALID"}], "auth"),
+    # The bot knows a 402 by the status at the start of the error's text.
+    "unpaid account": (402, "RESOURCE_EXHAUSTED", "Payment required.", [],
+                       "billing"),
+    "project to verify": (
+        403, "PERMISSION_DENIED", "The caller does not have permission",
+        [{"@type": "type.googleapis.com/google.rpc.ErrorInfo",
+          "reason": "FREE_TIER_VERIFICATION_REQUIRED"}], "project_blocked"),
     "overloaded": (503, "UNAVAILABLE", "The model is overloaded. Please try "
                    "again later.", [], "network_service"),
     "no such model": (404, "NOT_FOUND", "models/gemini-x is not found for "
@@ -267,6 +274,8 @@ TRANSPORT_ERRORS = {
     "dropped": ("RemoteProtocolError",
                 "Server disconnected without sending a response."),
     "read timeout": ("ReadTimeout", "The read operation timed out"),
+    # A proxy's own answer, not Gemini's: no unpaid bill.
+    "proxy refusal": ("ProxyError", "402 Payment Required"),
 }
 
 

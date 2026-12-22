@@ -11,9 +11,9 @@ menu names as "as of this writing".
 
 | Piece | What it does | Secrets |
 |---|---|---|
-| [`.github/workflows/mobile-build.yml`](../.github/workflows/mobile-build.yml) | On every PR and push to `main`, `loop/**`, `feat/**`, `fix/**` (docs-only changes skipped): compiles the iOS project unsigned (Runner **and** ShareExtension) on macOS and the Android app bundle on Ubuntu. Passes today, before any enrolment. | none |
+| [`.github/workflows/mobile-build.yml`](../.github/workflows/mobile-build.yml) | On every PR and every push to `main` (docs-only changes skipped): compiles the iOS project unsigned (Runner **and** ShareExtension) on macOS and the Android app bundle on Ubuntu. Passes today, before any enrolment. | none |
 | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | On a `v*` tag or **Actions → Release → Run workflow**: signed IPA → TestFlight, signed AAB → Play internal track (Run workflow can pick the closed test's `alpha` track), arm64 APK → GitHub Release (tags only). Lanes whose secrets are missing are skipped with a warning naming them. | listed in [§ 3](#3-github-secrets-and-variables) |
-| [`.github/workflows/python-tests.yml`](../.github/workflows/python-tests.yml) | The server + Flutter test CI, on every push and PR. Its actions and its Flutter version are pinned like the two above. | none |
+| [`.github/workflows/python-tests.yml`](../.github/workflows/python-tests.yml) | The server + Flutter test CI, on every PR and every push to `main`, `release/**` and `hotfix/**`. No tag starts it, and release.yml runs no tests, so tag only a commit whose push run is green. A PR's run does not count for a hotfix, which is tagged on its own branch: it tests that branch merged into its base. Its actions and its Flutter version are pinned like the two above. | none |
 | [`app/ios/ExportOptions.plist`](../app/ios/ExportOptions.plist) | Manual-signing export options naming a profile for **both** bundle ids. CI overwrites the team id and profile names with what it reads from the secrets. | |
 | [`app/android/app/build.gradle.kts`](../app/android/app/build.gradle.kts) | Signs the release build with the upload key when `app/android/key.properties` exists, otherwise with the debug key plus a warning. | |
 | [`app/android/whatsnew/`](../app/android/whatsnew/) | Play "What's new" text per locale, sent with every upload. | |
@@ -40,7 +40,7 @@ Identifiers that must match everywhere:
 | Apple team in `Runner.xcodeproj` today | `WLQB3YB22M` — the paid Apple Developer Program (Individual) since 2026-10-29; the Team ID did not change on enrolment (§ 1.2), so the keychain and the dev build carry over |
 | Android package / application id | `dev.calorietracker.calorie_tracker` (permanent once the Play app record exists: Create app asks for it, § 6.1) |
 | Display name | `Chopstats` (Info.plist `CFBundleDisplayName` and en `InfoPlist.strings`, both targets; 筷拍 under zh-Hans); store name `Chopstats · 筷拍` (owner decision R-F9, 2026-10-29; formerly BiteWise) |
-| Version | `app/pubspec.yaml` `version: 1.9.0+13` → `CFBundleShortVersionString` / `versionName` = `1.9.0`; the build number is stamped by CI (§ 5) |
+| Version | `app/pubspec.yaml` `version: X.Y.Z+N` → `CFBundleShortVersionString` / `versionName` = `X.Y.Z`; the build number is stamped by CI (§ 5). What is out so far: § 6.6, *Releases so far* |
 
 ---
 
@@ -191,62 +191,15 @@ at first launch (R-F13), an on-device food check before the watcher uploads
 (`NSPhotoLibraryAddUsageDescription`, R-F10 — today iOS simply leaves the
 option out).
 
-**When PR #19 (restaurant assist) is merged on top of this build** (done
-2026-10-30 on PR #19's branch, following these notes), seven
-files conflict (`di.dart`, `add_flow.dart`, `fix_meal_screen.dart`,
-`provider_page.dart`, `settings_screen.dart`, `services.dart`, this
-document); every hunk keeps both sides:
-- `di.dart`: keep `pipeline.bindStream(shareConsent.gate(shareIntake.photos()))`
-  and then #19's `mealAssist.start()`. A resolution that keeps #19's bare
-  `shareIntake.photos()` fails `test/production_wiring_test.dart`.
-- `FixMealScreen` takes both `settings:` and `inUse:` (constructor and the
-  `add_flow.dart` call). `settings` is required, so a one-sided resolution
-  does not compile; #19's `test/ui/meal_in_use_test.dart` call gains
-  `settings: FakeSettings()`.
-- Regenerate l10n afterwards (`flutter gen-l10n` in `app/`).
-
-The owner's decisions of 2026-10-29 (owner steps 1–2) add these; every hunk
-again keeps both sides:
-- `Runner/Info.plist` and `Runner/{en,zh-Hans}.lproj/InfoPlist.strings`:
-  #19 extends `NSPhotoLibraryUsageDescription` with the photo-location
-  sentence. Take #19's text, write **Chopstats** in both of its en
-  sentences, and copy the result to the ShareExtension's `Info.plist` and
-  `InfoPlist.strings` (en and zh-Hans): `share_extension_plist_test.dart`
-  wants them equal to Runner's.
-- `PrivacyInfo.xcprivacy` / `app/test/manifest_gate_test.dart`: #19's test
-  "both privacy manifests declare no collected data types" pins `<array/>`
-  in **both** targets; Runner now declares the three answer-B types. Keep
-  the empty-array check for ShareExtension only (or drop it for
-  `release_decisions_test.dart`), and rewrite #19's § 4.3 paragraph
-  "Restaurant nutrition lookup … stays *Data Not Collected*": the answer
-  stays **B**, and the lookup adds no type (chain and food names go to the
-  same user-chosen recipient as the photos; the photo location goes only to
-  Apple's MapKit, so Location stays No).
-- `app_en.arb` / `app_zh.arb`: #19's own strings write BiteWise — rename them to Chopstats —
-  and carry no VPN text. Its tests pin the old own-server labels — 'Claude
-  Plan' / 'Claude 订阅' through `planShortClaude`
-  (`assistProviderLabel`) in `test/ui/assist_source_card_test.dart`,
-  `test/ui/diagnostics_test.dart` and `test/ui/setup_link_flow_test.dart`:
-  update them to 'Claude (server)' / '你服务器上的 Claude'.
-  `release_decisions_test.dart` and `own_server_row_test.dart` catch any en
-  string that brings back Chinese text, VPN advice or plan talk.
-- `docs/PRIVACY.md`: the effective date conflicts (#19 2026-10-24, this
-  branch 2026-10-29); #19 changes the policy, so give it the merge date.
-  The date (line 3) and its pin in `app/test/release_decisions_test.dart`
-  ("with the new effective date") are set by hand, and must be set again
-  to the merge date when PR #19 merges, when the usual-foods PR merges
-  (below), and once more when PR #22 (run 7) merges. A 3-way merge keeps
-  the older date without a conflict, and no test can tell that the date
-  is stale.
-  #19's added sentences say "Claude Plan" (the intro's "with Claude Plan,
-  the server you run", the restaurant section's **Claude Plan:** bullet, and
-  the 中文 counterparts): rename them to "your own server" / 你自己的服务器.
-  The "Third parties and your consent" section sits before "Changes and
-  contact", clear of #19's hunks; add a bullet to its "What that recipient
-  receives" list pointing at #19's *Restaurant nutrition lookup* section.
-- `provider_page.dart`: on top of the hunks above, this branch changes the
-  own-server row (icon, `serverPlanName` value), `noteLabel` (now
-  `String?`) and the `{free}` model labels; keep both sides.
+**Merging two branches:**
+- **Texts.** Merge the two `.arb` files, never the generated
+  `app_localizations*.dart`: take either side of those, then run
+  `flutter gen-l10n` in `app/`.
+- **The privacy policy.** When a merge changes `docs/PRIVACY.md`, set its
+  effective date (line 3) and `kPolicyEffectiveDate` in
+  `app/test/release_decisions_test.dart` to the merge date by hand. A
+  3-way merge keeps the older date without a conflict, and no test can
+  tell that the date is stale.
 
 The assist's lookups (chain and item names to the user's server,
 Anthropic or OpenRouter/Exa) already have their own per-recipient consent
@@ -274,195 +227,6 @@ was. The residual here is the photo already in flight: once the analyzer
 was called, that one request finishes (it resizes the photo for about a
 second and then uploads it to the recipient chosen at the call); nothing
 queued behind it is sent.
-
-**When the usual-foods PR is merged** (`feat/usual-foods`: lookup answers
-that found a chain's published numbers are kept a year, your usual
-numbers on a photo, *My usual foods*):
-- **Order:** **#19 → this PR → #22 (run 7)**, then one restyle commit
-  (below). This is the default; the order is the owner's call. #22 waits
-  for the 1.5.0 review anyway.
-- **Retarget to `main`.** The PR is a draft stacked on #19 (base
-  `feat/glasses-restaurant-assist`). When #19 merges, change its base to
-  `main` before merging it.
-- **The policy date** is set by hand at each of the three merges (the
-  `docs/PRIVACY.md` note above).
-- Its logic lives in new files under `app/lib/`:
-  `core/usual_foods_logic.dart`, `services/usual/usual_foods.dart`,
-  `services/usual/usual_choices.dart`, `ui/widgets/usual_chip.dart`,
-  `ui/widgets/usual_offer_card.dart` and `ui/screens/usual_foods_screen.dart`.
-  It does not touch `photo_pipeline.dart`, `background_glue.dart`,
-  `executor.dart`, `day_detail_screen.dart`, `history_screen.dart`,
-  `meals_dao_impl.dart`, `db.dart`, `local_store.dart`, `app_settings.dart`,
-  the Python server or `shared/`.
-
-This PR's hunks against #22, predicted with `git merge-file` per file (base
-7fce5d4 = `main`; ours = f1033b3 plus this PR's hunks; theirs = 8e24932 =
-#22). Paths are under `app/lib/` unless they start with `docs/` or
-`test/`:
-
-| File | #22 change | This PR's hunk, and where it must go | Result |
-|---|---|---|---|
-| `ui/screens/add_flow.dart` | Log sheet becomes `showGroupedSheet`; main 31-117 rewritten | One line `if (services.usualFoods != null) usualFoodsRow(ctx),` after `addFromPhotos`; the `else if (choice == 'usual')` branch in the dispatch (main 118-141, untouched by #22); the import after `meal_editor_screen.dart` or `small_spinner.dart` | **The row line conflicts** (certain). Re-add that one line into #22's first `GroupedSection`, right after the `addFromPhotos` row. The dispatch and the import merge clean. |
-| `ui/screens/today_screen.dart` | list body rewritten | `usual` field after `final SettingsStore? settings;`; `this.usual`; `_usualOffers` after `_assistUnseen`; `_refreshUsual(todayMeals)` after the `setState` in `reload()`; `usual: widget.usual` in `_editMeal`; `usualChip:` after `assistUnseen:`; imports next to #19's `restaurant_assist_controls` / `services` imports, not after `meal_editor_screen.dart` | Clean |
-| `ui/widgets/meal_card.dart` | header moved to `meal_parts.dart` | field, constructor parameter, and the slot after `_AssistChip(...)`; no new import (it takes a `Widget`) | Clean |
-| `ui/screens/meal_editor_screen.dart` | ~65 layout lines; appends imports after `small_spinner.dart` | `fresh` / `_freshNext`, the snackbars, `onSearchAgain`, the `usual` parameter, the prefill strip, `keepUserMarks`, the card after `assistCard`, `toAnalysis(now:)`; imports mid-block (`usual_offer_card` after `glasses_badge`; `services/usual/...` before `services/photo/glasses...`) | Clean only with mid-block imports |
-| `ui/app.dart`, `ui/services.dart`, `ui/di.dart`, `core/contracts.dart` | +291 / +20 / +61 / `reservePhotoHash` signature | `usual: s.usualFoods` after `settings: s.settings` on `TodayScreen`; the field after `restaurantAssist`; `UsualChoices(...)` / `UsualFoods(...)` after #19's `RestaurantAssistControls(` block and `usualFoods:` after `restaurantAssist: restaurantAssist`; `appRepeat` after `appManualPhoto` | Clean |
-| `l10n/app_en.arb`, `l10n/app_zh.arb` | last hunks end at main :1787 / :685 | keys appended at the end; `clearPlacesBody` (#19 only) edited | Clean, and valid JSON |
-| `docs/PRIVACY.md` | hunks at :62, :113; zh :181, :208 | the on-phone bullets, saved with the meal, turning it off, deleting | Clean (checked again on 2026-11-07 with this PR's policy and 8e24932). Reset the date and its pin by hand. |
-| `test/widget_test.dart` | 7 lines | `addUsual` cases | Keep both |
-| #19-only files (`restaurant_section.dart`, `restaurant_consent_sheet.dart`, `assist_source_card.dart`, `assist_view.dart`, `restaurant_assist_controls.dart`, `restaurant_assist_logic.dart`, `meal_assist.dart`, `assist_local_state.dart`) and `meal_edit_logic.dart`, which #22 does not touch | — | — | No conflict possible |
-
-The prediction was made before the hunks were written, so run it again on
-the real heads before merging (on `main` with this PR in; a file that
-prints is a conflict):
-
-```bash
-(
-  set -eu
-  theirs=8e24932   # #22's head at the time; use its current head
-  base=$(git merge-base main "$theirs")
-  t=$(mktemp -d "${TMPDIR:-/tmp}/merge-check.XXXXXX")
-  for f in $(git diff --name-only "$base" "$theirs"); do
-    git show "${base}:${f}" > "$t/b" 2>/dev/null || : > "$t/b"
-    git show "main:${f}" > "$t/o" 2>/dev/null || : > "$t/o"
-    git show "${theirs}:${f}" > "$t/t" 2>/dev/null || : > "$t/t"
-    git merge-file -q "$t/o" "$t/b" "$t/t" || echo "conflict: $f"
-  done
-)
-```
-
-When merging #22 after this PR:
-- **Never hand-merge the generated `app_localizations*.dart`.** Take
-  either side, then run `flutter gen-l10n` in `app/`.
-- `app/test/ui/usual_copy_test.dart` pins the number of keys in each ARB
-  file: 809 on `main` since #22 merged, 1054 on the iCloud Backup branch
-  merged with #33, the review-171 fixes, the Android photos, privacy,
-  background and ui lanes, the Play channel, the Android
-  look-and-defaults branch, the Android lows lane, the legacy upload
-  key lane, the refused-share lane, the Android View-after-share lane,
-  the Android meal-cards group lane, the Edit meal note lane, the
-  background-scan robustness lane, Today's photo-scan row, the iPhone
-  background runs lane, the duplicate photos lane, the Edit meal
-  linked numbers lane, the a11y lane, the a11y-2 lane, the h1212 flows
-  lane and the settings lane
-  (`feat/icloud-backup`
-  adds 72 `backup*` and `import*` keys, #33's source-link label 1, the
-  Test AI provider page's three `diagStatus*` check states 3, the Body
-  tab's three failure lines 3, the coverage window slider's screen-reader
-  name `covWindowLabel` 1, the Leftovers screen's two failure lines 2,
-  Android's system photo picker `addChooseAllPhotos`, `addPickerNote`,
-  `addPickerUnavailable` and `addOldPhotoLoggedToday` 4,
-  `android/privacy`'s privacy and https strings 23, the Android background
-  lane's block 10, the ui lane's discard-changes question 4, the Play
-  channel's block 20 (its notice, Diagnostics' build line and the `*Play`
-  variants of the copy that names Watch Camera Roll or Photo Coverage or
-  says a photo is kept or retried), the Android look-and-defaults
-  branch's `watchGlassesAndroidNote` and `covGlassesOffCount` 2, the
-  Android lows lane's `outcomeShareFixAddressMsg` 1 (a share refused for
-  the server address) and its review's seven lines for an upload key
-  saved for another server address 7, the legacy upload key lane's
-  `serverKeyUnknownHostField` and `serverKeyRemoveKept` 2 (a key saved
-  without its server address, and the row that removes it), the
-  refused-share lane's ten `shareSkipped*` lines 10 (a share's files
-  that gave no photo: how many, and why), the Android View-after-share
-  lane's `mealViewAction` 1 (the View on a shared photo's snackbar), the
-  Android meal-cards group lane's `mealGroupSummaryTitle` and
-  `mealGroupSummaryBody` 2 (the summary over two or more Logged meals
-  cards), the Edit meal note lane's 31 (`mealNote*`: the note section,
-  its changes card and replies, the unsent-note question and the notes
-  kept on a meal; and `aiConsentUpdateLeadMealNote`), the background-scan
-  robustness lane's 15 (`backgroundScanNotScheduled*` 3, Settings' Not
-  scheduled and its two footer lines; `diagBgSchedule*` 3, the Next scan
-  line of Recent background scans; `diagBgRunAlreadyLogged` 1;
-  `diagBgRunLeftWhy`, `diagBgLeftJoin` and the six `diagBgLeft*` reasons
-  8, why photos were left for later), Today's photo-scan row's seven
-  `todayScan*` lines 7 (photos still being checked, checked, or not
-  checked yet), the iPhone background runs lane's `diagBgStopNoConsent`
-  1 (a scan not run while sharing with the AI service is stopped), the
-  duplicate photos lane's 3 (`settingsRowSkipNearCopies`, Settings' Skip
-  near-copy photos; `editorSimilarPhotos` and
-  `editorSimilarLogSeparately`, Edit meal's similar photos not counted
-  and its Log as a separate meal), the Edit meal linked numbers lane's 4
-  (`editorItemShowMacros`, `editorItemHideMacros` and their two `*Nth`
-  forms: what the button that opens or closes an item's row is called,
-  by the item's name or, with no name yet, by its place), the a11y
-  lane's 4 (`editorRemoveItemNamed`, `editorItemFieldNamed` and their
-  two `*Nth` forms: what a screen reader calls an item row's Remove and
-  number fields), the a11y-2 lane's 2 (`usualMoreActionsNamed` and
-  `usualUnhideNamed`: a My usual foods row's ⋯ and a hidden meal's Show
-  again, named for their meal), the h1212 flows lane's 2
-  (`errProfileTooLong` and `autoScanPausedProfile`, a dietary profile
-  too long for the own server said for a photo and as the scan's pause),
-  the settings lane's 11 (`serverAddressInvalidField`, the line under
-  the own server's address for one the field refuses; eight `connect*`
-  lines, Connect Claude's failures in the app's language; and Test AI
-  provider's `diagFixServerAddress` and `diagServerKeyNotChecked`), none
-  shared;
-  review r171 deleted
-  `bodyEmptyHintImperial`, the same text as `bodyEmptyHint`, the
-  a11y lane `editorRemoveItemTooltip`, which no row reads any more, and
-  the a11y-2 lane `usualMoreActions`, the same 'More actions' on every
-  row's ⋯). If
-  either side adds keys before both merge, change the number in that test
-  to the merged count, and here too (the test checks this line); both
-  files must still have the same keys. Do not drop the check.
-- The policy's *My usual foods* bullet says a meal changed with them goes
-  with "the next photo you log that day (and with one taken before 4 a.m.
-  the next day)", because #22 also sends the day before's meals with a
-  photo taken before 4 a.m. Both languages say so since the merge of `main`
-  into #22, and `tests/test_privacy_docs.py` pins it; keep it when you give
-  #22 its merge date.
-- When run 7's build reaches the App Store, say the day before's meals in
-  `README.md` and `README.zh-CN.md` too, in both languages. They describe
-  the App Store build, and three places in each name that day's meals
-  only: the Privacy paragraph (当天其他餐食), the "You log a photo" bullet
-  and the own-server bullet on what the phone supplies (当天的餐食摘要).
-  Use the wording `docs/SERVER.md` already has: "that day's meal
-  summaries, plus the day before's for a photo taken before 4 a.m.".
-  Done when 1.8.0, the first App Store version with run 7, was live. The
-  "You log a photo" bullet also names the limit of five, which covers
-  both days together, so it puts the day before in brackets, as
-  `docs/PRIVACY.md` and `README.zh-CN.md` do: "up to five other meals
-  from that day (for a photo taken before 4 a.m., the day before's
-  too)".
-
-**After #22, one restyle commit:** **done 2026-11-11** on branch
-`chore/usual-foods-run7-kit` (from `main` at 2b85014, a few small
-commits: cc26be4 to da80fa5). Where each item went:
-- *My usual foods* (`ui/screens/usual_foods_screen.dart`, cc26be4): rows
-  are `GroupedRow.custom` in `context.colors`; `LoadingState`, an
-  `InlineError` with Retry for a failed read, `EmptyState` for the empty
-  and all-hidden states; "Log it again?" is `appAlertDialog`; the hidden
-  row's badge is the neutral grey. The Hidden foods sheet is a
-  `GroupedSheet` built by its route, as Body's log sheet is, not
-  `showGroupedSheet`: its title counts the meals still hidden, and
-  `showGroupedSheet` fixes the title when the sheet opens.
-- The usual-numbers card (`ui/widgets/usual_offer_card.dart`) is a
-  `GroupedCard`, and the chip (`ui/widgets/usual_chip.dart`) uses the
-  tokens (0ded068). The card keeps its tonal and outlined buttons, which
-  the theme draws as the editor's other controls.
-- The Android clear dialog (`_confirmClearAnswers` in
-  `ui/screens/settings/restaurant_section.dart`) is `appAlertDialog`
-  (c27e551). Its Clear and that of #19's iOS "Clear learned places?"
-  beside it are `AppButtonStyles.destructive`, as Stop sharing and every
-  Delete are; the iOS dialog is otherwise unchanged.
-- The Log sheet row was already back after the #22 merge, on the neutral
-  role (`colorScheme.secondary`, painted `badgeNeutral`).
-- Tests: `add_flow_refresh_test` builds services with the usual-foods
-  service on (`makeUsualFoods` over a `FakeDao`) and pins
-  `_badgeFill(tester, 'addUsual')` to `badgeNeutral` in light and dark;
-  its AX5-on-SE loop (375×667, en and zh) runs with the row present
-  (9f1aa09). `meal_editor_large_text_test` renders the usual card with
-  two items (fe04d8f); it found the description's floated label covering
-  the card's bottom edge at AX5, so the card right above the description
-  now leaves `_gapAboveField(16)`. `large_text_dialog_test` adds "Log it
-  again?" in en and zh (da80fa5). `theme_contrast_test` still passes.
-
-**Check after any of these merges.** The #19 × #22 merge is textually
-clean but has never been compiled. On the merged tree run
-`flutter gen-l10n`, `flutter analyze` and `flutter test` in `app/`, and
-`pytest tests/` from the repo root (`tests/test_privacy_docs.py` pins the
-policy).
 
 ---
 
@@ -598,7 +362,7 @@ All done; this is what each one is and where it lives.
 - `ITSAppUsesNonExemptEncryption = false` in `app/ios/Runner/Info.plist`
   (the app only uses OS TLS, the keychain and SHA hashing, which are exempt;
   without the key every build sits in "Missing Compliance" until answered).
-- `app/pubspec.yaml` is `1.9.0+13`; the ShareExtension takes its version from
+- The version is `app/pubspec.yaml`'s (§ 5); the ShareExtension takes it from
   `$(FLUTTER_BUILD_NAME)` / `$(FLUTTER_BUILD_NUMBER)`.
 
 1. **Privacy manifests — done.** Both targets ship a
@@ -617,9 +381,9 @@ All done; this is what each one is and where it lives.
 
    | Plugin | Own manifest | Declares |
    |---|---|---|
-   | app_links 7.2.1, share_plus 13.2.1, sqflite_darwin 2.4.3+1, url_launcher_ios 6.4.1, flutter_secure_storage_darwin 0.3.2 | yes | nothing |
-   | flutter_local_notifications 22.0.1, permission_handler_apple 9.4.10, shared_preferences_foundation 2.5.6, workmanager_apple 0.9.1+2 | yes | UserDefaults |
-   | photo_manager 3.10.0 | yes | FileTimestamp; collected PhotosorVideos (so Xcode's privacy report lists it; App Store Connect does not cross-check it against the label) |
+   | app_links 7.2.2, share_plus 13.3.1, sqflite_darwin 2.4.6, url_launcher_ios 6.4.1, flutter_secure_storage_darwin 0.3.2 | yes | nothing |
+   | flutter_local_notifications 22.3.3, permission_handler_apple 9.4.10, shared_preferences_foundation 2.5.6, workmanager_apple 0.9.1+2 | yes | UserDefaults |
+   | photo_manager 3.12.0 | yes | FileTimestamp; collected PhotosorVideos (so Xcode's privacy report lists it; App Store Connect does not cross-check it against the label) |
    | receive_sharing_intent 1.9.0 | **no** | — its `UserDefaults(suiteName:)` call is covered by both targets' UserDefaults entries |
    | path_provider_foundation 2.6.0 | n/a | no native iOS code (Dart FFI through `objective_c`) |
    | integration_test (dev dependency) | no | linked into Release by Flutter's generated package; public API only, no XCTest (T-TC-7) |
@@ -657,7 +421,7 @@ All done; this is what each one is and where it lives.
    is asked:
    - before a picked photo's bytes are read, before Describe/Fix a meal,
      Leftovers, *Test This Provider*, Photo Coverage *Log all / Retry* and
-     a note in *Edit meal* (*Correct with AI*);
+     a note in *Edit meal* (*Correct with AI*, *Estimate again*);
    - for a photo shared into the app, which is held until answered (Not
      now drops it and says so);
    - when *Watch Camera Roll* is turned on (with the camera-roll notice),
@@ -1116,10 +880,13 @@ step. Revisit if the app is ever published with a developer-run service.
   **only** into that field, revoked after approval.
 - **Pricing and Availability**: Free; availability → deselect *China
   mainland* unless you hold an ICP filing (§ 7).
-- **Version release**: *Manually release this version* for the first one.
+- **Version release**: *Manually release this version* for the first one;
+  1.8.0 and 1.9.0 went live automatically on approval.
 - Submit. First external TestFlight build and first App Store submission
   each go through review (TestFlight's Beta App Review is lighter;
-  subsequent TestFlight builds usually skip it).
+  subsequent TestFlight builds usually skip it). 1.9.0 went in through the
+  App Store Connect API with its own review notes attached as a PDF, and
+  passed the next day without a question.
 
 ---
 
@@ -1137,9 +904,9 @@ step. Revisit if the app is ever published with a developer-run service.
   offset keeps CI above the hand-built era. It was `+100` up to 1.6.0
   (build 106) and is `+200` from 1.7.0, so the iCloud device tests can use
   107–199 (§ 11). Never lower `BUILD_NUMBER_OFFSET` in `release.yml`. Hand
-  builds on the Mac use the `+N` from pubspec (currently 13; it goes up by
-  one with each version bump, so a hand build installs over the last one);
-  keep those below 200.
+  builds on the Mac use the `+N` from pubspec (it goes up by one with each
+  version bump, so a hand build installs over the last one); keep those
+  below 200.
 - A tag may be pushed again only after deleting it on both sides; prefer a
   patch bump instead.
 - Friends' sideloaded APKs: Android upgrades when `versionCode` grows **and**
@@ -1158,7 +925,10 @@ step. Revisit if the app is ever published with a developer-run service.
   `2000 + N`, the two channels could then never upgrade into each other, and
   going back would be a downgrade for every friend. `app/build.gradle.kts`
   (`arm64OnlyApk`) keeps the plugins' other-ABI libraries out of it, and the
-  Release workflow checks the APK's `versionCode`, ABI and signer.
+  Release workflow checks the APK's `versionCode`, ABI and signer. The same
+  switch compresses this APK's libraries, which halves the download (about
+  11 MB, not 23); Android unpacks them at install, so the app takes about
+  9 MB more on the phone. The bundle's stay uncompressed.
 - A `vX.Y.Z+N` tag must carry an `N` above `BUILD_NUMBER_OFFSET`; the plan
   job refuses pubspec's own small `+N`. Tag plain `vX.Y.Z` normally.
 - On a tag push that `N` must also be at least `BUILD_NUMBER_OFFSET` + the
@@ -1177,16 +947,16 @@ step. Revisit if the app is ever published with a developer-run service.
   failed jobs* on that run: a re-run keeps its run number.
 - An earlier `+N` tag can carry a number above that floor, and a later
   run would land on it or below it. In a made-up case, after a tag
-  `vX.Y.Z+225` at run 19, a plain tag at run 25 is numbered 225 too, and
-  a `+223` tag at run 22 clears that run's floor (222) but sits below a
-  build already out. So the plan job also reads the repository's tags
+  `vX.Y.Z+1125` at run 919, a plain tag at run 925 is numbered 1125 too,
+  and a `+1123` tag at run 922 clears that run's floor (1122) but sits below
+  a build already out. So the plan job also reads the repository's tags
   (`git ls-remote`; the checkout fetches no tag but the one being built,
   and a failed read stops the run) and takes the highest `N` of the
   other `vX.Y.Z+N` tags. A tag's `+N` must be above it, and so must a
   run numbered `BUILD_NUMBER_OFFSET` + its run number (a plain tag, or
   Run workflow on a branch, lane `play` included): in the example, runs
-  20 to 25 are refused until `BUILD_NUMBER_OFFSET` in `release.yml` is
-  raised so that it plus the next run's number is above 225 (never lower
+  920 to 925 are refused until `BUILD_NUMBER_OFFSET` in `release.yml` is
+  raised so that it plus the next run's number is above 1125 (never lower
   it). So take a `+N` only a little above the floor.
   Tags pushed close together are covered. Tags pushed in one push see
   each other, so of two `+N` tags the lower one is refused, and both when
@@ -1227,11 +997,8 @@ step. Revisit if the app is ever published with a developer-run service.
 
 ## 6. Google Play
 
-Rewritten 2026-11-13 for the first Google Play release (planned then as
-Android 1.7.0, which went out on GitHub only, as 1.7.1, 1.7.2, 1.8.0 and
-1.9.0 did after it; the first Play upload is the newest Android release's
-bundle at the time of that upload, § 6.3), from Google's pages as they
-read that day;
+Rewritten 2026-11-13 for the first Google Play release, which is still to
+come (§ 6.3), from Google's pages as they read that day;
 each source below carries its read date. The console moves things
 around: match the wording, not the position. The paste-ready answers
 live next to the app in
@@ -1257,32 +1024,10 @@ live next to the app in
 4. **Android 1.7.0 ships Android-only:** Run workflow › lane `play`, the
    bundle uploaded to Play by hand, and a GitHub Release made by hand
    under the tag `android-v1.7.0` (§ 6.6), so `v1.7.0` stays free for the
-   iPhone 1.7.0. Done on 2026-11-19 for GitHub (`android-v1.7.0`, build
-   207); no bundle reached Play. Android 1.7.1 went out the same way on
-   2026-11-22 (`android-v1.7.1`, build 209), on GitHub only too. Android
-   1.7.2 followed on 2026-11-24 (`android-v1.7.2`, build 210), on GitHub
-   only as well. Android 1.8.0 followed on 2026-11-25 (`android-v1.8.0`,
-   build 213), also on GitHub only, since there is no Play account yet
-   (§ 6.6). The first Play upload, still to come, is the bundle of the
-   newest Android release at the time of that upload (§ 6.3). On
-   2026-11-27 the tag `v1.8.0`'s run 15 put the same Android app on the
-   `v1.8.0` release as build 215 (§ 6.6). On 2026-12-06 the tag
-   `v1.9.0`'s run 18 put Android 1.9.0 on the `v1.9.0` release as build
-   218 (§ 6.6), so that bundle is now run 18's.
-   The iPhone 1.7.0, 1.7.1 and 1.7.2 never shipped (the App Store went
-   from 1.6.0 to 1.8.0), and pubspec was 1.8.0 from PR #97 until PR #129,
-   so the iPhone's next tag from `main` was `v1.8.0`, pushed on
-   2026-11-27: `v1.7.0`, `v1.7.1` and `v1.7.2` stay unused (§ 6.6).
-   iPhone 1.8.0 (build 215) went live in the App Store on 2026-11-30,
-   released automatically when App Review approved it. So `main`'s next
-   iPhone tag needed the next version bump first: pubspec is 1.9.0 since
-   PR #129 (§ 6.6, *Pubspec and the versions the policy names*), so the
-   iPhone's next tag from `main` was `v1.9.0`, pushed on 2026-12-06, which
-   built Android 1.9.0 too. iPhone 1.9.0 (build 218) went live in the App
-   Store on 2026-12-07, released automatically when App Review approved
-   it. So `main`'s next iPhone tag needs the next version bump first. A
-   1.6.x hotfix is tagged on its own branch instead, and since 1.8.0 went
-   live it is moot (§ 6.6, *A 1.6.x hotfix*).
+   iPhone 1.7.0. Done on 2026-11-19 for GitHub; no bundle has reached
+   Play. Later Android-only versions go out the same way (§ 6.6 has the
+   steps and the table of releases). The iPhone went from 1.6.0 to 1.8.0,
+   so `v1.7.0`, `v1.7.1` and `v1.7.2` stay unused.
 
 **The owner's decisions (2026-11-20):**
 
@@ -1565,7 +1310,8 @@ the environment `release`, which today has no protection rules, so
    `hotfix/*` and tags `v*`. The 1.6.x hotfixes branch from tag `v1.6.0`
    (today `release/1.6.1`, § 6.6); add whatever prefix a hotfix branch
    uses before running the workflow from it. A run from any other branch
-   then stops before it can read a secret.
+   then stops before it can read a secret. `python-tests.yml` tests every
+   push to the same branches, so add a new prefix there too.
 2. Add `ANDROID_UPLOAD_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and
    `ANDROID_KEY_PASSWORD` (and later `PLAY_SERVICE_ACCOUNT_JSON`) as
    **environment** secrets with the same names (an environment secret
@@ -1638,47 +1384,27 @@ Android release at the time of that upload (decided on 2026-11-23 by
 Claude on the owner's delegation), so that Play starts at the version
 and build number GitHub users already have: an older bundle would be a
 downgrade for a phone moving from the GitHub APK (§ 6.6, *The friends
-and the GitHub APK*). That release is the newest GitHub release with an
-Android APK, a hand-made `android-v*` one or a `v*` tag's. Since the
-`v1.9.0` release went out on 2026-12-06, that is 1.9.0: the bundle of
-Release run 18 (the tag `v1.9.0`'s run, both lanes, from `main` at
-`73176bde`), build 218, the same build number as the GitHub APK on
-`v1.9.0` (same run, same signer; the bundle is the Play build, without
-Watch Camera Roll), in the artifact `android-1.9.0-218`, which GitHub
-keeps 90 days.
+and the GitHub APK*). That release is the last row of § 6.6's table; its
+run is its build number less `BUILD_NUMBER_OFFSET` (200), and that run's
+artifact, `android-X.Y.Z-2xx`, holds the bundle: the same build number and
+signer as the GitHub APK, but the Play build, without Watch Camera Roll.
 
-`android-v1.7.0` (build 207), `android-v1.7.1` (build 209),
-`android-v1.7.2` (build 210) and `android-v1.8.0` (build 213) went out on
-GitHub only: there is no Play account yet (§ 6.6). So did the APKs of
-`v1.8.0` (build 215) and `v1.9.0` (build 218): their runs' Play jobs were
-skipped, with no `PLAY_SERVICE_ACCOUNT_JSON` (§ 6.4). The steps name run
-18; for a later release, take its run, artifact, build number and name
-instead.
-
-1. Actions › Release › run 18. Its plan summary says build name `1.9.0`
-   and build number 218 (`BUILD_NUMBER_OFFSET` 200 + run 18), the build
-   number GitHub `v1.9.0` users have, above `v1.8.0`'s 215 (runs 16 and
-   17 built only iPhone builds, for TestFlight). Never upload a Mac hand
-   build: it gets pubspec's `+13`, below 207. The run page keeps the
-   artifact 90 days (§ 8): GitHub deletes `android-1.9.0-218` at 17:38
-   UTC on 2027-03-06 (11:38 CST on 2027-03-06), and a later release's
-   artifact 90 days after its run. If the artifact is gone, no run can
-   make that bundle again, so make a new Android release (§ 6.6, steps 1
-   to 5; a dispatch alone creates no tag and no GitHub Release) and
-   upload its bundle: Run workflow › branch `main` › lane `play` builds
-   pubspec's version with a higher number. Once a GitHub release holds
-   pubspec's version, as `v1.9.0` holds 1.9.0, bump pubspec first, with
-   the owner's OK (§ 6.6).
-2. Download the artifact `android-1.9.0-218` and take `app-release.aab`.
+1. Actions › Release › that run. Its plan summary gives the row's version
+   as build name, and its build number. Never upload a Mac hand build: it
+   gets pubspec's small `+N`, below every CI build. GitHub deletes a run's
+   artifact 90 days after the run (1.9.0's on 2027-03-06, 17:38 UTC). If
+   it is gone, no run can make that bundle again, so make a new Android
+   release (§ 6.6, steps 1 to 5; a dispatch alone creates no tag and no
+   GitHub Release), with pubspec bumped first, and upload its bundle.
+2. Download the artifact and take `app-release.aab`.
 3. Play Console › *Test and release* › *Testing* › *Internal testing* ›
    *Create new release* › upload it. **Do not roll it out yet.** First
    change the signing key (above) and clear every App content alert
    (§ 6.5).
-4. Name the release `1.9.0 (218)`, paste the release notes from
-   `app/android/whatsnew/` as they are at that release's tag (at
-   `v1.9.0`, 1.9.0's list of changes; for a first release, the
-   first-release note at `v1.8.0` may suit better:
-   `git show v1.8.0:app/android/whatsnew/whatsnew-en-US`, and
+4. Name the release `X.Y.Z (2xx)`, paste the release notes from
+   `app/android/whatsnew/` as they are at that release's tag, or the
+   first-release note, which may suit a first release better than a list
+   of changes (`git show v1.8.0:app/android/whatsnew/whatsnew-en-US`, and
    `whatsnew-zh-CN`), *Save* › *Review* › *Roll out*, and add testers by
    email list.
 
@@ -1847,12 +1573,10 @@ read 2026-11-13):
 - **What's new:** `app/android/whatsnew/whatsnew-{en-US,zh-CN}`, what is
   new in the Play build of pubspec's version (500 characters at most, no
   GitHub or APK pointers, and nothing the Play build lacks, such as Watch
-  Camera Roll): 1.9.0's since PR #129, which replaced the first-release
-  note ("Welcome to Chopstats on Google Play…", at the tag `v1.8.0`).
-  It rides every upload, so rewrite it with each version bump. The
-  first upload, by hand, takes the text at its release's tag (§ 6.3,
-  step 4). That upload is a 1.9.0 bundle since `v1.9.0` went out, and
-  the first-release note may suit it better than a list of changes.
+  Camera Roll). It rides every upload, so rewrite it with each version
+  bump. The first upload, by hand, takes the text at its release's tag or
+  the first-release note ("Welcome to Chopstats on Google Play…", at the
+  tag `v1.8.0`; § 6.3, step 4).
 
 ### 6.6 Testing tracks, production and the GitHub APK
 
@@ -1876,36 +1600,49 @@ read 2026-11-13):
   may ask for more testing. Then release to production with a staged
   rollout (for example 20%, then 100%).
 
+**Releases so far.** Every GitHub release that release.yml built, oldest
+first, with the day it went out (US Central time). *Version* is
+`version:` in `app/pubspec.yaml` at the tag. The Android APK and the
+iPhone build of a `v*` tag share the build number, and none of these
+builds is on Google Play. Add a row when a release goes out, with `no`
+under *App Store*; once that build is live there, put the day in its
+place. `release_decisions_test` reads the table, and pubspec, the
+READMEs' APK and their App Store version must agree with it.
+
+| Version | Build | Date | GitHub release | App Store |
+|---|---|---|---|---|
+| 1.6.0+8 | 106 | 2026-11-10 | `v1.6.0` | by 2026-11-12 |
+| 1.7.0+9 | 207 | 2026-11-19 | `android-v1.7.0` | no |
+| 1.7.1+10 | 209 | 2026-11-22 | `android-v1.7.1` | no |
+| 1.7.2+11 | 210 | 2026-11-24 | `android-v1.7.2` | no |
+| 1.8.0+12 | 213 | 2026-11-25 | `android-v1.8.0` | no |
+| 1.8.0+12 | 215 | 2026-11-27 | `v1.8.0` | 2026-11-30 |
+| 1.9.0+13 | 218 | 2026-12-06 | `v1.9.0` | 2026-12-07 |
+
+A version in the table is not built again under its name (the one
+exception is under *A `v*` tag from `main`*, below). So the next release,
+for the iPhone or Android, needs a bump first, with the owner's OK: raise
+`version:` in `app/pubspec.yaml` above the last row, its `+N` by one
+(§ 5), and `kAppVersion` (`lib/services/backup/backup_files.dart`) to the
+same `X.Y.Z`.
+
 **An Android-only version (decision 4).** release.yml runs both lanes on
-any `v*` tag, so an Android-only version goes out without one. Android 1.7.0 went
-out this way on 2026-11-19 (`android-v1.7.0`, build 207, GitHub only).
-Android 1.7.1 followed on 2026-11-22 (`android-v1.7.1`, build 209 from
-run 9, GitHub only). Android 1.7.2 followed on 2026-11-24
-(`android-v1.7.2`, build 210 from run 10, GitHub only), pubspec's
-version from PR #93 until PR #97. Android 1.8.0 followed on 2026-11-25
-(`android-v1.8.0`, build 213 from run 13, GitHub only), pubspec's
-version from PR #97 until PR #129. Android 1.9.0 needed none of these
-steps: it went out with the iPhone's tag `v1.9.0` on 2026-12-06 (build
-218 from run 18, GitHub only; *The tag `v1.9.0`*, below), pubspec's
-version since PR #129. The next one is pubspec's version at that time,
-bumped first (`X.Y.Z` in the steps): `v1.9.0` holds 1.9.0, and a version
-that a GitHub release already holds is not built again under its name.
-So, with the owner's OK, raise `version:` in `app/pubspec.yaml` and
-`kAppVersion` (`lib/services/backup/backup_files.dart`) above 1.9.0
-before the run, as PR #129 raised them from 1.8.0 to 1.9.0. The bump
-also names `main`'s next iPhone version (*Pubspec and the versions the
-policy names*, below). It goes out on GitHub only while there is no
-Play account.
+any `v*` tag, so an Android-only version goes out without one: pubspec's
+version (`X.Y.Z` in the steps), on GitHub only while there is no Play
+account. A version that goes out for the iPhone too needs only steps 4
+and 5: its `v*` tag does the rest (below).
 
 1. Actions › Release › Run workflow › `main` › lane **`play`**. The plan
    summary says build name `X.Y.Z`, and the artifact `android-X.Y.Z-2xx`
    holds the bundle and the arm64 APK, with one build number
-   (`BUILD_NUMBER_OFFSET` 200 + the run's number, above `v1.9.0`'s 218,
-   the newest APK on GitHub) and one signer (the verify step checks
-   both).
+   (`BUILD_NUMBER_OFFSET` 200 + the run's number, above the table's last)
+   and one signer (the verify step checks both).
 2. The bundle goes to Play by hand (§ 6.3). Until the first Play
    upload, § 6.3 says which release's bundle that upload is.
-3. The APK goes on a GitHub Release made by hand: tag the run's commit
+3. First release after 1.9.0 only: install the APK over 1.9.0 on an
+   Android phone and open it, because its libraries are packed a new way
+   (§ 5).
+   The APK goes on a GitHub Release made by hand: tag the run's commit
    `android-vX.Y.Z` and push the tag (`git tag android-vX.Y.Z <sha> &&
    git push origin android-vX.Y.Z`), then GitHub › Releases › *Draft a new
    release* › tag `android-vX.Y.Z` › title `Chopstats Android X.Y.Z` ›
@@ -1914,149 +1651,67 @@ Play account.
    release.yml triggers only on tags matching `v*`, and an `android-v*`
    tag such as `android-v1.7.0` does not match it (pinned by
    `release_decisions_test.dart`), so no run starts and no iOS build is
-   attempted. `python-tests.yml` runs on every push, tags included; that
-   is harmless.
+   attempted. `python-tests.yml` and `mobile-build.yml` start on no tag
+   at all.
 4. Notes: what changed for Android since the previous GitHub release (for
-   1.7.0 that was 1.6.0, with PR #60's fix to shared photos; for 1.7.1 it
-   was `android-v1.7.0`; for 1.7.2 it was `android-v1.7.1`, build 209;
-   for 1.8.0 it was `android-v1.7.2`, build 210; for 1.9.0 it was
-   `v1.8.0`, build 215, the same Android app as `android-v1.8.0`, build
-   213; for the next one it is `v1.9.0`, build 218); installing over a
+   any release, the table's row before it); installing over a
    GitHub build from 1.5.0 or later keeps the data. Say that the GitHub
    APK and the Play build can replace each other **only after** the
    signing-key check of § 6.3 (*Play App Signing*, step 3) has passed,
    and say that the Play build has no Watch Camera Roll.
-5. README: once the release is out, update the Android section of
-   `README.md` and `README.zh-CN.md` in one commit, as README.md's
-   maintainer notes say (*Lines tied to a release*, item 5): the release
-   and its tag, and the APK's name and size.
+5. Once the release is out, in one commit: add its row to the table, and
+   update the Android section of `README.md` and `README.zh-CN.md` as
+   README.md's maintainer notes say (*Lines tied to a release*, item 5):
+   the release and its tag, and the APK's name and size.
 
-**The iPhone tag `v1.8.0` (2026-11-27).** `main` was tagged as usual
-with pubspec's version, `v1.8.0`, at `7493b009`: the iPhone 1.7.0, 1.7.1
-and 1.7.2 never shipped, so `main`'s next iPhone version was 1.8.0 (a
-1.6.x hotfix is tagged on its own branch, below), and `v1.7.0`, `v1.7.1`
-and `v1.7.2` stay unused. Its run, Release run 15, built both lanes as
-build 215 (`BUILD_NUMBER_OFFSET` 200 + run 15). The iOS job uploaded
-1.8.0 (215) to TestFlight, external-eligible (§ 4.1). The Android job
-built Android 1.8.0 again with that higher number and passed every check
-of an Android run: the pinned upload certificate signs the bundle and the
-APK, `kRequireHttpsServer = true` at the tag, and the bundle asks for no
-photo permission while the APK keeps `READ_MEDIA_IMAGES` (§ 6.3, *CI*).
-The Play job was skipped, since there is no Play account and so no
-`PLAY_SERVICE_ACCOUNT_JSON` (§ 6.4): no bundle reached Play. The GitHub
-Release job published *Chopstats v1.8.0* with that APK,
-`Chopstats-v1.8.0-b215-arm64-v8a.apk` (22,833,670 bytes, the size of
-`android-v1.8.0`'s), and it became the repository's Latest release in
-place of `android-v1.8.0`. This is the one exception to "a version that
-a GitHub release already holds is not built again under its name": the
-iPhone version must match pubspec, so the tag's Android build carries
-`android-v1.8.0`'s name. It held because that build behaves as
-`android-v1.8.0` does: the only `app/lib` change between that release's
-commit, `83e95ea1`, and the tag is PR #103's iPhone-only fix to the
-backup coordinator, which never runs on Android (`lib/ui/di.dart`
-creates it on iOS only). So run 15's bundle and APK are the same Android
-app as run 13's, with a higher build number (an upgrade for anyone who
-installs them). The release's notes were edited to say so: they call it
-the iPhone release, and its APK the same app as `android-v1.8.0` (build
-213), built again with build number 215. App Review approved that iOS
-build, so the App Store's 1.8.0 is build 215 (decision 4), and the
-notes' "App Store / TestFlight build 1.8.0 (215)" needs no edit. A
-later iPhone tag that follows an `android-v*` release of its own
-version gets the same exception on the same terms: code that changes
-Android merges only after that tag (iPhone-only code may land before
-it), and the tag's release notes call its APK the same app as that
-release's.
+**A `v*` tag from `main`** (§ 8 has the commands) must be pubspec's
+version. Its run builds both lanes with one build number: the iOS job
+uploads to TestFlight, external-eligible (§ 4.1), the Play job is skipped
+while there is no `PLAY_SERVICE_ACCOUNT_JSON` (§ 6.4), and the GitHub
+Release job publishes *Chopstats vX.Y.Z* with the APK. Replace the notes
+it writes, as on `v1.9.0`: step 4's, what is new on iPhone, and how to
+move from an older or differently signed Android build, in English and
+Chinese. Then do step 5 above.
 
-**The tag `v1.9.0` (2026-12-06).** `main` was tagged as usual with
-pubspec's version, `v1.9.0`, at `73176bde` (the merge of PR #129), for
-the iPhone and Android together: no Android-only release of 1.9.0 went
-first, so the exception above was not needed. Its run, Release run 18,
-built both lanes as build 218 (`BUILD_NUMBER_OFFSET` 200 + run 18). The
-iOS job uploaded 1.9.0 (218) to TestFlight, external-eligible (§ 4.1).
-The Android job passed every check of an Android run, as run 15's did
-(§ 6.3, *CI*). The Play job was skipped, since there is no
-`PLAY_SERVICE_ACCOUNT_JSON` (§ 6.4): no bundle reached Play. The GitHub
-Release job published *Chopstats v1.9.0* with that APK,
-`Chopstats-v1.9.0-b218-arm64-v8a.apk` (23,096,074 bytes), and it became
-the repository's Latest release in place of `v1.8.0`. It is the first
-release of Android 1.9.0, so the README's Android section moved to it
-(step 5 above), and § 6.3's first Play upload became its run's bundle.
-The release's notes were replaced with 1.9.0's: what is new on Android
-and on iPhone, in English and Chinese, how to move from an older or
-differently signed Android build, and that a Google Play build, without
-Watch Camera Roll, is coming. The iOS build went to App Review through
-the App Store Connect API at 11:54 CST on 2026-12-06, with the review
-notes for 1.9.0 attached as a PDF (§ 4.4 has the age rating answers,
-saved that evening while it waited for review). It was in review at
-08:26 CST on 2026-12-07 and passed on that first submission, with no
-message or question. App Review approved that iOS build, so the App
-Store's 1.9.0 is build 218 (decision 4), and the notes' "App Store /
-TestFlight build 1.9.0 (218)" needs no edit. It went live on 2026-12-07,
-at 08:41 CST, released automatically on approval.
+If an `android-v*` release already holds pubspec's version, the tag
+builds that Android version again with a higher number, as `v1.8.0` did
+after `android-v1.8.0`. This is the one exception to the rule under the
+table, on two terms: code that changes Android merges only after the tag
+(iPhone-only code may land before it), and the tag's release notes call
+its APK the same app as that release's. The READMEs may keep the
+`android-v*` release's APK then.
 
 **Pubspec and the versions the policy names.** The privacy policy dates
 changes by version ("From version X.Y.Z"), and every build opens it from
 `main`, so no build of `main` may be named below the newest version it
 names: a build named 1.7.0 that does what the policy dates from 1.7.1
-would not do what the policy says 1.7.0 does. `android-v1.7.0` (b207)
-went out as 1.7.0, and the policy dates two Android changes from 1.7.1:
-Meta glasses photos off until turned on, and the Google backup only
-end-to-end encrypted (owner decisions 8 and 5). So `version:` in
-`app/pubspec.yaml` was `1.7.1+10` and `kAppVersion`
-(`lib/services/backup/backup_files.dart`) `1.7.1` from PR #77 on, decided
-on 2026-11-20 by Claude on the owner's delegation. The tag must match
-pubspec, so this also made the next iPhone release from `main` 1.7.1,
-not the 1.7.0 decision 4 kept free for it. Then `android-v1.7.1` (build
-209) went out as 1.7.1 on 2026-11-22, and a version that a GitHub release
-already holds is not built again under its name (*An Android-only
-version*, above). So `version:` was `1.7.2+11` and `kAppVersion` `1.7.2`
-from PR #93 on, decided on 2026-11-23 by Claude on the owner's
-delegation, which made `main`'s next iPhone release 1.7.2. Then
-`android-v1.7.2` (build 210) went out as 1.7.2 on 2026-11-24. So
-`version:` was `1.8.0+12` and `kAppVersion` `1.8.0` from PR #97 on,
-decided on 2026-11-24 by Claude on the owner's delegation, which made
-`main`'s next iPhone release 1.8.0. That release is out: iPhone 1.8.0
-(build 215) went live in the App Store on 2026-11-30, so the next iPhone
-release from `main` needed the next bump. So `version:` is `1.9.0+13`
-and `kAppVersion` `1.9.0` since PR #129, decided on 2026-12-06 by Claude
-on the owner's delegation: the 1.9.0 bump is done, and it made `main`'s
-next iPhone release 1.9.0 too. That release is out: iPhone 1.9.0 (build
-218) is in the App Store since 2026-12-07, so the next iPhone release
-from `main` needs the next bump.
-The policy did not change for any of these bumps: its newest *From
-version* is still 1.7.1, below pubspec. The rule stays for later
-versions: when the policy dates a change from a version above pubspec's,
-set `version:` in `app/pubspec.yaml` and `kAppVersion`
+would not do what the policy says 1.7.0 does. When the policy dates a
+change from a version above pubspec's, set `version:` in
+`app/pubspec.yaml` and `kAppVersion`
 (`lib/services/backup/backup_files.dart`) to that version or later
 before the next build of `main` that includes Android, by lane `play` or
-by any `v*` tag, and ask the owner first, since the tag names `main`'s
-next iPhone release too. release.yml's plan step refuses an Android run
-while pubspec is below the newest *From version* in `docs/PRIVACY.md`
-(§ 6.8, step 8). While pubspec is behind, `release_decisions_test` wants
-this paragraph to name the version to bump to and § 6.8 to keep step 8.
+by any `v*` tag, and ask the owner first, since a tag must match pubspec
+and so the bump names `main`'s next iPhone release too. release.yml's
+plan step refuses an Android run while pubspec is below the newest *From
+version* in `docs/PRIVACY.md` (§ 6.8, step 8). While pubspec is behind,
+`release_decisions_test` wants this paragraph to name the version to bump
+to and § 6.8 to keep step 8.
 
-**A 1.6.x hotfix** for the iPhone is tagged on its own branch from
-`v1.6.0`, not on `main`: today `release/1.6.1` (version 1.6.1+9, not
-tagged). A `v1.6.1` tag needs no § 11, since that branch has no iCloud
-entitlement, and it runs that branch's own `release.yml`: both lanes on
-a tag push, `BUILD_NUMBER_OFFSET` 100, and none of the checks added
-since 1.6.0 (the run floor and the `+N` tag check of § 5, the policy
-check above). So its build is numbered 100 + its run number (119 or
-more: run 18 built `v1.9.0`), inside § 11.2's 107–199: on a phone that
-installs it, later device test builds go above it. It also puts an
-Android 1.6.1 APK with that number on a new GitHub Release, `v1.6.1`.
-That is below `v1.9.0`'s 218, `v1.8.0`'s 215, `android-v1.8.0`'s 213,
-`android-v1.7.2`'s 210, `android-v1.7.1`'s 209 and `android-v1.7.0`'s
-207, so Android refuses it on a phone with 1.7.0, 1.7.1, 1.7.2, 1.8.0 or
-1.9.0: say so in that release's notes, and leave the README's Android
-section on the release it names. Keep that branch's own `release.yml`:
-`main`'s would stop its Android job (the branch has no
-`kRequireHttpsServer`), and its offset 200 would number the APK above
-218, so Android would install 1.6.1 (database schema 3) over 1.7.x,
-1.8.0 (schema 4) or 1.9.0 (schema 5). All of this is moot
-since 1.8.0 went live in the App Store on 2026-11-30: a 1.6.x would be
-below the live version. What happens to `release/1.6.1` and PR #86 is
-the owner's call.
+**A 1.6.x hotfix** for the iPhone was prepared on `release/1.6.1`, a
+branch from `v1.6.0` (version 1.6.1+9, not tagged). It is moot since 1.8.0
+went live: a 1.6.x would be below the App Store's version. What happens to
+the branch and PR #86 is the owner's call. Do not tag it in passing: a tag
+runs its own branch's `release.yml`, there with `BUILD_NUMBER_OFFSET` 100
+and none of the checks added since 1.6.0 (the run floor and the `+N` tag
+check of § 5, the policy check above), and it would put an Android 1.6.1
+APK on a new GitHub Release, with a number below every release since
+1.7.0, so Android refuses it on a phone with one of those. Do not give
+that branch `main`'s `release.yml` either: it stops the Android job (the
+branch has no `kRequireHttpsServer`), and its offset 200 would number an
+APK above the newer ones, so Android would install the old app over them,
+on a database it does not know (schema 3 in 1.6.x, 4 from 1.7.0, 5 from
+1.9.0). A branch cut from a later tag has offset 200 itself, so the same
+trap waits for a hotfix of any version below the newest Android release.
 
 **Developer verification and the GitHub APK.** Because the package
 shipped as GitHub APKs before it existed on Play, Play Console may ask,
@@ -2108,7 +1763,11 @@ different signatures"; make that definitive after the check.
   ```
 
   Every LOAD line's last column must be `0x4000` or more; `zipalign` must
-  end with "Verification successful". The emulator check (an image whose
+  end with "Verification successful". The GitHub APK's libraries are
+  compressed (§ 5), so it has nothing to align there. What Play makes from
+  the bundle is aligned when
+  `bundletool dump config --bundle=app-release.aab | grep alignment` says
+  `PAGE_ALIGNMENT_16K`. The emulator check (an image whose
   `adb shell getconf PAGE_SIZE` prints 16384) belongs to the QA step.
 - **Advisory Play warnings to expect** (not blockers): the "debug
   symbols" note (§ 9; check with `unzip -l app-release.aab | grep
@@ -2167,17 +1826,15 @@ the screenshots:
 7. Upload the screenshots (at least 4 per language) from
    `app/android/store/screenshots/en-US/` and `zh-CN/`, in file order.
    Their shot list, `app/android/store/screenshots/SHOTS.md`, says which
-   version they show (1.9.0 since PR #132) and how to take them again
-   when a release changes the screens.
+   version they show and how to take them again when a release changes
+   the screens.
 8. Before the run: `version:` in `app/pubspec.yaml` must not be below the
-   newest *From version X.Y.Z* in `docs/PRIVACY.md` (pubspec is 1.9.0
-   since PR #129; the policy's newest is 1.7.1). If it is, bump
-   it and `kAppVersion` first, with the owner's OK (§ 6.6); release.yml's
+   newest *From version X.Y.Z* in `docs/PRIVACY.md`. If it is, bump it
+   and `kAppVersion` first, with the owner's OK (§ 6.6); release.yml's
    plan step refuses the Android lane until then.
 9. Run workflow › `main` › lane `play` (for the first upload, the run of
-   the newest Android release instead, § 6.3: run 18, build 218, which
-   built `v1.9.0`); check the plan summary's build name (pubspec's
-   version at the run's commit: 1.9.0 for run 18) and number, the
+   the newest Android release instead, § 6.3); check the plan summary's
+   build name (pubspec's version at the run's commit) and number, the
    bundle's permissions (§ 6.3), and that
    `app/lib/core/server_transport.dart` says `kRequireHttpsServer = true`
    at the run's commit (the Android job's *Check the app refuses plain-http
@@ -2189,19 +1846,8 @@ the screenshots:
     picker, a share, Describe a meal and the daily summary.
 12. Create the closed track, add at least 12 testers outside mainland
     China, roll out, share the opt-in link, and start the 14-day log.
-13. Done on 2026-12-06: the tag `v1.9.0`'s run 18 put Android 1.9.0 on
-    the `v1.9.0` release as build 218 (§ 6.6), before any Play upload,
-    and the README's Android section names it (§ 6.6, step 5), so step
-    9's run is run 18 as long as that release is the newest Android
-    release (§ 6.3). It did not wait for Play (decision 4), and neither
-    did the releases before it. On 2026-11-27 the tag `v1.8.0`'s run 15
-    put the same Android app on the `v1.8.0` release as build 215
-    (§ 6.6). Before it, run 13's GitHub APK went out by hand as
-    `android-v1.8.0` (build 213) on 2026-11-25, before any Play upload
-    (§ 6.6, steps 1 to 5). Before that, run 10's GitHub APK went out by
-    hand as `android-v1.7.2` (build 210) on 2026-11-24. Run 9's GitHub
-    APK went out by hand as `android-v1.7.1` (build 209) on 2026-11-22.
-    `android-v1.7.0` (build 207) is already out, since 2026-11-19.
+13. The GitHub APK waits for none of this (decision 4): each Android
+    release goes out there when it is built (§ 6.6).
 
 Optional, only after the first manual rollout:
 
@@ -2288,23 +1934,29 @@ the README, not this page.
 
 ## 8. Running a release (cheat sheet)
 
-(Every tag from `main` builds with the iCloud container of § 11, set up
-for 1.8.0: if the Runner profile loses it, the iOS lane stops at "Check
-the Runner profile allows the iCloud container". On the day a new App
-Store version is live: § 12, the support page, and the README's and the
-slides' release lists it names. An Android-only version goes first
-without a `v*` tag: § 6.6.)
+(Every tag from `main` builds with the iCloud container of § 11: if the
+Runner profile loses it, the iOS lane stops at "Check the Runner profile
+allows the iCloud container". On the day a new App Store version is live:
+write the day in § 6.6's table, and go through § 12: the support page, and
+the README's and the slides' release lists it names. An Android-only
+version goes out without a `v*` tag: § 6.6.)
 
 ```bash
-# 1. in the shipping PR: app/pubspec.yaml  version: 1.9.0+13   (the +N is for hand builds only;
-#    x.y.z not below the newest "From version" in docs/PRIVACY.md, § 6.6)
-# 2. edit app/android/whatsnew/whatsnew-*.{en-US,zh-CN}
-# 3. merge to main, then
-git tag v1.9.0 && git push origin v1.9.0     # iOS + Android lanes, external-eligible TestFlight build, GitHub Release
+# 1. in the shipping PR: app/pubspec.yaml  version: X.Y.Z+N   (X.Y.Z above the last row of § 6.6's table and
+#    not below the newest "From version" in docs/PRIVACY.md; the +N is for hand builds only, up by one),
+#    and kAppVersion in app/lib/services/backup/backup_files.dart = X.Y.Z
+# 2. edit app/android/whatsnew/whatsnew-{en-US,zh-CN}
+# 3. merge to main; if shared/prompts/ changed since the last release, deploy your own server too
+#    (docs/SERVER_DEPLOY.md): it builds its prompts from its own copy.
+#    First release after 1.9.0 only: Actions → Release → Run workflow → lane play, install that run's APK over
+#    1.9.0 on an Android phone and open it, because its libraries are packed a new way (§ 5) and the tag puts the
+#    APK on GitHub at once. Then
+git tag vX.Y.Z && git push origin vX.Y.Z     # iOS + Android lanes, external-eligible TestFlight build, GitHub Release
 # or: Actions → Release → Run workflow → lane testflight | play | both (internal-only TestFlight build;
 #     play_track internal | alpha picks the Play track when PLAY_SERVICE_ACCOUNT_JSON is set)
 # Android only (decision 4): Run workflow → lane play, then a hand-made GitHub Release
 #     under an android-vX.Y.Z tag, which starts no run (§ 6.6)
+# 4. once the GitHub Release is out: its notes, its row in the table, the READMEs' Android section (§ 6.6)
 ```
 
 Artifacts kept 90 days on the run page: the IPA + dSYMs + Dart symbols
@@ -2483,7 +2135,8 @@ raw file instead of its base64 text. Re-create it with `base64 -i <file>`.
 | Every year (Apple emails 30 days ahead) | New Apple Distribution certificate → new `.p12` → regenerate both profiles → update the four `IOS_*` secrets. The expired certificate does not affect the published app. |
 | Every year | Apple Developer Program renewal (auto-renew is available). |
 | When GitHub rotates the macOS image | `XCODE_VERSION` in both workflows; pin a new one or float. |
-| When Flutter is upgraded on the Mac | `FLUTTER_VERSION` in `mobile-build.yml` and `release.yml`, and `flutter-version` in `python-tests.yml`, all in the same PR as the `pubspec.lock` change (`tests/test_workflow_pins.py` fails while they differ). |
+| When Flutter is upgraded on the Mac | `FLUTTER_VERSION` in `mobile-build.yml` and `release.yml`, and `flutter-version` in `python-tests.yml`, all in the same PR as the `pubspec.lock` change (`tests/test_workflow_pins.py` fails while they differ, and CI stops at *Pub get* while the lockfile does not fit). |
+| When Gradle is upgraded | `distributionUrl` and `distributionSha256Sum` in `app/android/gradle/wrapper/gradle-wrapper.properties` together. The sum is the version's *Complete (-all) ZIP* value on <https://gradle.org/release-checksums/>; a wrong one stops every build that downloads Gradle. |
 | Never, unless compromised | The ASC API key, the Play service account key, the upload keystore (if lost: Play takes updates again after *Request upload key reset*, § 6.3; GitHub APKs can no longer update in place). |
 
 ---
@@ -2588,11 +2241,10 @@ last one it saw. So:
 - give every device test build a higher number than the last one on that
   phone: `flutter build ios --config-only --build-number 107` (then 108,
   109 …) before the register-and-build recipe; stay within **107–199**
-  (1.6.0 was build 106, and CI starts at 201 now). The App Store's 1.9.0
-  is build 218 (1.8.0 was 215), above that range: a phone that has had
-  either has already seen a higher number than any device test build,
-  which matters only if the `NSUbiquitousContainers` block changes (next
-  item);
+  (1.6.0 was build 106, and CI starts at 201 now). The App Store's builds
+  since 1.8.0 are above that range (§ 6.6's table): a phone that has had
+  one has already seen a higher number than any device test build, which
+  matters only if the `NSUbiquitousContainers` block changes (next item);
 - do not change the `NSUbiquitousContainers` block after the first device
   test (a changed name may not show until the next higher build);
 - the folder appears in iCloud Drive only after the app has written a
@@ -2657,26 +2309,21 @@ phone, with Part B and § 11.1 done:
 `docs/SUPPORT.md` is the support URL of both store listings, so, like the
 README, it describes the version in the App Store. What only `main` has
 goes onto the page on the day an App Store version that has it is live,
-in one docs PR with the README. 1.8.0, the first App Store version built
-from `main` after 1.6.0 (the iPhone skips 1.7.0, 1.7.1 and 1.7.2, § 6.6),
-was the first: its text waited in this section until 1.8.0 was live, and
-the page has it since. That is iCloud Backup (in the intro, as a bullet
-after *Export* and under *Delete everything*), the meal pictures in an
-export and **Choose File…** for an import, **Remove this key** for an
-upload key *Saved without its server address*, and *Correct with a note*,
-with how to remove a note. For 1.9.0, live since 2026-12-07, the page
-also says how **Edit meal** moves the calories and the protein, carbs and
-fat together; that of two photos that look the same and were taken
-within 3 minutes of each other, Watch Camera Roll normally sends only one
-(*Two photos became one meal*, with **Log as a separate meal** and
-**Skip near-copy photos**); and, under *Watch Camera Roll misses
-photos*, that each background scan checks the photos just taken first,
-and what **Background scan** reading *Not scheduled*, Today's count of
-photos not checked yet with **Retry**, and *Recent background scans*
-mean. `app/test/ui/copy_consistency_test.dart` checks that the page names
-these controls as `app_en.arb` spells them, that its export list names
-every table an export holds, and that its iCloud Backup bullet says the
-backup copies everything an export holds.
+in one docs PR with the README; until then its text waits in this
+section. `app/test/ui/copy_consistency_test.dart` checks that the page
+names the app's controls as `app_en.arb` spells them, that its export list
+names every table an export holds, and that its iCloud Backup bullet says
+the backup copies everything an export holds.
+
+Waiting now, for the first App Store version after 1.9.0: **Edit meal**
+names the × beside each note kept on a meal by how the note starts,
+*Remove note: …* (删除说明「…」, `mealNoteRemoveNamed`), where 1.9.0 says
+**Remove this note** beside every note (`mealNoteRemoveLabel`). On the
+day that version is live, the page's *Delete a meal* bullet says VoiceOver
+names the button by the note's first words, as in *Remove note: the pork
+was lean*; `copy_consistency_test.dart` then checks the page against
+`mealNoteRemoveNamed`, and `mealNoteRemoveLabel`, which no screen shows
+and which stays only for that check, is deleted with this paragraph.
 
 The README has its own list (*Lines tied to a release*, in its maintainer
 notes; go through all of it, for README.zh-CN.md too) and so do the slides

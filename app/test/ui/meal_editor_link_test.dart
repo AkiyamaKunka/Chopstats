@@ -295,17 +295,24 @@ Future<void> _expectTotalsShowSums(WidgetTester tester, String reason) async {
     final max = f == 0 ? maxMealCalories : maxMacroGrams;
     num sum = 0;
     for (final text in [totals[f], for (final item in items) item[f]]) {
-      if (!parseNumberField(text, label: '', max: max).ok) return;
+      if (!parseNumberField(text, label: '', max: max, calories: f == 0).ok) {
+        return;
+      }
     }
     for (final item in items) {
-      sum += parseNumberField(item[f], label: '', max: max).value ?? 0;
+      sum += parseNumberField(item[f],
+                  label: '', max: max, calories: f == 0)
+              .value ??
+          0;
     }
     sums.add(num.parse(sum.toStringAsFixed(2)).clamp(0, max));
   }
   expect([
     for (var f = 0; f < 4; f++)
       parseNumberField(totals[f],
-                  label: '', max: f == 0 ? maxMealCalories : maxMacroGrams)
+                  label: '',
+                  max: f == 0 ? maxMealCalories : maxMacroGrams,
+                  calories: f == 0)
               .value ??
           0,
   ], sums, reason: '$reason: the totals $totals over the items $items');
@@ -762,6 +769,48 @@ void main() {
           findsOneWidget);
       expect(dao.fieldUpdates, isEmpty);
     });
+
+    // Where a point groups thousands, 1.200 is 1,200. Read as 1.2 kcal it
+    // takes this lunch to 1 kcal with 0.1 g of protein, and Save stores it.
+    for (final typed in const ['1,200', '1.200']) {
+      testWidgets('$typed typed as calories is refused: as the total it '
+          "moves nothing else, as an item's only the total; Save stores "
+          'nothing, and 1200 scales what was there', (tester) async {
+        final keystrokes = [
+          for (var i = 1; i <= typed.length; i++) typed.substring(0, i)
+        ];
+        final dao = await _open(tester,
+            meal: _meal([800, 40, 90, 30], [
+              _item('Chicken', 400, 35, 0, 20),
+              _item('Rice', 400, 5, 90, 10),
+            ]));
+        await _type(tester, 'editorCalories', keystrokes);
+        await _save(tester);
+        _expectNamed('Calories must be a number.');
+        expect(dao.fieldUpdates, isEmpty);
+        expect(_totals(tester), [typed, '40', '90', '30']);
+        expect(await _row(tester, 0), ['400', '35', '0', '20']);
+        expect(await _row(tester, 1), ['400', '5', '90', '10']);
+
+        // An item's calories too: the total leaves the item out until they
+        // are a number again.
+        await _type(tester, 'editorCalories', ['800']);
+        await _type(tester, 'itemCal0', keystrokes);
+        await _save(tester);
+        _expectNamed('Item 1 calories must be a number.');
+        expect(dao.fieldUpdates, isEmpty);
+        expect(await _row(tester, 0), [typed, '35', '0', '20']);
+        expect(_totals(tester), ['400', '40', '90', '30']);
+        await _type(tester, 'itemCal0', ['1200']);
+        expect(await _row(tester, 0), ['1200', '105', '0', '60']);
+        expect(_totals(tester), ['1600', '110', '90', '70']);
+
+        await _type(tester, 'itemCal0', ['400']);
+        await _type(tester, 'editorCalories', ['1200']);
+        await _save(tester);
+        expect(_totalsOf(_saved(dao)), [1200, 60, 135, 45]);
+      });
+    }
 
     testWidgets('a total macro the form cannot read changes no item; the '
         'number typed into it next scales the items from their own sum, not '
@@ -3705,7 +3754,9 @@ void main() {
     /// fat) as the form reads it; null when blank or refused.
     num? valueOf(String text, int f) {
       final p = parseNumberField(text,
-          label: '', max: f == 0 ? maxMealCalories : maxMacroGrams);
+          label: '',
+          max: f == 0 ? maxMealCalories : maxMacroGrams,
+          calories: f == 0);
       return p.ok ? p.value : null;
     }
 

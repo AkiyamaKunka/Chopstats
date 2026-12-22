@@ -9,6 +9,7 @@
 library;
 
 import 'dart:convert' show jsonDecode, jsonEncode;
+import 'dart:math' show max;
 
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:flutter/foundation.dart';
@@ -16,6 +17,9 @@ import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/ai_consent.dart';
+import '../../core/app_locales.dart' show systemAppLanguage;
+import '../../core/meal_country.dart' show utcOffsetInUs;
+import '../../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../../core/server_transport.dart'
     show
         serverAddressRefused,
@@ -24,6 +28,9 @@ import '../../core/server_transport.dart'
         serverKeyHostOf,
         serverKeyShownAt;
 import '../../core/shared_generated.dart';
+import '../analyzer/api_key_chars.dart' show apiKeySendable;
+import '../photo/scan_wait.dart' show ScanWait;
+import 'retired_models.dart';
 
 /// Narrow seam over the secure-storage plugin so tests can substitute an
 /// in-memory store (the platform channel is unavailable in unit tests).
@@ -388,8 +395,11 @@ class AppSettings extends ChangeNotifier {
   static const String _kAnalysisBlockedUntil =
       'settings.analysis_blocked_until';
   static const String _kAnalysisBlockedKind = 'settings.analysis_blocked_kind';
+  static const String _kAnalysisBlockedCard = 'settings.analysis_blocked_card';
   static const String _kAnalysisBlockedProvider =
       'settings.analysis_blocked_provider';
+  static const String _kAnalysisBlockedSaid = 'settings.analysis_blocked_said';
+  static const String _kScanWait = 'settings.scan_wait';
   static const String _kCredentialRevision = 'settings.credential_revision';
   static const String _kAiConsentRoutes = 'settings.ai_consent_routes';
   // `route=version` entries: the consent text each grant was given under,
@@ -422,6 +432,9 @@ class AppSettings extends ChangeNotifier {
   static const String _kDeepseekModel = 'settings.deepseek_model';
   static const String _kXaiModel = 'settings.xai_model';
   static const String _kOpenrouterModel = 'settings.openrouter_model';
+  // The retired models this phone was moved off ([load]): each is moved
+  // once, so one typed again afterwards stays.
+  static const String _kRetiredModelsLeft = 'settings.retired_models_left';
   static const String _kMealLogged = 'settings.meal_logged';
 
   /// Spec §8: Gemini model default (config.py:26), from shared/.
@@ -454,13 +467,15 @@ class AppSettings extends ChangeNotifier {
   static const String defaultXaiModel = 'grok-4.7';
   static const String defaultOpenrouterModel = '~google/gemini-flash-latest';
   /// China-provider defaults, verified against provider docs 2026-07-29.
-  /// qwen3-vl-flash: ¥0.15/M input — a food photo costs well under a fen.
+  /// qwen3.8-flash: the low-cost one of the Qwen models Alibaba recommends
+  /// for photos, ¥0.8/M input and ¥2.7/M output. It thinks unless told
+  /// not to (createQwenAnalyzer).
   /// Doubao REQUIRES the exact versioned ID (undated names 404); the
   /// seed-1.6/1.8 family is flagged retiring, so pin the 2.0 generation.
   /// glm-4.6v-flash is Zhipu's PERMANENTLY FREE vision tier — the right
   /// default for a personal tracker's few photos a day (stricter
   /// concurrency caps than paid glm-4.6v, which the user can type in).
-  static const String defaultQwenModel = 'qwen3-vl-flash';
+  static const String defaultQwenModel = 'qwen3.8-flash';
   static const String defaultDoubaoModel = 'doubao-seed-2-0-mini-260428';
   static const String defaultGlmModel = 'glm-4.6v-flash';
 
@@ -502,6 +517,7 @@ class AppSettings extends ChangeNotifier {
   String _reportTime = defaultReportTime;
   String _appLanguage = 'system'; // 'system' | 'en' | 'zh'
   String _units = 'metric'; // 'metric' | 'imperial'
+  bool _firstLaunch = false; // [load] found no preferences at all
   String _serverModel = ''; // '' = server default | opus/sonnet/haiku
   String _serverEffort = ''; // '' = server default | low/medium/high
   int _calorieGoal = 0; // 0 = unset -> the daily summary uses the median
@@ -518,25 +534,39 @@ class AppSettings extends ChangeNotifier {
   DateTime? _quotaPauseUntil;
   DateTime? _analysisBlockedUntil;
   String? _analysisBlockedKind;
+  ScanWait _scanWait = ScanWait.none;
   bool _mealLogged = false;
+  int _credentialRevision = 0;
 
   /// [readOnlyKeys]: this engine only reads the key store (the background
   /// engine), so the app engine is the one engine that moves an upload key
   /// an earlier version stored ([_loadServerKey]), and the two can never
   /// race on that move.
+  ///
+  /// A stored model its maker has switched off (retired_models.dart) gives
+  /// way to the provider's default. Both engines use the default from
+  /// their next load on; only the app engine changes what is stored
+  /// ([_leaveRetiredModels]), as the background engine's preferences can
+  /// be older than the model just picked in the app. [now] is a test seam.
   static Future<AppSettings> load(
       {SharedPreferences? prefs,
       SecureKeyStore? keyStore,
-      bool readOnlyKeys = false}) async {
+      bool readOnlyKeys = false,
+      DateTime? now}) async {
     final p = prefs ?? await SharedPreferences.getInstance();
     final k = keyStore ?? platformKeyStore();
     final s = AppSettings._(p, k);
+    // The revision of the credentials read below ([credentialRevision]),
+    // read before them: an edit bumps it after it writes its key, so this
+    // engine's revision is never newer than its credentials (a refusal is
+    // then dropped, never one of a replaced key kept).
+    s._credentialRevision = p.getInt(_kCredentialRevision) ?? 0;
     // No preferences at all, before this load writes any: an install's
     // first launch. AppSettings.load is the app engine's first step; the
     // background engine records its run before it loads, and runs only
     // once the app has scheduled it. An iPhone reinstall lands here with
     // its keychain items kept ([_loadServerKey]).
-    final firstLaunch = p.getKeys().isEmpty;
+    final firstLaunch = s._firstLaunch = p.getKeys().isEmpty;
     final storedKey = (await k.read(_kApiKey))?.trim();
     s._geminiApiKey = (storedKey == null || storedKey.isEmpty) ? null : storedKey;
     final oaKey = (await k.read(_kOpenaiKey))?.trim();
@@ -572,10 +602,24 @@ class AppSettings extends ChangeNotifier {
         (v) => v.name == (p.getString(_kProvider) ?? ''),
         orElse: () => AiProvider.gemini);
     s._model = _modelOr(p.getString(_kModel), defaultModel);
-    s._openaiModel = _modelOr(p.getString(_kOpenaiModel), defaultOpenaiModel);
+    final retired = <AiProvider, (String prefsKey, String model)>{};
+    final leftBefore =
+        p.getStringList(_kRetiredModelsLeft) ?? const <String>[];
+    String served(AiProvider owner, String prefsKey, String fallback) {
+      final model = _modelOr(p.getString(prefsKey), fallback);
+      if (leftBefore.contains(model) ||
+          !isRetiredModel(model, now ?? DateTime.now())) {
+        return model;
+      }
+      retired[owner] = (prefsKey, model);
+      return fallback;
+    }
+
+    s._openaiModel =
+        served(AiProvider.openai, _kOpenaiModel, defaultOpenaiModel);
     s._anthropicModel =
         _modelOr(p.getString(_kAnthropicModel), defaultAnthropicModel);
-    s._qwenModel = _modelOr(p.getString(_kQwenModel), defaultQwenModel);
+    s._qwenModel = served(AiProvider.qwen, _kQwenModel, defaultQwenModel);
     s._doubaoModel = _modelOr(p.getString(_kDoubaoModel), defaultDoubaoModel);
     s._glmModel = _modelOr(p.getString(_kGlmModel), defaultGlmModel);
     s._deepseekModel =
@@ -628,8 +672,40 @@ class AppSettings extends ChangeNotifier {
     s._quotaPauseUntil =
         DateTime.tryParse(p.getString(_kQuotaPauseUntil) ?? '')?.toLocal();
     s._readAnalysisBlock();
+    // Nothing is stored for a phone that never chose a Qwen model, but it
+    // asked for the first default all the same, and Alibaba's refusal of
+    // that model reads as a rejected key: the pause it left ends as well.
+    if (s._provider == AiProvider.qwen &&
+        s._analysisBlockedKind == 'rejectedKey' &&
+        (p.getString(_kQwenModel) ?? '').trim().isEmpty &&
+        !leftBefore.any((model) => model.startsWith('qwen'))) {
+      retired[AiProvider.qwen] = (_kQwenModel, firstQwenDefault);
+    }
+    if (!readOnlyKeys && retired.isNotEmpty) {
+      await s._leaveRetiredModels(retired, leftBefore);
+    }
+    s._readScanWait();
     await s._loadAiConsent();
     return s;
+  }
+
+  /// Makes [load]'s move off the [retired] models last. The stored names
+  /// go, so that a later version's default reaches this phone as it does
+  /// one that never chose a model. They are noted as left ([before] and
+  /// these) only after that: a launch cut short in between moves them
+  /// again. The automatic scan's pause belongs to the model it was refused
+  /// with, so the active provider's ends here, as at any model edit.
+  Future<void> _leaveRetiredModels(
+      Map<AiProvider, (String prefsKey, String model)> retired,
+      List<String> before) async {
+    for (final (prefsKey, _) in retired.values) {
+      await _prefs.remove(prefsKey);
+    }
+    await _prefs.setStringList(_kRetiredModelsLeft, [
+      ...before,
+      for (final (_, model) in retired.values) model,
+    ]);
+    if (retired.containsKey(_provider)) await _credentialsEdited();
   }
 
   /// User's Gemini API key; null until the user supplies one.
@@ -661,8 +737,17 @@ class AppSettings extends ChangeNotifier {
   String get model => _model;
 
   /// Blank resets to [defaultModel] (spec §8: user-editable model string).
-  Future<void> setModel(String value) =>
-      _setProviderModel(value, _kModel, defaultModel, (v) => _model = v);
+  /// Another model ends the daily-quota pause: Google counts each model's
+  /// requests on its own (aistudio.google.com/docs/rate-limits), so the new
+  /// one may have some left.
+  Future<void> setModel(String value) async {
+    if (_modelOr(value, defaultModel) != _model && _quotaPauseUntil != null) {
+      _quotaPauseUntil = null;
+      await _prefs.remove(_kQuotaPauseUntil);
+    }
+    await _setProviderModel(
+        value, _kModel, defaultModel, (v) => _model = v);
+  }
 
   /// The provider all analyses route through (delegated per call — no
   /// restart needed). Switching clears the quota-pause latch: it belongs
@@ -1465,20 +1550,23 @@ class AppSettings extends ChangeNotifier {
   /// App-only (spec §9 localization row) — never a wire value.
   String get appLanguage => _appLanguage;
 
-  /// Whether the EFFECTIVE UI language is Chinese: 'zh', or 'system' on a
-  /// Chinese phone (resolved as localizationsFor does). The analyzers ask
-  /// the model to name meals in it (the server path sends lang: zh).
+  /// Whether the EFFECTIVE UI language is Chinese: 'zh', or 'system' where
+  /// the UI shows Chinese (resolved as localizationsFor does). The
+  /// analyzers ask the model to name meals in it (the server path sends
+  /// lang: zh).
   bool get repliesInChinese => switch (_appLanguage) {
         'zh' => true,
         'en' => false,
         _ => systemLanguageCode().toLowerCase() == 'zh',
       };
 
-  /// The phone's language code, as 'system' resolves it. A seam because
+  /// The app's language on 'system': the one the UI shows, chosen over the
+  /// phone's whole language list as MaterialApp chooses it
+  /// (core/app_locales.dart systemAppLanguage; a phone set to [ja-JP,
+  /// zh-Hans-CN] gets the Chinese app, hunt r2setup-1). A seam because
   /// PlatformDispatcher.instance ignores a widget test's locale.
   @visibleForTesting
-  static String Function() systemLanguageCode =
-      () => PlatformDispatcher.instance.locale.languageCode;
+  static String Function() systemLanguageCode = () => systemAppLanguage();
 
   Future<void> setAppLanguage(String value) async {
     final v = const {'system', 'en', 'zh'}.contains(value)
@@ -1503,6 +1591,7 @@ class AppSettings extends ChangeNotifier {
   /// Body-data unit system for DISPLAY ('metric' | 'imperial'). Storage
   /// stays metric everywhere; the Chinese UI ignores this and renders
   /// metric regardless (user decision 2026-08-03). App-only (spec §9).
+  /// Metric until set, but for a new install in the US ([startUnits]).
   String get units => _units;
 
   /// Daily calorie goal for the coach notification; 0 = unset, and the
@@ -1567,6 +1656,28 @@ class AppSettings extends ChangeNotifier {
     _serverEffort = v;
     await _prefs.setString(_kServerEffort, v);
     notifyListeners();
+  }
+
+  /// The units a new install starts in, at its first launch: pounds and
+  /// inches on an American phone with the app in English, metric on every
+  /// other. An American who types 165 at the first weigh-in means pounds,
+  /// and nothing on the way there asks.
+  ///
+  /// American is the phone's [region] and its time zone ([utcOffset], the
+  /// clock's offset from UTC). The region alone says too little: on Android
+  /// it is that of the language picked, and English (United States) is
+  /// picked in Shanghai and Berlin too, where a typed 75 is kilograms.
+  /// Phones take their time zone from the network by default
+  /// ([utcOffsetInUs]).
+  ///
+  /// It does nothing at any later launch, so an install updated to this
+  /// version keeps what it shows. It is a step of its own because [load]
+  /// writes no preference at a first launch
+  /// (settleNotificationAskAtLaunch).
+  Future<void> startUnits(String? region, Duration utcOffset) async {
+    if (!_firstLaunch || repliesInChinese) return;
+    if (region != 'US' || !utcOffsetInUs(utcOffset)) return;
+    await setUnits('imperial');
   }
 
   Future<void> setUnits(String value) async {
@@ -1891,6 +2002,9 @@ class AppSettings extends ChangeNotifier {
   /// Spec §1.3 dietary-profile text; null when unset/blank.
   String? get dietaryProfile => _dietaryProfile;
 
+  /// Saves the profile (the profile page calls it on every change of its
+  /// field) and lifts a pause the own server's refusal of the profile
+  /// armed ([_liftProfilePause]).
   Future<void> setDietaryProfile(String? value) async {
     final v = (value ?? '').trim();
     _dietaryProfile = v.isEmpty ? null : v;
@@ -1899,20 +2013,57 @@ class AppSettings extends ChangeNotifier {
     } else {
       await _prefs.setString(_kDietaryProfile, _dietaryProfile!);
     }
+    await _liftProfilePause();
     notifyListeners();
   }
 
   /// Daily-quota pause latch (spec §3.3): while now < this, photo analysis is
-  /// skipped and NL requests are refused. Null = not paused.
-  DateTime? get quotaPauseUntil => _quotaPauseUntil;
+  /// skipped and NL requests are refused. Null = not paused. Also null for
+  /// an end further out than any pause runs ([isQuotaPaused]), so no
+  /// screen names that far date.
+  DateTime? get quotaPauseUntil {
+    final until = _quotaPauseUntil;
+    if (until == null || _quotaPauseSkewed(until, DateTime.now())) return null;
+    return until;
+  }
+
+  /// Whether a pause end is stored at all, however far out: what a Gemini
+  /// success clears ([quotaPauseUntil] hides a skewed one, which would
+  /// otherwise come back as a pause in the last hours before its end).
+  bool get hasStoredQuotaPause => _quotaPauseUntil != null;
+
+  /// The longest a daily-quota pause runs: GeminiAnalyzer's
+  /// dailyQuotaCooldown, the only arm (pinned equal in
+  /// gemini_analyzer_test.dart; this library cannot import the analyzer).
+  static const Duration quotaPauseMaxSpan = Duration(hours: 12);
+
+  /// An end further out than [quotaPauseMaxSpan] was armed under a clock
+  /// that has since been set back. Minutes of slack for NTP nudges, as for
+  /// [isAnalysisBlocked].
+  static bool _quotaPauseSkewed(DateTime until, DateTime now) =>
+      until.isAfter(now.add(quotaPauseMaxSpan + const Duration(minutes: 5)));
 
   /// [forProvider] tags WHOSE quota this pause belongs to (defaults to the
   /// current provider). An analyzer must pass its own identity: a Gemini
   /// call still in flight after the user switched to OpenAI would
   /// otherwise arm a pause the clear-on-switch rule already ran for —
   /// dead-airing the NEW provider for up to 12 h.
+  ///
+  /// [revision]: the [credentialRevision] read before the refused request.
+  /// An arm whose credentials an edit has replaced since (in either
+  /// engine: [_newestCredentialRevision]) is dropped, before and after the
+  /// write, as [blockAutomaticAnalysis] drops a refused key's pause: a key
+  /// saved in the open app while a background run still sent the key it
+  /// loaded, or while the app's own request was out, was paused for 12 h
+  /// by the old key's daily 429 — the key-change clear had already run, or
+  /// (the run's arm) never saw it (review of r4prefs-2, 2026-12-13).
   Future<void> setQuotaPauseUntil(DateTime? value,
-      {AiProvider? forProvider}) async {
+      {AiProvider? forProvider, int? revision}) async {
+    final checked = value != null && revision != null;
+    if (checked) {
+      await _prefs.reload();
+      if (revision != _newestCredentialRevision) return;
+    }
     _quotaPauseUntil = value;
     if (value == null) {
       await _prefs.remove(_kQuotaPauseUntil);
@@ -1922,6 +2073,17 @@ class AppSettings extends ChangeNotifier {
           _kQuotaPauseUntil, value.toUtc().toIso8601String());
       await _prefs.setString(
           _kQuotaPauseProvider, (forProvider ?? _provider).name);
+    }
+    if (checked) {
+      // An edit that landed between the check and the writes did not see
+      // them on disk (its clear reads this engine's copy, or the other
+      // engine's): caught here.
+      await _prefs.reload();
+      if (revision != _newestCredentialRevision) {
+        _quotaPauseUntil = null;
+        await _prefs.remove(_kQuotaPauseUntil);
+        await _prefs.remove(_kQuotaPauseProvider);
+      }
     }
     notifyListeners();
   }
@@ -1938,17 +2100,23 @@ class AppSettings extends ChangeNotifier {
       (activeApiKey ?? '').trim().isNotEmpty && !isQuotaPaused;
 
   bool get isQuotaPaused {
-    if (_quotaPauseUntil == null ||
-        !DateTime.now().isBefore(_quotaPauseUntil!)) {
-      return false;
-    }
+    final until = _quotaPauseUntil;
+    final now = DateTime.now();
+    if (until == null || !now.isBefore(until)) return false;
+    // No pause outlasts the cooldown it was armed for: one armed while the
+    // clock read a month ahead refused every Gemini photo and chat request
+    // for the month (h1213 r3time3-3). The latch below and iCloud Backup
+    // (r2backup-1) have the same cap.
+    if (_quotaPauseSkewed(until, now)) return false;
     final owner = _prefs.getString(_kQuotaPauseProvider);
     return owner == null || owner == _provider.name;
   }
 
   /// [canAnalyze] for the AUTOMATIC scan (watcher, launch/resume catch-up,
   /// background run): also false while the automatic-analysis latch below
-  /// is armed, while [autoAnalysisNeedsHttps] or [autoAnalysisBadAddress],
+  /// is armed, while the scan rests because the AI service cannot answer
+  /// ([autoScanRests]), while [autoAnalysisNeedsHttps] or
+  /// [autoAnalysisBadAddress],
   /// and while the upload key was saved for another address
   /// ([serverKeyForOtherAddress]: each photo would be read only to be
   /// refused, as for an http:// address). Deliberate adds (picker, share,
@@ -1957,6 +2125,7 @@ class AppSettings extends ChangeNotifier {
   bool get canAutoAnalyze =>
       canAnalyze &&
       !isAnalysisBlocked &&
+      !autoScanRests &&
       !autoAnalysisNeedsHttps &&
       !autoAnalysisBadAddress &&
       !serverKeyForOtherAddress;
@@ -1984,22 +2153,47 @@ class AppSettings extends ChangeNotifier {
   /// How long a refusal parks the automatic scan. A rejected key stays
   /// rejected until the user edits it (which clears the latch at once);
   /// a region block lifts with the VPN node, and an empty balance with a
-  /// top-up at the provider's console — neither edits anything here, so
-  /// both are re-tried sooner (a passing Test This Provider or a
-  /// deliberate add resumes them at once). Not shorter: each re-arm by a
-  /// background run posts the paused notice again.
+  /// top-up at the provider's console ('billing'), as an account or project
+  /// it does not let use the service yet does there ('accountBlocked') —
+  /// none edits anything here, so they are re-tried sooner (a passing Test
+  /// This Provider or a deliberate add resumes them at once). Not shorter:
+  /// each try uploads a photo, and most are refused as the one before.
   static const Duration rejectedKeyBlockTtl = Duration(hours: 24);
   static const Duration regionBlockTtl = Duration(hours: 2);
   static const Duration billingBlockTtl = Duration(hours: 2);
 
+  /// A dietary profile too long for the own server (r171 C22) is refused
+  /// until the user shortens it, and that edit lifts the pause at once
+  /// ([setDietaryProfile]), as for a rejected key. A limit the server's
+  /// owner raises edits nothing here: a deliberate add, or Test This
+  /// Provider's photo round-trip, resumes the scan then.
+  static const Duration profileTooLongBlockTtl = Duration(hours: 24);
+
+  /// A model the own server's plan refuses for good (it needs usage
+  /// credits the plan does not include, r4contract-1) is refused until
+  /// another model, plan or provider is chosen, and that edit lifts the
+  /// pause at once ([_credentialsEdited]). Credits bought for the plan
+  /// edit nothing here: a deliberate add, or Test This Provider's photo
+  /// round-trip, resumes the scan then.
+  static const Duration modelRefusedBlockTtl = Duration(hours: 24);
+
+  /// An own server that cannot run its AI (switched off, or a command or
+  /// the plan's key missing on it) is fixed on the server, which edits
+  /// nothing here: tried again as soon as a region block. Its free key
+  /// check says whether it is fixed, so Test This Provider, like a
+  /// deliberate add, resumes the scan at once ([credentialsProven]).
+  static const Duration serverNotReadyBlockTtl = Duration(hours: 2);
+
   /// Automatic-analysis latch (2026-10-12): armed when an AUTOMATIC photo
-  /// came back 'rejectedKey', 'regionBlocked' or (run 7) 'billing'.
-  /// Without it, every scan —
-  /// Android's 30-minute job, each launch/resume/library change, iOS's
-  /// refresh — re-uploaded the whole lookback window against a key or
-  /// region that refuses each photo. Stores the KIND and the provider only,
-  /// never anything derived from the key. Owned by the provider that set
-  /// it, like the quota pause.
+  /// came back 'rejectedKey', 'regionBlocked', (run 7) 'billing',
+  /// 'accountBlocked', (r171 C22) 'profileTooLong', the own server's refusal
+  /// of the dietary profile, or 'unsendableKey', a key no request can carry.
+  /// Without it,
+  /// every scan — Android's 30-minute job, each launch/resume/library
+  /// change, iOS's refresh — re-uploaded the whole lookback window against
+  /// a key, region or profile that refuses each photo. Stores the KIND and
+  /// the provider only, never anything derived from the key or the profile.
+  /// Owned by the provider that set it, like the quota pause.
   bool get isAnalysisBlocked {
     final until = _analysisBlockedUntil;
     final now = DateTime.now();
@@ -2018,43 +2212,97 @@ class AppSettings extends ChangeNotifier {
     return owner != null && owner == _provider.name;
   }
 
-  /// 'rejectedKey' | 'regionBlocked' | 'billing' while [isAnalysisBlocked],
-  /// else null.
-  String? get analysisBlockedKind =>
-      isAnalysisBlocked ? _analysisBlockedKind : null;
+  /// 'badModel' (a model the provider does not have) |
+  /// 'rejectedKey' | 'unsendableKey' | 'regionBlocked' | 'billing' |
+  /// 'accountBlocked' | 'profileTooLong' | 'modelRefused' |
+  /// 'serverNotReady' while
+  /// [isAnalysisBlocked], else null.
+  ///
+  /// 'unsendableKey' is stored as 'rejectedKey', a word every version
+  /// knows: an older one takes a stored kind it does not know for no pause
+  /// and goes on scanning. The key itself tells the two apart here: with
+  /// one no request can carry nothing is sent, so no provider can have
+  /// rejected it, and since every key edit lifts the pause, a pause that
+  /// holds is about the key saved now.
+  String? get analysisBlockedKind {
+    if (!isAnalysisBlocked) return null;
+    return _analysisBlockedKind == 'rejectedKey' && _activeKeyUnsendable
+        ? 'unsendableKey'
+        : _analysisBlockedKind;
+  }
+
+  /// Whether the active provider's key has a character no request can
+  /// carry (services/analyzer/api_key_chars.dart). Never the own server's
+  /// upload key: its check and its line are its own
+  /// (core/server_transport.dart serverKeySendable).
+  bool get _activeKeyUnsendable =>
+      _provider != AiProvider.server &&
+      !apiKeySendable((activeApiKey ?? '').trim());
 
   /// When the latch lifts by itself; null while it is not armed.
   DateTime? get analysisBlockedUntil =>
       isAnalysisBlocked ? _analysisBlockedUntil : null;
 
-  /// Bumped by every credential/provider/model/server edit and PERSISTED,
-  /// so the background engine (another isolate, its own preferences
-  /// cache) sees the foreground's edits. Read BEFORE an analysis and handed
-  /// to [blockAutomaticAnalysis], so a refusal of the key the user has
-  /// just replaced does not park the new one. A plain counter — nothing
-  /// derived from a key is ever stored.
-  int get credentialRevision => _prefs.getInt(_kCredentialRevision) ?? 0;
+  /// The revision of the credentials this engine holds in memory: read at
+  /// [load] with them, and moved by this engine's own edits. Every
+  /// credential/provider/model/server edit bumps it and PERSISTS it, so
+  /// the background engine (another isolate, its own preferences cache)
+  /// sees the foreground's edits. Read BEFORE an analysis and handed to
+  /// [blockAutomaticAnalysis], so a refusal of the key the user has just
+  /// replaced does not park the new one. A plain counter — nothing derived
+  /// from a key is ever stored.
+  ///
+  /// Not re-read from disk (hunt r4prefs-2, 2026-12-13): the background
+  /// run keeps the key it loaded, and its refresh before each photo
+  /// reloads the store; read from there, a key saved in the open app
+  /// during the run gave the old key's refusal the new revision, and that
+  /// refusal parked the new key for 24 h.
+  int get credentialRevision => _credentialRevision;
 
-  /// Arm the latch for [kind] ('rejectedKey' | 'regionBlocked' |
-  /// 'billing'; anything else is ignored). [revision] stale = dropped: compared against the
-  /// revision ON DISK, before and after the write, because the edit that
-  /// made it stale may have happened in the other isolate. [now] is a
-  /// test seam.
+  /// Whether credentials newer than [revision] were saved: by this engine,
+  /// or on disk by the other one (as this engine's preferences cache last
+  /// read it). The same test that drops a stale arm
+  /// ([blockAutomaticAnalysis]). The background run keeps the setup it
+  /// loaded, so after a key, model, plan or provider was saved in the open
+  /// app during the run, its next upload would use the old one (review of
+  /// r4contract-1).
+  bool credentialsChangedSince(int revision) =>
+      _newestCredentialRevision != revision;
+
+  /// The newest revision this engine knows of: the one on disk (an edit in
+  /// the other engine) or its own last edit, whichever is later. A reload
+  /// whose reply was already on its way when an edit wrote puts the older
+  /// value back over this engine's cache (the hazard UsualChoices and
+  /// AssistDailyBudget document), and a revision counted from there was
+  /// written twice, by two different edits (hunt r4prefs-2).
+  int get _newestCredentialRevision =>
+      max(_prefs.getInt(_kCredentialRevision) ?? 0, _credentialRevision);
+
+  /// Arm the latch for [kind] ('rejectedKey' | 'unsendableKey' | 'badModel' |
+  /// 'regionBlocked' | 'billing' | 'accountBlocked' | 'profileTooLong' |
+  /// 'modelRefused' | 'serverNotReady'; anything else is ignored), for that
+  /// kind's TTL. [revision] stale =
+  /// dropped: compared against the revision ON DISK (or this engine's own
+  /// later edit, [_newestCredentialRevision]), before and after the write,
+  /// because the edit that made it stale may have happened in the other
+  /// isolate. [now] is a test seam.
   Future<void> blockAutomaticAnalysis(String kind,
       {int? revision, DateTime? now}) async {
-    final ttl = _analysisBlockTtl(kind);
+    // The word every version reads as a pause ([analysisBlockedKind]).
+    final stored = kind == 'unsendableKey' ? 'rejectedKey' : kind;
+    final ttl = _analysisBlockTtl(stored);
     if (ttl == null) return;
     if (revision != null) {
       await _prefs.reload();
-      if (revision != credentialRevision) return;
+      if (revision != _newestCredentialRevision) return;
     }
     final until = (now ?? DateTime.now()).add(ttl);
     _analysisBlockedUntil = until;
-    _analysisBlockedKind = kind;
+    _analysisBlockedKind = stored;
     // Provider FIRST: a pause without its owner reads as no pause, so an
     // arm cut short in between parks nothing.
     await _prefs.setString(_kAnalysisBlockedProvider, _provider.name);
-    await _prefs.setString(_kAnalysisBlockedKind, kind);
+    await _prefs.setString(_kAnalysisBlockedKind, stored);
     await _prefs.setString(
         _kAnalysisBlockedUntil, until.toUtc().toIso8601String());
     if (revision != null) {
@@ -2062,7 +2310,7 @@ class AppSettings extends ChangeNotifier {
       // already removed the keys — or will find these and remove them; one
       // that removed them BEFORE the writes is caught here.
       await _prefs.reload();
-      if (revision != credentialRevision) {
+      if (revision != _newestCredentialRevision) {
         await _removeAnalysisBlock();
         return;
       }
@@ -2076,9 +2324,14 @@ class AppSettings extends ChangeNotifier {
   }
 
   static Duration? _analysisBlockTtl(String? kind) => switch (kind) {
-        'rejectedKey' => rejectedKeyBlockTtl,
+        // A model the provider does not have ('badModel') is like a rejected
+        // key: refused until the user chooses another, which lifts the pause.
+        'rejectedKey' || 'badModel' => rejectedKeyBlockTtl,
         'regionBlocked' => regionBlockTtl,
-        'billing' => billingBlockTtl,
+        'billing' || 'accountBlocked' => billingBlockTtl,
+        'profileTooLong' => profileTooLongBlockTtl,
+        'modelRefused' => modelRefusedBlockTtl,
+        'serverNotReady' => serverNotReadyBlockTtl,
         _ => null,
       };
 
@@ -2097,20 +2350,52 @@ class AppSettings extends ChangeNotifier {
   }
 
   /// Something proved the ACTIVE provider's credentials work (测试 AI 服务's
-  /// key probe answered OK): lift a 'rejectedKey' pause it owns, and a
-  /// 'regionBlocked' one only when [reachedGeneration] — the probe went
-  /// through the provider's generation endpoint, which is where a region
-  /// is refused (the server's probe is its auth check, which is not).
+  /// key probe answered OK): lift a 'rejectedKey', 'billing' or
+  /// 'accountBlocked' pause it owns, and a 'regionBlocked' or
+  /// 'profileTooLong' one only when [reachedGeneration] — the probe went
+  /// through the provider's generation endpoint, which is where a region is
+  /// refused (the server's probe is its auth check, which is not). For the own server only the
+  /// photo round-trip passes it, and only a photo carries the dietary
+  /// profile: its key check never sends it, so a pass there would lift a
+  /// profile pause only for the next catch-up to upload a photo for the
+  /// same refusal and post the notice again (r171 C22). Nor does it run
+  /// the model, so a 'modelRefused' pause waits for the photo too.
   Future<void> credentialsProven({required bool reachedGeneration}) async {
     await reloadAnalysisBlock();
+    // The service itself answered: it can be asked about photos again.
+    if (reachedGeneration) await noteScanAnswered();
     final kind = _prefs.getString(_kAnalysisBlockedKind);
     if (kind == null) return;
     final owner = _prefs.getString(_kAnalysisBlockedProvider);
     if (owner != null && owner != _provider.name) return;
-    if (kind == 'regionBlocked' && !reachedGeneration) return;
+    if ((kind == 'regionBlocked' ||
+            kind == 'profileTooLong' ||
+            kind == 'modelRefused') &&
+        !reachedGeneration) {
+      return;
+    }
     final wasSet = _analysisBlockedUntil != null;
     await _removeAnalysisBlock();
     if (wasSet) notifyListeners();
+  }
+
+  /// The dietary profile was edited: lift a pause the own server's refusal
+  /// of it armed ('profileTooLong'), as a key edit lifts a rejected key's —
+  /// the next automatic photo is the test of the new text, in either
+  /// engine (a background run re-reads the profile before each photo:
+  /// [reloadAnalysisBlock]). A photo already at the server with the old
+  /// text can still come back refused after the edit and arm the pause
+  /// again for its 24 h: the edit bumps no revision, since a stale arm
+  /// keeps that photo as failed instead of holding it. Only that kind:
+  /// a profile says nothing about a key, a region or a balance. Read from
+  /// disk: the background engine may have armed it since this isolate
+  /// last looked. Only the own server refuses a profile, and a provider
+  /// switch lifts every pause, so no other provider has one to lift.
+  Future<void> _liftProfilePause() async {
+    if (_provider != AiProvider.server) return;
+    await reloadAnalysisBlock();
+    if (_prefs.getString(_kAnalysisBlockedKind) != 'profileTooLong') return;
+    await _removeAnalysisBlock();
   }
 
   bool _analysisBlockStored() =>
@@ -2124,18 +2409,103 @@ class AppSettings extends ChangeNotifier {
     await _prefs.remove(_kAnalysisBlockedUntil);
     await _prefs.remove(_kAnalysisBlockedKind);
     await _prefs.remove(_kAnalysisBlockedProvider);
+    // Only when this copy has it: one left behind names the end of a pause
+    // that is gone, which no later pause shares.
+    if (_prefs.containsKey(_kAnalysisBlockedSaid)) {
+      await _prefs.remove(_kAnalysisBlockedSaid);
+    }
+    // Always: the background run writes it, so this copy may not have it, and
+    // one left behind would hold back the card of the next pause.
+    await _prefs.remove(_kAnalysisBlockedCard);
   }
+
+  /// The open app said the pause that holds now where the user could see
+  /// it, in its snackbar with the app on screen (autoScanLatchFor's
+  /// onScreen): the background run, which posts a card for a pause armed
+  /// while it ran, leaves this one to that notice
+  /// (ui/background_glue.dart headlessBackfillWith, h4 r4scan-3). Stored
+  /// as that pause's end, which no later arm repeats, so a pause armed
+  /// after it, in either engine, is not taken for it. Nothing while no
+  /// pause holds.
+  Future<void> markAnalysisBlockSaid() async {
+    if (!isAnalysisBlocked) return;
+    final until = _prefs.getString(_kAnalysisBlockedUntil);
+    if (until == null) return;
+    await _prefs.setString(_kAnalysisBlockedSaid, until);
+  }
+
+  /// Whether the pause that holds now was said on screen
+  /// ([markAnalysisBlockSaid]). The other engine reads it after
+  /// [reloadAnalysisBlock].
+  bool get analysisBlockSaid {
+    if (!isAnalysisBlocked) return false;
+    final said = _prefs.getString(_kAnalysisBlockedSaid);
+    return said != null && said == _prefs.getString(_kAnalysisBlockedUntil);
+  }
+
+  /// How often the background run posts a card for a pause of the same kind
+  /// at the same provider. An empty balance is tried again every two hours
+  /// ([billingBlockTtl]), and a card for each try sounded twelve times a day
+  /// for one thing to fix. An hour less than a day: the pauses that last 24
+  /// hours keep their card a day.
+  static const Duration analysisBlockCardEvery = Duration(hours: 23);
+
+  /// Whether the background run posts a card for the pause that holds now:
+  /// none like it was posted within [analysisBlockCardEvery]. Lifting a pause
+  /// forgets the last card ([_removeAnalysisBlock]), so one that comes back
+  /// after a fix is said at once. A card from the future (the clock was set
+  /// back) does not count.
+  bool analysisBlockCardDue({DateTime? now}) {
+    if (!isAnalysisBlocked) return false;
+    final last = _prefs.getString(_kAnalysisBlockedCard);
+    final owner = '${_analysisBlockOwner()} ';
+    if (last == null || !last.startsWith(owner)) return true;
+    final at = DateTime.tryParse(last.substring(owner.length));
+    if (at == null) return true;
+    final age = (now ?? DateTime.now()).difference(at);
+    return age.isNegative || age >= analysisBlockCardEvery;
+  }
+
+  /// The background run posted a card for the pause that holds now.
+  Future<void> markAnalysisBlockCard({DateTime? now}) async {
+    if (!isAnalysisBlocked) return;
+    final at = (now ?? DateTime.now()).toUtc().toIso8601String();
+    await _prefs.setString(
+        _kAnalysisBlockedCard, '${_analysisBlockOwner()} $at');
+  }
+
+  /// What the stored pause is about and at which provider.
+  String _analysisBlockOwner() =>
+      '${_prefs.getString(_kAnalysisBlockedKind)} '
+      '${_prefs.getString(_kAnalysisBlockedProvider)}';
 
   /// Re-read the latch from disk: the background engine (another isolate,
   /// its own preferences cache) may have armed or cleared it since this
   /// one loaded. Called before the resume catch-up.
-  Future<void> reloadAnalysisBlock() async {
-    final before = (_analysisBlockedUntil, _analysisBlockedKind);
+  ///
+  /// [dietaryProfile]: re-read the profile too — the background run's
+  /// latch, before each automatic photo (autoScanLatchFor). That run keeps
+  /// the profile it loaded; once an edit in the open app lifted the
+  /// 'profileTooLong' pause, its next photo carried the old text again
+  /// and re-armed the pause against the shortened profile (review of r171
+  /// C22). Never for the open app: its copy is the one its profile page
+  /// writes, and a reload that overlaps a keystroke's write can read the
+  /// older text back.
+  ///
+  /// The scan's rest ([autoScanRests]), which either engine notes, is read
+  /// with it.
+  Future<void> reloadAnalysisBlock({bool dietaryProfile = false}) async {
+    Object state() =>
+        (_analysisBlockedUntil, _analysisBlockedKind, _scanWait.encode());
+    final before = state();
     await _prefs.reload();
     _readAnalysisBlock();
-    if ((_analysisBlockedUntil, _analysisBlockedKind) != before) {
-      notifyListeners();
+    _readScanWait();
+    if (dietaryProfile) {
+      final profile = (_prefs.getString(_kDietaryProfile) ?? '').trim();
+      _dietaryProfile = profile.isEmpty ? null : profile;
     }
+    if (state() != before) notifyListeners();
   }
 
   void _readAnalysisBlock() {
@@ -2150,6 +2520,91 @@ class AppSettings extends ChangeNotifier {
     _analysisBlockedKind = known && until != null ? kind : null;
   }
 
+  /// The clock the scan's rest is judged by; a test hands in its own.
+  @visibleForTesting
+  DateTime Function() scanWaitClock = DateTime.now;
+
+  /// The automatic scan's rest while the AI service cannot answer
+  /// (services/photo/scan_wait.dart). One noted under other AI settings
+  /// says nothing about the ones in use.
+  ScanWait get _wait => _scanWait.revision == _newestCredentialRevision
+      ? _scanWait
+      : ScanWait.none;
+
+  void _readScanWait() =>
+      _scanWait = ScanWait.decode(_prefs.getString(_kScanWait));
+
+  /// Whether automatic photos are left unread for now; why, and until when.
+  bool get autoScanRests => _wait.holds(scanWaitClock());
+  AnalysisErrorKind? get autoScanRestKind => autoScanRests ? _wait.kind : null;
+  DateTime? get autoScanRestUntil => autoScanRests ? _wait.nextAt : null;
+
+  /// The photos it was refused for since the last answer.
+  List<String> get autoScanRefused =>
+      autoScanRests ? [..._wait.tries.keys] : const <String>[];
+
+  /// When the open app looks for photos again by itself (LookAgainTimer).
+  DateTime? get autoScanLookAt => _wait.nextAt;
+
+  /// Whether the user asked for the look that is under way
+  /// ([endScanWait]), and none of its photos was answered or refused yet.
+  bool get autoScanAsked => _wait.asked;
+
+  /// Why the photo [assetId] leaves its turn to one the AI service was
+  /// asked about less often ([ScanWait.passesOver]); null: it takes its
+  /// turn.
+  AnalysisErrorKind? autoScanPassesOver(String assetId) =>
+      _wait.passesOver(assetId, scanWaitClock()) ? _wait.kind : null;
+
+  /// The AI service could not answer about the automatic photo [assetId],
+  /// sent under the credentials [revision]; [named]: how long it asked to
+  /// wait. Dropped when they were edited since.
+  Future<void> noteScanRefused(String assetId, AnalysisErrorKind kind,
+          {required int revision, Duration? named}) =>
+      _moveScanWait((wait) => revision == _newestCredentialRevision
+          ? wait.refused(assetId, kind, scanWaitClock(),
+              revision: revision, named: named)
+          : wait);
+
+  /// It answered about a photo, whoever added it.
+  Future<void> noteScanAnswered() async {
+    if (_prefs.getString(_kScanWait) == null) return;
+    await _moveScanWait((wait) => wait.answered(scanWaitClock()));
+  }
+
+  /// The user opened the app or came back to it, or a background run
+  /// starts ([ScanWait.forVisit]).
+  Future<void> startScanVisit() =>
+      _moveScanWait((wait) => wait.forVisit(scanWaitClock()));
+
+  /// The user asked for the photos to be looked at now.
+  Future<void> endScanWait() => _moveScanWait(
+      (_) => ScanWait.askedFor(revision: _newestCredentialRevision));
+
+  /// [change] on top of what the other engine noted last. Never throws: a
+  /// store that cannot be read or written costs an upload too many, never
+  /// a scan.
+  Future<void> _moveScanWait(ScanWait Function(ScanWait wait) change) async {
+    try {
+      await _prefs.reload();
+      _readScanWait();
+    } catch (_) {}
+    final now = _wait, next = change(now);
+    if (identical(next, now)) return;
+    _scanWait = next;
+    try {
+      await _storeScanWait();
+    } catch (_) {}
+    notifyListeners();
+  }
+
+  Future<void> _storeScanWait() {
+    final text = _scanWait.encode();
+    return text == null
+        ? _prefs.remove(_kScanWait)
+        : _prefs.setString(_kScanWait, text);
+  }
+
   /// Every edit that can change whether a photo is accepted — a key, the
   /// provider, a model, the server address, plan or model — lifts the
   /// latch: the next automatic photo is the test of the new setup. Even a
@@ -2157,8 +2612,29 @@ class AppSettings extends ChangeNotifier {
   /// provider's console). The revision is bumped BEFORE the removal and
   /// the removal is unconditional: the background engine may have armed
   /// the pause on disk without this isolate's copy knowing.
+  ///
+  /// The same goes for a daily-quota pause: the key, provider and setup
+  /// edits lift it when this engine's copy holds one, and the background
+  /// run's arm since this engine loaded is in no copy here. Left on disk,
+  /// it paused the key that replaced the refused one for 12 h from the next
+  /// launch or run (review of r4prefs-2). Lifted at any edit: which
+  /// credentials it was armed for is not known here, and if they are still
+  /// the ones in use their next refusal arms it again.
+  ///
+  /// The scan's rest ends too: a look for photos that was planned comes a
+  /// minute after the last edit ([ScanWait.edited]).
   Future<void> _credentialsEdited() async {
-    await _prefs.setInt(_kCredentialRevision, credentialRevision + 1);
+    final next = _newestCredentialRevision + 1;
+    final look = _wait.edited(scanWaitClock(), revision: next);
+    _credentialRevision = next;
+    _scanWait = look;
+    await _prefs.setInt(_kCredentialRevision, next);
     await _removeAnalysisBlock();
+    // Not over the look that a later edit planned meanwhile.
+    if (_credentialRevision == next) {
+      _scanWait = look;
+      await _storeScanWait();
+    }
+    if (_quotaPauseUntil == null) await _prefs.remove(_kQuotaPauseUntil);
   }
 }

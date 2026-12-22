@@ -15,6 +15,7 @@ import 'package:calorie_tracker/core/meal_correction.dart';
 import 'package:calorie_tracker/core/server_transport.dart';
 import 'package:calorie_tracker/core/shared_generated.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
+import 'package:calorie_tracker/services/analyzer/api_key_chars.dart';
 import 'package:calorie_tracker/services/nl/executor.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -165,6 +166,13 @@ void main() {
 
     expect(await errorFor('The provider rejected the API key. Check Settings.'),
         '❌ ${l.errRejectedKey}');
+    // A key no request can carry: nothing was sent, no provider refused it.
+    expect(
+        await errorFor(
+            apiKeyUnsendableMessage('OpenAI', apiKeySites['openai']!)),
+        '❌ ${l.errKeyUnsendable}');
+    expect(await errorFor(kServerKeyUnsendableMessage),
+        '❌ ${l.errServerKeyUnsendable}');
     expect(await errorFor(kServerNeedsHttpsMessage),
         '❌ ${l.errServerNeedsHttps}');
     expect(await errorFor(kServerKeyOtherHostMessage),
@@ -175,10 +183,12 @@ void main() {
 
   // The AI answered in prose: "Error contacting AI" sent the user to retry
   // a request that went through (iPhone check, 2026-11-24). The own
-  // server's "produced no usable result" is not that: the server sends the
-  // same 503 for a prose reply and for a CLI run that never answered (a
-  // lapsed login, an overloaded API, a crash), where "Try saying it another
-  // way" would not help (review, 2026-11-24).
+  // server's "produced no usable result" is not that: a server from before
+  // 2026-12-12 sends the same 503 for a prose reply and for a CLI run that
+  // never answered (a lapsed login, an overloaded API, a crash), where "Try
+  // saying it another way" would not help (review, 2026-11-24). A newer
+  // server answers a run no model answered with retry "later" and its own
+  // reason.
   test('an answer in prose or a bare value is an answer that could not be '
       "used; the own server's no-usable-result 503 and other failures stay "
       'as Fix meals words them', () async {

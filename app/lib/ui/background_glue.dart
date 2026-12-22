@@ -12,8 +12,8 @@
 ///
 /// The periodic job runs in a FRESH isolate each time (empty session
 /// dedup), so it scans from a persisted watermark instead of the whole
-/// window — otherwise every run would re-read the original bytes of every
-/// window photo just to rediscover them in the md5 ledger.
+/// window — otherwise every run would go through every window photo again
+/// just to rediscover them in the md5 ledger.
 library;
 
 import 'dart:async';
@@ -45,6 +45,7 @@ import '../services/photo/food_prefilter.dart' show foodScoreViaImageIO;
 import '../services/photo/glasses_check.dart' show recordGlassesCheckLocally;
 import '../services/photo/near_print.dart'
     show LibraryNearLooks, nearCopyThumbSize;
+import '../services/photo/photo_hash_memory.dart' show PhotoHashMemory;
 import '../services/photo/photo_library.dart'
     show PhotoLibrary, PhotoManagerLibrary, photoLibraryAccess;
 import '../services/photo/run_traffic.dart';
@@ -85,28 +86,49 @@ const String backgroundLastRunPrefsKey = 'background.last_run_iso';
 DateTime? readStoredInstant(String? stored) =>
     DateTime.tryParse(stored ?? '')?.toLocal();
 
+/// How far ahead of the clock a stored watermark may be and still be
+/// believed: minutes of slack for NTP nudges (as kBackupClockSlack). No
+/// writer stores a mark past its own scan start, so a mark further ahead
+/// than now + this was stamped under a clock that has since been set back
+/// (set by hand, or wrong after a reboot). Believed, it hid every photo
+/// taken before it from the background scan for as long as the skew had
+/// lasted, and the forward-only checkpoints never moved it back (hunt
+/// r4prefs-1, 2026-12-13).
+const Duration watermarkClockSlack = Duration(minutes: 2);
+
+/// The stored watermark [stored] as one read at [now] may use it
+/// ([readStoredInstant]): null when none is stored, or when it is further
+/// ahead of [now] than [watermarkClockSlack], which says nothing about
+/// what was checked.
+DateTime? _usableWatermark(String? stored, DateTime now) {
+  final mark = readStoredInstant(stored);
+  if (mark == null || mark.isAfter(now.add(watermarkClockSlack))) return null;
+  return mark;
+}
+
 /// Re-scan overlap behind the watermark, absorbing camera write latency and
 /// photos created while the previous scan was running.
 ///
 /// The watermark is the newest COVERED photo's createDate (the intake's
 /// frontier), not the scan start, so every run lists each photo from this
-/// hour before it again until a newer photo is covered. On iOS the ones a
-/// meal already names are counted covered without a read (2026-11-28,
-/// LibraryPhotoIntake.scanSkipsLogged); every other one — a photo that
-/// was not food, failed or was deleted, and on Android the logged ones too
-/// — is re-read and re-hashed, and the ledger answers it with no model
-/// call. Typically well under a second, but a very dense hour of such
-/// photos (100+) can spend iOS's offer budget before a newer photo is
-/// reached; the next app open's catch-up clears it (run 7, P5). The hour
-/// itself is unchanged. An iOS run that has a photo of its last 15 minutes
-/// to offer first leaves this hour out once the library's change history
-/// has started (core/contracts.dart RecentFirst): that history hands over
-/// the photos the hour is there to catch.
+/// hour before it again until a newer photo is covered. One that has its
+/// verdict is counted covered without a read: its md5 is remembered from
+/// the last read (LibraryPhotoIntake.photoHashes), or, on iOS, a meal names
+/// it (2026-11-28, LibraryPhotoIntake.scanSkipsLogged). Any other is read
+/// and hashed again, and the ledger answers one with a verdict with no
+/// model call. Typically well under a second, but a very dense hour of
+/// photos not remembered (100+) can spend iOS's offer budget before a newer
+/// photo is reached; the next app open's catch-up clears it (run 7, P5).
+/// The hour itself is unchanged. An iOS run that has a photo of its last 15
+/// minutes to offer first leaves this hour out once the library's change
+/// history has started (core/contracts.dart RecentFirst): that history
+/// hands over the photos the hour is there to catch.
 const Duration backgroundScanOverlap = Duration(hours: 1);
 
 /// Periodic cadence. WorkManager's floor is 15 min; 30 keeps EMUI battery
 /// stats friendly while the watermark keeps each run cheap when nothing
-/// new was shot: no model call, only [backgroundScanOverlap]'s re-reads.
+/// new was shot: no model call, only [backgroundScanOverlap]'s photos to
+/// look up.
 const Duration backgroundScanFrequency = Duration(minutes: 30);
 
 /// iOS BGAppRefreshTask wall budget. The OS grants roughly 30 s and then
@@ -191,6 +213,9 @@ class BackfillDrain {
   /// How many photos the deadline released unprocessed.
   final int deadlineReleases;
 
+  /// How many photos were left unread because the scan rests.
+  final int restReleases;
+
   /// What aborted the scan when [scanCompleted] is false (its class is all
   /// the diagnostics record keeps).
   final Object? scanError;
@@ -199,6 +224,7 @@ class BackfillDrain {
       this.frontier,
       this.cutShort = false,
       this.deadlineReleases = 0,
+      this.restReleases = 0,
       this.scanError});
 }
 
@@ -227,6 +253,10 @@ class BackfillDrain {
 /// checkpoint stay the scan's alone.
 ///
 /// [recentFirst]: the scan's first pass ([PhotoIntake.backfillScan]).
+///
+/// [resting]: whether the scan rests because the AI service cannot answer
+/// (services/photo/scan_wait.dart). Asked before each photo is read; from
+/// then on they are left unread for a later run.
 Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
     {int lookbackDays = 0,
     DateTime? since,
@@ -235,6 +265,7 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
     DateTime Function() clock = DateTime.now,
     bool lateImports = false,
     RecentFirst? recentFirst,
+    bool Function()? resting,
     Future<void> Function(IntakePhoto photo)? onOffer,
     Future<void> Function(
             IntakePhoto photo, PhotoOutcome outcome, DateTime? safeFrontier)?
@@ -263,6 +294,16 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
     return false;
   }
 
+  var restReleases = 0;
+  bool readsNext() {
+    if (resting?.call() ?? false) {
+      restReleases++;
+      return false;
+    }
+    return budgetLeft();
+  }
+
+  final asks = timed || resting != null;
   intake.attachSink((p, safeFrontier) async {
     if (!budgetLeft()) {
       return false; // released, not burned: the next run re-offers it
@@ -283,14 +324,14 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
     frontier = await intake.backfillScan(
         lookbackDays: lookbackDays,
         since: since,
-        shouldContinue: timed ? budgetLeft : null,
+        shouldContinue: asks ? readsNext : null,
         recentFirst: recentFirst);
     scanCompleted = true;
     // Asked without counting: a pass that cannot start turns no photo
     // away (they wait in its carry, or in the library's history).
-    if (lateImports && roomLeft()) {
+    if (lateImports && roomLeft() && !(resting?.call() ?? false)) {
       try {
-        await intake.lateImportScan(shouldContinue: timed ? budgetLeft : null);
+        await intake.lateImportScan(shouldContinue: asks ? readsNext : null);
       } catch (_) {
         // Never the scan's failure: its frontier and photos stand.
       }
@@ -308,23 +349,59 @@ Future<BackfillDrain> drainBackfill(PhotoIntake intake, PhotoPipeline pipeline,
       frontier: frontier,
       cutShort: cutShort,
       deadlineReleases: deadlineReleases,
+      restReleases: restReleases,
       scanError: scanError);
 }
 
 /// The pipeline's view of [AppSettings]' automatic-analysis latch — one
 /// adapter for the foreground pipeline (di.dart) and the background run.
-AutoScanLatch autoScanLatchFor(AppSettings settings) => AutoScanLatch(
+///
+/// [rereadProfile]: the background run, whose [AppSettings] is another
+/// isolate's snapshot — its refresh before each automatic photo re-reads
+/// the dietary profile with the pause, so a profile shortened in the open
+/// app during the run is what that photo carries
+/// ([AppSettings.reloadAnalysisBlock]). Never for the app's own engine.
+///
+/// [onScreen]: the app's own engine, whether the app is on screen. A pause
+/// notice given then is recorded ([AppSettings.markAnalysisBlockSaid]),
+/// and the background run posts no card for that pause. One given with
+/// the app in the background (Android analyzes there) waits for the
+/// user's return, and dies with the process: the run's card says it.
+AutoScanLatch autoScanLatchFor(AppSettings settings,
+        {bool rereadProfile = false, bool Function()? onScreen}) =>
+    AutoScanLatch(
       blockedKind: () => switch (settings.analysisBlockedKind) {
         'rejectedKey' => AnalysisErrorKind.rejectedKey,
+        'unsendableKey' => AnalysisErrorKind.unsendableKey,
+        'badModel' => AnalysisErrorKind.badModel,
         'regionBlocked' => AnalysisErrorKind.regionBlocked,
         'billing' => AnalysisErrorKind.billing,
-        _ => null,
+        'accountBlocked' => AnalysisErrorKind.accountBlocked,
+        'profileTooLong' => AnalysisErrorKind.profileTooLong,
+        'modelRefused' => AnalysisErrorKind.modelRefused,
+        'serverNotReady' => AnalysisErrorKind.serverNotReady,
+        _ => settings.autoScanRestKind,
       },
       revision: () => settings.credentialRevision,
       block: (kind, revision) =>
           settings.blockAutomaticAnalysis(kind.name, revision: revision),
-      clear: settings.clearAnalysisBlock,
-      refresh: settings.reloadAnalysisBlock,
+      clear: () async {
+        await settings.clearAnalysisBlock();
+        await settings.noteScanAnswered();
+      },
+      notNow: (assetId, kind, revision, retryAfter) => settings
+          .noteScanRefused(assetId, kind, revision: revision, named: retryAfter),
+      passesOver: settings.autoScanPassesOver,
+      refresh: () =>
+          settings.reloadAnalysisBlock(dietaryProfile: rereadProfile),
+      // The background run only: its revision is the snapshot's, and an
+      // edit in the open app is seen on disk after the refresh.
+      changedSince: rereadProfile ? settings.credentialsChangedSince : null,
+      said: onScreen == null
+          ? null
+          : () async {
+              if (onScreen()) await settings.markAnalysisBlockSaid();
+            },
     );
 
 /// The pipeline's view of the AI consent at the send (photo_pipeline.dart
@@ -377,22 +454,28 @@ NearCopyGuard? nearCopyGuardFor(
 /// the ledger absorbs, never a skip — so "forward only" holds for what
 /// each writer can see, not strictly across the two engines. Written as
 /// UTC (see [readStoredInstant]).
+///
+/// A stored value further ahead of [now] (the clock as the writer reads it
+/// now, not [cap]: the other engine may have stored its own later start
+/// since this scan began) than [watermarkClockSlack] is not one to keep:
+/// [mark] replaces it, as if none were stored.
 Future<DateTime?> advanceBackgroundWatermark(
         SharedPreferences prefs, DateTime mark,
-        {required DateTime cap}) async =>
-    (await _advanceWatermark(prefs, mark, cap: cap)).written;
+        {required DateTime cap, required DateTime now}) async =>
+    (await _advanceWatermark(prefs, mark, cap: cap, now: now)).written;
 
 /// [advanceBackgroundWatermark], also saying what the store held.
 Future<({DateTime? written, DateTime? stored})> _advanceWatermark(
     SharedPreferences prefs, DateTime mark,
-    {required DateTime cap}) async {
+    {required DateTime cap, required DateTime now}) async {
   final capped = mark.isAfter(cap) ? cap : mark;
   try {
     await prefs.reload();
   } catch (_) {
     // Unreadable store: compare against this engine's own copy.
   }
-  final cur = readStoredInstant(prefs.getString(backgroundWatermarkPrefsKey));
+  final cur =
+      _usableWatermark(prefs.getString(backgroundWatermarkPrefsKey), now);
   if (cur != null && !capped.isAfter(cur)) return (written: null, stored: cur);
   await prefs.setString(
       backgroundWatermarkPrefsKey, capped.toUtc().toIso8601String());
@@ -405,9 +488,12 @@ Future<({DateTime? written, DateTime? stored})> _advanceWatermark(
 /// (LibraryPhotoIntake.checkedThrough). Every catch-up re-reads the store
 /// as it checkpoints ([foregroundCatchUp]), so this is at worst as old as
 /// the app's last one, and an older value only makes more photos look
-/// unchecked, which the ledger then answers for.
-DateTime? cachedBackgroundWatermark(SharedPreferences prefs) =>
-    readStoredInstant(prefs.getString(backgroundWatermarkPrefsKey));
+/// unchecked, which the ledger then answers for. Null for one further
+/// ahead of [clock] than [watermarkClockSlack]: every photo would look
+/// checked.
+DateTime? cachedBackgroundWatermark(SharedPreferences prefs,
+        {DateTime Function() clock = DateTime.now}) =>
+    _usableWatermark(prefs.getString(backgroundWatermarkPrefsKey), clock());
 
 /// The app's launch/resume catch-up over the full lookback window — the
 /// pipeline [PhotoPipeline.bind] attached processes each photo — which
@@ -456,7 +542,8 @@ Future<DateTime?> foregroundCatchUp(PhotoIntake intake,
     if (seen != null && !capped.isAfter(seen)) return;
     try {
       final prefs = await (loadPrefs ?? SharedPreferences.getInstance)();
-      final r = await _advanceWatermark(prefs, mark, cap: scanStart);
+      final r =
+          await _advanceWatermark(prefs, mark, cap: scanStart, now: clock());
       final latest = r.written ?? r.stored;
       final now = known;
       if (latest != null && (now == null || latest.isAfter(now))) {
@@ -561,8 +648,12 @@ Future<bool> headlessBackfillWith({
     await recorder?.finish(BackgroundStop.watcherOff);
     return true;
   }
-  // No key yet / quota latch armed / an earlier automatic photo came back
-  // 'key rejected' or 'region blocked' (the automatic-analysis latch):
+  // The AI service could not answer lately (scan_wait.dart): only a time
+  // that the service named holds this run.
+  await settings.startScanVisit();
+  // No key yet / quota latch armed / the scan rests / an earlier automatic
+  // photo came back 'key rejected' or 'region blocked' (the
+  // automatic-analysis latch):
   // analyses cannot succeed, so don't even read photo bytes — every 30
   // minutes this used to re-upload the whole window. The watermark stays
   // put — those photos are scanned once the blocker clears
@@ -572,7 +663,9 @@ Future<bool> headlessBackfillWith({
         ? BackgroundStop.noKey
         : settings.autoAnalysisNeedsHttps
             ? BackgroundStop.needsHttps
-            : BackgroundStop.paused);
+            : settings.autoAnalysisBadAddress
+                ? BackgroundStop.badAddress
+                : BackgroundStop.paused);
     return true;
   }
   // Sharing with the AI service the settings name is stopped: the send
@@ -594,21 +687,29 @@ Future<bool> headlessBackfillWith({
   }
 
   final scanStart = clock();
-  final since = readStoredInstant(prefs.getString(backgroundWatermarkPrefsKey));
+  // None when the stored one is further ahead of the clock than the slack
+  // (watermarkClockSlack): the whole window, as on a first run.
+  final since =
+      _usableWatermark(prefs.getString(backgroundWatermarkPrefsKey), scanStart);
   await recorder?.stage(BackgroundRunStage.scan);
 
   Future<void> checkpoint(DateTime mark) async {
     // Monotonic forward only, never past this scan's start.
-    final moved = await advanceBackgroundWatermark(prefs, mark, cap: scanStart);
+    final moved = await advanceBackgroundWatermark(prefs, mark,
+        cap: scanStart, now: clock());
     if (moved != null) await recorder?.checkpoint(moved);
   }
 
   // The pipeline (and its database handle) is built ONLY past the guards:
   // most runs guard out or find nothing, and every needless cross-isolate
   // open is a shot at the shared-handle transaction races.
+  final run = await pipeline();
+  // Why the last photo let go was left; the ones the scan's rest leaves
+  // unread after it are left for the same reason.
+  var lastLeft = BackgroundLeft.other;
   final drain = await drainBackfill(
     intake,
-    await pipeline(),
+    run,
     since: since?.subtract(backgroundScanOverlap),
     deadline: budget == null ? null : (startedAt ?? scanStart).add(budget),
     finishBy: finishBy,
@@ -620,16 +721,19 @@ Future<bool> headlessBackfillWith({
         : RecentFirst(
             since: scanStart.subtract(recentFirstWindow),
             checkedThrough: since),
+    resting: () => settings.autoScanRests,
     onOffer: (_) async {
       photoOffered?.call();
       await recorder?.offered();
     },
     onOutcome: (photo, o, safeFrontier) async {
+      final left = o.retryable ? backgroundLeftFor(o) : null;
+      if (left != null) lastLeft = left;
       await recorder?.processed(
           saved: o.kind == PhotoOutcomeKind.saved ||
               o.kind == PhotoOutcomeKind.leftoverApplied,
           released: o.retryable,
-          left: o.retryable ? backgroundLeftFor(o) : null);
+          left: left);
       // A photo this engine could not decode (deferUndecodable) is counted;
       // twice, and later runs pass it over instead of halting on it again.
       if (o.retryable && o.errorKind == AnalysisErrorKind.badPhoto) {
@@ -652,7 +756,12 @@ Future<bool> headlessBackfillWith({
         await showMealCard(
             o.kind == PhotoOutcomeKind.saved
                 ? l.mealCardAutoTitle
-                : l.mealCardLeftoverTitle,
+                // "Updated" for a later photo of a meal already cut that
+                // put calories back or changed nothing, as the body says
+                // (h1212 r2reports-1 review).
+                : isLeftoverCut(o)
+                    ? l.mealCardLeftoverTitle
+                    : l.mealCardLeftoverUpdatedTitle,
             mealCardBody(l, o),
             // The meal logged, or the one the leftovers were deducted
             // from: a tap on the card goes to it.
@@ -670,20 +779,30 @@ Future<bool> headlessBackfillWith({
   // Final watermark: ONLY the intake's frontier — no scanStart fast path.
   // Outcomes can't see photos whose byte read failed (they never reach the
   // sink), so "no retryable outcomes" does NOT mean full coverage; the
-  // frontier is the single honest source. Cost: the next run re-offers
-  // every photo in the overlap hour before it (backgroundScanOverlap), not
-  // just the newest; the ledger absorbs them without a model call.
+  // frontier is the single honest source. Cost: the next run lists every
+  // photo in the overlap hour before it again (backgroundScanOverlap), not
+  // just the newest; the ledger answers for them without a model call.
   if (drain.frontier != null) await checkpoint(drain.frontier!);
   await recorder?.releasedUnprocessed(drain.deadlineReleases);
-  // This run ARMED the automatic-scan pause (it started unpaused — see the
-  // guard above): the background has no snackbar, and without a word the
-  // scan just stops for up to a day. One notice per arm: every later run
-  // is guarded out above until the pause lifts. Re-read from disk first:
-  // a key edited in the foreground during this run has already lifted the
-  // pause there, and a notice about it would be stale.
+  await recorder?.releasedUnprocessed(drain.restReleases, reason: lastLeft);
+  // A pause armed while this run went on (it started unpaused — see the
+  // guard above), by this run or by the app's own engine: the background
+  // has no snackbar, and without a word the scan just stops for up to a
+  // day. One notice per arm: every later run is guarded out above until
+  // the pause lifts. One a day at most for the same thing: an empty balance
+  // is tried and refused again every two hours
+  // ([AppSettings.analysisBlockCardDue]), and a run without a card for that
+  // reason ends as paused all the same. Not for a pause the open app said on
+  // screen, in its snackbar ([AppSettings.analysisBlockSaid]): a card on top
+  // announced it twice (h4 r4scan-3). One the app's engine armed in the
+  // background (Android analyzes there) is still said here: its snackbar
+  // waits for the user's return and dies with the process. Re-read from disk
+  // first: a key edited in the foreground during this run has already lifted
+  // the pause there, and a notice about it would be stale.
   await settings.reloadAnalysisBlock();
-  final pausedUntil = settings.analysisBlockedUntil;
-  if (pausedUntil != null) {
+  final blockedUntil = settings.analysisBlockedUntil;
+  final pausedUntil = settings.analysisBlockSaid ? null : blockedUntil;
+  if (pausedUntil != null && settings.analysisBlockCardDue()) {
     final l = localizationsFor(settings.appLanguage);
     final line = autoScanPausedLine(l,
         kind: settings.analysisBlockedKind,
@@ -693,13 +812,22 @@ Future<bool> headlessBackfillWith({
     if (line != null) {
       try {
         await showMealCard(l.autoScanPausedTitle, line);
+        await settings.markAnalysisBlockCard();
       } catch (_) {}
     }
   }
   if (recorder != null) {
     await recorder.finish(
+        // Paused: the pause holds and touched this run, armed by it or
+        // holding back one of its photos, or this run said it (the card
+        // above). One the open app armed and said on screen after this
+        // run's photos were all handled left a finished run. The same for
+        // the rest that the refused photos began.
         await _stopReason(drain,
-            pausedNow: pausedUntil != null,
+            pausedNow: pausedUntil != null ||
+                settings.autoScanRests ||
+                (blockedUntil != null &&
+                    (run.armedPause || run.heldByPause)),
             listedNothing: recorder.current?.enumerated == 0,
             photoAccess: photoAccess),
         watermarkAfter:
@@ -753,9 +881,12 @@ String mealCardBody(AppLocalizations l, PhotoOutcome o) {
         return l.outcomeSavedSummary(name, kcal);
       }
     case PhotoOutcomeKind.leftoverApplied:
-      final cut = o.deductedKcal;
-      if (name != null && kcal != null && cut != null) {
-        return l.outcomeLeftoverSummary(name, '$cut', kcal);
+      // The snackbar's own summary: '−1,200', not '−1200' beside
+      // '~1,300' (h1212 notif-5), and '+N' or no change for a second
+      // photo that put calories back or changed nothing (r2reports-1).
+      final change = o.deductedKcal;
+      if (name != null && kcal != null && change != null) {
+        return leftoverSummary(l, name, change, kcal);
       }
     default:
   }
@@ -953,6 +1084,12 @@ class RunInFlight {
     return dao == null ? const <String>{} : dao.loggedAssetIds(assetIds);
   }
 
+  /// The ledger's word on the photo with md5 [hash], through the same
+  /// handle (LibraryPhotoIntake.ledgerStatus); null: no row, or no pipeline
+  /// yet, and the photo is read.
+  Future<IngestionStatus?> ledgerStatus(String hash) async =>
+      (await pipeline?.dao.photoStatus(hash))?.status;
+
   /// Releases the photo in flight ([PhotoPipeline.abandon]). It stays
   /// eligible, and the next run offers it again.
   ///
@@ -1111,11 +1248,16 @@ Future<bool> _runAfterLaunch({
           loggedAssetIds: inFlight.loggedAssetIds,
           // iOS: a photo a meal already names is counted covered without
           // a read, by the scan as by the late-import pass, so the 15 s
-          // in which this run may start a photo go to new ones. Android's
-          // run reads them as it always did (LibraryPhotoIntake
+          // in which this run may start a photo go to new ones. Not on
+          // Android, whose ids can repeat (LibraryPhotoIntake
           // .scanSkipsLogged says why).
           scanSkipsLogged: ios,
-          onScanSkippedLogged: recorder.alreadyLogged),
+          onScanSkippedLogged: recorder.alreadyLogged,
+          // Both phones: so is a photo that was read before, has not
+          // changed since and has its verdict, whichever it is
+          // (LibraryPhotoIntake.photoHashes).
+          photoHashes: PhotoHashMemory(store: localStore),
+          ledgerStatus: inFlight.ledgerStatus),
       pipeline: () async => inFlight.pipeline = PhotoPipeline(
           dao: await createMealsDao(),
           // A meal saved, or cut for leftovers: the open app, if there is
@@ -1130,7 +1272,9 @@ Future<bool> _runAfterLaunch({
           // (RunInFlight.abandon).
           analyzer:
               createMultiProviderAnalyzer(settings, client: inFlight.traffic),
-          latch: autoScanLatchFor(settings),
+          // The profile re-read with the pause before each photo: the open
+          // app may have shortened it since this run loaded its settings.
+          latch: autoScanLatchFor(settings, rereadProfile: true),
           // The AI consent at each send, re-read from disk: the open app
           // may have stopped sharing since this run loaded its settings.
           sendGate: aiSendGateFor(settings, rereadFromDisk: true),
@@ -1414,14 +1558,28 @@ void appBackgroundDispatcher() {
 ///
 /// iOS: the plugin only logs a submit iOS refuses, so what iOS made of
 /// this one is asked and recorded right after it
-/// ([keepBackgroundScanScheduled]); Android asks nothing more.
+/// ([keepBackgroundScanScheduled]); Android asks nothing more. Asked also
+/// when a call of the plugin's fails: it cancels the request iOS holds
+/// before it makes the new one, so a failure in between left none. And
+/// asked anew: the shell may be asking just now (the app is on screen while
+/// its start gets here), and may have counted the request just cancelled.
 Future<void> syncBackgroundScan(AppSettings settings) async {
-  await enableBackgroundScan(
-      backgroundJobWanted(watcherEnabled: settings.watcherEnabled),
-      lookbackDays: settings.lookbackDays,
-      frequency: backgroundScanFrequency,
-      dispatcher: appBackgroundDispatcher);
-  await keepBackgroundScanScheduled(settings);
+  try {
+    await enableBackgroundScan(
+        backgroundJobWanted(watcherEnabled: settings.watcherEnabled),
+        lookbackDays: settings.lookbackDays,
+        frequency: backgroundScanFrequency,
+        dispatcher: appBackgroundDispatcher);
+  } finally {
+    await keepBackgroundScanScheduled(settings, fresh: true);
+  }
+  // Android with the watcher off: no run is due, and the time of the last
+  // one is not held against the phone once the watcher is on again
+  // (Settings: no background scan for a day).
+  if (!backgroundJobWanted(watcherEnabled: settings.watcherEnabled)) {
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.remove(backgroundLastRunPrefsKey);
+  }
 }
 
 /// iOS: the request for the next background scan, made again when iOS
@@ -1435,10 +1593,13 @@ Future<void> syncBackgroundScan(AppSettings settings) async {
 ///
 /// A request iOS already holds is never replaced. Android: nothing at all
 /// — no channel call, no scheduler call, nothing written; WorkManager
-/// keeps its own chain. Never throws.
-Future<BackgroundSchedule?> keepBackgroundScanScheduled(AppSettings settings) =>
+/// keeps its own chain. Never throws. [fresh]: never the answer of a check
+/// already on its way (keepBackgroundRequest).
+Future<BackgroundSchedule?> keepBackgroundScanScheduled(AppSettings settings,
+        {bool fresh = false}) =>
     keepBackgroundRequest(
-        wanted: backgroundJobWanted(watcherEnabled: settings.watcherEnabled));
+        wanted: backgroundJobWanted(watcherEnabled: settings.watcherEnabled),
+        fresh: fresh);
 
 /// Settings' "the background scan is stuck" probe (2026-10-19): the
 /// stored runs and the watermark, both read FRESH (the background engine

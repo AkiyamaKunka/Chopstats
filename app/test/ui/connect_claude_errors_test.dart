@@ -46,20 +46,28 @@ void main() {
 
   /// The snackbar Connect Claude ends with, in [locale], when the server
   /// answers start with [onStart] and complete with [onComplete].
+  /// [key]: the saved upload key; [sent] collects the requests made,
+  /// [opened] the addresses opened; [allowed]: whether sharing with the
+  /// server was allowed already.
   Future<String> connect(WidgetTester tester,
       {required Locale locale,
       required Future<http.Response> Function() onStart,
-      Future<http.Response> Function()? onComplete}) async {
+      Future<http.Response> Function()? onComplete,
+      String key = 'upload-key',
+      List<http.BaseRequest>? sent,
+      List<Uri>? opened,
+      bool allowed = true}) async {
     tester.view.physicalSize = const Size(800, 2000);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
-    final s = await serverSettings(allowed: true);
+    final s = await serverSettings(key: key, allowed: allowed);
     final analyzer = ServerAnalyzer(s,
         normalizer: (b) async => b,
         sleep: (_) async {},
-        client: MockClient((req) async => req.url.path.endsWith('/start')
-            ? onStart()
-            : onComplete!()));
+        client: MockClient((req) async {
+          sent?.add(req);
+          return req.url.path.endsWith('/start') ? onStart() : onComplete!();
+        }));
     await tester.pumpWidget(MaterialApp(
       locale: locale,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -68,7 +76,10 @@ void main() {
         settings: createSettingsStore(s),
         startClaudeAuth: analyzer.startClaudeAuth,
         completeClaudeAuth: analyzer.completeClaudeAuth,
-        openUrl: (_) async => true,
+        openUrl: (url) async {
+          opened?.add(url);
+          return true;
+        },
       ),
     ));
     await tester.pumpAndSettle();
@@ -191,6 +202,80 @@ void main() {
       expect(shown, noEnglish);
     });
   }
+
+  // Hunt r2setup-2: a saved upload key with a character no request can
+  // carry (a zero-width space from a copy). dart:io refused the header,
+  // and the page said it could not reach the server. Nothing is sent now,
+  // and the page says to copy the key again, in the app's language.
+  // Review of the setup lane: said before the sharing question, as a key
+  // saved for another address is: Allow could only lead to this line.
+  for (final (locale, l) in [
+    (const Locale('zh'), zh),
+    (const Locale('en'), en),
+  ]) {
+    testWidgets('start: an upload key no request can carry is said first, '
+        'asking nothing (${locale.languageCode})', (tester) async {
+      final sent = <http.BaseRequest>[];
+      final shown = await connect(tester,
+          locale: locale,
+          onStart: () async => _ok,
+          key: 'k1234567890abc\u200bdef',
+          sent: sent,
+          allowed: false);
+      expect(find.byKey(const Key('aiConsentDialog')), findsNothing);
+      expect(shown, l.errServerKeyUnsendable);
+      if (locale.languageCode == 'zh') expect(shown, noEnglish);
+      expect(sent, isEmpty);
+    });
+  }
+
+  // The page that opens is called Anthropic's in the dialog after it, so a
+  // server must not choose another: a copy of the sign-in page would get
+  // the user's password.
+  for (final link in [
+    'https://claude-login.example/oauth/authorize',
+    'http://claude.ai.example/oauth/authorize',
+    'tel:+15550100',
+    'https://claude.ai:oauth', // does not parse
+  ]) {
+    testWidgets('start: an address that is not Anthropic\'s opens nothing and '
+        'asks for no code: $link', (tester) async {
+      for (final (locale, l) in [
+        (const Locale('zh'), zh),
+        (const Locale('en'), en),
+      ]) {
+        final opened = <Uri>[];
+        final shown = await connect(tester,
+            locale: locale,
+            onStart: () async => _json({'ok': true, 'url': link}, 200),
+            opened: opened);
+        expect(shown, l.connectNotAnthropic);
+        if (locale.languageCode == 'zh') expect(shown, noEnglish);
+        expect(opened, isEmpty);
+        expect(find.byKey(const Key('claudeAuthCodeField')), findsNothing);
+        await tester.pumpWidget(const SizedBox());
+      }
+    });
+  }
+
+  testWidgets('start: Anthropic\'s own address is opened as it was sent',
+      (tester) async {
+    final opened = <Uri>[];
+    await connect(tester,
+        locale: const Locale('en'),
+        onStart: () async => _ok,
+        onComplete: () async => _json({'ok': true}, 200),
+        opened: opened);
+    expect(opened, [Uri.parse('https://claude.ai/oauth/authorize?x=1')]);
+  });
+
+  test('connectClaudeErrorText words the analyzer\'s unsendable-key line',
+      () {
+    expect(connectClaudeErrorText(en, kServerKeyUnsendableMessage),
+        en.errServerKeyUnsendable);
+    expect(connectClaudeErrorText(zh, kServerKeyUnsendableMessage),
+        zh.errServerKeyUnsendable);
+  });
 
   testWidgets('an unknown server reason is shown after a lead in the '
       'app\'s language', (tester) async {

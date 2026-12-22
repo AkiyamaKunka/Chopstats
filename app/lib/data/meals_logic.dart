@@ -12,6 +12,8 @@ import 'dart:convert';
 
 import '../core/coerce.dart';
 import '../core/contracts.dart';
+import '../core/meal_search.dart' show MealName;
+import '../core/restaurant_assist_logic.dart' show appliedChainNames;
 import '../core/shared_generated.dart';
 
 export '../core/coerce.dart' show isFoodTruthy, isoDate;
@@ -177,6 +179,55 @@ Meal mealFromRow(Map<String, Object?> row) => Meal(
       },
     );
 
+/// Adds a meal's stored [analysis] to its [date]'s sums in [days]
+/// ([MealsDao.dayIntakes]). Food only, and each number coerced and never
+/// below zero: the calories are those `dailyCalorieTotals` (ui/format.dart)
+/// gives for the same meals, the grams those `safeMacro` charts.
+void addToDayIntakes(
+    Map<String, DayIntake> days, String date, Map<String, dynamic> analysis) {
+  if (!isFoodTruthy(analysis['is_food'])) return;
+  num counted(String key) {
+    final v = safeNumber(analysis[key]);
+    return v > 0 ? v : 0;
+  }
+
+  final kcal = counted('total_calories');
+  final protein = counted('total_protein_g');
+  final carbs = counted('total_carbs_g');
+  final fat = counted('total_fat_g');
+  final day = days[date] ?? DayIntake(date: date);
+  days[date] = DayIntake(
+    date: date,
+    kcal: day.kcal + kcal,
+    proteinG: day.proteinG + protein,
+    carbsG: day.carbsG + carbs,
+    fatG: day.fatG + fat,
+    kcalWithMacros:
+        day.kcalWithMacros + (protein + carbs + fat > 0 ? kcal : 0),
+  );
+}
+
+/// The names of a stored meal ([MealsDao.mealNames]), or null when it is not
+/// food. The chain's are there while its published numbers are, as on the
+/// meal's card.
+MealName? mealNameOf(
+    int id, String date, String time, Map<String, dynamic> analysis) {
+  if (!isFoodTruthy(analysis['is_food'])) return null;
+  return MealName(
+    id: id,
+    date: date,
+    time: time,
+    title: storedMealName(analysis) ?? '',
+    otherNames: [
+      for (final item in safeFoodItems(analysis))
+        if (item['name'] case final String name when name.trim().isNotEmpty)
+          name.trim(),
+      ...appliedChainNames(analysis),
+    ],
+    kcal: safeNumberOr(analysis['total_calories'], null),
+  );
+}
+
 /// Versioned full-export envelope (MealsDao.exportJson, spec §8): every
 /// table's raw rows under a stable version so a future importer can migrate.
 Map<String, dynamic> buildExportEnvelope(
@@ -194,7 +245,8 @@ Map<String, dynamic> buildExportEnvelope(
 /// file from a NEWER app version still imports, because refusing outright
 /// would strand a user moving between devices mid-upgrade. Tables this
 /// version does not know are skipped, and so is a row that carries a
-/// column this version lacks: SQLite refuses it whole (APP_PORT_SPEC.md,
+/// column this version lacks: importableRow refuses it whole (a key is
+/// never passed to SQLite unless it names a column; APP_PORT_SPEC.md,
 /// Data IMPORT). Leaving such a column out instead is decided with the
 /// release that first adds a column to an export table: a column an
 /// older app drops can change what the row means.
@@ -209,11 +261,15 @@ const int kExportVersion = 2;
 /// One row of an import file ([row], its own `id` already removed) with
 /// its values as this schema stores them, or null when a value does not
 /// fit and the row is skipped. [columns] is the table's PRAGMA
-/// table_info: each column's name in lower case → its declared type
-/// (SQLite matches column names without regard to case). A key with no
-/// column here stays as it is, and SQLite refuses the row at the insert,
-/// as before (kExportFormat).
+/// table_info: each column's name in lower case → its declared type.
 ///
+/// - Each key is written as the column it names, matched without regard
+///   to case (as SQLite matches column names). A key with no column here
+///   refuses the row (kExportFormat), and so do two keys that name one
+///   column. Only this schema's own names reach the insert: sqflite
+///   writes each key into the statement as SQL text (it quotes only SQL
+///   keywords), so a key such as `date) SELECT … FROM meals --` copied
+///   or rewrote every meal on the phone (hunt r3import-1, 2026-12-13).
 /// - A column of a number type (INTEGER, REAL, BOOLEAN) takes null, a
 ///   number, true or false (1 or 0, as sqflite binds them on the phone),
 ///   or text that reads as a number, written as that number. Other text
@@ -231,10 +287,12 @@ Map<String, Object?>? importableRow(
     Map<String, Object?> row, Map<String, String> columns) {
   final kept = <String, Object?>{};
   for (final MapEntry(:key, :value) in row.entries) {
-    final type = columns[key.toLowerCase()];
+    final name = key.toLowerCase();
+    final type = columns[name];
+    if (type == null || kept.containsKey(name)) return null;
     var v = value;
-    if (type != null && (v is List || v is Map)) return null;
-    if (type != null && v != null && _numericAffinity(type)) {
+    if (v is List || v is Map) return null;
+    if (v != null && _numericAffinity(type)) {
       v = switch (v) {
         final bool b => b ? 1 : 0,
         final num n => n,
@@ -244,10 +302,27 @@ Map<String, Object?>? importableRow(
       if (v == null) return null;
     }
     if (v is double && !v.isFinite) return null;
-    kept[key] = v;
+    kept[name] = v;
   }
   return kept;
 }
+
+/// The calendar day [value] names, a row's `date` in an import file, as
+/// this schema stores a day (YYYY-MM-DD), or null when it names none and
+/// the row is skipped. A month or day written without its zero
+/// ('2026-9-3', a file edited by hand or made by another program) gets
+/// it: every read of a day compares this text, so without it the row is
+/// on no day.
+String? importedDate(Object? value) {
+  final m = value is String ? _yearMonthDay.firstMatch(value.trim()) : null;
+  if (m == null) return null;
+  final month = int.parse(m[2]!), day = int.parse(m[3]!);
+  // DateTime rolls 2026-02-30 over into March; a real day stays itself.
+  final date = DateTime.utc(int.parse(m[1]!), month, day);
+  return date.month == month && date.day == day ? isoDate(date) : null;
+}
+
+final RegExp _yearMonthDay = RegExp(r'^(\d{4})-(\d{1,2})-(\d{1,2})$');
 
 /// Whether SQLite gives a column declared as [type] a number affinity
 /// (INTEGER, REAL or NUMERIC: sqlite.org/datatype3.html §3.1). This

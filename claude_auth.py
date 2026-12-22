@@ -28,6 +28,7 @@ import select
 import signal
 import struct
 import subprocess
+import tempfile
 import termios
 import threading
 import time
@@ -312,6 +313,84 @@ def complete_session(code: str, apply_token) -> Dict:
     return {"ok": True}
 
 
+# A save of .env writes a new file under this name first, in the same
+# folder. Git ignores it, like every .env.*, and only the server's user can
+# read it.
+_ENV_SAVE_PREFIX = ".env.saving-"
+
+
+def _env_file(env_path: Optional[Path] = None) -> str:
+    """The .env that holds the server's keys, with links followed: a .env
+    that is a link stays one, and the file it leads to is the one saved."""
+    return os.path.realpath(
+        env_path or Path(__file__).resolve().parent / ".env")
+
+
+def _keep_owner_and_mode(path: str, fd: int) -> None:
+    """Give the open file [fd] the owner, group and mode of [path]. Raises
+    PermissionError when [path] belongs to another user and this one is not
+    root, who alone can give a file away."""
+    try:
+        old = os.stat(path)
+    except FileNotFoundError:
+        return  # a first .env: this user's, mode 0600, as mkstemp made it
+    new = os.fstat(fd)
+    mode = old.st_mode & 0o777
+    if (old.st_uid, old.st_gid) != (new.st_uid, new.st_gid):
+        try:
+            os.fchown(fd, old.st_uid, old.st_gid)
+        except PermissionError:
+            if old.st_uid != new.st_uid:
+                raise
+            # A group this user is not in. The new file is in another one,
+            # which gets none of the old one's access.
+            mode &= 0o700
+    # Keys that every user of the machine could read become private.
+    os.fchmod(fd, 0o600 if mode & 0o007 else mode)
+
+
+def _replace_env(path: str, text: str) -> None:
+    """Make [text] the content of the file [path] in one step: at every
+    moment the file is the old one or the new one, and whole. Writing into
+    the file itself empties it first, so a full disk or a kill at that
+    moment lost every key, and the bot does not start without them.
+
+    Raises OSError, with the old file as it was, when anything fails."""
+    fd, tmp = tempfile.mkstemp(prefix=_ENV_SAVE_PREFIX,
+                               dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(text)
+            f.flush()
+            _keep_owner_and_mode(path, f.fileno())
+            os.fsync(f.fileno())  # on the disk before it takes the name
+        os.replace(tmp, path)
+    except BaseException:
+        try:
+            os.unlink(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def remove_unfinished_env_saves(env_path: Optional[Path] = None) -> None:
+    """Remove the new file of a save during which the server was killed: it
+    holds a copy of every key. The bot calls this as it starts."""
+    folder = os.path.dirname(_env_file(env_path))
+    try:
+        names = os.listdir(folder)
+    except OSError:
+        return
+    for name in names:
+        if not name.startswith(_ENV_SAVE_PREFIX):
+            continue
+        try:
+            os.unlink(os.path.join(folder, name))
+            log.warning("Removed the file of an unfinished .env save: %s", name)
+        except OSError as e:
+            log.warning("Could not remove %s, a copy of .env: %s", name, e)
+
+
 def apply_token_to_env(token: str, env_path: Optional[Path] = None) -> None:
     """Make [token] effective NOW (os.environ → next CLI child inherits)
     and persist it to .env for the next boot. Never logs the value.
@@ -321,17 +400,23 @@ def apply_token_to_env(token: str, env_path: Optional[Path] = None) -> None:
     looks in the memo after this gets an answer worked out with the old
     token: the answers kept are dropped, and an analysis that began
     before this keeps none (claude_analyzer.clear_answer_memo) (review
-    2026-11-28)."""
+    2026-11-28). So is what it remembers of a closed usage window."""
     os.environ["CLAUDE_CODE_OAUTH_TOKEN"] = token
     # After the token, never before it: a run reads the memo's epoch and
     # then the token, so a run that sees the epoch this moves on sees the
     # new token too. The other way round, a run could read the new epoch
     # and the old token, and its answer would be kept.
     claude_analyzer.clear_answer_memo()
-    path = env_path or Path(__file__).resolve().parent / ".env"
+    claude_analyzer.forget_closed_windows()
+    path = _env_file(env_path)
     try:
-        lines = path.read_text(encoding="utf-8").splitlines(True) \
-            if path.exists() else []
+        try:
+            # "r+" also asks whether this user may write the file: to put a
+            # new one in its place takes the folder's permission alone.
+            with open(path, "r+", encoding="utf-8") as f:
+                lines = f.read().splitlines(True)
+        except FileNotFoundError:
+            lines = []
         key = "CLAUDE_CODE_OAUTH_TOKEN="
         replaced = False
         for i, line in enumerate(lines):
@@ -343,11 +428,7 @@ def apply_token_to_env(token: str, env_path: Optional[Path] = None) -> None:
             if lines and not lines[-1].endswith("\n"):
                 lines[-1] += "\n"
             lines.append(f"{key}{token}\n")
-        path.write_text("".join(lines), encoding="utf-8")
-        try:
-            os.chmod(path, 0o600)
-        except OSError:
-            pass
+        _replace_env(path, "".join(lines))
     except OSError as e:
         # The in-memory token still works until restart; say so honestly.
         log.error("Token active for this run but .env update failed: %s", e)

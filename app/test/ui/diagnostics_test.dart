@@ -262,6 +262,130 @@ void main() {
     expect(endpoint.detail!.toLowerCase(), isNot(contains("server's")));
   });
 
+  // settings-5: the own server's certificate failed verification (a
+  // renewal that failed, the server's own local CA, the phone's date). The
+  // page said "Could not reach your server at all." with "Check the server
+  // address, that the server is running, and your network": the server had
+  // answered with its certificate, and the address was right. It now names
+  // the certificate and where it is fixed, and still stops there.
+  for (final (locale, l) in [
+    ('en', AppLocalizationsEn() as AppLocalizations),
+    ('zh', AppLocalizationsZh() as AppLocalizations),
+  ]) {
+    test("the own server's certificate failure names the certificate and "
+        'its fix ($locale)', () async {
+      var probes = 0;
+      final analyzer = _okAnalyzer()
+        ..onProbeKey = (_) async => fail('no key check after the handshake '
+            'failed');
+      final results = await _diag(
+        settings: FakeSettings()
+          ..provider = 'server'
+          ..apiKey = 'k'
+          ..serverBaseUrl = 'https://203.0.113.7',
+        analyzer: analyzer,
+        l10n: l,
+        client: MockClient((_) async {
+          probes++;
+          throw const HandshakeException(
+              'Handshake error in client',
+              OSError('\n\tCERTIFICATE_VERIFY_FAILED: certificate has '
+                  'expired(handshake.cc:393)'));
+        }),
+      ).run().toList();
+      expect(probes, 1);
+      final endpoint = results.last;
+      expect(endpoint.stage, l.diagStageEndpoint);
+      expect(endpoint.status, DiagStatus.fail);
+      expect(endpoint.summary, l.diagServerCertificate);
+      expect(endpoint.fix, l.diagFixServerCertificate);
+      expect(endpoint.detail, contains('certificate has expired'));
+      expect(endpoint.detail, contains('203.0.113.7'));
+    });
+
+    // Its twin (review of this lane): an https:// address where what
+    // answers does not speak https at all (Flask's http port, :5000, or a
+    // Wi-Fi sign-in page). The page said "Could not reach your server at
+    // all." with "check that the server is running, and your network",
+    // while a photo at the same moment said errServerNotHttps. It now says
+    // what the photo line says, with the fix at the port or the Wi-Fi.
+    test('an own server that answers without https says so, with its fix '
+        '($locale)', () async {
+      var probes = 0;
+      final analyzer = _okAnalyzer()
+        ..onProbeKey = (_) async => fail('no key check after the handshake '
+            'failed');
+      final results = await _diag(
+        settings: FakeSettings()
+          ..provider = 'server'
+          ..apiKey = 'k'
+          ..serverBaseUrl = 'https://203.0.113.7:5000',
+        analyzer: analyzer,
+        l10n: l,
+        client: MockClient((_) async {
+          probes++;
+          throw const HandshakeException(
+              'Handshake error in client',
+              OSError('\n\tWRONG_VERSION_NUMBER(tls_record.cc:242)'));
+        }),
+      ).run().toList();
+      expect(probes, 1);
+      final endpoint = results.last;
+      expect(endpoint.stage, l.diagStageEndpoint);
+      expect(endpoint.status, DiagStatus.fail);
+      expect(endpoint.summary, l.diagServerNotHttps);
+      expect(endpoint.fix, l.diagFixServerNotHttps);
+      expect(endpoint.summary,
+          isNot(l.diagEndpointUnreachable(l.diagTargetYourServer)));
+      expect(endpoint.fix, isNot(l.diagFixServerUnreachable));
+      expect(endpoint.detail, contains('WRONG_VERSION_NUMBER'));
+      expect(endpoint.detail, contains('203.0.113.7'));
+    });
+
+    // Control: a provider's address answered without https (a Wi-Fi
+    // sign-in page, likelier there) keeps the "could not reach" line and
+    // the network fix; the user has no server or port to check.
+    test("a provider's answer without https keeps its lines ($locale)",
+        () async {
+      final results = await _diag(
+        settings: FakeSettings()
+          ..provider = 'qwen'
+          ..apiKey = 'k',
+        l10n: l,
+        client: MockClient((_) async => throw const HandshakeException(
+            'Handshake error in client',
+            OSError('\n\tWRONG_VERSION_NUMBER(tls_record.cc:242)'))),
+      ).run().toList();
+      final endpoint = results.last;
+      expect(endpoint.stage, l.diagStageEndpoint);
+      expect(endpoint.status, DiagStatus.fail);
+      expect(endpoint.summary,
+          l.diagEndpointUnreachable(providerLabel('qwen')));
+      expect(endpoint.fix, l.diagFixNetwork);
+      expect(endpoint.detail, contains('dashscope.aliyuncs.com'));
+    });
+
+    // Control: a server nothing answers for keeps the lines it had.
+    test('an own server that cannot be reached keeps its lines ($locale)',
+        () async {
+      final results = await _diag(
+        settings: FakeSettings()
+          ..provider = 'server'
+          ..apiKey = 'k'
+          ..serverBaseUrl = 'https://203.0.113.7',
+        l10n: l,
+        client: MockClient(
+            (_) async => throw http.ClientException('Connection refused')),
+      ).run().toList();
+      final endpoint = results.last;
+      expect(endpoint.stage, l.diagStageEndpoint);
+      expect(endpoint.status, DiagStatus.fail);
+      expect(endpoint.summary,
+          l.diagEndpointUnreachable(l.diagTargetYourServer));
+      expect(endpoint.fix, l.diagFixServerUnreachable);
+    });
+  }
+
   test('a passing key probe tells the store the credentials work — the '
       'automatic-scan pause lifts without a key edit', () async {
     // Review 2026-10-12: the owner who fixed the account at the provider's
@@ -371,6 +495,45 @@ void main() {
     expect(results.last.fix, AppLocalizationsEn().diagFixVpnRegion('Gemini'));
     expect(results.last.fix, isNot(contains('Re-copy')));
     expect(AppLocalizationsZh().errRegionBlocked('OpenAI'), contains('VPN'));
+  });
+
+  test('a Google project that may not use the API stops at Authentication '
+      'and names the project, never "re-copy the key"', () async {
+    final blocked = _okAnalyzer()
+      ..onProbeKey = (_) async => const KeyProbe(
+          KeyProbeResult.accountBlocked,
+          message: 'Gemini does not let this project use the API: verify it '
+              'or turn on billing in Google AI Studio. A new key in the same '
+              'project does not help.');
+    for (final l in [AppLocalizationsEn(), AppLocalizationsZh()]) {
+      final results = await _diag(analyzer: blocked, l10n: l).run().toList();
+      expect(results.last.stage, l.diagStageAuth);
+      expect(results.last.status, DiagStatus.fail);
+      expect(results.last.summary, l.errProjectBlocked);
+      expect(results.last.fix, isNull, reason: 'the line says what to do');
+      expect(results.last.detail, isNull, reason: 'it would say it twice');
+    }
+  });
+
+  test('a key check refused for another reason is no verdict on the key: '
+      'the row warns with the answer, and the other checks run', () async {
+    const said = 'Provider request failed: HTTP 400 — Unsupported parameter';
+    final unclear = _okAnalyzer()
+      ..onProbeKey = (_) async =>
+          const KeyProbe(KeyProbeResult.unclear, message: said);
+    final settings = FakeSettings();
+    final results =
+        await _diag(settings: settings, analyzer: unclear).run().toList();
+    final auth = results.firstWhere((r) => r.stage == 'Authentication');
+    expect(auth.status, DiagStatus.warn);
+    expect(auth.summary, AppLocalizationsEn().diagKeyCheckUnclear);
+    expect(auth.detail, said);
+    expect(auth.fix, isNull, reason: 'never "re-copy the key"');
+    expect(results, hasLength(6));
+    expect([for (final r in results.skip(3)) r.status],
+        everyElement(DiagStatus.pass));
+    expect(settings.credentialsProvenCalls, [true],
+        reason: 'the photo round-trip proves the key, the check did not');
   });
 
   testWidgets('a stage that THROWS is reported, never silently green',
@@ -853,10 +1016,11 @@ void main() {
       expect(find.textContaining('未完成'), findsOneWidget);
     });
 
-    // 2026-11-28 (iOS): the scan no longer reads a photo a meal already
-    // names, so "listed" and "read" drift apart; the card says where the
-    // difference went, and says nothing when there is none.
-    testWidgets('photos already logged and not read again get their own '
+    // 2026-11-28: the scan does not read a photo again that has its
+    // verdict (a meal, not food, …), so "listed" and "read" drift apart;
+    // the card says where the difference went, and says nothing when there
+    // is none.
+    testWidgets('photos already checked and not read again get their own '
         'line, only when there are any', (tester) async {
       final skipped = BackgroundRunRecord(
           start: t0,
@@ -874,11 +1038,11 @@ void main() {
           find.text('Photos: 5 listed, 1 read, 1 processed, 1 logged, '
               '0 left for later'),
           findsOneWidget);
-      expect(find.text('Already logged, not read again: 4'), findsOneWidget);
-      expect(find.textContaining('Already logged'), findsOneWidget,
+      expect(find.text('Already checked, not read again: 4'), findsOneWidget);
+      expect(find.textContaining('Already checked'), findsOneWidget,
           reason: 'not under the run that skipped none');
       await pump(tester, [skipped], locale: const Locale('zh'));
-      expect(find.text('之前已记录，不再读取：4'), findsOneWidget);
+      expect(find.text('之前已检查，不再读取：4'), findsOneWidget);
     });
 
     // 2026-11-28: "3 left for later" said nothing about why. On

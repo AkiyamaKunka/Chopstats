@@ -7,20 +7,38 @@
 /// over exactly the bytes written, so the Swift writer can check the file
 /// it is about to put in iCloud is the one Dart made.
 ///
-/// Pictures go through [stripThumbnailJpeg]; one that cannot be cleaned is
-/// left out and counted in `thumbs_skipped`.
+/// Pictures go through [stripThumbnailJpeg]; one that cannot be cleaned, or
+/// that an import would refuse, is left out and counted in
+/// `thumbs_skipped`.
+///
+/// The writers run on the UI isolate (iCloud Backup, Settings › Export), so
+/// the records are encoded a turn's share at a time ([_kTurnRows],
+/// [_kTurnBytes]), with the event loop let run in between: 20,000 meals in
+/// one turn held it for about 0.7 s, with no frame drawn.
 library;
 
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data' show BytesBuilder;
 
 import 'package:crypto/crypto.dart';
 
 import '../../core/contracts.dart';
+import '../../core/picture_header.dart' show isThumbJpeg;
 import '../../data/db.dart' show kExportTables;
 import '../../data/meals_logic.dart' show exportEncodable;
 import 'backup_format.dart';
 import 'jpeg_strip.dart';
+
+/// About a frame's work on a phone: after this many rows, or this many
+/// bytes, whichever comes first, the encode lets the event loop run.
+const int _kTurnRows = 200;
+const int _kTurnBytes = 128 * 1024;
+
+/// What is written goes to the file and into the hash in pieces of about
+/// this many bytes. An IOSink makes a disk write of its own of each piece
+/// it is given, and the writers write a row or a comma at a time.
+const int _kPieceBytes = 64 * 1024;
 
 /// The app's version, written into every backup header. MUST equal the
 /// x.y.z of `version:` in pubspec.yaml (backup_files_test.dart pins it).
@@ -69,7 +87,7 @@ class BackupFileWriter {
     try {
       out.write(header.envelopePrefix(_clock().toUtc()));
       out.write('{');
-      _writeTables(out, tables);
+      await _writeTables(out, tables);
       out.write('}}');
       return await out.finish(header);
     } catch (_) {
@@ -92,12 +110,22 @@ class BackupFileWriter {
     // awaited between opening and the first write.
     final rows = <String>[];
     var skipped = 0;
+    // Nothing is open yet, so the event loop may run between pictures (a
+    // frame is drawn): a turn's share at a time, as rows are written.
+    var turnRows = 0;
+    var turnChars = 0;
     for (final t in await dao.thumbsForMonth(month)) {
       final row = _thumbRow(t);
       if (row == null) {
         skipped++;
       } else {
         rows.add(row);
+        turnChars += row.length;
+      }
+      if (++turnRows >= _kTurnRows || turnChars >= _kTurnBytes) {
+        turnRows = 0;
+        turnChars = 0;
+        await Future<void>.delayed(Duration.zero);
       }
     }
     final out = _HashingFile(path);
@@ -117,6 +145,8 @@ class BackupFileWriter {
       for (var i = 0; i < rows.length; i++) {
         if (i > 0) out.write(',');
         out.write(rows[i]);
+        // After the first write: the sink's errors have a listener.
+        if (out.countRow()) await out.yieldTurn();
       }
       out.write(']}}');
       return await out.finish(header);
@@ -152,16 +182,21 @@ class BackupFileWriter {
           months: {for (final m in months) m: prints[m]!.count});
       out.write(header.envelopePrefix(_clock().toUtc()));
       out.write('{');
-      _writeTables(out, tables);
+      await _writeTables(out, tables);
       out.write(',"meal_thumbs":[');
       var first = true;
       for (final m in months) {
         for (final t in await dao.thumbsForMonth(m)) {
           final row = _thumbRow(t);
-          if (row == null) continue;
-          if (!first) out.write(',');
-          first = false;
-          out.write(row);
+          if (row != null) {
+            if (!first) out.write(',');
+            first = false;
+            out.write(row);
+          }
+          // A picture that cannot be cleaned was still read and stripped,
+          // so it counts toward the turn, as in writePictures: a month of
+          // them was otherwise stripped in one turn (#189's notes).
+          if (out.countRow()) await out.yieldTurn();
         }
       }
       out.write(']}}');
@@ -207,8 +242,8 @@ class BackupFileWriter {
   static String? _dateOnly(String d) =>
       RegExp(r'^\d{4}-\d{2}-\d{2}').firstMatch(d)?.group(0);
 
-  void _writeTables(
-      _HashingFile out, Map<String, List<Map<String, Object?>>> tables) {
+  Future<void> _writeTables(
+      _HashingFile out, Map<String, List<Map<String, Object?>>> tables) async {
     var firstTable = true;
     for (final name in kExportTables) {
       final rows = tables[name] ?? const [];
@@ -220,6 +255,7 @@ class BackupFileWriter {
         // An Infinity an older import stored is written as null, so it
         // cannot fail every run (exportEncodable).
         out.write(jsonEncode(rows[i], toEncodable: exportEncodable));
+        if (out.countRow()) await out.yieldTurn();
       }
       out.write(']');
     }
@@ -228,7 +264,12 @@ class BackupFileWriter {
   static String? _thumbRow(BackupThumb t) {
     if (t.imageHash.isEmpty) return null;
     final clean = stripThumbnailJpeg(t.jpeg);
-    if (clean == null || clean.length > kMaxThumbBytes) return null;
+    // An import would refuse the rest.
+    if (clean == null ||
+        clean.length > kMaxThumbBytes ||
+        !isThumbJpeg(clean)) {
+      return null;
+    }
     return jsonEncode({
       'chat_id': t.chatId,
       'image_hash': t.imageHash,
@@ -250,22 +291,71 @@ class _HashingFile {
   _HashingFile(this.path)
       : _sink = (File(path)..parent.createSync(recursive: true)).openWrite() {
     _hash = sha256.startChunkedConversion(_digest);
+    // The writers let the event loop run between writes (yieldTurn). An
+    // IOSink whose file fails to open or write while no flush() waits says
+    // so only through `done` (uncaught when no one listens), and a flush()
+    // after that never completes: the first such error is kept, write()
+    // stops on it and finish() throws it.
+    _sink.done.then((_) {}, onError: (Object e, StackTrace s) {
+      _failure ??= (e, s);
+    });
   }
 
   final String path;
   final IOSink _sink;
   final _DigestSink _digest = _DigestSink();
   late final ByteConversionSink _hash;
+
+  /// Written, and not yet handed to the file and the hash.
+  final BytesBuilder _piece = BytesBuilder(copy: false);
+
+  /// Everything written, [_piece] included.
   int _bytes = 0;
+  (Object, StackTrace)? _failure;
+  int _turnRows = 0;
+  int _turnStart = 0;
 
   void write(String s) {
+    _throwFailure();
     final b = utf8.encode(s);
+    _piece.add(b);
+    _bytes += b.length;
+    // The first write goes out at once: until something is added to it, an
+    // IOSink reports a file that cannot be opened to no one (an uncaught
+    // error).
+    if (_bytes == b.length || _piece.length >= _kPieceBytes) _handOver();
+  }
+
+  void _handOver() {
+    if (_piece.isEmpty) return;
+    final b = _piece.takeBytes();
     _sink.add(b);
     _hash.add(b);
-    _bytes += b.length;
+  }
+
+  /// Counts a row written: true once this turn's share of rows or bytes
+  /// is written and the writer should [yieldTurn].
+  bool countRow() =>
+      ++_turnRows >= _kTurnRows || _bytes - _turnStart >= _kTurnBytes;
+
+  /// Lets the event loop run (a frame is drawn, the sink writes what this
+  /// turn wrote) and starts the next turn's share.
+  Future<void> yieldTurn() {
+    _handOver();
+    _turnRows = 0;
+    _turnStart = _bytes;
+    return Future<void>.delayed(Duration.zero);
+  }
+
+  void _throwFailure() {
+    final f = _failure;
+    if (f != null) Error.throwWithStackTrace(f.$1, f.$2);
   }
 
   Future<WrittenBackupFile> finish(BackupHeader header) async {
+    // Before the flush: once the sink failed, a flush() never completes.
+    _throwFailure();
+    _handOver();
     await _sink.flush();
     await _sink.close();
     _hash.close();

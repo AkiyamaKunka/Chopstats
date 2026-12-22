@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:calorie_tracker/core/app_locales.dart' show phoneLocales;
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart'
     show ServerAnalyzer;
 import 'package:calorie_tracker/services/assist/clients/lookup_client.dart'
@@ -223,6 +224,28 @@ List<List<String>> _interleavings(int app, int run) {
   ];
 }
 
+/// The automatic scan's pause as the versions already shipped read it from
+/// [prefs] (AppSettings in 1.9.0): the kind, or null where they see no
+/// pause. They know these three kinds, each with the longest it may last,
+/// and take any other kind for no pause.
+String? shippedPauseKind(SharedPreferences prefs, {required String provider}) {
+  const longest = {
+    'rejectedKey': Duration(hours: 24),
+    'regionBlocked': Duration(hours: 2),
+    'billing': Duration(hours: 2),
+  };
+  final kind = prefs.getString('settings.analysis_blocked_kind');
+  final until = DateTime.tryParse(
+          prefs.getString('settings.analysis_blocked_until') ?? '')
+      ?.toLocal();
+  final ttl = longest[kind];
+  final now = DateTime.now();
+  if (ttl == null || until == null || !now.isBefore(until)) return null;
+  if (until.isAfter(now.add(ttl + const Duration(minutes: 5)))) return null;
+  final owner = prefs.getString('settings.analysis_blocked_provider');
+  return owner == provider ? kind : null;
+}
+
 Future<(AppSettings, SharedPreferences, MemoryKeyStore)> freshSettings(
     {Map<String, Object> initial = const {}}) async {
   SharedPreferences.setMockInitialValues(initial);
@@ -251,6 +274,109 @@ void main() {
     expect(s.dietaryProfile, isNull);
     expect(s.quotaPauseUntil, isNull);
     expect(s.isQuotaPaused, isFalse);
+  });
+
+  // An American who types 165 at the first weigh-in means pounds; in
+  // kilograms it is believable too, so nothing would catch it.
+  group('the units a new install starts in', () {
+    const zhHansUS = Locale.fromSubtags(
+        languageCode: 'zh', scriptCode: 'Hans', countryCode: 'US');
+    const chicago = Duration(hours: -6);
+    late List<Locale> phone;
+    late List<Locale> Function() real;
+
+    setUp(() {
+      phone = const [Locale('en', 'US')];
+      real = phoneLocales;
+      phoneLocales = () => phone;
+    });
+    tearDown(() => phoneLocales = real);
+
+    test('pounds on a phone set to the US; the load itself writes nothing',
+        () async {
+      final (s, prefs, _) = await freshSettings();
+      expect(s.units, 'metric');
+      expect(prefs.getKeys(), isEmpty,
+          reason: 'any preference tells the notification ask of an earlier '
+              'install');
+      // Written before the units, by that ask and by the photo check.
+      await prefs.setBool('notifications.ask_scheme', true);
+      var told = 0;
+      s.addListener(() => told++);
+      await s.startUnits('US', chicago);
+      expect(s.units, 'imperial');
+      expect(prefs.getString('settings.units'), 'imperial');
+      expect(told, 1);
+    });
+
+    test('later launches keep what the user has', () async {
+      final (s, prefs, keys) = await freshSettings();
+      await s.startUnits('US', chicago);
+      Future<AppSettings> relaunch() async {
+        final next = await AppSettings.load(prefs: prefs, keyStore: keys);
+        await next.startUnits('US', chicago);
+        return next;
+      }
+
+      final second = await relaunch();
+      expect(second.units, 'imperial');
+      await second.setUnits('metric');
+      expect((await relaunch()).units, 'metric');
+    });
+
+    test('kilograms outside the US, and with no region', () async {
+      for (final region in ['GB', 'CA', 'AU', 'DE', 'CN', null]) {
+        final (s, prefs, _) = await freshSettings();
+        await s.startUnits(region, chicago);
+        expect(s.units, 'metric', reason: '$region');
+        expect(prefs.getKeys(), isEmpty, reason: '$region');
+      }
+    });
+
+    // On Android the region is that of the language picked: a phone in
+    // English (United States) reads US in Shanghai and Berlin too, where a
+    // typed 75 is kilograms. The unit is chosen once, so a wrong one stays.
+    test('kilograms where the clock is not on US time, whatever region the '
+        'language names', () async {
+      for (final (utcOffset, units) in const [
+        (Duration(hours: 8), 'metric'), // Shanghai
+        (Duration(hours: 5, minutes: 30), 'metric'), // Delhi
+        (Duration(hours: 1), 'metric'), // Berlin
+        (Duration.zero, 'metric'), // London
+        (Duration(hours: -3), 'metric'), // Sao Paulo
+        (Duration(hours: -4), 'imperial'), // New York in summer
+        (Duration(hours: -10), 'imperial'), // Honolulu
+      ]) {
+        final (s, prefs, _) = await freshSettings();
+        await s.startUnits('US', utcOffset);
+        expect(s.units, units, reason: '$utcOffset');
+        expect(prefs.getKeys(),
+            units == 'metric' ? isEmpty : {'settings.units'},
+            reason: '$utcOffset');
+      }
+    });
+
+    test('an install from before keeps kilograms, chosen or not', () async {
+      for (final initial in const <Map<String, Object>>[
+        {'settings.units': 'metric'},
+        {'settings.watcher_enabled': true},
+        {'settings.meal_logged': true},
+      ]) {
+        final (s, prefs, _) = await freshSettings(initial: initial);
+        await s.startUnits('US', chicago);
+        expect(s.units, 'metric', reason: '$initial');
+        expect(prefs.getString('settings.units'), initial['settings.units'],
+            reason: '$initial');
+      }
+    });
+
+    test('kilograms in the Chinese app, which shows no pounds', () async {
+      phone = const [zhHansUS, Locale('en', 'US')];
+      final (s, prefs, _) = await freshSettings();
+      await s.startUnits('US', chicago);
+      expect(s.units, 'metric');
+      expect(prefs.getKeys(), isEmpty);
+    });
   });
 
   // Design G3 put Meta glasses photos on by default: an iPhone checks each
@@ -388,6 +514,26 @@ void main() {
     expect(s.quotaPauseUntil, isNull);
     final again = await AppSettings.load(prefs: prefs, keyStore: keys);
     expect(again.quotaPauseUntil, isNull); // cleared in persistence too
+  });
+
+  test('another Gemini model clears the quota-pause latch; saving the same '
+      'one does not', () async {
+    final (s, prefs, keys) = await freshSettings();
+    await s.setGeminiApiKey('key-A');
+    final pause = DateTime.now().add(const Duration(hours: 6));
+    await s.setQuotaPauseUntil(pause);
+
+    for (final same in [AppSettings.defaultModel, ' ', '']) {
+      await s.setModel(same);
+      expect(s.quotaPauseUntil, pause, reason: '"$same" is the same model');
+    }
+
+    // Google counts each model's requests on its own.
+    await s.setModel('gemini-3.5-flash-lite');
+    expect(s.quotaPauseUntil, isNull);
+    final again = await AppSettings.load(prefs: prefs, keyStore: keys);
+    expect(again.quotaPauseUntil, isNull); // cleared in persistence too
+    expect(again.model, 'gemini-3.5-flash-lite');
   });
 
   test('API key lives only in secure storage, never in prefs', () async {
@@ -530,6 +676,188 @@ void main() {
     });
   });
 
+  // Every request for a model its maker has switched off is refused, so a
+  // phone that stored one is moved to the provider's default, once.
+  group('a stored model its maker has switched off', () {
+    final today = DateTime(2026, 12, 21);
+
+    /// The settings as a launch of the app (or, [background], a background
+    /// run) reads them at [now] from what [prefs] and [keys] hold.
+    Future<AppSettings> loadAt(DateTime now, SharedPreferences prefs,
+            {bool background = false, MemoryKeyStore? keys}) =>
+        AppSettings.load(
+            prefs: prefs,
+            keyStore: keys ?? MemoryKeyStore(),
+            readOnlyKeys: background,
+            now: now);
+
+    Future<SharedPreferences> stored(Map<String, Object> values) {
+      SharedPreferences.setMockInitialValues(values);
+      return SharedPreferences.getInstance();
+    }
+
+    test('gives way to the default in both engines; only the app changes '
+        'what is stored', () async {
+      for (final name in [
+        'qwen3-vl-flash',
+        'qwen-vl-max',
+        ' qwen-vl-max-latest ',
+      ]) {
+        final prefs = await stored(
+            {'settings.provider': 'qwen', 'settings.qwen_model': name});
+        final before = {for (final k in prefs.getKeys()) k: prefs.get(k)};
+        final run = await loadAt(today, prefs, background: true);
+        expect(run.activeModel, AppSettings.defaultQwenModel, reason: name);
+        expect({for (final k in prefs.getKeys()) k: prefs.get(k)}, before,
+            reason: 'the background engine writes nothing');
+
+        final app = await loadAt(today, prefs);
+        expect(app.activeModel, AppSettings.defaultQwenModel, reason: name);
+        expect(prefs.containsKey('settings.qwen_model'), isFalse,
+            reason: "a later version's default reaches this phone too");
+        final revision = prefs.getInt('settings.credential_revision');
+        final again = await loadAt(today, prefs);
+        expect(again.activeModel, AppSettings.defaultQwenModel, reason: name);
+        expect(prefs.getInt('settings.credential_revision'), revision,
+            reason: 'moved once');
+      }
+    });
+
+    test("OpenAI's older models that read photos give way too, each on its "
+        'own day', () async {
+      for (final (name, day) in [
+        ('gpt-5.1-chat-latest', DateTime(2026, 7, 23)),
+        ('gpt-5.3-chat-latest', DateTime(2026, 8, 10)),
+        ('gpt-4-turbo', DateTime(2026, 10, 23)),
+        ('gpt-4.1-nano', DateTime(2026, 10, 23)),
+        ('o1', DateTime(2026, 10, 23)),
+        ('o4-mini', DateTime(2026, 10, 23)),
+        ('gpt-5', DateTime(2026, 12, 11)),
+        ('gpt-5-2025-08-07', DateTime(2026, 12, 11)),
+        ('gpt-5-mini', DateTime(2026, 12, 11)),
+        ('gpt-5-nano', DateTime(2026, 12, 11)),
+        ('o3', DateTime(2026, 12, 11)),
+        ('gpt-4.1', DateTime(2027, 1, 14)),
+        ('gpt-4.1-mini', DateTime(2027, 1, 14)),
+      ]) {
+        final prefs = await stored(
+            {'settings.provider': 'openai', 'settings.openai_model': name});
+        final before = day.subtract(const Duration(minutes: 1));
+        expect((await loadAt(before, prefs)).activeModel, name);
+        expect((await loadAt(day, prefs, background: true)).activeModel,
+            AppSettings.defaultOpenaiModel, reason: name);
+        expect((await loadAt(day, prefs)).activeModel,
+            AppSettings.defaultOpenaiModel, reason: name);
+        expect(prefs.containsKey('settings.openai_model'), isFalse,
+            reason: name);
+      }
+    });
+
+    test('a model that still answers stays, picked or typed', () async {
+      for (final (key, name) in [
+        ('settings.qwen_model', 'qwen3.7-plus'),
+        ('settings.qwen_model', 'my-own-deployment'),
+        // Exact names only: this one is a user's own deployment.
+        ('settings.qwen_model', 'qwen3-vl-flash-2026-01-22-9439a8e1eafa'),
+        ('settings.openai_model', 'gpt-6.1-sol'),
+        ('settings.openrouter_model', 'openai/gpt-4o-mini'),
+      ]) {
+        final prefs = await stored({key: name});
+        await loadAt(DateTime(2027, 6), prefs, background: true);
+        await loadAt(DateTime(2027, 6), prefs);
+        expect(prefs.getString(key), name);
+        expect(prefs.containsKey('settings.retired_models_left'), isFalse);
+      }
+    });
+
+    test('an announced end moves nobody before its day', () async {
+      for (final (key, name, lastMinute, get, fallback) in [
+        ('settings.qwen_model', 'qwen3-vl-plus', DateTime(2027, 2, 28, 23, 59),
+            (AppSettings s) => s.qwenModel, AppSettings.defaultQwenModel),
+        ('settings.openai_model', 'gpt-4o', DateTime(2027, 1, 13, 23, 59),
+            (AppSettings s) => s.openaiModel, AppSettings.defaultOpenaiModel),
+        ('settings.openai_model', 'gpt-4o-mini', DateTime(2027, 1, 13, 23, 59),
+            (AppSettings s) => s.openaiModel, AppSettings.defaultOpenaiModel),
+      ]) {
+        final prefs = await stored({key: name});
+        for (final background in [true, false]) {
+          expect(
+              get(await loadAt(lastMinute, prefs, background: background)),
+              name);
+        }
+        expect(prefs.getString(key), name);
+        final day = lastMinute.add(const Duration(minutes: 1));
+        for (final background in [true, false]) {
+          expect(get(await loadAt(day, prefs, background: background)),
+              fallback, reason: name);
+        }
+        expect(prefs.containsKey(key), isFalse);
+      }
+    });
+
+    test('one typed again after the move stays', () async {
+      final prefs = await stored({'settings.qwen_model': 'qwen3-vl-flash'});
+      final app = await loadAt(today, prefs);
+      expect(app.qwenModel, AppSettings.defaultQwenModel);
+      await app.setQwenModel('qwen3-vl-flash');
+      for (final background in [true, false]) {
+        final next = await loadAt(today, prefs, background: background);
+        expect(next.qwenModel, 'qwen3-vl-flash');
+      }
+      expect(prefs.getString('settings.qwen_model'), 'qwen3-vl-flash');
+    });
+
+    test('the scan pause its refusals left ends with it, also on a phone '
+        'that never chose a model; a later refusal holds', () async {
+      for (final model in ['qwen3-vl-flash', 'qwen-vl-max', null]) {
+        final prefs = await stored({
+          'settings.provider': 'qwen',
+          'settings.qwen_model': ?model,
+          'settings.analysis_blocked_provider': 'qwen',
+          'settings.analysis_blocked_kind': 'rejectedKey',
+          'settings.analysis_blocked_until': DateTime.now()
+              .add(const Duration(hours: 20))
+              .toUtc()
+              .toIso8601String(),
+        });
+        final keys = MemoryKeyStore()..data['qwen_api_key'] = 'sk-qw';
+        final run =
+            await loadAt(today, prefs, background: true, keys: keys);
+        expect(run.isAnalysisBlocked, isTrue, reason: 'nothing written');
+        final app = await loadAt(today, prefs, keys: keys);
+        expect(app.isAnalysisBlocked, isFalse, reason: '$model');
+        expect(
+            prefs
+                .getKeys()
+                .where((k) => k.startsWith('settings.analysis_blocked')),
+            isEmpty);
+
+        await app.blockAutomaticAnalysis('rejectedKey',
+            revision: app.credentialRevision);
+        final again = await loadAt(today, prefs, keys: keys);
+        expect(again.isAnalysisBlocked, isTrue,
+            reason: 'refused with a model that exists: this is the key');
+      }
+    });
+
+    test("the move leaves another provider's pause alone", () async {
+      final prefs = await stored({
+        'settings.provider': 'openai',
+        'settings.qwen_model': 'qwen-vl-max',
+        'settings.analysis_blocked_provider': 'openai',
+        'settings.analysis_blocked_kind': 'billing',
+        'settings.analysis_blocked_until': DateTime.now()
+            .add(const Duration(minutes: 30))
+            .toUtc()
+            .toIso8601String(),
+      });
+      final app = await loadAt(today, prefs);
+      expect(app.qwenModel, AppSettings.defaultQwenModel);
+      expect(app.analysisBlockedKind, 'billing');
+      expect(prefs.containsKey('settings.credential_revision'), isFalse);
+    });
+  });
+
   test('blank dietary profile reads back as null', () async {
     final (s, prefs, keys) = await freshSettings();
     await s.setDietaryProfile('  ');
@@ -597,6 +925,36 @@ void main() {
     expect(s.repliesInChinese, isFalse);
   });
 
+  // Hunt r2setup-1: the UI on 'system' is chosen over the phone's WHOLE
+  // language list, so [ja-JP, zh-Hans-CN] gets the Chinese app; the meal
+  // names (and the server's lang) follow that UI, not the first language.
+  // The default reader, as production uses it, fed the phone's list.
+  test("repliesInChinese on 'system' follows the language the UI shows, "
+      "over the phone's whole language list", () async {
+    final (s, _, _) = await freshSettings();
+    expect(s.appLanguage, 'system');
+    final real = phoneLocales;
+    addTearDown(() => phoneLocales = real);
+    const zhHansCN = Locale.fromSubtags(
+        languageCode: 'zh', scriptCode: 'Hans', countryCode: 'CN');
+    for (final (phone, chinese) in [
+      (const [Locale('ja', 'JP'), zhHansCN], true),
+      (const [Locale('ko', 'KR'), zhHansCN], true),
+      (const [Locale('de', 'DE'), zhHansCN, Locale('en', 'US')], true),
+      (const [Locale('en', 'US'), zhHansCN], false),
+      (const [zhHansCN, Locale('en', 'US')], true),
+      (const [Locale('ja', 'JP'), Locale('en', 'US'), zhHansCN], false),
+      (const [Locale('ja', 'JP')], false),
+    ]) {
+      phoneLocales = () => phone;
+      expect(s.repliesInChinese, chinese, reason: '$phone');
+    }
+    // An explicit choice still wins over the phone.
+    phoneLocales = () => const [Locale('ja', 'JP'), zhHansCN];
+    await s.setAppLanguage('en');
+    expect(s.repliesInChinese, isFalse);
+  });
+
   group('automatic-analysis latch (rejected key / blocked region)', () {
     test('arms, persists across a load, and gates canAutoAnalyze only',
         () async {
@@ -625,6 +983,139 @@ void main() {
           isNotNull);
     });
 
+    // Review of h4 r4scan-3: the open app records a pause it said on
+    // screen, and the background run posts no card for that pause; a
+    // pause armed after it, in either engine, is not taken for it.
+    test('a pause said on screen is that pause only, and goes with it',
+        () async {
+      final (s, prefs, keys) = await freshSettings();
+      Iterable<String> stored() => prefs
+          .getKeys()
+          .where((k) => k.startsWith('settings.analysis_blocked'));
+      await s.markAnalysisBlockSaid();
+      expect(stored(), isEmpty, reason: 'no pause: nothing to say');
+      expect(s.analysisBlockSaid, isFalse);
+
+      final now = DateTime.now();
+      await s.blockAutomaticAnalysis('rejectedKey', now: now);
+      expect(s.analysisBlockSaid, isFalse, reason: 'armed, not said yet');
+      await s.markAnalysisBlockSaid();
+      expect(s.analysisBlockSaid, isTrue);
+      // Its end only: kind, time and provider, nothing from the key.
+      expect(stored(), hasLength(4));
+      expect(prefs.getString('settings.analysis_blocked_said'),
+          prefs.getString('settings.analysis_blocked_until'));
+
+      // The other engine, over the same store, reads it from disk.
+      final other = await AppSettings.load(prefs: prefs, keyStore: keys);
+      expect(other.analysisBlockSaid, isTrue);
+      // A later arm there is another pause, said by nobody yet.
+      await other.blockAutomaticAnalysis('rejectedKey',
+          now: now.add(const Duration(minutes: 1)));
+      await s.reloadAnalysisBlock();
+      expect(s.analysisBlockSaid, isFalse);
+      expect(other.analysisBlockSaid, isFalse);
+
+      // Lifted: nothing of it is left.
+      await s.markAnalysisBlockSaid();
+      expect(s.analysisBlockSaid, isTrue);
+      await s.clearAnalysisBlock();
+      expect(stored(), isEmpty);
+      expect(s.analysisBlockSaid, isFalse);
+    });
+
+    test("a pause's card: one a day for the same thing, and none is held "
+        'back by a pause that is gone', () async {
+      final (s, prefs, keys) = await freshSettings();
+      final now = DateTime.now();
+      expect(s.analysisBlockCardDue(now: now), isFalse, reason: 'no pause');
+      await s.blockAutomaticAnalysis('billing', now: now);
+      expect(s.analysisBlockCardDue(now: now), isTrue);
+      await s.markAnalysisBlockCard(now: now);
+      expect(s.analysisBlockCardDue(now: now), isFalse);
+      final almost =
+          now.add(AppSettings.analysisBlockCardEvery - const Duration(minutes: 1));
+      expect(s.analysisBlockCardDue(now: almost), isFalse);
+      expect(
+          s.analysisBlockCardDue(
+              now: now.add(AppSettings.analysisBlockCardEvery)),
+          isTrue);
+      expect(
+          s.analysisBlockCardDue(now: now.subtract(const Duration(days: 1))),
+          isTrue,
+          reason: 'the clock was set back');
+
+      // Another thing to fix is said at once.
+      await s.blockAutomaticAnalysis('regionBlocked', now: now);
+      expect(s.analysisBlockCardDue(now: now), isTrue);
+      await s.blockAutomaticAnalysis('billing', now: now);
+      expect(s.analysisBlockCardDue(now: now), isFalse);
+
+      // The pauses that last a day are said once a day, as ever.
+      expect(AppSettings.analysisBlockCardEvery,
+          lessThan(AppSettings.rejectedKeyBlockTtl));
+
+      // The card is the background engine's; the key is edited in the open
+      // app, whose copy of the store has never seen it.
+      SharedPreferences.resetStatic();
+      final openPrefs = await SharedPreferences.getInstance();
+      final open = await AppSettings.load(prefs: openPrefs, keyStore: keys);
+      await s.markAnalysisBlockCard(now: now);
+      await open.setGeminiApiKey('another-key');
+      await prefs.reload();
+      await s.blockAutomaticAnalysis('billing', now: now);
+      expect(s.analysisBlockCardDue(now: now), isTrue);
+    });
+
+    // A key with a character no request can carry is refused on the phone
+    // (services/analyzer/api_key_chars.dart), so its pause has a kind of its
+    // own. On disk it is a rejected key's: a kind a reader does not know is
+    // no pause to it, and every version up to 1.9.0 would have gone on
+    // scanning from a store that named the new one.
+    test('a key no request can carry: a kind of its own, stored as one the '
+        'versions already shipped read as a pause', () async {
+      final (s, prefs, keys) = await freshSettings();
+      Iterable<String> stored() => prefs
+          .getKeys()
+          .where((k) => k.startsWith('settings.analysis_blocked'));
+      await s.setGeminiApiKey('AIza-te\u200Bst');
+      await s.blockAutomaticAnalysis('unsendableKey',
+          revision: s.credentialRevision);
+      expect(s.analysisBlockedKind, 'unsendableKey');
+      expect(s.canAutoAnalyze, isFalse);
+      expect(s.canAnalyze, isTrue, reason: 'deliberate adds still try');
+
+      expect(shippedPauseKind(prefs, provider: 'gemini'), 'rejectedKey');
+      expect(stored(), hasLength(3),
+          reason: 'nothing more than any pause stores: not a word of the key');
+
+      // The next launch, and the background engine, over the same store.
+      final again = await AppSettings.load(prefs: prefs, keyStore: keys);
+      expect(again.analysisBlockedKind, 'unsendableKey');
+      expect(again.canAutoAnalyze, isFalse);
+
+      // Changing the key lifts it, as for a rejected key.
+      await s.setGeminiApiKey('AIza-test');
+      expect(s.analysisBlockedKind, isNull);
+      expect(s.canAutoAnalyze, isTrue);
+      expect(stored(), isEmpty);
+      // The changed key can be sent: a refusal of it is the provider's.
+      await s.blockAutomaticAnalysis('rejectedKey',
+          revision: s.credentialRevision);
+      expect(s.analysisBlockedKind, 'rejectedKey');
+    });
+
+    test("the own server's rejected upload key stays one, with a space in "
+        'it too: a header can carry that', () async {
+      final (s, _, _) = await freshSettings();
+      await s.setProvider(AiProvider.server);
+      await s.setServerBaseUrl('https://10.0.0.5');
+      await s.setServerApiKey('upload key');
+      await s.blockAutomaticAnalysis('rejectedKey',
+          revision: s.credentialRevision);
+      expect(s.analysisBlockedKind, 'rejectedKey');
+    });
+
     test('expires by itself: 24 h for a rejected key, 2 h for a region',
         () async {
       final (s, _, _) = await freshSettings();
@@ -644,14 +1135,17 @@ void main() {
           now: now.subtract(const Duration(hours: 2, minutes: 1)));
       expect(s.isAnalysisBlocked, isFalse);
 
-      // An empty balance (run 7, B6): 2 h, like a region — a top-up at the
-      // provider's console edits nothing here.
-      await s.blockAutomaticAnalysis('billing',
-          now: now.subtract(const Duration(hours: 1, minutes: 50)));
-      expect(s.analysisBlockedKind, 'billing');
-      await s.blockAutomaticAnalysis('billing',
-          now: now.subtract(const Duration(hours: 2, minutes: 1)));
-      expect(s.isAnalysisBlocked, isFalse);
+      // An empty balance (run 7, B6), and an account or project to set up:
+      // 2 h, like a region — what is done at the provider's console edits
+      // nothing here.
+      for (final kind in ['billing', 'accountBlocked']) {
+        await s.blockAutomaticAnalysis(kind,
+            now: now.subtract(const Duration(hours: 1, minutes: 50)));
+        expect(s.analysisBlockedKind, kind);
+        await s.blockAutomaticAnalysis(kind,
+            now: now.subtract(const Duration(hours: 2, minutes: 1)));
+        expect(s.isAnalysisBlocked, isFalse);
+      }
 
       await s.blockAutomaticAnalysis('quotaPaused');
       expect(s.isAnalysisBlocked, isFalse, reason: 'only the known kinds');
@@ -693,6 +1187,43 @@ void main() {
       await s.blockAutomaticAnalysis('regionBlocked',
           now: now.add(const Duration(minutes: 2)));
       expect(s.isAnalysisBlocked, isTrue);
+    });
+
+    test(
+        'a quota pause further out than the cooldown (clock set back) is no '
+        'pause, and no screen names its far date (h1213 r3time3-3)', () async {
+      final (s, prefs, keys) = await freshSettings();
+      await s.setGeminiApiKey('test-key-not-real');
+      // What GeminiAnalyzer arms at a daily-quota 429 (now + 12 h) while
+      // the clock read a month ahead; the clock has since been put right.
+      // It refused every Gemini photo and chat request for the month.
+      await s.setQuotaPauseUntil(
+          DateTime.now().add(const Duration(days: 30, hours: 12)),
+          forProvider: AiProvider.gemini);
+      expect(s.isQuotaPaused, isFalse);
+      expect(s.canAnalyze, isTrue);
+      expect(s.quotaPauseUntil, isNull,
+          reason: 'Settings, the add flow and chat named the far date');
+      expect(s.hasStoredQuotaPause, isTrue,
+          reason: 'kept on disk for the next Gemini success to clear');
+      // The same from disk, as the background isolate reads it.
+      final again = await AppSettings.load(prefs: prefs, keyStore: keys);
+      expect(again.isQuotaPaused, isFalse);
+      expect(again.canAnalyze, isTrue);
+      expect(again.quotaPauseUntil, isNull);
+
+      // The cooldown plus minutes of slack for NTP nudges, as the latch.
+      await s.setQuotaPauseUntil(
+          DateTime.now().add(const Duration(hours: 12, minutes: 4)),
+          forProvider: AiProvider.gemini);
+      expect(s.isQuotaPaused, isTrue);
+      expect(s.canAnalyze, isFalse);
+      expect(s.quotaPauseUntil, isNotNull);
+      await s.setQuotaPauseUntil(
+          DateTime.now().add(const Duration(hours: 12, minutes: 6)),
+          forProvider: AiProvider.gemini);
+      expect(s.isQuotaPaused, isFalse);
+      expect(s.quotaPauseUntil, isNull);
     });
 
     test('EVERY credential, provider, model or server edit lifts it',
@@ -740,6 +1271,137 @@ void main() {
       await s.setGeminiApiKey('new-key');
       await s.blockAutomaticAnalysis('rejectedKey', revision: before);
       expect(s.isAnalysisBlocked, isFalse);
+    });
+
+    // Hunt r4prefs-2 (2026-12-13): the revision was read from this engine's
+    // preferences cache, and a reload whose reply was already on its way
+    // when an edit wrote puts the older snapshot back over that cache (the
+    // hazard UsualChoices and AssistDailyBudget document). The next edit
+    // then wrote the first one's revision again, and a refusal of the
+    // setup it replaced matched it and parked the new one for 24 h.
+    test('a reload overlapping one edit does not make the next edit repeat '
+        'its revision', () async {
+      final store = _HeldReadStore();
+      SharedPreferencesStorePlatform.instance = store;
+      SharedPreferences.resetStatic();
+      final prefs = await SharedPreferences.getInstance();
+      final s =
+          await AppSettings.load(prefs: prefs, keyStore: MemoryKeyStore());
+      Future<Object?> onDisk() async =>
+          (await store.peek())['flutter.settings.credential_revision'];
+
+      // Another part of the app re-reads the store just as the user saves.
+      store.hold = Completer<void>();
+      final reload = prefs.reload(); // the store is read now: no revision
+      await s.setModel('gemini-edit-1');
+      expect(await onDisk(), 1);
+      store.hold!.complete();
+      store.hold = null;
+      await reload;
+      expect(prefs.getInt('settings.credential_revision'), isNull,
+          reason: 'the older snapshot landed over the cache');
+
+      // A background run loads now, with the first edit's setup.
+      const runRevision = 1;
+      // The user edits again (a new key, model or provider).
+      await s.setModel('gemini-edit-2');
+      expect(await onDisk(), 2);
+      expect(s.credentialRevision, 2);
+      // The run's refusal of the setup the user has just replaced.
+      await s.blockAutomaticAnalysis('rejectedKey', revision: runRevision);
+      expect(s.isAnalysisBlocked, isFalse);
+      expect(await onDisk(), 2);
+    });
+
+    test('a refusal whose own re-read predates an edit in this engine arms '
+        'nothing, not even for a moment', () async {
+      final store = _HeldReadStore();
+      SharedPreferencesStorePlatform.instance = store;
+      SharedPreferences.resetStatic();
+      final s = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(),
+          keyStore: MemoryKeyStore());
+      await s.setGeminiApiKey('sk-test-old');
+      final revision = s.credentialRevision; // read before the analysis
+      store.hold = Completer<void>();
+      final arm = s.blockAutomaticAnalysis('rejectedKey', revision: revision);
+      await s.setGeminiApiKey('sk-test-new'); // lands under the re-read
+      store.hold!.complete();
+      store.hold = null;
+      await arm;
+      expect(s.isAnalysisBlocked, isFalse);
+      expect(store.written,
+          isNot(contains('flutter.settings.analysis_blocked_kind')),
+          reason: 'the other engine could have read that pause meanwhile');
+    });
+
+    test('a daily-quota pause whose arm a key edit in the other engine '
+        'overtakes mid-write is taken back (review of r4prefs-2)', () async {
+      final store = _GatedStore(gateKey: 'settings.quota_pause_provider');
+      SharedPreferencesStorePlatform.instance = store;
+      SharedPreferences.resetStatic();
+      final keys = MemoryKeyStore();
+      final fg = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(), keyStore: keys);
+      await fg.setGeminiApiKey('sk-test-old');
+      SharedPreferences.resetStatic(); // the background run's own cache
+      final bg = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(),
+          keyStore: keys,
+          readOnlyKeys: true);
+      store.gate = Completer<void>();
+      final arm = bg.setQuotaPauseUntil(
+          DateTime.now().add(const Duration(hours: 12)),
+          forProvider: AiProvider.gemini,
+          revision: bg.credentialRevision); // read before its request
+      await store.gated.future; // past its check, mid-write
+      await fg.setGeminiApiKey('sk-test-new');
+      store.gate!.complete();
+      await arm;
+      expect(bg.isQuotaPaused, isFalse);
+      SharedPreferences.resetStatic();
+      final next = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(), keyStore: keys);
+      expect(next.geminiApiKey, 'sk-test-new');
+      expect(next.isQuotaPaused, isFalse);
+      expect((await store.getAll()).keys,
+          isNot(contains('flutter.settings.quota_pause_provider')));
+    });
+
+    test('a daily-quota refusal whose own re-read predates a key edit in '
+        'this engine arms nothing, not even for a moment (review of '
+        'r4prefs-2)', () async {
+      final store = _HeldReadStore();
+      SharedPreferencesStorePlatform.instance = store;
+      SharedPreferences.resetStatic();
+      final s = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(),
+          keyStore: MemoryKeyStore());
+      await s.setGeminiApiKey('sk-test-old');
+      final revision = s.credentialRevision; // read before the request
+      store.hold = Completer<void>();
+      final arm = s.setQuotaPauseUntil(
+          DateTime.now().add(const Duration(hours: 12)),
+          forProvider: AiProvider.gemini,
+          revision: revision);
+      await s.setGeminiApiKey('sk-test-new'); // lands under the re-read
+      store.hold!.complete();
+      store.hold = null;
+      await arm;
+      expect(s.isQuotaPaused, isFalse);
+      expect(store.written,
+          isNot(contains('flutter.settings.quota_pause_until')),
+          reason: 'the other engine could have read that pause meanwhile');
+    });
+
+    test('an edit counts on from the revision on disk as well as its own',
+        () async {
+      final (a, prefs, keys) = await freshSettings();
+      final b = await AppSettings.load(prefs: prefs, keyStore: keys);
+      await a.setModel('gemini-a');
+      await b.setModel('gemini-b');
+      expect(prefs.getInt('settings.credential_revision'), 2);
+      expect((a.credentialRevision, b.credentialRevision), (1, 2));
     });
 
     test('clearAnalysisBlock lifts it, on disk too', () async {
@@ -831,7 +1493,7 @@ void main() {
     });
 
     test('clearAnalysisBlock writes nothing when no pause is set', () async {
-      // Every successful photo calls it: three removes per meal for nothing.
+      // Every successful photo calls it: four removes per meal for nothing.
       final store = _CountingStore();
       SharedPreferencesStorePlatform.instance = store;
       SharedPreferences.resetStatic();
@@ -843,7 +1505,8 @@ void main() {
       await s.blockAutomaticAnalysis('rejectedKey');
       store.writes = 0;
       await s.clearAnalysisBlock();
-      expect(store.writes, 3, reason: 'a set pause is removed');
+      expect(store.writes, 4,
+          reason: 'a set pause is removed, and its last card');
       expect(s.isAnalysisBlocked, isFalse);
     });
 
@@ -2374,16 +3037,46 @@ void main() {
 /// The in-memory preferences store, holding the latch's FIRST disk write
 /// until [gate] completes ([gated] says it got there).
 class _GatedStore extends InMemorySharedPreferencesStore {
-  _GatedStore() : super.empty();
+  _GatedStore({this.gateKey = 'settings.analysis_blocked_provider'})
+      : super.empty();
+  final String gateKey;
   Completer<void>? gate;
   final gated = Completer<void>();
   @override
   Future<bool> setValue(String valueType, String key, Object value) async {
     final g = gate;
-    if (g != null && key.endsWith('settings.analysis_blocked_provider')) {
+    if (g != null && key.endsWith(gateKey)) {
       if (!gated.isCompleted) gated.complete();
       await g.future;
     }
+    return super.setValue(valueType, key, value);
+  }
+}
+
+/// The in-memory preferences store whose reads can answer late, as the
+/// platform's do: the snapshot is taken when the read is asked for, and
+/// while [hold] is set the reply waits for it, after whatever this engine
+/// wrote meanwhile.
+class _HeldReadStore extends InMemorySharedPreferencesStore {
+  _HeldReadStore() : super.empty();
+  Completer<void>? hold;
+
+  /// Every key written, in order.
+  final List<String> written = [];
+
+  /// What the store holds now, never held back.
+  Future<Map<String, Object>> peek() => super.getAll();
+
+  @override
+  Future<Map<String, Object>> getAll() async {
+    final snapshot = await super.getAll();
+    await hold?.future;
+    return snapshot;
+  }
+
+  @override
+  Future<bool> setValue(String valueType, String key, Object value) {
+    written.add(key);
     return super.setValue(valueType, key, value);
   }
 }

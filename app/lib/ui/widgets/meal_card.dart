@@ -3,7 +3,7 @@
 /// hostile stored shapes must render, not crash (spec §3.5).
 ///
 /// The restaurant assist's chip (design R7b) shows only while its stamps
-/// hold: '{brand} numbers used for {n} item(s)' for applied published
+/// hold: '{brand} numbers used for {n} items' for applied published
 /// numbers, '{brand} publishes {kcal} kcal — tap to review' for a
 /// suggestion; {brand} is the chain's name from the app's own table. A dot
 /// beside it marks an automatic change the user has not opened yet.
@@ -18,14 +18,11 @@ import '../../core/coerce.dart';
 import '../../core/contracts.dart';
 import 'dart:typed_data';
 
-import '../../services/photo/glasses.dart' show isMetaGlassesAnalysis;
 import '../assist_view.dart';
 import '../format.dart';
 import '../l10n.dart';
 import '../unit_text.dart';
-import 'glasses_badge.dart';
 import 'grouped.dart' show GroupedCard;
-import 'macro_chart.dart' show MacroPalette;
 import 'meal_thumb.dart';
 import 'meal_parts.dart';
 
@@ -95,39 +92,10 @@ class MealCard extends StatelessWidget {
               showChevron: onTap != null,
             ),
             const SizedBox(height: 8),
-            // Macro chips carry their FIXED identity hues (research: Apple's
-            // color discipline — the same metric wears the same color on
-            // every screen; grey chips made Today color-blind).
-            //
-            // The one-letter labels are for the eye: a screen reader hears
-            // each macro's full name and unit ('Protein 53 g'), as Today's
-            // macro trio reads. Read aloud, 'P: 53g' named nothing, and in
-            // Chinese 蛋 alone is 'egg' and 碳 'carbon' (C31).
-            Wrap(
-              spacing: 6,
-              runSpacing: 4,
-              children: [
-                _chip(context,
-                    '~${context.l10n.kcalAmount(displayTotalCalories(a))}',
-                    emphasized: true),
-                _chip(context, '${context.l10n.macroProteinShort}: ${displayMacro(a, 'total_protein_g')}g',
-                    spoken: '${context.l10n.macroProtein} ${displayMacro(a, 'total_protein_g')} g',
-                    tint: MacroPalette.of(context).protein),
-                _chip(context, '${context.l10n.macroCarbsShort}: ${displayMacro(a, 'total_carbs_g')}g',
-                    spoken: '${context.l10n.macroCarbs} ${displayMacro(a, 'total_carbs_g')} g',
-                    tint: MacroPalette.of(context).carbs),
-                _chip(context, '${context.l10n.macroFatShort}: ${displayMacro(a, 'total_fat_g')}g',
-                    spoken: '${context.l10n.macroFat} ${displayMacro(a, 'total_fat_g')} g',
-                    tint: MacroPalette.of(context).fat),
-                // Taken with Meta glasses (design G2a): where the photo
-                // came from, after what the meal holds.
-                if (isMetaGlassesAnalysis(a))
-                  const MetaGlassesBadge(key: Key('metaGlassesBadge')),
-              ],
-            ),
+            MealNumberChips(a),
             if (assistChip != null) ...[
               const SizedBox(height: 6),
-              _AssistChip(text: assistChip, unseen: assistUnseen),
+              AssistChip(text: assistChip, unseen: assistUnseen),
             ] else if (usualChip != null) ...[
               const SizedBox(height: 6),
               usualChip!,
@@ -153,79 +121,6 @@ class MealCard extends StatelessWidget {
             ],
           ),
         ),
-    );
-  }
-
-  /// Macro chips carry their FIXED identity hues; the total wears the
-  /// solid accent so it stays the first thing read (see [MealChip]).
-  /// [spoken], when given, is what a screen reader hears in place of the
-  /// drawn [label].
-  Widget _chip(BuildContext context, String label,
-      {bool emphasized = false, Color? tint, String? spoken}) {
-    final chip = MealChip(label: label, emphasized: emphasized, tint: tint);
-    return spoken == null
-        ? chip
-        : Semantics(label: spoken, excludeSemantics: true, child: chip);
-  }
-}
-
-/// The restaurant assist's chip: the chain's published numbers in use, or
-/// a suggestion to review (the card's own tap opens the editor). Outlined,
-/// not filled — the filled chips above are the meal's numbers.
-class _AssistChip extends StatelessWidget {
-  const _AssistChip({required this.text, required this.unseen});
-
-  final String text;
-  final bool unseen;
-
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
-    final icon = MediaQuery.textScalerOf(context).scale(14).clamp(14.0, 28.0);
-    return Container(
-      key: const Key('assistChip'),
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
-      decoration: BoxDecoration(
-        border: Border.all(color: scheme.outlineVariant),
-        borderRadius: BorderRadius.circular(12),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Icon(Icons.storefront_outlined,
-              size: icon, color: scheme.onSurfaceVariant),
-          const SizedBox(width: 4),
-          Flexible(
-            child: unitText(
-              context.l10n,
-              text,
-              style: theme.textTheme.labelSmall
-                  ?.copyWith(color: scheme.onSurfaceVariant),
-              // The words take the lines they need, at every text size: a
-              // cut chain name would say nothing. Two lines cut the long
-              // table names (Red Robin Gourmet Burgers and Brews) on
-              // 320–390 pt phones (RC 1.6.0); a name is at most
-              // kAssistBrandNameMax characters, so the chip stays short.
-            ),
-          ),
-          if (unseen) ...[
-            const SizedBox(width: 6),
-            Semantics(
-              label: context.l10n.assistUnseenLabel,
-              child: Container(
-                key: const Key('assistUnseenDot'),
-                width: 8,
-                height: 8,
-                decoration: BoxDecoration(
-                  color: scheme.primary,
-                  shape: BoxShape.circle,
-                ),
-              ),
-            ),
-          ],
-        ],
-      ),
     );
   }
 }

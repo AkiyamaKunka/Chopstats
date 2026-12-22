@@ -16,7 +16,8 @@
 /// pasted: core/server_transport.dart serverAddressFieldRefuses) is not
 /// saved either, under its own line, and one saved before shows that line.
 /// Another path (a path-prefixed proxy) and user:password@ are saved as
-/// before.
+/// before. Typed last before Back, an address it does not save keeps the
+/// page open once, with the reason; the next Back leaves without it.
 ///
 /// The upload key is sent only to the host it was saved for
 /// (services/server_http_client.dart). The key field shows the saved key
@@ -45,10 +46,12 @@ import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../../../core/server_transport.dart'
     show
+        claudeSignInLink,
         connectAnsweredStatusOf,
         isCleartextServerUrl,
         isServerCertificateMessage,
         isServerKeyOtherHostMessage,
+        isServerKeyUnsendableMessage,
         isServerNeedsHttpsMessage,
         kConnectCliMissingMessage,
         kConnectCodeRejectedMessage,
@@ -57,9 +60,11 @@ import '../../../core/server_transport.dart'
         kConnectUnreachableMessage,
         requireHttpsServer,
         serverAddressFieldRefuses,
+        serverAddressFromField,
         serverAddressRefused,
         serverAddressUnusable,
-        serverKeyHostOf;
+        serverKeyHostOf,
+        serverKeySendable;
 import '../../ai_consent.dart';
 import '../../services.dart' show SettingsStore, serverKeyForOtherAddress;
 import '../../l10n.dart';
@@ -122,6 +127,15 @@ class _SubscriptionProviderPageState
   /// request can be built on (a query, a fragment, or one that does not
   /// parse), or whose path names the API (serverAddressFieldRefuses).
   bool _unusableEdit = false;
+
+  /// The address field holds an edit it refuses, and has not said so.
+  /// Leaving now would drop it without a word ([dispose] saves no such
+  /// address), so Back is held until it has.
+  bool get _refusalUnsaid {
+    if (!_serverUrlEdited || _refusedEdit || _unusableEdit) return false;
+    final url = serverAddressFromField(_serverUrlController.text);
+    return serverAddressRefused(url) || serverAddressFieldRefuses(url);
+  }
 
   /// The key field holds an edit of the user's (typed, pasted, deleted)
   /// since the page last filled it ([_fillKeyField]). Done and a tap
@@ -230,6 +244,11 @@ class _SubscriptionProviderPageState
   /// automatic photo and the upload key went to whatever host a half-typed
   /// address named (http://10.0.0.5 on the way to .55, review 171).
   ///
+  /// What is checked and saved is the field's text less the spaces and the
+  /// invisible characters a copy leaves at either end
+  /// (serverAddressFromField: a zero-width space after the '/' was saved
+  /// into the path, a 404 for every photo); the field still shows them.
+  ///
   /// An address the app would send nothing to is not saved: the edit
   /// stays in the field under "Needs https://", and the saved address is
   /// left as it was. Nor is one no request can be built on, or whose path
@@ -245,7 +264,7 @@ class _SubscriptionProviderPageState
   /// tapped, so the field is emptied before anything can be typed or
   /// pasted into it.
   bool _saveServerUrl() {
-    final url = _serverUrlController.text.trim();
+    final url = serverAddressFromField(_serverUrlController.text);
     if (serverAddressRefused(url)) {
       if (mounted) setState(() => _refusedEdit = true);
       return false;
@@ -285,6 +304,7 @@ class _SubscriptionProviderPageState
   ///
   /// False when the edit was refused ([_saveServerUrl]): the action stops
   /// rather than go on with the old address while the field shows another.
+  /// A Back held for such an edit ([_refusalUnsaid]) says so here too.
   bool _saveServerUrlEdit() {
     if (!_serverUrlEdited || _saveServerUrl()) return true;
     if (mounted) {
@@ -325,7 +345,7 @@ class _SubscriptionProviderPageState
     // listeners while the tree is locked.
     if (_serverUrlEdited) {
       final settings = widget.settings;
-      final url = _serverUrlController.text.trim();
+      final url = serverAddressFromField(_serverUrlController.text);
       // Never an address the app would send nothing to.
       if (!serverAddressRefused(url) && !serverAddressFieldRefuses(url)) {
         scheduleMicrotask(() => settings.update(serverBaseUrl: url));
@@ -403,6 +423,13 @@ class _SubscriptionProviderPageState
           SnackBar(content: Text(context.l10n.errServerKeyOtherHost)));
       return;
     }
+    // A key no request can carry (core/server_transport.dart): said here,
+    // before the sharing question, as the analyzer would refuse it.
+    if (!serverKeySendable(widget.settings.apiKey.trim())) {
+      ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text(context.l10n.errServerKeyUnsendable)));
+      return;
+    }
     // Busy from the question on, so a second tap stacks no second dialog.
     setState(() => _authBusy = true);
     try {
@@ -421,10 +448,17 @@ class _SubscriptionProviderPageState
                 : connectClaudeErrorText(context.l10n, error))));
         return;
       }
+      // The dialog below calls the page Anthropic's, so it has to be.
+      final link = claudeSignInLink(started.url!);
+      if (link == null) {
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(context.l10n.connectNotAnthropic)));
+        return;
+      }
       final open = widget.openUrl ??
           (uri) => launcher.launchUrl(uri,
               mode: launcher.LaunchMode.externalApplication);
-      final opened = await open(Uri.parse(started.url!));
+      final opened = await open(link);
       if (!mounted) return;
       if (!opened) {
         ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -554,7 +588,7 @@ class _SubscriptionProviderPageState
   Future<void> _saveKey(String value) async {
     final filledAt =
         _serverUrlEdited && serverKeyHostOf(_keyFilledAt) != null
-            ? _serverUrlController.text.trim()
+            ? serverAddressFromField(_serverUrlController.text)
             : _keyFilledAt;
     final saved = await widget.settings
         .setServerKeyFromField(value, filledAt: filledAt);
@@ -610,7 +644,7 @@ class _SubscriptionProviderPageState
     // the field; the row below makes it the address's, on the tap alone.
     final keyHostUnknown = settings.serverKeyHostUnknown;
     final addressHost = serverKeyHostOf(settings.serverBaseUrl);
-    return GroupedPage(
+    final page = GroupedPage(
       title: context.l10n.subPageTitle,
       children: [
         GroupedSection(
@@ -660,14 +694,13 @@ class _SubscriptionProviderPageState
                     errorBorder: InputBorder.none,
                     focusedErrorBorder: InputBorder.none),
                 // Saved when the edit is over ([_saveServerUrl]), not as
-                // typed.
-                onChanged: (_) {
-                  final wasShown = _showNeedsHttps || _showUnusable;
+                // typed. The page is rebuilt at each keystroke: the text
+                // decides whether Back is held ([_refusalUnsaid]).
+                onChanged: (_) => setState(() {
                   _serverUrlEdited = true;
                   _refusedEdit = false;
                   _unusableEdit = false;
-                  if (wasShown) setState(() {});
-                },
+                }),
                 onSubmitted: (_) => _saveServerUrl(),
                 // A pointer going down outside leaves the edit going, as
                 // before (the field keeps its focus, the keyboard stays
@@ -825,6 +858,20 @@ class _SubscriptionProviderPageState
           ),
       ],
     );
+    final unsaid = _refusalUnsaid;
+    return PopScope<Object?>(
+      canPop: !unsaid,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _saveServerUrlEdit();
+      },
+      // While a page holds its pop, the iPhone's edge swipe is off and the
+      // page hears nothing of it: a swipe is answered like Back here.
+      child: GestureDetector(
+        excludeFromSemantics: true,
+        onHorizontalDragEnd: unsaid ? (_) => _saveServerUrlEdit() : null,
+        child: page,
+      ),
+    );
   }
 }
 
@@ -847,6 +894,7 @@ String connectClaudeErrorText(AppLocalizations l, String error) {
     _ when isServerCertificateMessage(error) => l.connectCertificateFailed,
     _ when isServerNeedsHttpsMessage(error) => l.errServerNeedsHttps,
     _ when isServerKeyOtherHostMessage(error) => l.errServerKeyOtherHost,
+    _ when isServerKeyUnsendableMessage(error) => l.errServerKeyUnsendable,
     _ when isBadServerAddress(error) => l.errBadServerAddress,
     _ => l.connectFailedReason(error),
   };

@@ -27,7 +27,6 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart';
 
 import '../ui/fakes.dart' show FakeAnalyzer, FakeDao, FakeSettings;
-import 'watcher_test.dart' show FakePhotoLibrary;
 
 /// The plugin's side: whole batches, refusals included.
 class _Source implements SharedMediaSource {
@@ -114,7 +113,6 @@ void main() {
   /// their photo is settled, read only while the listener is not paused).
   ShareIntake intakeOf(_Source source, {bool android = false}) => ShareIntake(
       source: source,
-      library: FakePhotoLibrary(),
       readBytes: readBytes,
       cleanup: (path) async => cleaned.add(path),
       sharedFolder: android ? () async => '/shared' : null,

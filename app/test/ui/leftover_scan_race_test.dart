@@ -206,6 +206,7 @@ void main() {
                 ..photos = [IntakePhoto(_leftoverBytes, 'lp1', 'IMG_L.jpg')],
               requestPhotoPermission: () async => true,
               photoIntake: FakeIntake(),
+              hashPhoto: hashPhotoHere,
             ))));
     await tester.pumpAndSettle();
   }

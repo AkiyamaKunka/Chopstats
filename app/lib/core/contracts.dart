@@ -6,9 +6,11 @@
 /// section references below are load-bearing.
 library;
 
+import 'dart:async' show Zone, runZoned;
 import 'dart:typed_data';
 
 import 'meal_correction.dart' show MealCorrectionInput, MealCorrectionReply;
+import 'meal_search.dart' show MealName;
 
 /// The `source` column's vocabulary. These strings are WIRE VALUES: they
 /// are persisted in `meals.source` / `photo_ingestions.source`, exported by
@@ -141,6 +143,31 @@ typedef MealSaveResult = ({int id, bool inserted});
 /// jsonEncode, and its writers would fail forever.
 typedef MealSnapshot = ({Meal meal, String rawAnalysis, bool corrected});
 
+/// One day's food meals added up ([MealsDao.dayIntakes]). Each meal's numbers
+/// are coerced and count from zero up, as everywhere else in the app.
+final class DayIntake {
+  const DayIntake({
+    required this.date,
+    this.kcal = 0,
+    this.proteinG = 0,
+    this.carbsG = 0,
+    this.fatG = 0,
+    this.kcalWithMacros = 0,
+  });
+
+  /// As stored: an import can leave text here that is not a date.
+  final String date;
+  final num kcal;
+  final num proteinG;
+  final num carbsG;
+  final num fatG;
+
+  /// The part of [kcal] from meals stored with any protein, carbs or fat. A
+  /// meal typed in with calories only has none, and a day full of those
+  /// would read as a day without protein.
+  final num kcalWithMacros;
+}
+
 /// Persistence seam (spec §2, §5 read shapes).
 abstract class MealsDao {
   /// [ownerStamp]: the [PhotoReservationResult.stamp] this save settles —
@@ -154,15 +181,6 @@ abstract class MealsDao {
   /// the difference: the user's typed numbers must not vanish silently.
   Future<MealSaveResult> saveMealWithOutcome(Meal meal,
       {IngestionStatus? markStatus, String? ownerStamp});
-  Future<void> updateMealAnalysis(int mealId, Map<String, dynamic> analysis);
-
-  /// Editor save (spec §9): rewrites the analysis AND optionally moves the
-  /// meal's local date/time — a mis-dated meal must be fixable in place
-  /// rather than by delete + re-add (which would burn the photo's ledger
-  /// row to 'deleted' and lose the original intake provenance). Sets
-  /// corrected=1 like [updateMealAnalysis].
-  Future<void> updateMealFields(int mealId,
-      {Map<String, dynamic>? analysis, String? date, String? time});
 
   /// The meal [mealId] as stored ([MealSnapshot]), or null when no such
   /// meal exists. Read-only.
@@ -178,16 +196,20 @@ abstract class MealsDao {
   Future<bool> applyAssist(int mealId,
       {required String expectedRaw, required Map<String, dynamic> analysis});
 
-  /// [updateMealAnalysis] as a compare-and-set: sets corrected=1 and writes
+  /// A correction, as a compare-and-set: sets corrected=1 and writes
   /// [analysis] only while the analysis column still holds exactly
   /// [expectedRaw]. False — nothing written — when the meal is gone or
   /// changed since.
   Future<bool> updateMealAnalysisIfUnchanged(int mealId,
       {required String expectedRaw, required Map<String, dynamic> analysis});
 
-  /// [updateMealFields] as a compare-and-set against [expectedRaw] (the
-  /// editor's save): false — nothing written — when the meal is gone or
-  /// its analysis changed since the editor loaded it.
+  /// The editor's save (spec §9), a compare-and-set against [expectedRaw]
+  /// too: sets corrected=1, rewrites the analysis and can move the meal's
+  /// local date/time — a mis-dated meal must be fixable in place rather
+  /// than by delete + re-add (which would burn the photo's ledger row to
+  /// 'deleted' and lose the original intake provenance). False — nothing
+  /// written — when the meal is gone or its analysis changed since the
+  /// editor loaded it.
   Future<bool> updateMealFieldsIfUnchanged(int mealId,
       {required String expectedRaw,
       Map<String, dynamic>? analysis,
@@ -195,6 +217,19 @@ abstract class MealsDao {
       String? time});
   Future<void> deleteMeal(int mealId); // tombstones the ledger row (spec §2)
   Future<List<Meal>> mealsBetween(String startDate, String endDate);
+
+  /// The food meals of each day from [from] to [to] (both included, null: no
+  /// bound), added up, oldest day first. A day without any is not in the
+  /// list. For the screens that show many days at once: it never builds a
+  /// [Meal], and a long log is read in pages.
+  Future<List<DayIntake>> dayIntakes({String? from, String? to});
+
+  /// Every food meal's names, newest first (by day, then by the meal's
+  /// clock): what Search looks through (core/meal_search.dart). Read in pages
+  /// and without a [Meal] built, as [dayIntakes]; nothing is searched in SQL,
+  /// where a stored analysis is one text: its keys would match too, and the
+  /// server exports Chinese as \u escapes.
+  Future<List<MealName>> mealNames();
   Future<List<Meal>> recentMeals({int days = 7}); // food-only, oldest-first
   Future<bool> isDuplicatePhoto(String imageHash); // 5-min same-hash window
   /// Reserve the hash before analysis (see [PhotoReservation]). Set
@@ -209,23 +244,42 @@ abstract class MealsDao {
   /// hash is ledgered 'saved' for THAT meal and the answer is
   /// [PhotoReservation.claimed]. The day bound keeps a restored backup's
   /// asset ids (Android's are small integers) from claiming a new photo.
+  ///
+  /// [separateMeal], with [reclaimDeliberate]: the user asked for a meal of
+  /// this photo's own ([IntakePhoto.separateMeal]). A 'saved' row that names
+  /// the meal of another file (an edited copy as above, or same_photo.dart)
+  /// is reclaimed too. A photo that has its own meal never is.
   Future<PhotoReservationResult> reservePhotoHash(String imageHash,
       {required String source,
       bool reclaimDeliberate = false,
+      bool separateMeal = false,
       String assetId = '',
       DateTime? capturedAt});
 
   /// With [ownerStamp], only a 'processing' row carrying that stamp is
-  /// settled, else [ReservationLost] (see [PhotoReservationResult]).
+  /// settled, else [ReservationLost] (see [PhotoReservationResult]). A
+  /// 'skipped' or 'failed' verdict settled so for a photo that has a meal
+  /// here by then (an import landed it mid-analysis) is written as 'saved'
+  /// naming that meal: the meal outranks the verdict, as at the import. A
+  /// 'saved' one whose meal [mealId] is gone by then is written as 'deleted'.
   Future<void> markPhotoHash(String imageHash, IngestionStatus status,
       {int? mealId, String? ownerStamp});
+
+  /// Deletes the photo's 'processing' row (with [ownerStamp], only the
+  /// row that stamp still holds, else [ReservationLost]), so the photo is
+  /// offered again. A photo that has a meal here by then (an import landed
+  /// it mid-analysis) is settled 'saved' naming that meal instead, as
+  /// [markPhotoHash]'s verdicts yield.
   Future<void> releasePhotoHash(String imageHash, {String? ownerStamp});
 
   /// An automatic leftover verdict, settled in ONE transaction: the
   /// [ownerStamp] check, the 'skipped' tombstone for [imageHash] and the
-  /// deduction written to meal [mealId] (as [updateMealAnalysis]). Two
+  /// deduction written to meal [mealId] (with corrected=1). Two
   /// separate writes lost the deduction silently when the app was killed,
   /// or the update threw, between them. [ReservationLost] as [markPhotoHash].
+  /// With [ownerStamp] the tombstone yields as [markPhotoHash]'s held
+  /// 'skipped' does: a photo that has a meal here by then is written as
+  /// 'saved' naming that meal, and the deduction still lands.
   ///
   /// [expectedRaw] (design R6a): the deduction lands only while meal
   /// [mealId]'s analysis column still holds exactly that text, checked in
@@ -246,7 +300,9 @@ abstract class MealsDao {
   /// failed (the user-visible retry: a deliberate add, or Photo Coverage
   /// for a photo in the library, outside the Play build). Automatic rows
   /// are released only once stale, since the background run may still own
-  /// them. The near-copy rule's rows past their 45 days go too
+  /// them. A row whose photo has a meal here by then is settled 'saved'
+  /// naming that meal, never released or failed, as [releasePhotoHash]
+  /// settles it. The near-copy rule's rows past their 45 days go too
   /// (core/near_copy.dart nearCopyKeep), whatever its switch says.
   Future<void> reclaimStaleProcessing();
 
@@ -310,13 +366,20 @@ abstract class MealsDao {
   /// Merge a previously exported envelope into THIS database (§9 app-only).
   /// Never destructive: existing rows win, new rows are added, and the
   /// result reports what happened. Throws [FormatException] on a payload
-  /// that is not a CalorieTracker export.
+  /// that is not a CalorieTracker export. A row's date is stored as
+  /// YYYY-MM-DD ('2026-9-3' gets its zeros, and so does a row that 1.9.0 or
+  /// before stored here without them); a row whose date names no calendar
+  /// day is skipped.
   ///
   /// Since 1.7.0 a `meal_thumbs` table (iCloud Backup and full exports:
   /// `{chat_id, image_hash, jpeg_b64}` rows) is imported too, each picture
   /// onto the local meal of the same photo, never replacing one; and a
   /// photo meal deleted on this phone (its ledger row says deleted, no meal
-  /// is left) is not brought back.
+  /// is left) is not brought back. Nor is one whose photo this phone set
+  /// aside as a near-copy of a photo that has a meal here: the other phone
+  /// logged another shot of a plate already logged. One the user logged
+  /// there beside another meal of the plate (Log as a separate meal, a
+  /// second helping) comes in.
   Future<ImportSummary> importJson(String json);
 
   // ------------------------------------------------- iCloud Backup (1.7.0)
@@ -422,6 +485,10 @@ class ImportSummary {
       this.mealsSkippedDeleted = 0,
       this.noMatchingMeals = false});
   final Map<String, int> added;
+
+  /// The rows not added, for whatever reason: already here, left out (a
+  /// meal deleted here, or another shot of a plate logged here), or not a
+  /// row this schema can store.
   final Map<String, int> skipped;
   final String? exportedAt;
 
@@ -431,7 +498,7 @@ class ImportSummary {
   final int thumbsSkipped;
 
   /// Photo meals in the file that were deleted on this phone and so not
-  /// brought back.
+  /// brought back; counted in [skipped] too.
   final int mealsSkippedDeleted;
 
   /// A file that held pictures only, none of which belongs to a meal on
@@ -469,14 +536,35 @@ class AnalysisOutcome {
   /// EMUI-class OSes mid-analysis kills and quota pauses are routine, and
   /// burning on them silently drops the user's photos forever.
   final bool retryable;
+
+  /// How long the service asked to wait before the next request (its
+  /// Retry-After header), when it said so with a [retryable] failure.
+  final Duration? retryAfter;
   final Duration wall;
   const AnalysisOutcome(
       {this.analysis,
       this.isFood = false,
       this.error,
       this.retryable = false,
+      this.retryAfter,
       required this.wall});
 }
+
+/// Runs [analyze] for a photo that the automatic scan found, so that nobody
+/// waits for the answer. The own server is told ([isScanPhoto]) and may
+/// answer such a photo out of what it remembers of a closed usage window; a
+/// photo the user added always makes its run there.
+///
+/// A zone value, not a parameter of [AnalyzerService.analyzePhoto]: only
+/// the own server's analyzer reads it, and it holds for this photo alone
+/// while the user's own requests run beside it.
+T forScanPhoto<T>(T Function() analyze) =>
+    runZoned(analyze, zoneValues: {_scanPhoto: true});
+
+/// Whether the analysis this runs in is a [forScanPhoto] one.
+bool get isScanPhoto => Zone.current[_scanPhoto] == true;
+
+final Object _scanPhoto = Object();
 
 /// The analysis seam (spec §3). FOUR implementations satisfy it — Gemini
 /// REST, OpenAI, Anthropic, and the user's own server running Claude Code —
@@ -557,6 +645,46 @@ Future<TextIntentOutcome> askTextIntent(
   return TextIntentOutcome(await analyzer.textIntent(prompt));
 }
 
+/// A leftover estimate that keeps WHY there is none. [json] is exactly what
+/// [AnalyzerService.leftoverIntent] returns; [error] is the English line the
+/// same photo added as a meal fails with (`classifyAnalysisError` reads it),
+/// or null when the AI answered but the answer cannot be used.
+class LeftoverOutcome {
+  const LeftoverOutcome(this.json, {this.error});
+  final Map<String, dynamic>? json;
+  final String? error;
+}
+
+/// Optional companion to [AnalyzerService.leftoverIntent], as
+/// [TextIntentExplainer] is to textIntent: leftoverIntent folds every failure
+/// into null, and Leftovers blamed the photo for a missing network or a
+/// refused key.
+///
+/// [stillWanted] is asked before each send, the first one included: a busy
+/// service is asked again after waits that add up to a minute or more, and a
+/// photo is not sent for a screen the user has left. False ends the call with
+/// the failure it has so far.
+abstract interface class LeftoverExplainer {
+  Future<LeftoverOutcome> leftoverOutcome(
+      Uint8List originalBytes, String originalCompact,
+      {bool Function()? stillWanted});
+}
+
+/// [AnalyzerService.leftoverIntent] with its failure reason when [analyzer]
+/// can give one; otherwise the plain reply with no reason. [stillWanted]: see
+/// [LeftoverExplainer].
+Future<LeftoverOutcome> askLeftover(AnalyzerService analyzer,
+    Uint8List originalBytes, String originalCompact,
+    {bool Function()? stillWanted}) async {
+  if (analyzer is LeftoverExplainer) {
+    return (analyzer as LeftoverExplainer).leftoverOutcome(
+        originalBytes, originalCompact,
+        stillWanted: stillWanted);
+  }
+  return LeftoverOutcome(
+      await analyzer.leftoverIntent(originalBytes, originalCompact));
+}
+
 /// The answer to a note typed in Edit meal ([MealNoteCorrector]): the
 /// AI's [reply] read as a patch (core/meal_correction.dart), or [error],
 /// a line for the user (a missing key, a refused request, a failed call).
@@ -608,6 +736,16 @@ enum KeyProbeResult {
   /// region (Gemini behind a Hong Kong VPN exit). A different VPN node is
   /// the fix, NOT a new key.
   regionBlocked,
+
+  /// The key was not refused; the provider does not let its account or
+  /// project use the API or the model yet. Its console is the fix, NOT a new
+  /// key ([AnalysisErrorKind.accountBlocked]).
+  accountBlocked,
+
+  /// The provider refused the check with an error that is not about the key
+  /// and that no rule knows (a parameter it does not take): the key was not
+  /// judged. [KeyProbe.message] says what it answered.
+  unclear,
 
   /// The provider refused the credential, or the request could not be made.
   rejected,
@@ -715,6 +853,13 @@ class IntakePhoto {
   /// picked and watched photos have none).
   final void Function()? onSettled;
 
+  /// Told the photo's md5 once the pipeline has it, whatever the verdict
+  /// then is: the camera-roll scans remember it with the photo's library
+  /// dates, so that a photo that has its verdict is not read again only to
+  /// learn that (photo_hash_memory.dart). Not called for a photo let go
+  /// before it was hashed. A throw changes nothing. Null: nobody asks.
+  final void Function(String hash)? onHashed;
+
   /// Not a photo: the files of share [shareDelivery] that gave none
   /// ([IntakePhoto.refusedNote]). Null for every photo.
   final RefusedShareFiles? refused;
@@ -735,11 +880,23 @@ class IntakePhoto {
   final bool screenshot;
 
   /// The user asked for this photo to be logged as a meal of its own (Edit
-  /// meal's Log as a separate meal, ui/similar_photos.dart): it is sent
-  /// with no meals of the day for the leftover check. Its own original,
-  /// seconds older, was one of them, and a confident leftover reply cut
-  /// that meal instead of logging a second one (review, 2026-11-30).
+  /// meal's Log as a separate meal, ui/similar_photos.dart, or the add
+  /// flow's "Not leftovers, log as a new meal"): it is sent with no meals
+  /// of the day for the leftover check. Its own original, seconds older,
+  /// was one of them, and a confident leftover reply cut that meal instead
+  /// of logging a second one (review, 2026-11-30).
   final bool separateMeal;
+
+  /// Whoever handed the photo in shows its verdict itself (the add flow:
+  /// the result sheet, or a dialog), so the photo pipeline says nothing
+  /// about it on the snackbar, where the same verdict stood a second time
+  /// behind the dialog. That caller owes every verdict one line when the
+  /// user has left its screen (photo_pipeline.dart pickedOutcomeToSay).
+  /// False: the pipeline says saves, leftover deductions and permanent
+  /// failures itself (shares, the automatic scan, Photo Coverage, Log as a
+  /// separate meal). Not read from [deliberate]: the last two are
+  /// deliberate as well.
+  final bool callerAnnounces;
   const IntakePhoto(this.bytes, this.assetId, this.fileName,
       {this.capturedAt,
       this.deliberate = false,
@@ -747,8 +904,10 @@ class IntakePhoto {
       this.glassesQuota,
       this.shareDelivery,
       this.onSettled,
+      this.onHashed,
       this.screenshot = false,
-      this.separateMeal = false})
+      this.separateMeal = false,
+      this.callerAnnounces = false})
       : refused = null;
 
   /// The share intake's note on share [shareDelivery]'s files that gave no
@@ -768,8 +927,36 @@ class IntakePhoto {
         capture = null,
         glassesQuota = null,
         onSettled = null,
+        onHashed = null,
         screenshot = false,
-        separateMeal = false;
+        separateMeal = false,
+        callerAnnounces = false;
+
+  /// This photo with [callerAnnounces] set, over the same bytes (never a
+  /// second original in memory). The photo itself when it is set already,
+  /// so a Retry hands in the very photo of the first try.
+  IntakePhoto withCallerAnnouncing() =>
+      callerAnnounces ? this : _with(callerAnnounces: true);
+
+  /// This photo with [separateMeal] set, over the same bytes.
+  IntakePhoto asSeparateMeal() =>
+      separateMeal ? this : _with(separateMeal: true);
+
+  /// This photo with [at] as its [capturedAt], over the same bytes.
+  IntakePhoto withCapturedAt(DateTime at) => _with(capturedAt: at);
+
+  IntakePhoto _with(
+          {DateTime? capturedAt, bool? separateMeal, bool? callerAnnounces}) =>
+      IntakePhoto(bytes, assetId, fileName,
+          capturedAt: capturedAt ?? this.capturedAt,
+          deliberate: deliberate,
+          capture: capture,
+          glassesQuota: glassesQuota,
+          shareDelivery: shareDelivery,
+          onSettled: onSettled,
+          screenshot: screenshot,
+          separateMeal: separateMeal ?? this.separateMeal,
+          callerAnnounces: callerAnnounces ?? this.callerAnnounces);
 }
 
 /// Why a shared file gave no photo: share intake's own checks (an
@@ -1143,7 +1330,7 @@ abstract class PhotoIntake {
   /// Scan the lookback window and emit every photo in it. [since], when
   /// LATER than the window cutoff, narrows the scan to photos created after
   /// it — the periodic background job passes its persisted watermark so a
-  /// 30-minute cadence doesn't re-read the whole window's bytes every run.
+  /// 30-minute cadence doesn't go through the whole window every run.
   /// Returns the coverage FRONTIER: the newest createDate with everything
   /// at/before it terminally handled (a retryable release or transient read
   /// failure halts it) — watermarks must never advance past it. Photos
@@ -1202,16 +1389,4 @@ abstract class PhotoIntake {
   Future<void> lateImportScan({bool Function()? shouldContinue}) async {}
   Future<void> start();
   Future<void> stop();
-}
-
-/// Report/summary formatters (spec §5), pure functions over DAO reads. No
-/// shipping code calls them; they are kept as the spec's parity surface
-/// (see NOTE ON REACH in services/report/builders.dart). The daily
-/// notification is built in services/report/daily_summary.dart and
-/// coach_summary.dart.
-abstract class ReportBuilder {
-  Future<String> todaySummary();
-  Future<String> history({int days = 30});
-  Future<String> dailyReport(String date);
-  Future<String> stats();
 }

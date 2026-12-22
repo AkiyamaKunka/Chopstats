@@ -11,6 +11,7 @@ import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../support/declared_pictures.dart';
 import '../ui/fakes.dart';
 
 void main() {
@@ -275,11 +276,11 @@ void main() {
       imageHash: 'd' * 32,
       analysis: const {'is_food': true},
     ));
-    await dao.saveMealThumb(id, Uint8List.fromList([1, 2, 3]));
-    expect(await dao.mealThumb(id), [1, 2, 3]);
+    await dao.saveMealThumb(id, smallJpeg(1));
+    expect(await dao.mealThumb(id), smallJpeg(1));
 
-    await dao.saveMealThumb(id, Uint8List.fromList([9]));
-    expect(await dao.mealThumb(id), [9]); // replace, not stack
+    await dao.saveMealThumb(id, smallJpeg(9));
+    expect(await dao.mealThumb(id), smallJpeg(9)); // replace, not stack
 
     await dao.deleteMeal(id);
     expect(await dao.mealThumb(id), isNull,
@@ -848,7 +849,11 @@ void main() {
                 notify: said.add)
             .process(photo());
         expect(out.kind, PhotoOutcomeKind.failed);
-        expect(said, isEmpty);
+        // Never announced as applied; the failed write is said once, as
+        // the meal that could not be saved (h4-flows2: it used to fail in
+        // silence).
+        expect(said.map((o) => (o.kind, o.retryable, o.reason)),
+            [(PhotoOutcomeKind.failed, false, intakeFailedReason)]);
         expect((await warm.photoStatus(hash))?.status,
             isNot(IngestionStatus.skipped));
         expect(

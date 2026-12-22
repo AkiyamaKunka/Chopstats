@@ -15,6 +15,7 @@
 library;
 
 import '../core/chain_match.dart' show chainByKey, isChainHost;
+import '../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../core/coerce.dart' show coerceQty;
 import '../core/restaurant_assist_logic.dart';
 import '../core/restaurant_lookup_contract.dart' show kLookupMaxItems;
@@ -35,7 +36,9 @@ enum AssistViewKind {
   /// no revert.
   appliedStale,
 
-  /// A one-tap suggestion the meal can still take.
+  /// A one-tap suggestion the meal can still take (where it has a single
+  /// number to use and no leftover deduction stands:
+  /// [AssistView.canAccept]).
   suggested,
 
   /// A suggestion made for numbers the meal no longer has.
@@ -63,6 +66,11 @@ final class AssistItemView {
     this.carbsG,
     this.fatG,
     this.sizes = const [],
+    this.checks = const [],
+    this.index = -1,
+    this.count = 1,
+    this.choices = const {},
+    this.offered = -1,
   });
 
   final String menuItem;
@@ -83,41 +91,34 @@ final class AssistItemView {
   /// (only when there is more than one), so the user sees which one the
   /// photo was matched to and what the others are.
   final List<AssistSize> sizes;
-}
 
-/// Suggestion reasons whose published numbers may not fit what was eaten
-/// — a shared or partly eaten plate, a combo, an unclear size or unit:
-/// 'Use published numbers' asks first, with the meal's new total.
-const Set<String> assistConfirmReasons = {
-  AssistReason.portionNotWhole,
-  AssistReason.combo,
-  AssistReason.sizeAmbiguous,
-  AssistReason.unitMismatch,
-};
+  /// What to check about this food before its number is used
+  /// ([kAssistItemChecks]), as a suggestion stores it.
+  final List<String> checks;
+
+  /// The food's place in the meal's items, and how many of it the meal has.
+  final int index;
+  final num count;
+
+  /// When the photo doesn't show which size it was, or the number of the one
+  /// offered is far from the estimate: the sizes the user is asked to choose
+  /// from, by their place in the stored list, [offered] among them. Empty
+  /// when there is nothing to choose.
+  final Map<int, AssistSize> choices;
+  final int offered;
+}
 
 final RegExp _isoDateRe = RegExp(r'^\d{4}-\d{2}-\d{2}$');
 final RegExp _providerRe = RegExp(r'^[a-z0-9_]{1,20}$');
 final RegExp _reasonRe = RegExp(r'^[a-z0-9_]{1,40}$');
 
-/// A block's published sizes, read as untrusted.
-List<AssistSize> _sizes(Object? raw) {
-  final out = <AssistSize>[];
-  for (final z in (raw is List ? raw : const []).take(kAssistMaxOptions)) {
-    if (z is! Map) continue;
-    final caloriesRange = publishedKcalRange(z['calories_range']);
-    final calories = publishedKcal(z['calories']);
-    if (calories == null && caloriesRange == null) continue;
-    out.add(
-      AssistSize(
-        label: sanitizeAssistText(z['label'], kAssistOptionLabelMax),
-        serving: sanitizeAssistText(z['serving'], kAssistServingMax),
-        calories: calories,
-        caloriesRange: caloriesRange,
-      ),
-    );
-  }
-  return out.length > 1 ? List.unmodifiable(out) : const [];
-}
+/// A block's checks, read as untrusted: the [known] ones, in the order the
+/// card shows them.
+List<String> _checks(Object? raw, List<String> known) => [
+  if (raw is List)
+    for (final c in known)
+      if (raw.contains(c)) c,
+];
 
 final class AssistView {
   const AssistView._({
@@ -135,6 +136,10 @@ final class AssistView {
     this.notes = '',
     this.evidence,
     this.reason = '',
+    this.checks = const [],
+    this.sourceYear,
+    this.canAccept = false,
+    this.hasLeftover = false,
   });
 
   static const AssistView none = AssistView._(kind: AssistViewKind.none);
@@ -178,7 +183,33 @@ final class AssistView {
 
   /// Why the block is what it is: for a suggestion, the first rule that
   /// kept the numbers from being used by themselves (AssistReason), or ''.
+  /// Of a context-only block, what the lookup found ([assistContextText]).
   final String reason;
+
+  /// What to check about the whole meal before the numbers are used
+  /// ([kAssistMealChecks]); a food's own are on its [AssistItemView.checks].
+  /// A suggestion stored before checks were carries only its [reason], which
+  /// counts here as one, whichever food it was about.
+  final List<String> checks;
+
+  /// The oldest year the source shows, or null.
+  final int? sourceYear;
+
+  /// 'Use published numbers' can write this suggestion: the rule the write
+  /// itself reads ([assistSuggestionUsable]) — a covered item publishes a
+  /// single calorie value, the chain is in the app's table, and no
+  /// leftover deduction stands. Only a [AssistViewKind.suggested] view
+  /// can; elsewhere the button would do nothing.
+  final bool canAccept;
+
+  /// A leftover deduction stands on the meal (its 'leftover' map): it
+  /// counts what was eaten, which published whole-serving numbers would
+  /// wipe. A suggestion there stays one (Wrong restaurant and Not from a
+  /// restaurant still answer it) with nothing to accept, no chip, and a
+  /// line saying why ([whyLines]). Not stale: the stale card offers Look up,
+  /// whose answer on such a meal can only be has_leftover (review of hunt
+  /// r2assist-1).
+  final bool hasLeftover;
 
   /// The place step named the chain at the photo's spot (evidence location
   /// or location_confirmed): only then can 'Correct' teach the spot.
@@ -186,14 +217,19 @@ final class AssistView {
       evidence == AssistEvidenceKind.location ||
       evidence == AssistEvidenceKind.locationConfirmed;
 
-  /// 'Use published numbers' asks first ([assistConfirmReasons]).
+  /// 'Use published numbers' asks first, with the meal's new total: it is
+  /// offered at all ([canAccept]), and there is something to check about the
+  /// meal or about a food whose number it would use.
   bool get acceptNeedsConfirm =>
-      kind == AssistViewKind.suggested && assistConfirmReasons.contains(reason);
+      canAccept &&
+      (checks.isNotEmpty ||
+          items.any((i) => i.calories != null && i.checks.isNotEmpty));
 
   /// The meal card shows a chip (design R7b: only while the stamps still
-  /// hold).
+  /// hold; a suggestion, not on a meal with a leftover deduction).
   bool get showsChip =>
-      kind == AssistViewKind.applied || kind == AssistViewKind.suggested;
+      kind == AssistViewKind.applied ||
+      (kind == AssistViewKind.suggested && !hasLeftover);
 
   /// A block that names a chain and its numbers (applied or suggested,
   /// current or stale).
@@ -235,9 +271,13 @@ final class AssistView {
     final fetchedOn = fetched is String && _isoDateRe.hasMatch(fetched)
         ? fetched
         : '';
+    final rawReason = block['reason'];
+    final reason = rawReason is String && _reasonRe.hasMatch(rawReason)
+        ? rawReason
+        : '';
     if (kind == AssistViewKind.contextOnly) {
       // A context-only record names no restaurant, so neither does this.
-      return AssistView._(kind: kind, fetchedOn: fetchedOn);
+      return AssistView._(kind: kind, fetchedOn: fetchedOn, reason: reason);
     }
     if (kind == AssistViewKind.other) return AssistView._(kind: kind);
     final key = block['chain_key'];
@@ -246,6 +286,7 @@ final class AssistView {
         ? sanitizeAssistText(chain.name, kAssistBrandNameMax)
         : sanitizeAssistText(block['brand_name'], kAssistBrandNameMax);
     final items = <AssistItemView>[];
+    final foods = analysis['food_items'];
     final matches = block['matches'];
     for (final m in (matches is List ? matches : const []).take(
       kLookupMaxItems,
@@ -253,18 +294,42 @@ final class AssistView {
       if (m is! Map) continue;
       final pub = m['published'];
       final p = pub is Map ? pub : const {};
+      final calories = publishedKcal(p['calories']);
+      final sizes = assistSizesOf(m);
+      final checks = _checks(m['checks'], kAssistItemChecks);
+      final offered = m['size_index'];
+      final choices = {
+        for (final MapEntry(:key, :value) in sizes.entries)
+          if (value.usable) key: value,
+      };
+      final asks =
+          calories != null &&
+          (checks.contains(AssistReason.sizeAmbiguous) ||
+              checks.contains(AssistReason.ratioOutOfBand)) &&
+          choices.length > 1 &&
+          choices.containsKey(offered);
+      final index = m['item_index'];
+      final food =
+          foods is List && index is int && index >= 0 && index < foods.length
+          ? foods[index]
+          : null;
       items.add(
         AssistItemView(
           menuItem: sanitizeAssistText(m['menu_item'], kAssistMenuItemMax),
           option: sanitizeAssistText(m['option_label'], kAssistOptionLabelMax),
           serving: sanitizeAssistText(m['serving'], kAssistServingMax),
           qty: coerceQty(m['qty']),
-          calories: publishedKcal(p['calories']),
+          calories: calories,
           caloriesRange: publishedKcalRange(m['calories_range']),
           proteinG: publishedGrams(p['protein_g']),
           carbsG: publishedGrams(p['carbs_g']),
           fatG: publishedGrams(p['fat_g']),
-          sizes: _sizes(m['sizes']),
+          sizes: sizes.length > 1 ? List.unmodifiable(sizes.values) : const [],
+          checks: checks,
+          index: index is int ? index : -1,
+          count: coerceQty(food is Map ? food['qty'] : null),
+          choices: asks ? choices : const {},
+          offered: asks ? offered as int : -1,
         ),
       );
     }
@@ -274,7 +339,19 @@ final class AssistView {
     final provider = block['provider'];
     final decided = block['decided_on'];
     final notes = block['notes'];
-    final reason = block['reason'];
+    final year = switch (source is Map ? source['year'] : null) {
+      final int y when y >= 1990 && y <= 2100 => y,
+      _ => null,
+    };
+    final checks = _checks(block['checks'], kAssistMealChecks);
+    if ((kAssistMealChecks.contains(reason) ||
+            kAssistItemChecks.contains(reason)) &&
+        !checks.contains(reason) &&
+        !items.any((i) => i.checks.contains(reason))) {
+      checks.insert(0, reason);
+    }
+    // Its line names the year.
+    if (year == null) checks.remove(AssistReason.sourceOld);
     return AssistView._(
       kind: kind,
       chainKey: chain?.key,
@@ -297,7 +374,12 @@ final class AssistView {
       grounded: block['grounded'] == true,
       notes: sanitizeAssistText(notes, kAssistNotesMax),
       evidence: AssistEvidenceKind.fromWire(block['evidence']),
-      reason: reason is String && _reasonRe.hasMatch(reason) ? reason : '',
+      reason: reason,
+      checks: List.unmodifiable(checks),
+      sourceYear: year,
+      canAccept:
+          kind == AssistViewKind.suggested && assistSuggestionUsable(analysis),
+      hasLeftover: analysis['leftover'] is Map,
     );
   }
 
@@ -330,58 +412,126 @@ final class AssistView {
   String brandLabel(AppLocalizations l) =>
       assistBrandLabel(l, chainKey, brandName);
 
-  /// The meal card's chip, or null when there is none (design R7b).
+  /// The meal card's chip, or null when there is none (design R7b). In zh
+  /// the template's spaces beside a Chinese chain name are joined
+  /// ('已采用麦当劳公布的数值（1 项）'); a Latin name keeps them.
   String? chipText(AppLocalizations l) {
     if (brandName.isEmpty && chainKey == null) return null;
     switch (kind) {
       case AssistViewKind.applied:
-        return l.assistChipApplied(brandLabel(l), items.length);
+        return joinCjkSpaces(l.assistChipApplied(brandLabel(l), items.length));
       case AssistViewKind.suggested:
+        // Nothing to review into a meal a leftover deduction counts.
+        if (hasLeftover) return null;
         final kcal = publishedKcalText;
         if (kcal == null) return null;
         // A shared or partly eaten plate: the number is one whole serving,
         // not something to "review" into the meal.
-        return reason == AssistReason.portionNotWhole
+        return checks.contains(AssistReason.portionNotWhole)
             ? l.assistChipSuggestedWhole(brandLabel(l), kcal)
-            : l.assistChipSuggested(brandLabel(l), kcal);
+            : joinCjkSpaces(l.assistChipSuggested(brandLabel(l), kcal));
       default:
         return null;
     }
   }
 
-  /// Why a suggestion was not used by itself, in a line the user can act
-  /// on, or null for a reason with nothing to add (the grounding line and
-  /// the source already say the rest).
-  String? whyText(AppLocalizations l) {
-    if (kind != AssistViewKind.suggested) return null;
-    return switch (reason) {
-      AssistReason.portionNotWhole => l.assistWhyPortion,
-      AssistReason.sizeAmbiguous => l.assistWhySize,
-      AssistReason.combo => l.assistWhyCombo,
-      AssistReason.closestItem => l.assistWhyClosest,
-      AssistReason.unitMismatch => l.assistWhyUnits,
-      AssistReason.declinedBefore => l.assistWhyDeclined,
-      _ => null,
-    };
+  /// Why a suggestion was not used by itself, in lines the user can act on:
+  /// those about the whole meal, or those about one [item] of the card
+  /// (drawn with it, so a card of several foods says which one to check).
+  /// Empty when there is nothing to add (the grounding line and the source
+  /// already say the rest). A leftover deduction, then covered items that
+  /// publish only a range, leave no number to use, whatever there is to
+  /// check: that line stands alone, with no number picked from a range.
+  List<String> whyLines(AppLocalizations l, [AssistItemView? item]) {
+    if (kind != AssistViewKind.suggested) return const [];
+    bool rangeOnly(AssistItemView i) =>
+        i.calories == null && i.caloriesRange != null;
+    final onlyRanges = !canAccept && items.isNotEmpty && items.every(rangeOnly);
+    if (item == null) {
+      if (hasLeftover) return [l.assistWhyLeftover];
+      if (onlyRanges) return [l.assistWhyRange];
+      return [
+        for (final c in checks) _checkLine(l, c),
+        if (reason == AssistReason.declinedBefore) l.assistWhyDeclined,
+      ];
+    }
+    if (hasLeftover || onlyRanges) return const [];
+    if (rangeOnly(item)) return [l.assistWhyRange];
+    return [for (final c in item.checks) _checkLine(l, c)];
   }
+
+  /// [whyLines] of [item] in the confirmation, where an unclear size is
+  /// chosen, not only pointed out: that line comes last, right above
+  /// [AssistItemView.choices].
+  List<String> confirmLines(AppLocalizations l, AssistItemView item) {
+    final choose =
+        item.choices.isNotEmpty &&
+        item.checks.contains(AssistReason.sizeAmbiguous);
+    return [
+      for (final line in whyLines(l, item))
+        if (!choose || line != l.assistWhySize) line,
+      if (choose) l.assistWhySizeChoose,
+    ];
+  }
+
+  String _checkLine(AppLocalizations l, String check) => switch (check) {
+    AssistReason.sourceForeign => l.assistWhyForeign,
+    AssistReason.sourceOld => l.assistWhyOld('$sourceYear'),
+    AssistReason.portionNotWhole => l.assistWhyPortion,
+    AssistReason.componentsOverlap => l.assistWhyOverlap,
+    AssistReason.closestItem => l.assistWhyClosest,
+    AssistReason.combo => l.assistWhyCombo,
+    AssistReason.sizeAmbiguous => l.assistWhySize,
+    AssistReason.ratioOutOfBand => l.assistWhyFar,
+    _ => l.assistWhyUnits,
+  };
 }
+
+/// What a lookup that offers no number found, by its [reason]: no published
+/// nutrition, or numbers too far from the AI's estimate. Names no
+/// restaurant.
+String assistContextText(AppLocalizations l, String reason) =>
+    reason == AssistReason.ratioImplausible
+    ? l.assistContextFar
+    : l.assistContextOnly;
 
 /// [item]'s published sizes as one line ("Small 230 kcal · Medium 320
 /// kcal"), or null when it lists fewer than two.
-String? assistSizesText(AppLocalizations l, AssistItemView item) {
-  if (item.sizes.length < 2) return null;
-  final parts = <String>[];
-  for (final z in item.sizes) {
-    final c = z.calories;
-    final r = z.caloriesRange;
-    final kcal = c != null
-        ? l.kcalAmount(formatKcal(c))
-        : l.kcalAmount('${formatKcal(r![0])}–${formatKcal(r[1])}');
-    final name = z.label.isNotEmpty ? z.label : z.serving;
-    parts.add(name.isEmpty ? kcal : '$name $kcal');
-  }
-  return l.assistSizes(parts.join(' · '));
+String? assistSizesText(AppLocalizations l, AssistItemView item) =>
+    item.sizes.length < 2
+    ? null
+    : l.assistSizes(
+        [for (final z in item.sizes) assistSizeText(l, z)].join(' · '),
+      );
+
+/// One published size and its number: "Medium 320 kcal".
+String assistSizeText(AppLocalizations l, AssistSize z) {
+  final c = z.calories;
+  final r = z.caloriesRange;
+  final kcal = c != null
+      ? l.kcalAmount(formatKcal(c))
+      : l.kcalAmount('${formatKcal(r![0])}–${formatKcal(r[1])}');
+  final name = z.label.isNotEmpty ? z.label : z.serving;
+  return name.isEmpty ? kcal : '$name $kcal';
 }
+
+/// One of [item]'s sizes to choose, with the number it would write: "Medium
+/// 320 kcal", or "2 × Medium · 640 kcal" for a food of several. Every size of
+/// such a food says how many of it count: two cartons may be offered as one
+/// Large, and the user has to see that.
+String assistChoiceText(AppLocalizations l, AssistItemView item, AssistSize z) {
+  if (item.count == 1 && z.qty == 1) return assistSizeText(l, z);
+  final count = assistCount(z.qty!);
+  final name = z.label.isNotEmpty ? z.label : z.serving;
+  // With no name to stand between them, the count stands before one's number.
+  return name.isEmpty
+      ? '$count × ${l.kcalAmount(formatKcal(z.calories!))}'
+      : '$count × $name · ${l.kcalAmount(formatKcal(z.calories! * z.qty!))}';
+}
+
+/// How many of a serving a food is: "2", "1.5".
+String assistCount(num qty) =>
+    '${qty == qty.roundToDouble() ? qty.round() : qty}';
 
 /// Who looked the numbers up, as Settings names the provider: Claude Plan
 /// (the owner's server), Claude (an Anthropic key) or OpenRouter; '' for

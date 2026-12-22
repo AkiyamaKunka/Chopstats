@@ -6,6 +6,7 @@
 import 'package:calorie_tracker/core/coerce.dart' show isoDate;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/ui/app.dart';
+import 'package:calorie_tracker/ui/format.dart' show formatOneDecimal;
 import 'package:calorie_tracker/ui/screens/body_screen.dart';
 import 'package:calorie_tracker/ui/units.dart';
 import 'package:flutter/material.dart';
@@ -19,6 +20,44 @@ void main() {
     expect(lbToKg(kgToLb(81.6)), closeTo(81.6, 1e-12));
     expect(cmToIn(2.54), closeTo(1, 1e-12));
     expect(inToCm(cmToIn(94.5)), closeTo(94.5, 1e-12));
+  });
+
+  // A whole number typed in lb or inches is stored metric and converted
+  // back for display, which can land a binary hair off it: 150 lb read back
+  // as 149.99999999999997 and printed '150.0 lb' (47 of the whole pounds
+  // 67..661 did, and 38 of the whole inches 1..400), beside a bare '151'
+  // (h1213 r4math-1). What was typed reads back as typed.
+  test('whole pounds and inches typed in imperial read back bare', () {
+    final bad = <String>[];
+    for (var lb = 67; lb <= 661; lb++) {
+      final shown = fmtBodyValue(
+          weightForDisplay(weightFromInput(lb.toDouble(), true), true));
+      if (shown != '$lb') bad.add('$lb lb -> $shown');
+    }
+    for (var inches = 1; inches <= 400; inches++) {
+      final shown = fmtBodyValue(
+          girthForDisplay(girthFromInput(inches.toDouble(), true), true));
+      if (shown != '$inches') bad.add('$inches in -> $shown');
+    }
+    expect(bad, isEmpty, reason: bad.take(10).join(', '));
+  });
+
+  test('one-decimal pounds and inches typed in imperial read back as typed',
+      () {
+    final bad = <String>[];
+    for (var tenths = 670; tenths <= 6610; tenths++) {
+      final typed = tenths / 10;
+      final shown = fmtBodyValue(
+          weightForDisplay(weightFromInput(typed, true), true));
+      if (shown != formatOneDecimal(typed)) bad.add('$typed lb -> $shown');
+    }
+    for (var tenths = 10; tenths <= 4000; tenths++) {
+      final typed = tenths / 10;
+      final shown = fmtBodyValue(
+          girthForDisplay(girthFromInput(typed, true), true));
+      if (shown != formatOneDecimal(typed)) bad.add('$typed in -> $shown');
+    }
+    expect(bad, isEmpty, reason: bad.take(10).join(', '));
   });
 
   final clock = DateTime(2026, 8, 2, 10);
@@ -129,6 +168,37 @@ void main() {
     await tester.tap(find.byKey(const Key('bodySheetSave')));
     await tester.pumpAndSettle();
     expect(dao.weightsByDate['2026-08-02']!.kg, 81.6);
+  });
+
+  testWidgets('150 lb logged reads 150 on the page and in the sheet, and '
+      'an untouched Save keeps the stored kg', (tester) async {
+    final dao = await pump(tester);
+    await tester.tap(find.byKey(const Key('logBodyButton')));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byKey(const Key('bodyWeightField')), '150');
+    await tester.tap(find.byKey(const Key('bodySheetSave')));
+    await tester.pumpAndSettle();
+    final kg = dao.weightsByDate['2026-08-02']!.kg;
+    expect(kg, lbToKg(150));
+    // The headline printed '150.0' (h1213 r4math-1). The history row's
+    // '150.0 lb' is its fixed one decimal, as a whole kg reads '72.0 kg'.
+    expect(
+        tester
+            .widget<Text>(find.byKey(const Key('bodyWeightHeadline')))
+            .data,
+        '150');
+
+    await tester.tap(find.byKey(const Key('logBodyButton')));
+    await tester.pumpAndSettle();
+    expect(
+        tester
+            .widget<TextField>(find.byKey(const Key('bodyWeightField')))
+            .controller!
+            .text,
+        '150');
+    await tester.tap(find.byKey(const Key('bodySheetSave')));
+    await tester.pumpAndSettle();
+    expect(dao.weightsByDate['2026-08-02']!.kg, kg);
   });
 
   testWidgets('the prefill typed again in the decimal pad\'s native digits '

@@ -63,7 +63,7 @@
 library;
 
 import 'meal_edit_logic.dart'
-    show maxMacroGrams, maxMealCalories, parseNumberField;
+    show FieldParse, maxMacroGrams, maxMealCalories, parseNumberField;
 
 /// Energy per gram (Atwater). The macro bar segments by CALORIE share, not
 /// gram share — 1 g of fat carries 2.25× the energy of 1 g of protein, so a
@@ -584,6 +584,42 @@ RowsLink linkItem({
         ],
         rowFlags: _flagsOfRows(rows, rowFlags),
       ),
+    );
+
+/// [base], an item row's four numbers, for a portion of [to] where they
+/// are the numbers of [from]: each one scaled by [to] ÷ [from], the
+/// calories to a whole number and grams to 0.1, never over the form's
+/// bounds.
+///
+/// How much of a food was eaten says nothing about what is in it, so every
+/// number of the row moves, whoever wrote it: no flag holds one back. A
+/// blank stays blank, a text the form cannot read stays as typed, and an
+/// amount equal to [from] leaves every text as it is. So does an amount
+/// that is none ([from] not over 0, [to] below 0, either one not finite).
+///
+/// The Portion field calls it for each keystroke with the numbers the row
+/// held when the edit began, as [linkItem] is called.
+GroupTexts scaleGroup(GroupTexts base, {required num from, required num to}) =>
+    _orUnchanged(
+      () {
+        if (!(from > 0) || !(to >= 0)) return base;
+        final was = _Q.of(from);
+        final now = _Q.of(to);
+        if (was == null || now == null || was == now) return base;
+        var texts = base;
+        for (final f in LinkField.values) {
+          final read = _read(base[f], f);
+          final v = read.value;
+          if (v == null) continue;
+          final exact = v * now / was;
+          final units = f == LinkField.calories
+              ? _units(exact.round(), _kcalCap)
+              : _units((exact * _Q.ten).round(), _tenthsCap);
+          texts = texts._with(f, _written(base[f], read, f, units));
+        }
+        return texts;
+      },
+      () => base,
     );
 
 /// Whether [totals] were typed by hand in this visit, so that the meal's
@@ -1206,11 +1242,11 @@ void _shareMacro(_Items base, List<RowTexts> rows, LinkField macro, _Q typed,
 String _sumText(
     String was, List<RowTexts> rows, List<int> items, LinkField field) {
   final cap = _cap(field);
-  final before = parseNumberField(was, label: 'x', max: cap);
+  final before = _parse(was, field);
   if (!before.ok) return was;
   num sum = 0;
   for (final i in items) {
-    sum += parseNumberField(rows[i][field], label: 'x', max: cap).value ?? 0;
+    sum += _parse(rows[i][field], field).value ?? 0;
   }
   final tidy = sum == sum.roundToDouble()
       ? sum.round()
@@ -1262,8 +1298,11 @@ class _Read {
   _Q get held => value ?? _Q.zero;
 }
 
+FieldParse _parse(String text, LinkField field) => parseNumberField(text,
+    label: 'x', max: _cap(field), calories: field == LinkField.calories);
+
 _Read _read(String text, LinkField field) {
-  final p = parseNumberField(text, label: 'x', max: _cap(field));
+  final p = _parse(text, field);
   if (!p.ok) return const _Read(null, invalid: true);
   final v = p.value;
   if (v == null) return const _Read(null);

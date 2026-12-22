@@ -3,10 +3,10 @@
 /// Anatomy per Apple's HIG and the iOS Settings app (2026 pass): sections
 /// are inset rounded cards on a *grouped* background, headers are quiet
 /// sentence-case captions, and FOOTERS carry the helper sentence that
-/// Material screens scatter as inline paragraphs. Rows are ≥44pt with a
-/// 29pt icon badge, label, trailing value, and a chevron when they
-/// disclose. Forms live one level down (progressive disclosure): the root
-/// shows STATE, subpages hold controls.
+/// Material screens scatter as inline paragraphs. Rows are ≥44pt (48 dp
+/// on Android) with a 29pt icon badge, label, trailing value, and a
+/// chevron when they disclose. Forms live one level down (progressive
+/// disclosure): the root shows STATE, subpages hold controls.
 ///
 /// Hand-rolled rather than CupertinoListSection so both platforms render
 /// identically inside MaterialApp. Colours, type and radii come from the
@@ -165,7 +165,8 @@ class GroupedSection extends StatelessWidget {
 
 /// A section's header, as [GroupedSection] and [SliverGroupedSection]
 /// draw it.
-Widget _sectionHeader(BuildContext context, String header) {
+Widget _sectionHeader(BuildContext context, String header,
+    {bool live = false}) {
   final theme = Theme.of(context);
   final colors = AppColors.of(context);
   return Padding(
@@ -176,6 +177,7 @@ Widget _sectionHeader(BuildContext context, String header) {
     child: Semantics(
       header: true,
       container: true,
+      liveRegion: live ? true : null,
       child: Text(
         header,
         style: theme.textTheme.titleSmall
@@ -232,6 +234,7 @@ class SliverGroupedSection extends StatelessWidget {
   const SliverGroupedSection({
     super.key,
     this.header,
+    this.headerIsLive = false,
     this.footer,
     this.separatorInset = AppSpace.separatorInsetBadge,
     required this.itemCount,
@@ -241,6 +244,10 @@ class SliverGroupedSection extends StatelessWidget {
   });
 
   final String? header;
+
+  /// Whether a screen reader says [header] again when it changes: it counts
+  /// rows that change with what is typed elsewhere.
+  final bool headerIsLive;
   final String? footer;
 
   /// As [GroupedSection.separatorInset].
@@ -271,7 +278,8 @@ class SliverGroupedSection extends StatelessWidget {
           kGroupInset, AppSpace.sectionTop, kGroupInset, 0),
       sliver: SliverMainAxisGroup(
         slivers: [
-          if (header != null) atStart(_sectionHeader(context, header!)),
+          if (header != null)
+            atStart(_sectionHeader(context, header!, live: headerIsLive)),
           if (itemCount > 0)
             DecoratedSliver(
               decoration: BoxDecoration(
@@ -375,7 +383,8 @@ class RowBadge extends StatelessWidget {
   }
 }
 
-/// One grouped row: badge · title · value · chevron/trailing. ≥44pt,
+/// One grouped row: badge · title · value · chevron/trailing. ≥44pt
+/// (≥48dp on Android: AppSpace.tapHeightOf),
 /// selection haptic on tap (Apple's interactions are FELT, not only seen).
 class GroupedRow extends StatelessWidget {
   const GroupedRow({
@@ -384,6 +393,7 @@ class GroupedRow extends StatelessWidget {
     this.iconColor,
     required this.title,
     this.value,
+    this.valueWraps = false,
     this.trailing,
     this.onTap,
     this.showChevron,
@@ -413,6 +423,7 @@ class GroupedRow extends StatelessWidget {
         iconColor = null,
         title = '',
         value = null,
+        valueWraps = false,
         destructive = false,
         linkUrl = null,
         subtitle = null;
@@ -423,6 +434,12 @@ class GroupedRow extends StatelessWidget {
 
   /// The current state, shown where iOS shows it: right side, secondary.
   final String? value;
+
+  /// Puts [value] under the title when one line cannot hold both, as an
+  /// iOS value cell does, instead of cutting the title. For a day with its
+  /// time: beside 'Yesterday 10:45 PM', 'Background scan' does not fit on a
+  /// 393 pt iPhone.
+  final bool valueWraps;
   final Widget? trailing;
   final VoidCallback? onTap;
 
@@ -503,6 +520,21 @@ class GroupedRow extends StatelessWidget {
               ),
           ],
         );
+      } else if (valueWraps && value != null) {
+        // The row below while both fit in it, else the two lines above.
+        body = OverflowBar(
+          alignment: MainAxisAlignment.spaceBetween,
+          spacing: 12,
+          overflowSpacing: 2,
+          children: [
+            Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [Text(title, style: titleStyle), ?sub],
+            ),
+            unitText(context.l10n, value!, style: valueStyle),
+          ],
+        );
       } else {
         final titleText = Text(
           title,
@@ -560,7 +592,7 @@ class GroupedRow extends StatelessWidget {
               },
         child: ConstrainedBox(
           constraints:
-              const BoxConstraints(minHeight: AppSpace.rowMinHeight),
+              BoxConstraints(minHeight: AppSpace.tapHeightOf(context)),
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.rowH),
             child: Row(
@@ -755,7 +787,8 @@ class GroupedPage extends StatelessWidget {
   }
 }
 
-/// The iOS large-title bar every tab and subpage uses: a 44-pt toolbar,
+/// The iOS large-title bar every tab and subpage uses: a 44-pt toolbar
+/// (48 dp on Android: AppSpace.tapHeightOf),
 /// a 34-pt bold title under it that collapses into the toolbar on scroll,
 /// the page colour at rest and the chrome colour once content scrolls
 /// under it.
@@ -764,7 +797,7 @@ class GroupedPage extends StatelessWidget {
 /// collapsedHeight is null, so the inset is added here by hand — a bare 44
 /// put the collapsed bar under the status bar. The expanded height follows
 /// the title's own (clamped, 1.34x) text scale: 113 pt at the default size
-/// (Material's default was 152). That height holds ONE title line, so the
+/// on iOS, 117 on Android, whose toolbar is 48 (Material's default was 152). That height holds ONE title line, so the
 /// title never wraps: a title too wide for the screen shrinks to fit, as a
 /// wrapped second line pushed the first up under the clip ("Your own
 /// server" on a 375-402 pt iPhone at large text lost half its first line).
@@ -775,15 +808,21 @@ class GroupedPage extends StatelessWidget {
 /// plain text, the Headings rotor found no page title until the bar had
 /// collapsed, and TalkBack named a pushed page with nothing (C32). Once
 /// collapsed, the large copy is clipped away and the toolbar's reads.
+///
+/// [collapsedNote] follows the title in the toolbar's copy alone ("Today ·
+/// 2,546 kcal"): a figure the top of the page shows, which has scrolled
+/// away by the time that copy shows.
 Widget appLargeTitleBar(
   BuildContext context, {
   Key? key,
   required String title,
+  String? collapsedNote,
   List<Widget>? actions,
   Widget? leading,
 }) {
   final colors = AppColors.of(context);
   final top = MediaQuery.paddingOf(context).top;
+  final toolbar = AppSpace.tapHeightOf(context);
   final titleScale =
       (MediaQuery.textScalerOf(context).scale(34) / 34).clamp(1.0, 1.34);
   return SliverAppBar.large(
@@ -800,14 +839,13 @@ Widget appLargeTitleBar(
         TargetPlatform.iOS || TargetPlatform.macOS => null,
       },
       child: FittedBox(
-          fit: BoxFit.scaleDown,
-          child: Text(title, maxLines: 1, softWrap: false)),
+          fit: BoxFit.scaleDown, child: _BarTitle(title, collapsedNote)),
     ),
     leading: leading,
     actions: actions,
-    toolbarHeight: AppSpace.toolbarHeight,
-    collapsedHeight: top + AppSpace.toolbarHeight,
-    expandedHeight: AppSpace.toolbarHeight + 28 + 41 * titleScale,
+    toolbarHeight: toolbar,
+    collapsedHeight: top + toolbar,
+    expandedHeight: toolbar + 28 + 41 * titleScale,
     backgroundColor: WidgetStateColor.resolveWith((states) =>
         states.contains(WidgetState.scrolledUnder)
             ? colors.chrome
@@ -815,6 +853,23 @@ Widget appLargeTitleBar(
     surfaceTintColor: Colors.transparent,
     scrolledUnderElevation: 0,
   );
+}
+
+/// The title of a large-title bar. The bar builds it twice: in its toolbar,
+/// with the [note] after it, and large, without.
+class _BarTitle extends StatelessWidget {
+  const _BarTitle(this.title, this.note);
+
+  final String title;
+  final String? note;
+
+  @override
+  Widget build(BuildContext context) {
+    final inToolbar =
+        context.findAncestorWidgetOfExactType<NavigationToolbar>() != null;
+    return Text(note != null && inToolbar ? '$title · $note' : title,
+        maxLines: 1, softWrap: false);
+  }
 }
 
 /// A modal sheet in the grouped style: the theme's handle and sheet
@@ -834,6 +889,9 @@ Future<T?> showGroupedSheet<T>(
       isScrollControlled: isScrollControlled,
       useSafeArea: true,
       routeSettings: routeSettings,
+      // What a tap on the area around the sheet does, for a screen reader:
+      // without it Material reads out its own name for that area, "Scrim".
+      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       builder: (context) => GroupedSheet(
         title: title,
         subtitle: subtitle,
@@ -908,18 +966,21 @@ class _SheetDragHandleState extends State<SheetDragHandle> {
 /// the in-sheet colours ([AppColors.inSheet]), so GroupedSection and
 /// GroupedCard draw sheet cells inside it. [dragHandle] draws a
 /// [SheetDragHandle] above the scrolling content, for a sheet opened
-/// without Material's own handle.
+/// without Material's own handle. [footer] stays in view under the
+/// scrolling content (the result sheet's buttons), with a hairline above it.
 class GroupedSheet extends StatelessWidget {
   const GroupedSheet({
     super.key,
     this.title,
     this.subtitle,
     this.dragHandle = false,
+    this.footer,
     required this.children,
   });
   final String? title;
   final String? subtitle;
   final bool dragHandle;
+  final Widget? footer;
   final List<Widget> children;
 
   @override
@@ -927,7 +988,11 @@ class GroupedSheet extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = AppColors.of(context);
     final type = AppTypography.of(context);
-    final inSheet = colors.inSheet();
+    final sheetTheme = theme.copyWith(extensions: [
+      ...theme.extensions.values.where((e) => e is! AppColors),
+      colors.inSheet(),
+    ]);
+    final footer = this.footer;
     final scroll = SingleChildScrollView(
       // A sheet's decimal pad has no Return key (Log body): a drag of the
       // sheet puts the keyboard away.
@@ -953,11 +1018,7 @@ class GroupedSheet extends StatelessWidget {
                       ?.copyWith(color: colors.secondaryLabel)),
             ),
           Theme(
-            data: theme.copyWith(extensions: [
-              ...theme.extensions.values
-                  .where((e) => e is! AppColors),
-              inSheet,
-            ]),
+            data: sheetTheme,
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -973,13 +1034,17 @@ class GroupedSheet extends StatelessWidget {
       padding: EdgeInsets.only(bottom: MediaQuery.viewInsetsOf(context).bottom),
       child: SafeArea(
         top: false,
-        child: dragHandle
+        child: dragHandle || footer != null
             ? Column(
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const SheetDragHandle(),
+                  if (dragHandle) const SheetDragHandle(),
                   Flexible(child: scroll),
+                  if (footer != null) ...[
+                    _separator(context, 0),
+                    Theme(data: sheetTheme, child: footer),
+                  ],
                 ],
               )
             : scroll,

@@ -75,6 +75,10 @@ export '../core/coerce.dart' show formatClock, parseClock;
 /// not to police unusual meals.
 const num maxMealCalories = 20000;
 const num maxMacroGrams = 2000;
+
+/// The largest amount the Portion field takes, in whatever the food's name
+/// counts (ui/item_portion.dart).
+const num maxPortion = 10000;
 const int maxDescriptionChars = 300;
 const int maxItemsPerMeal = 40;
 
@@ -96,11 +100,22 @@ class FieldParse {
 /// The text is read as the iOS decimal pad types it in the phone's region
 /// ([normalizeTypedNumber]): native digits, and a comma for the decimal
 /// point where the region writes one.
+///
+/// [calories]: the field holds calories, where "1.200" is no number, as
+/// "1,200" is none in any field: a point groups thousands in much of the
+/// world, and 1.2 kcal would scale the whole meal down to nothing. Grams
+/// keep their thousandths.
 FieldParse parseNumberField(String raw,
-    {required String label, required num max, AppLocalizations? l}) {
+    {required String label,
+    required num max,
+    AppLocalizations? l,
+    bool calories = false}) {
   final t = raw.trim();
   if (t.isEmpty) return const FieldParse(null, null);
-  final v = num.tryParse(normalizeTypedNumber(t));
+  final text = normalizeTypedNumber(t);
+  final v = calories && _pointedThousands.hasMatch(text)
+      ? null
+      : num.tryParse(text);
   final msg = l ?? AppLocalizationsEn();
   if (v == null || v.isNaN || v.isInfinite) {
     return FieldParse(null, msg.editorErrNotNumber(label));
@@ -109,6 +124,9 @@ FieldParse parseNumberField(String raw,
   if (v > max) return FieldParse(null, msg.editorErrTooLarge(label, '$max'));
   return FieldParse(v, null);
 }
+
+/// 1.200 and 12.000, where a point may group thousands; not 0.125.
+final RegExp _pointedThousands = RegExp(r'^[1-9]\d{0,2}\.\d{3}$');
 
 /// The zero of each run of ten decimal digits a phone's numbering system
 /// may type (Arabic-Indic, Extended Arabic-Indic, the Indic scripts, Thai,
@@ -165,7 +183,8 @@ class MealItemDraft {
     this.carbs = '',
     this.fat = '',
     this.fromAddItem = false,
-  })  : stored = null,
+  })  : cameAs = null,
+        stored = null,
         _seed = null,
         _loaded = null,
         _macroScale = null,
@@ -180,7 +199,8 @@ class MealItemDraft {
   MealItemDraft.fromNote(MealCorrectionItem item,
       {this.noteBefore = const {}})
       : name = item.name,
-        calories = _numText(item.calories),
+        cameAs = item.name,
+        calories = _kcalText(item.calories),
         protein = _numText(item.protein),
         carbs = _numText(item.carbs),
         fat = _numText(item.fat),
@@ -194,6 +214,7 @@ class MealItemDraft {
 
   MealItemDraft._copyOf(MealItemDraft o)
       : name = o.name,
+        cameAs = o.cameAs,
         calories = o.calories,
         protein = o.protein,
         carbs = o.carbs,
@@ -204,14 +225,15 @@ class MealItemDraft {
         _macroScale = o._macroScale,
         noteBefore = o.noteBefore,
         fromAddItem = o.fromAddItem,
-        shared = o.shared {
+        shared = o.shared,
+        scaled = o.scaled {
     _start = o._start;
   }
 
   /// This row as it is now, apart: the same fields, the same stored row,
-  /// seed, loaded texts, numbers it was made with, share, leftover share
-  /// and maker, so a copy of an untouched row is still untouched, and one
-  /// of a row that holds a share still holds it.
+  /// seed, loaded texts, name and numbers it was made with, share, scaling,
+  /// leftover share and maker, so a copy of an untouched row is still
+  /// untouched, and one of a row that holds a share still holds it.
   MealItemDraft copy() => MealItemDraft._copyOf(this);
 
   /// The first row "Add item" adds to a stored meal with no rows
@@ -224,6 +246,7 @@ class MealItemDraft {
     required this.carbs,
     required this.fat,
   })  : name = '',
+        cameAs = null,
         stored = null,
         _loaded = null,
         _macroScale = null,
@@ -234,7 +257,8 @@ class MealItemDraft {
 
   MealItemDraft._fromStored(Map<String, dynamic> m, [this._macroScale])
       : name = (m['name'] ?? '').toString(),
-        calories = _numText(m['estimated_calories']),
+        cameAs = (m['name'] ?? '').toString(),
+        calories = _kcalText(m['estimated_calories']),
         protein = _macroText(m['protein_g'], _macroScale),
         carbs = _macroText(m['carbs_g'], _macroScale),
         fat = _macroText(m['fat_g'], _macroScale),
@@ -252,6 +276,17 @@ class MealItemDraft {
   String protein;
   String carbs;
   String fat;
+
+  /// What was typed into the row's Portion field and is not the amount its
+  /// name states; '' otherwise. The amount itself lives in [name] and is
+  /// saved there; this is only for [MealDraft.validate] to name a text that
+  /// is no amount.
+  String portion = '';
+
+  /// The name of the food the row's numbers were made for: as the meal was
+  /// loaded, or as a note's answer gave it. Null for a row Add item made,
+  /// whose numbers are the user's.
+  final String? cameAs;
 
   /// The stored item this row was loaded from; null for a row the user
   /// added.
@@ -295,6 +330,22 @@ class MealItemDraft {
   /// these numbers, Save treats it as holding the ones it was made with
   /// ([toStoredMap]). The editor keeps it.
   ItemNumbers? shared;
+
+  /// The four number texts the Portion field last scaled this row's numbers
+  /// to, and by how much in all, while none of them was the user's: another
+  /// portion of the food the row came with. Null otherwise. The editor keeps
+  /// it, as [shared].
+  ({ItemNumbers numbers, double by})? scaled;
+
+  /// How many times the numbers the row was made with [now] is: 1 for those,
+  /// or for the editor's share of what they lacked ([shared]), another factor
+  /// once the Portion field scaled them ([scaled]). Null when a number is
+  /// the user's: typed in the row, or rewritten by a total typed above it.
+  double? scaleOf(ItemNumbers now) {
+    final portion = scaled;
+    if (portion != null && now == portion.numbers) return portion.by;
+    return now == _start || now == shared ? 1 : null;
+  }
 
   /// The four number texts as they are now.
   ItemNumbers get numbers => (calories, protein, carbs, fat);
@@ -343,19 +394,23 @@ class MealItemDraft {
       carbs.trim().isEmpty &&
       fat.trim().isEmpty;
 
-  /// Whether [MealDraft.validate] rejects this row's protein, carbs or fat
-  /// (never a blank row's: it skips those). The editor shows an item as one
-  /// line, its name and kcal; a row with one of the three hidden numbers
-  /// in error opens, so the field the error names is on screen.
+  /// Whether [MealDraft.validate] rejects this row's protein, carbs or fat,
+  /// or what is left in its Portion field (never a blank row's: it skips
+  /// those). The editor shows an item as one line, its name and kcal; a row
+  /// with one of the hidden fields in error opens, so the field the error
+  /// names is on screen.
   bool get hasMacroError =>
       !isBlank &&
-      [protein, carbs, fat].any((raw) =>
-          !parseNumberField(raw, label: '', max: maxMacroGrams).ok);
+      (!parseNumberField(portion, label: '', max: maxPortion).ok ||
+          [protein, carbs, fat].any((raw) =>
+              !parseNumberField(raw, label: '', max: maxMacroGrams).ok));
 
   Map<String, dynamic> toMap() => {
         'name': name.trim(),
         'estimated_calories': parseNumberField(calories,
-                    label: 'Item calories', max: maxMealCalories)
+                    label: 'Item calories',
+                    max: maxMealCalories,
+                    calories: true)
                 .value ??
             0,
         'protein_g':
@@ -580,6 +635,14 @@ String _numText(dynamic v) {
   return n == n.roundToDouble() ? n.round().toString() : n.toString();
 }
 
+/// [_numText] for calories. A stored number with exactly three decimals
+/// gets a zero more (482.1250): the form takes none typed like that
+/// ([parseNumberField]), and the meal must still save as it was.
+String _kcalText(dynamic v) {
+  final t = _numText(v);
+  return _pointedThousands.hasMatch(t) ? '${t}0' : t;
+}
+
 /// Item sums are user-facing numbers, not accumulator internals: 0.1+0.2
 /// must read 0.3, and calories are whole. Two decimals for grams.
 num _tidy(num v) {
@@ -636,7 +699,7 @@ class MealDraft {
         description: mealDescriptionRaw(meal.analysis),
         dateIso: meal.date,
         time: meal.time,
-        calories: _numText(meal.analysis['total_calories']),
+        calories: _kcalText(meal.analysis['total_calories']),
         protein: _numText(meal.analysis['total_protein_g']),
         carbs: _numText(meal.analysis['total_carbs_g']),
         fat: _numText(meal.analysis['total_fat_g']),
@@ -815,7 +878,7 @@ class MealDraft {
         ..fat = _numText(t.fat);
     } else if (p.totals case final t?) {
       out
-        ..calories = _numText(t.calories)
+        ..calories = _kcalText(t.calories)
         ..protein = _numText(t.protein)
         ..carbs = _numText(t.carbs)
         ..fat = _numText(t.fat)
@@ -949,12 +1012,13 @@ class MealDraft {
       errors.add(msg.editorErrTime);
     }
     for (final f in [
-      (calories, msg.editorFieldCalories, maxMealCalories),
-      (protein, msg.macroProtein, maxMacroGrams),
-      (carbs, msg.macroCarbs, maxMacroGrams),
-      (fat, msg.macroFat, maxMacroGrams),
+      (calories, msg.editorFieldCalories, maxMealCalories, true),
+      (protein, msg.macroProtein, maxMacroGrams, false),
+      (carbs, msg.macroCarbs, maxMacroGrams, false),
+      (fat, msg.macroFat, maxMacroGrams, false),
     ]) {
-      final p = parseNumberField(f.$1, label: f.$2, max: f.$3, l: msg);
+      final p = parseNumberField(f.$1,
+          label: f.$2, max: f.$3, calories: f.$4, l: msg);
       if (!p.ok) errors.add(p.error!);
     }
     if (items.where((i) => !i.isBlank).length > maxItemsPerMeal) {
@@ -967,12 +1031,14 @@ class MealDraft {
       if (it.isBlank) continue;
       final n = i + 1;
       for (final f in [
-        (it.calories, msg.editorItemFieldCalories(n), maxMealCalories),
-        (it.protein, msg.editorItemFieldProtein(n), maxMacroGrams),
-        (it.carbs, msg.editorItemFieldCarbs(n), maxMacroGrams),
-        (it.fat, msg.editorItemFieldFat(n), maxMacroGrams),
+        (it.calories, msg.editorItemFieldCalories(n), maxMealCalories, true),
+        (it.portion, msg.editorItemFieldPortion(n), maxPortion, false),
+        (it.protein, msg.editorItemFieldProtein(n), maxMacroGrams, false),
+        (it.carbs, msg.editorItemFieldCarbs(n), maxMacroGrams, false),
+        (it.fat, msg.editorItemFieldFat(n), maxMacroGrams, false),
       ]) {
-        final p = parseNumberField(f.$1, label: f.$2, max: f.$3, l: msg);
+        final p = parseNumberField(f.$1,
+            label: f.$2, max: f.$3, calories: f.$4, l: msg);
         if (!p.ok) errors.add(p.error!);
       }
     }
@@ -1023,6 +1089,8 @@ class MealDraft {
       out['leftover'] = Map<String, dynamic>.from(leftover)
         ..[kLeftoverItemMacrosScaled] = true;
     }
+    // A share of the meal said before every number of it was typed.
+    dropSpentShare(out);
     return out;
   }
 }

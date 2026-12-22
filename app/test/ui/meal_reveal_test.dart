@@ -1,9 +1,10 @@
 /// "Show me that meal" (view-after-share lane): the request a shared
 /// photo's View (Android) and a tap on a Logged meals card (both phones)
 /// make, the card payload that names the meal (and, on Android, the cards'
-/// group summary's, which asks for the day of the group's newest meal),
-/// and the one-request channel to the shell (ui/meal_reveal.dart). The
-/// shell's side is in view_after_share_test.
+/// group summary's, which asks for the day of the group's newest meal), the
+/// daily summary's, which names the day it describes, and the one-request
+/// channel to the shell (ui/meal_reveal.dart). The shell's side is in
+/// view_after_share_test.
 library;
 
 import 'package:calorie_tracker/core/contracts.dart'
@@ -13,20 +14,34 @@ import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/report/notifications.dart'
     show ReportNotifier;
+import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/di.dart' show outcomeAnnouncer;
+import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/meal_reveal.dart';
+import 'package:calorie_tracker/ui/os_summary.dart' show armOsDailySummary;
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:flutter/foundation.dart' show Listenable;
+import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart' show initializeDateFormatting;
+import 'package:shared_preferences/shared_preferences.dart';
+import 'package:timezone/timezone.dart' show TZDateTime;
 
-const _saved = PhotoOutcome(PhotoOutcomeKind.saved, 'Meal logged: Ramen — ~600 kcal',
-    detail: 'Ramen — ~600 kcal',
-    mealName: 'Ramen',
-    kcal: '600',
-    mealId: 42,
-    mealDate: '2026-11-21',
-    analysis: {'is_food': true, 'meal_description': 'Ramen'},
-    shared: true);
+import '../analyzer/server_analyzer_test.dart' show MemoryKeyStore;
+import 'fakes.dart';
+
+/// A shared photo logged as ramen on [date], or today.
+PhotoOutcome _savedOn([String? date]) =>
+    PhotoOutcome(PhotoOutcomeKind.saved, 'Meal logged: Ramen — ~600 kcal',
+        detail: 'Ramen — ~600 kcal',
+        mealName: 'Ramen',
+        kcal: '600',
+        mealId: 42,
+        mealDate: date ?? isoDate(DateTime.now()),
+        analysis: const {'is_food': true, 'meal_description': 'Ramen'},
+        shared: true);
+
+final _saved = _savedOn();
 
 const _leftover = PhotoOutcome(PhotoOutcomeKind.leftoverApplied,
     'Leftovers deducted: Noodles — −300 kcal, now ~300 kcal',
@@ -48,6 +63,54 @@ PhotoOutcome _notShared(PhotoOutcome o) => PhotoOutcome(o.kind, o.message,
     mealDate: o.mealDate,
     analysis: o.analysis);
 
+/// The plugin as a phone plays it for the daily summary: the cards it holds
+/// for later, and the payload of each card posted now.
+class _SummaryPlugin extends Fake implements FlutterLocalNotificationsPlugin {
+  final held = <int, PendingNotificationRequest>{};
+  final posted = <String?>[];
+
+  @override
+  T? resolvePlatformSpecificImplementation<
+          T extends FlutterLocalNotificationsPlatform>() =>
+      null;
+
+  @override
+  Future<bool?> initialize({
+    required InitializationSettings settings,
+    DidReceiveNotificationResponseCallback? onDidReceiveNotificationResponse,
+    DidReceiveBackgroundNotificationResponseCallback?
+        onDidReceiveBackgroundNotificationResponse,
+  }) async =>
+      true;
+
+  @override
+  Future<List<PendingNotificationRequest>>
+      pendingNotificationRequests() async => held.values.toList();
+
+  @override
+  Future<void> zonedSchedule({
+    required int id,
+    required TZDateTime scheduledDate,
+    required NotificationDetails notificationDetails,
+    required AndroidScheduleMode androidScheduleMode,
+    String? title,
+    String? body,
+    String? payload,
+    DateTimeComponents? matchDateTimeComponents,
+  }) async =>
+      held[id] = PendingNotificationRequest(id, title, body, payload);
+
+  @override
+  Future<void> show({
+    required int id,
+    String? title,
+    String? body,
+    NotificationDetails? notificationDetails,
+    String? payload,
+  }) async =>
+      posted.add(payload);
+}
+
 void main() {
   group('the card payload', () {
     test('names the meal and reads back', () {
@@ -66,8 +129,13 @@ void main() {
         'meal: 4',
         'meal:1234567890123456',
         'MEAL:4',
-        // The daily summary's own payload.
-        'daily:2026-11-21T03:30:00.000Z@2026-11-20',
+        // Near the daily summary's, but no day in it.
+        'daily:',
+        'daily:2026-11-21T03:30:00.000Z',
+        'daily:2026-11-21T03:30:00.000Z@',
+        'daily:2026-11-21T03:30:00.000Z@soon',
+        'daily:soon@2026-11-20',
+        'DAILY:2026-11-21T03:30:00.000Z@2026-11-20',
         // Near the group summary's, but not it.
         'meals:',
         'meals:42',
@@ -104,6 +172,90 @@ void main() {
           reason: 'what the notifier posts after the card reads back');
       expect(const MealReveal.dayOf(42).toString(), 'MealReveal.dayOf(42)');
       expect(const MealReveal(42).toString(), 'MealReveal(42)');
+    });
+
+    test('the daily summary asks for the day it describes, which need not '
+        "be its slot's: a card at 00:30 is about the day before", () {
+      // As the notifier writes it, whatever the phone's time zone.
+      final day = MealReveal.fromPayload(ReportNotifier.dailySlotPayload(
+          DateTime(2026, 11, 21, 0, 30),
+          day: DateTime(2026, 11, 20)));
+      expect(day, const MealReveal.day('2026-11-20'));
+      expect(day!.mealId, isNull);
+      expect(day.ring, isFalse, reason: 'the day, no one meal ringed');
+      expect(day, isNot(const MealReveal.day('2026-11-21')));
+      expect(day.toString(), 'MealReveal.day(2026-11-20)');
+      expect(MealReveal.fromPayload('daily:2026-11-21T03:30:00.000Z@2026-11-20'),
+          day,
+          reason: 'a card armed before an update reads the same after it');
+    });
+  });
+
+  // The app posts a summary itself where the phone's own card would come too
+  // late or not at all (os_summary.dart). It names the day it describes as
+  // the card it stands for does, so a tap on either opens that day.
+  group('the daily summary the app posts itself', () {
+    late _SummaryPlugin plugin;
+    late ReportNotifier notifier;
+
+    setUp(() {
+      plugin = _SummaryPlugin();
+      notifier = ReportNotifier(plugin: plugin);
+    });
+
+    Future<AppSettings> settings(String reportTime,
+        {String? postedDate}) async {
+      SharedPreferences.setMockInitialValues({
+        'settings.summary_enabled': true,
+        'settings.report_time': reportTime,
+        'settings.app_language': 'en',
+        'settings.summary_posted_date': ?postedDate,
+      });
+      return AppSettings.load(
+          prefs: await SharedPreferences.getInstance(),
+          keyStore: MemoryKeyStore());
+    }
+
+    Future<void> arm(AppSettings s, DateTime at, {bool android = true}) =>
+        armOsDailySummary(
+            dao: FakeDao(),
+            settings: s,
+            notifier: notifier,
+            now: () => at,
+            android: android);
+
+    final friday = DateTime(2026, 11, 13);
+    final friday21h30 = DateTime(2026, 11, 13, 21, 30);
+
+    for (final android in [false, true]) {
+      test('${android ? 'Android' : 'iPhone'}: the time moved to before now, '
+          'from a slot after midnight', () async {
+        final s = await settings('01:00');
+        await arm(s, DateTime(2026, 11, 13, 19), android: android);
+        final saturday1h =
+            ReportNotifier.dailySlotPayload(DateTime(2026, 11, 14, 1),
+                day: friday);
+        expect(plugin.held.values.first.payload, saturday1h);
+        await s.setReportTime('20:00');
+        await arm(s, DateTime(2026, 11, 13, 20, 30), android: android);
+        expect(plugin.posted, [saturday1h], reason: 'Friday, not Saturday');
+      });
+    }
+
+    test('Android: the phone still holds the card past its time', () async {
+      final s = await settings('21:30');
+      await arm(s, DateTime(2026, 11, 13, 19));
+      await arm(s, DateTime(2026, 11, 13, 21, 40));
+      expect(plugin.posted,
+          [ReportNotifier.dailySlotPayload(friday21h30, day: friday)]);
+    });
+
+    test('Android: the first start after an update from a build that posted '
+        'its summaries itself', () async {
+      final s = await settings('21:30', postedDate: '2026-11-12');
+      await arm(s, DateTime(2026, 11, 13, 22));
+      expect(plugin.posted,
+          [ReportNotifier.dailySlotPayload(friday21h30, day: friday)]);
     });
   });
 
@@ -234,16 +386,19 @@ void main() {
     });
   });
 
-  group('MealCardTaps (a tap on a Logged meals card)', () {
-    test('a meal card asks for its meal; any other card for nothing', () {
+  group('MealCardTaps (a tap on a card)', () {
+    test('a meal card asks for its meal, the daily summary for its day; a '
+        'notice, or a daily card that names no day, for nothing', () {
       final reveals = MealReveals();
       final taps = MealCardTaps(reveals);
-      taps.onTap('daily:2026-11-21T03:30:00.000Z@2026-11-20');
-      expect(reveals.waiting, isNull);
       taps.onTap(null); // the paused notice
+      expect(reveals.waiting, isNull);
+      taps.onTap('daily:2026-11-21T03:30:00.000Z');
       expect(reveals.waiting, isNull);
       taps.onTap('meal:42');
       expect(reveals.waiting, const MealReveal(42));
+      taps.onTap('daily:2026-11-21T03:30:00.000Z@2026-11-20');
+      expect(reveals.waiting, const MealReveal.day('2026-11-20'));
     });
 
     test('the card that started the app asks for its meal', () async {
@@ -297,6 +452,9 @@ void main() {
   });
 
   group("di.dart's snackbar sink (outcomeAnnouncer)", () {
+    // As the app's first frame does, for the day a line names.
+    setUpAll(() => initializeDateFormatting('en'));
+
     test("Android: a shared photo's save gets View, in the app language",
         () {
       for (final (l, label, line) in [
@@ -332,6 +490,22 @@ void main() {
       }
     });
 
+    test('a meal of another day: the line names the day, and View goes to '
+        'the meal there', () {
+      final views = <(String, void Function())>[];
+      final reveals = MealReveals();
+      outcomeAnnouncer(
+          l10n: AppLocalizationsEn.new,
+          notify: (_) => fail('it has View'),
+          reveals: reveals,
+          notifyView: (m, _, onAction, _, _) =>
+              views.add((m, onAction)))(_savedOn('2026-11-21'));
+      expect(views.single.$1,
+          'Meal logged for Saturday, Nov 21: Ramen — ~600 kcal');
+      views.single.$2();
+      expect(reveals.waiting, const MealReveal(42));
+    });
+
     test('everything else is the plain line it was', () {
       final plain = <String>[];
       var views = 0;
@@ -352,6 +526,41 @@ void main() {
         isNotEmpty,
         "One shared file was skipped: Chopstats can't read AVIF photos yet.",
       ]);
+    });
+
+    test('a photo picked in the app and left (revealForMeal): View for a '
+        'meal logged or cut, no View without one', () {
+      final plain = <String>[];
+      final views = <(String, void Function())>[];
+      final reveals = MealReveals();
+      final announce = outcomeAnnouncer(
+          l10n: AppLocalizationsEn.new,
+          notify: plain.add,
+          reveals: reveals,
+          revealFor: revealForMeal,
+          notifyView: (m, _, onAction, _, _) => views.add((m, onAction)));
+      announce(_notShared(_saved));
+      expect(plain, isEmpty);
+      expect(views.single.$1, 'Meal logged: Ramen — ~600 kcal');
+      views.single.$2();
+      expect(reveals.take(), const MealReveal(42));
+
+      views.clear();
+      announce(const PhotoOutcome(PhotoOutcomeKind.leftoverApplied, 'Cut.',
+          mealId: 41));
+      views.single.$2();
+      expect(reveals.take(), const MealReveal(41));
+
+      views.clear();
+      for (final o in const [
+        PhotoOutcome(PhotoOutcomeKind.skipped, 'No food'),
+        PhotoOutcome(PhotoOutcomeKind.failed, 'Offline', retryable: true),
+        PhotoOutcome(PhotoOutcomeKind.saved, 'No meal id'),
+      ]) {
+        announce(o);
+      }
+      expect(views, isEmpty);
+      expect(plain, hasLength(3));
     });
 
     test('iPhone (no reveals): no View, a shared save included', () {

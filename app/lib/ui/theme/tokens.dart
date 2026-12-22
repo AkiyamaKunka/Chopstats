@@ -678,7 +678,6 @@ abstract final class AppSpace {
   static const double rowH = 16;
   static const double rowV = 11;
   static const double rowVStacked = 12;
-  static const double rowMinHeight = 44;
   static const double badge = 29;
   static const double badgeGap = 12;
 
@@ -697,21 +696,42 @@ abstract final class AppSpace {
   /// Room left under content for the floating action button.
   static const double fabClearance = 96;
 
+  /// The least height of an extended floating button (+ Log, Save); a
+  /// larger text size makes it as tall as its label.
+  static const double fabMinHeight = 50;
+
   /// [fabClearance] over the system's bottom inset, for a list under a
-  /// floating button on a page with no tab bar (Edit meal, a day's page).
-  /// The button floats above that inset (Android's 3-button bar, its
-  /// gesture handle, the iPhone's home indicator) while the list runs under
-  /// it: with the bare clearance, Edit meal's last note and an answer's end
-  /// lay 18 dp under Save with 3-button navigation (device check,
-  /// 2026-11-24). With the keyboard up the inset is 0 (the keyboard covers
-  /// it) and the button floats over the keyboard: the bare clearance again.
+  /// floating button on a page with no tab bar (a day's page, and Edit meal
+  /// over a keyboard: widgets/save_room.dart). The button floats above that
+  /// inset (Android's 3-button bar, its gesture handle, the iPhone's home
+  /// indicator) while the list runs under it: with the bare clearance, Edit
+  /// meal's last note and an answer's end lay 18 dp under Save with
+  /// 3-button navigation (device check, 2026-11-24). With the keyboard up
+  /// the inset is 0 (the keyboard covers it) and the button floats over the
+  /// keyboard: the bare clearance again.
   static double fabClearanceOf(BuildContext context) =>
       fabClearance + MediaQuery.paddingOf(context).bottom;
   static const double dialogInset = 24;
   static const double tabBarHeight = 56;
 
-  /// The large-title bar's toolbar row.
-  static const double toolbarHeight = 44;
+  /// The minimum height of a row (GroupedRow and the rows that copy it)
+  /// and of the nav bar's toolbar, so of its buttons: Apple's 44 pt on
+  /// iOS, Material's 48 dp on Android (run 4 decision 1, 2026-12-13; both
+  /// were 44, under Android's 48-dp tap target). By the theme's platform,
+  /// so a test drives it with debugDefaultTargetPlatformOverride or
+  /// ThemeData.platform.
+  static double tapHeightOf(BuildContext context) =>
+      tapHeightFor(Theme.of(context).platform);
+
+  /// [tapHeightOf] for [platform].
+  static double tapHeightFor(TargetPlatform platform) => switch (platform) {
+        TargetPlatform.iOS || TargetPlatform.macOS => 44,
+        TargetPlatform.android ||
+        TargetPlatform.fuchsia ||
+        TargetPlatform.linux ||
+        TargetPlatform.windows =>
+          48,
+      };
 }
 
 /// Corner radii.
@@ -736,16 +756,24 @@ abstract final class AppRadius {
 
 /// Motion durations; zero under Reduce Motion ([AppMotion.of]).
 abstract final class AppMotion {
-  static const Duration quick = Duration(milliseconds: 150);
   static const Duration standard = Duration(milliseconds: 250);
   static const Duration ring = Duration(milliseconds: 600);
   static const Curve curve = Curves.easeOutCubic;
 
-  /// [d], or zero when the user turned animations off.
+  /// Whether the user turned animations off: Android's Remove animations,
+  /// or the iPhone's Reduce Motion, which Flutter passes on as a flag of its
+  /// own that MediaQuery does not carry.
+  static bool isOff(BuildContext context) =>
+      (MediaQuery.maybeDisableAnimationsOf(context) ?? false) ||
+      (View.maybeOf(context)
+              ?.platformDispatcher
+              .accessibilityFeatures
+              .reduceMotion ??
+          false);
+
+  /// [d], or zero when the user turned animations off ([isOff]).
   static Duration of(BuildContext context, Duration d) =>
-      MediaQuery.maybeDisableAnimationsOf(context) ?? false
-          ? Duration.zero
-          : d;
+      isOff(context) ? Duration.zero : d;
 }
 
 /// `context.colors`, `context.type`, `context.nums`.

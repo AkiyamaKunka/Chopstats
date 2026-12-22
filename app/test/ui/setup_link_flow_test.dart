@@ -5,6 +5,7 @@ import 'dart:async';
 
 import 'package:calorie_tracker/core/ai_consent.dart'
     show aiConsentMealNoteVersion;
+import 'package:calorie_tracker/core/cjk_spacing.dart' show joinCjkSpaces;
 import 'package:calorie_tracker/core/server_transport.dart';
 import 'package:calorie_tracker/core/setup_link.dart'
     show setupLinkRepeatWindow;
@@ -29,6 +30,8 @@ void main() {
   const key = 'k1234567890abcdef';
   final good = Uri.parse(
       'bitewise://setup?server=https%3A%2F%2F10.0.0.7&key=$key&backend=claude');
+  const anotherCame = 'Another setup link came in. This question is about the '
+      'first one. To use the other, cancel and open it again.';
 
   (UiServices, FakeSettings, StreamController<Uri>) rig() {
     final settings = FakeSettings(apiKey: 'old', watcherEnabled: false);
@@ -121,6 +124,25 @@ void main() {
     await links.close();
   });
 
+  // zh puts an ASCII space beside {company}: wrong between two Chinese
+  // characters (core/cjk_spacing), kept inside 智谱 AI.
+  testWidgets('zh: no space between two Chinese characters by the company',
+      (tester) async {
+    final (services, _, links) = rig();
+    await tester.pumpWidget(MaterialApp(
+      locale: const Locale('zh'),
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: HomeShell(services: services),
+    ));
+    links.add(Uri.parse(
+        'bitewise://setup?server=https%3A%2F%2F10.0.0.7&key=$key&backend=doubao'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('转交给火山引擎（豆包）。确认即表示'), findsOneWidget);
+    expect(find.textContaining('火山引擎（豆包）在中国大陆'), findsOneWidget);
+    await links.close();
+  });
+
   testWidgets('cancel leaves settings untouched', (tester) async {
     final (services, settings, links) = rig();
     await tester.pumpWidget(MaterialApp(home: HomeShell(services: services)));
@@ -138,6 +160,23 @@ void main() {
     await tester.pumpWidget(MaterialApp(home: HomeShell(services: services)));
     links.add(Uri.parse('bitewise://setup?server=ftp%3A%2F%2Fx&key=$key'));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('setupLinkConfirm')), findsNothing);
+    expect(find.text('That setup link is not valid.'), findsOneWidget);
+    expect(settings.apiKey, 'old');
+    await links.close();
+  });
+
+  // Review of the setup lane: a percent-escape that is not UTF-8 (a key's
+  // accented letter escaped as Latin-1) threw out of the parser after the
+  // handler had noted the link: nothing was said at all. It is not valid.
+  testWidgets('a link whose escape is not UTF-8 is said to be not valid',
+      (tester) async {
+    final (services, settings, links) = rig();
+    await tester.pumpWidget(MaterialApp(home: HomeShell(services: services)));
+    links.add(Uri.parse('bitewise://setup?server=https%3A%2F%2F10.0.0.7'
+        '&key=k1234567890abcd%E9'));
+    await tester.pumpAndSettle();
+    expect(tester.takeException(), isNull);
     expect(find.byKey(const Key('setupLinkConfirm')), findsNothing);
     expect(find.text('That setup link is not valid.'), findsOneWidget);
     expect(settings.apiKey, 'old');
@@ -231,6 +270,7 @@ void main() {
     links.add(good);
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('setupLinkConfirm')), findsOneWidget);
+    expect(find.textContaining(anotherCame), findsNothing);
     await tester.tap(find.byKey(const Key('setupLinkConfirm')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('setupLinkConfirm')), findsNothing,
@@ -295,21 +335,288 @@ void main() {
     });
   }
 
-  testWidgets('the same link opened again later asks again', (tester) async {
+  testWidgets('the same link opened again later asks again, but not over its '
+      'own question', (tester) async {
     final (services, settings, links) = rig();
     await tester.pumpWidget(MaterialApp(home: HomeShell(services: services)));
     links.add(good);
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     // The window is measured on the wall clock.
     await tester.runAsync(() => Future<void>.delayed(
         setupLinkRepeatWindow + const Duration(milliseconds: 50)));
     links.add(good);
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('setupLinkConfirm')), findsOneWidget,
+        reason: 'its question is still open');
+    expect(find.textContaining(anotherCame), findsNothing);
+    await tester.tap(find.text('Cancel'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('setupLinkConfirm')), findsNothing);
+    links.add(good);
+    await tester.pumpAndSettle();
     expect(find.byKey(const Key('setupLinkConfirm')), findsOneWidget);
     expect(settings.apiKey, 'old');
     await links.close();
+  });
+
+  // Several links in a row (a web page, or codes scanned one after the
+  // other). With one question each, the newest on top, confirming them all
+  // would leave the server of the FIRST link.
+  testWidgets('a link that comes while a question is open is dropped: the '
+      'question says so, and it asks when it is opened again', (tester) async {
+    final (services, settings, links) = rig();
+    await tester.pumpWidget(MaterialApp(home: HomeShell(services: services)));
+    final other = Uri.parse(
+        'bitewise://setup?server=https%3A%2F%2Fother.example&key=$key');
+    links
+      ..add(good)
+      ..add(other);
+    await tester.pumpAndSettle();
+    links
+      ..add(other)
+      ..add(Uri.parse('bitewise://setup?server=nothing'));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('setupLinkConfirm')), findsOneWidget);
+    expect(find.textContaining('https://10.0.0.7'), findsOneWidget);
+    expect(find.textContaining(anotherCame), findsOneWidget);
+    expect(find.text('That setup link is not valid.'), findsNothing,
+        reason: 'it would read as said about the link being asked about');
+
+    await tester.tap(find.byKey(const Key('setupLinkConfirm')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('setupLinkConfirm')), findsNothing);
+    expect(settings.serverSetups, [('claude', 'https://10.0.0.7', key)]);
+
+    links.add(other);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('https://other.example'), findsOneWidget);
+    expect(find.textContaining(anotherCame), findsNothing,
+        reason: 'said about the question before');
+    await links.close();
+  });
+
+  // The question on the screen is then not about the link just opened: the
+  // setup script run again with a corrected key, a second code scanned, or
+  // one's own link after a stranger's that was left unanswered. It says so
+  // where reading starts, also when it had been read down to its end.
+  for (final (locale, line, other) in const [
+    (
+      Locale('en'),
+      anotherCame,
+      // The same server with another key.
+      'bitewise://setup?server=https%3A%2F%2F10.0.0.7&key=k1234567890bbbb'
+          '&backend=claude'
+    ),
+    (
+      Locale('zh'),
+      '又收到一个配置链接。这里问的仍是第一个。要用另一个，请取消后重新打开它。',
+      'bitewise://setup?server=damaged'
+    ),
+  ]) {
+    testWidgets('the open question starts with the line that another link '
+        'came (${locale.languageCode})', (tester) async {
+      tester.view.devicePixelRatio = 1;
+      tester.view.physicalSize = const Size(800, 360);
+      addTearDown(tester.view.reset);
+      final (services, settings, links) = rig();
+      await tester.pumpWidget(MaterialApp(
+        locale: locale,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: HomeShell(services: services),
+      ));
+      links.add(good);
+      await tester.pumpAndSettle();
+      final question = find.textContaining('••••cdef');
+      ScrollPosition scrolled() => tester
+          .state<ScrollableState>(find
+              .descendant(
+                  of: find.byType(AlertDialog),
+                  matching: find.byType(Scrollable))
+              .first)
+          .position;
+      scrolled().jumpTo(scrolled().maxScrollExtent);
+      await tester.pumpAndSettle();
+      expect(scrolled().pixels, greaterThan(0), reason: 'read to its end');
+
+      // Neither is another setup link.
+      links
+        ..add(good)
+        ..add(Uri.parse('ShareMedia-dev.calorietracker.calorieTracker:share'));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(question).data, isNot(contains(line)));
+
+      final confirm = find.byKey(const Key('setupLinkConfirm'));
+      final press = await tester.startGesture(tester.getCenter(confirm));
+      links.add(Uri.parse(other));
+      await tester.pumpAndSettle();
+      expect(tester.widget<Text>(question).data, startsWith('$line\n\n'));
+      expect(scrolled().pixels, 0, reason: 'back at its start');
+      expect(
+          tester
+              .getSemantics(question)
+              .getSemanticsData()
+              .flagsCollection
+              .isLiveRegion,
+          isTrue,
+          reason: 'a screen reader says it');
+      await press.up();
+      await tester.pumpAndSettle();
+      expect(confirm, findsOneWidget,
+          reason: 'the press began before the line was there');
+
+      // Confirming it is still the answer to the link that it names.
+      await tester.tap(confirm);
+      await tester.pumpAndSettle();
+      expect(settings.serverSetups, [('claude', 'https://10.0.0.7', key)]);
+      await links.close();
+    });
+  }
+
+  // The question fades in, and its button is in place from the first frame:
+  // a tap meant for what was on the screen before would confirm it unread.
+  testWidgets('a tap that began before the question was fully drawn confirms '
+      'nothing', (tester) async {
+    final (services, settings, links) = rig();
+    await tester.pumpWidget(MaterialApp(home: HomeShell(services: services)));
+    links.add(good);
+    await tester.pump();
+    await tester.pump();
+    final confirm = find.byKey(const Key('setupLinkConfirm'));
+    final at = tester.getCenter(confirm);
+    await tester.tapAt(at); // in its first frame
+    await tester.pump(const Duration(milliseconds: 100));
+    final press = await tester.startGesture(at); // as it fades in
+    await tester.pumpAndSettle();
+    await press.up(); // once it is drawn
+    await tester.pumpAndSettle();
+    expect(confirm, findsOneWidget, reason: 'still asking');
+    expect(settings.serverSetups, isEmpty);
+    expect(settings.aiConsentWrites, isEmpty);
+
+    await tester.tap(confirm);
+    await tester.pumpAndSettle();
+    expect(settings.serverSetups, [('claude', 'https://10.0.0.7', key)]);
+    await links.close();
+  });
+
+  // Confirming overwrites the upload key of the server in use, or moves
+  // photos from another AI service to the server: the question names both.
+  group('the question names what the link replaces', () {
+    final link = Uri.parse('bitewise://setup?server=https%3A%2F%2Fnew.example'
+        '&key=$key&backend=claude');
+
+    /// Opens [link] over [settings]; the question's text.
+    Future<String> ask(WidgetTester tester, SettingsStore settings,
+        {Locale locale = const Locale('en')}) async {
+      final links = StreamController<Uri>.broadcast();
+      addTearDown(links.close);
+      await tester.pumpWidget(MaterialApp(
+        key: UniqueKey(), // no question left from the ask before
+        locale: locale,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: HomeShell(
+            services: UiServices(
+          dao: FakeDao(),
+          analyzer: FakeAnalyzer(),
+          executor: FakeExecutor(),
+          settings: settings,
+          picker: FakePicker(),
+          requestPhotoPermission: () async => true,
+          setupLinks: links.stream,
+        )),
+      ));
+      links.add(link);
+      await tester.pumpAndSettle();
+      return tester
+          .widgetList<Text>(find.descendant(
+              of: find.byType(AlertDialog), matching: find.byType(Text)))
+          .map((t) => t.data ?? '')
+          .singleWhere((t) => t.contains('••••'));
+    }
+
+    FakeSettings using(String provider, Map<String, String> keys,
+            {String server = ''}) =>
+        FakeSettings(keys: keys)
+          ..provider = provider
+          ..serverBaseUrl = server;
+
+    const serverLine =
+        'This replaces your server, mine.example, and its upload key.';
+    const geminiLine =
+        'This replaces Gemini, which you use now. Its key stays saved.';
+
+    testWidgets('the server in use, by its host', (tester) async {
+      final text = await ask(
+          tester,
+          using('server', {'server': 'mine-key-1'},
+              server: 'https://Mine.example:8443'));
+      expect(text, contains('\n\n$serverLine\n\n'));
+      expect(text.indexOf(serverLine),
+          greaterThan(text.indexOf('Confirm only if it is yours.')));
+      expect(text, isNot(contains('which you use now')));
+      expect(text, isNot(contains('mine-key-1')));
+    });
+
+    testWidgets('another AI in use, whose key stays', (tester) async {
+      final text = await ask(tester, using('gemini', {'gemini': 'g-key'}));
+      expect(text, contains('\n\n$geminiLine\n\n'));
+      expect(text, isNot(contains('your server, ')));
+    });
+
+    testWidgets('both: another AI in use, and a server saved before',
+        (tester) async {
+      final text = await ask(
+          tester,
+          using('gemini', {'gemini': 'g-key', 'server': 'mine-key-1'},
+              server: 'https://mine.example'));
+      expect(text, contains('\n\n$geminiLine\n\n$serverLine\n\n'));
+    });
+
+    testWidgets('in Chinese', (tester) async {
+      final text = await ask(
+          tester,
+          using('qwen', {'qwen': 'q-key', 'server': 'mine-key-1'},
+              server: 'https://mine.example'),
+          locale: const Locale('zh'));
+      expect(
+          text,
+          contains('\n\n这会替换你现在使用的 Qwen 通义千问，它的 API Key 会保留。'
+              '\n\n这会替换你的服务器 mine.example 和它的上传密钥。\n\n'));
+    });
+
+    testWidgets('nothing on a first setup, or for the same server',
+        (tester) async {
+      for (final (name, settings) in [
+        ('no AI set up yet', using('gemini', {})),
+        // Nothing was ever sent to it: no key.
+        ('an address without a key',
+            using('server', {}, server: 'https://mine.example')),
+        ('a new key for the same server',
+            using('server', {'server': 'k'}, server: 'https://new.example')),
+        ('the same server at another port',
+            using('server', {'server': 'k'}, server: 'https://NEW.example:8443')),
+      ]) {
+        expect(await ask(tester, settings), isNot(contains('This replaces')),
+            reason: name);
+      }
+    });
+
+    // With the address field cleared, the upload key is still kept for its
+    // server, and the link overwrites it.
+    testWidgets('a server whose address was cleared but whose key is kept',
+        (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      final app = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(),
+          keyStore: MemoryKeyStore());
+      await app.setProvider(AiProvider.server);
+      await app.setServerBaseUrl('https://mine.example');
+      await app.setServerApiKey('mine-key-1');
+      await app.setServerBaseUrl('');
+      expect(await ask(tester, createSettingsStore(app)), contains(serverLine));
+    });
   });
 
   // iOS share sheet: receive_sharing_intent bounces the extension to the
@@ -420,8 +727,10 @@ void main() {
       // The lookback is clamped to 30 days, as the switch's notice is.
       expect(
           dialogText(tester),
-          startsWith(l.watcherDisclosureBody(
-              providerDisplayLabel(l, 'server', 'glm'), 30)));
+          startsWith(joinCjkSpaces(l.watcherDisclosureBody(
+              providerDisplayLabel(l, 'server', 'glm'), 30))));
+      // No space between 发送给 and the plan's name.
+      expect(dialogText(tester), contains('都会发送给你服务器上的 GLM，'));
       await links.close();
     });
 

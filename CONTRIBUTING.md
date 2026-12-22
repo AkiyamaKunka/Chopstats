@@ -45,6 +45,11 @@ flutter test
 flutter run
 ```
 
+CI installs exactly the packages in `app/pubspec.lock`, with the Flutter
+version that `.github/workflows/python-tests.yml` names. Another version can
+rewrite that file: leave the change out of your pull request, or CI stops at
+*Pub get*. To change a dependency, run `flutter pub get` with CI's version.
+
 **Server** (Python 3.9+):
 
 ```bash
@@ -68,7 +73,8 @@ python3 scripts/sync_shared.py --check       # parity bindings unchanged or rege
 bash scripts/check_public_safety.sh          # no secrets/PII
 ```
 
-CI runs the same gates on every push. A few more expectations:
+CI runs the same gates on every pull request and on `main`. A few more
+expectations:
 
 - Match the surrounding code's style and comment density; comments explain
   constraints the code can't show, not what the next line does.

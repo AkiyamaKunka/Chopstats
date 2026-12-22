@@ -64,10 +64,10 @@ void main() {
     expect(zh.assistUndo, '撤销');
     expect(en.usualCardTitle, 'Your usual numbers');
     expect(zh.usualCardTitle, '你平时的数值');
-    expect(en.usualCardFrom('Oatmeal', '2026-10-19'),
-        'From your Oatmeal on 2026-10-19.');
-    expect(zh.usualCardFrom('燕麦粥', '2026-10-19'),
-        '来自你 2026-10-19 记录的「燕麦粥」。');
+    expect(en.usualCardFrom('Oatmeal', 'Oct 19'),
+        'From your Oatmeal on Oct 19.');
+    expect(zh.usualCardFrom('燕麦粥', '10月19日'),
+        '来自你 10月19日记录的「燕麦粥」。');
     expect(en.usualKeepAi, 'Keep AI estimate');
     expect(zh.usualKeepAi, '保留 AI 估算');
     expect(en.addUsual, 'My usual foods');
@@ -251,7 +251,9 @@ void main() {
           tester.widget<Text>(find.byKey(const Key('usualOfferItem0')));
       expect(item0.data ?? item0.textSpan!.toPlainText(),
           l.usualItemLine(w.shown, '305', '350'));
-      expect(find.text(l.usualCardFrom(w.shown, '2026-10-19')),
+      expect(
+          find.text(l.usualCardFrom(
+              w.shown, shownDate(l, '2026-10-19', phone.now))),
           findsOneWidget);
       expect(find.text(l.usualUseMine), findsOneWidget);
       final day3Raw = await phone.raw(day3);
@@ -344,7 +346,8 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(UsualFoodsScreen), findsOneWidget);
       // Logged on six days, always around this time; the numbers are the
-      // owner's latest (Saturday's Use), not any AI estimate.
+      // owner's latest (Saturday's Use: 11.8, 53.1 and 9.4 g), not any AI
+      // estimate.
       final row = find.byKey(ValueKey('usualRow:$key'));
       expect(row, findsOneWidget);
       expect(find.text(l.usualNowHeader), findsOneWidget);
@@ -354,9 +357,9 @@ void main() {
           find.descendant(
               of: row,
               matching: find.text('${l.kcalAmount('360')} · '
-                  '${l.macroProteinShort}: 11.8g · '
-                  '${l.macroCarbsShort}: 53.1g · '
-                  '${l.macroFatShort}: 9.4g')),
+                  '${l.nlMacroAmount(l.macroProteinShort, '12')} · '
+                  '${l.nlMacroAmount(l.macroCarbsShort, '53')} · '
+                  '${l.nlMacroAmount(l.macroFatShort, '9.4')}')),
           findsOneWidget);
       // (The Log sheet's screen labels days with the device clock; no
       // story day is ever the device's today, so the label is the same.)
@@ -482,7 +485,10 @@ void main() {
       await openEditor(day14);
       // The numbers came from the last time they were set: Saturday's Use
       // (Sunday's re-logs carry that same mark).
-      expect(find.text(l.usualCardFrom(w.shown, '2026-10-25')), findsOneWidget);
+      expect(
+          find.text(l.usualCardFrom(
+              w.shown, shownDate(l, '2026-10-25', phone.now))),
+          findsOneWidget);
       String fieldText(String key) =>
           tester.widget<TextField>(find.byKey(Key(key))).controller!.text;
       expect(fieldText('itemCal0'), '300');

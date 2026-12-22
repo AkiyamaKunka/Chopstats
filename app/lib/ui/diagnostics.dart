@@ -15,6 +15,7 @@ import 'package:http/http.dart' as http;
 import 'package:image/image.dart' as img;
 
 import '../core/app_channel.dart' show photoLibraryInBuild;
+import '../core/cjk_spacing.dart';
 import '../core/coerce.dart'
     show EstimateConfidence, isFoodTruthy, mealContextFields;
 import '../core/contracts.dart';
@@ -22,14 +23,23 @@ import '../core/server_transport.dart'
     show
         isServerKeyCheckedMessage,
         serverAddressRefused,
-        serverAddressUnusable;
+        serverAddressUnusable,
+        serverSetupGap;
 import '../l10n/app_localizations.dart';
+import '../services/analyzer/api_key_chars.dart'
+    show apiKeySendable, apiKeySites;
 import '../services/assist/assist_local_state.dart' show AssistDecisionEntry;
+import '../services/http_reply.dart';
 import '../services/photo/glasses_check.dart';
-import '../services/server_http_client.dart' show HttpsOnlyServerClient;
+import '../services/server_http_client.dart'
+    show
+        HttpsOnlyServerClient,
+        ServerCertificateException,
+        ServerNotHttpsException;
 import 'assist_view.dart' show assistProviderLabel;
 import 'format.dart' show formatKcal;
-import 'outcome_text.dart' show isBadServerAddress;
+import 'outcome_text.dart'
+    show accountBlockedText, isBadServerAddress, serverNotReadyText;
 import 'provider_names.dart';
 import 'services.dart';
 
@@ -99,10 +109,11 @@ class ProviderDiagnostics {
     final l = l10n;
     final provider = settings.provider;
     final isServer = provider == 'server';
-    // The Google Play build keeps no photo for later and retries none on
-    // its own (no Watch Camera Roll, no Photo Coverage;
-    // core/app_channel.dart): its fix lines say to add the photo again.
-    final keepsPhotos = photoLibraryInBuild;
+    // Where nothing logs a photo on its own, nothing keeps one for later
+    // or retries it: the Google Play build (no Watch Camera Roll, no Photo
+    // Coverage; core/app_channel.dart), and Watch Camera Roll off (hunt
+    // 2026-12-12). Its fix lines say to add the photo again.
+    final keepsPhotos = photoLibraryInBuild && settings.watcherEnabled;
 
     // 1 ── Configuration ────────────────────────────────────────────────
     if (isServer && settings.serverBaseUrl.isEmpty) {
@@ -134,6 +145,16 @@ class ProviderDiagnostics {
       yield DiagResult(l.diagStageConfiguration, DiagStatus.fail,
           isServer ? l.diagNoUploadKey : l.diagNoApiKey,
           fix: l.diagFixPasteKey);
+      return;
+    }
+    // A pasted key no request can carry (services/analyzer/api_key_chars
+    // .dart): the analyzers send nothing with it, so every later stage
+    // would fail the same way, said as a rejected key.
+    final keySite = apiKeySites[provider];
+    if (keySite != null && !apiKeySendable(settings.apiKey.trim())) {
+      yield DiagResult(l.diagStageConfiguration, DiagStatus.fail,
+          l.diagKeyUnsendable,
+          fix: l.diagFixRecopyKeyFrom(keySite));
       return;
     }
     // The upload key was saved for another server address: it is sent
@@ -171,7 +192,8 @@ class ProviderDiagnostics {
         // (Android review 2026-11-19).
         await HttpsOnlyServerClient.wrap(client,
                 keyFor: settings.serverKeyFor)
-            .get(Uri.parse(probeUrl))
+            .send(http.Request('GET', Uri.parse(probeUrl)))
+            .then(readReply)
             .timeout(const Duration(seconds: 10));
         yield DiagResult(
             l.diagStageEndpoint,
@@ -180,17 +202,37 @@ class ProviderDiagnostics {
                 isServer ? l.diagTargetServer : providerLabel(provider)),
             detail: probeUrl);
       } catch (e) {
+        // The own server answered, but its certificate failed verification
+        // (settings-5): not "could not reach", and the fix is at the
+        // server's certificate or the phone's date, not at the address or
+        // the network. A provider's keeps the lines below, the detail
+        // naming its host: there the network or the VPN is the likelier
+        // cause. Its twin: what answered at the https:// address does not
+        // speak https (the server's http port, a Wi-Fi sign-in page), the
+        // line a photo gets for it (errServerNotHttps), with the fix at
+        // the address's port or the Wi-Fi (review of this lane).
+        final certificate = isServer && e is ServerCertificateException;
+        final notHttps = isServer && e is ServerNotHttpsException;
         yield DiagResult(
             l.diagStageEndpoint,
             DiagStatus.fail,
-            l.diagEndpointUnreachable(
-                isServer ? l.diagTargetYourServer : providerLabel(provider)),
+            certificate
+                ? l.diagServerCertificate
+                : notHttps
+                    ? l.diagServerNotHttps
+                    : l.diagEndpointUnreachable(isServer
+                        ? l.diagTargetYourServer
+                        : providerLabel(provider)),
             detail: '$probeUrl — $e',
-            fix: _vpnNeeded.contains(provider)
-                ? l.diagFixVpn
-                : isServer
-                    ? l.diagFixServerUnreachable
-                    : l.diagFixNetwork);
+            fix: certificate
+                ? l.diagFixServerCertificate
+                : notHttps
+                    ? l.diagFixServerNotHttps
+                    : _vpnNeeded.contains(provider)
+                        ? l.diagFixVpn
+                        : isServer
+                            ? l.diagFixServerUnreachable
+                            : l.diagFixNetwork);
         return;
       }
     }
@@ -224,6 +266,17 @@ class ProviderDiagnostics {
         // key works, but the provider is rate-limiting" claimed what nobody
         // checked (review of the settings lane). A server that accepted
         // the key but is not ready for the plan keeps the line it had.
+        if (isServer &&
+            isServerKeyCheckedMessage(probe.message) &&
+            serverSetupGap(probe.message) != null) {
+          // The key is fine, but the server cannot run its AI on the plan
+          // picked: the text and photo stages would only be refused for the
+          // same reason, so stop here with that reason.
+          yield DiagResult(l.diagStageAuth, DiagStatus.fail,
+              serverNotReadyText(l, probe.message!),
+              detail: probe.message);
+          return;
+        }
         if (isServer && !isServerKeyCheckedMessage(probe.message)) {
           yield DiagResult(
               l.diagStageAuth, DiagStatus.warn, l.diagServerKeyNotChecked,
@@ -247,10 +300,22 @@ class ProviderDiagnostics {
         // Every later stage fails the same way; "re-copy the key" would
         // be the wrong fix for a key the provider never looked at.
         yield DiagResult(l.diagStageAuth, DiagStatus.fail,
-            l.errRegionBlocked(providerLabel(provider)),
+            joinCjkSpaces(l.errRegionBlocked(providerLabel(provider))),
             detail: probe.message,
-            fix: l.diagFixVpnRegion(providerLabel(provider)));
+            fix: joinCjkSpaces(l.diagFixVpnRegion(providerLabel(provider))));
         return;
+      case KeyProbeResult.accountBlocked:
+        // Nor would a new key help here: the line itself says what to do in
+        // the provider's console, and the later stages are refused as well.
+        yield DiagResult(l.diagStageAuth, DiagStatus.fail,
+            accountBlockedText(l, probe.message));
+        return;
+      case KeyProbeResult.unclear:
+        // The key was not judged, so the page goes on: the text and photo
+        // checks show whether it works.
+        yield DiagResult(
+            l.diagStageAuth, DiagStatus.warn, l.diagKeyCheckUnclear,
+            detail: probe.message);
       case KeyProbeResult.rejected:
         // The own server's address, not the key: a 404 (no auth_check
         // there: '…/api' saved by an older app, or another web server),

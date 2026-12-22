@@ -20,19 +20,30 @@
 ///    to have no verdict yet and is about to be sent, and
 ///    [PhotoScanStatus.finished] with how its turn ended.
 ///
+/// A photo let go waiting can get its verdict where neither side sees it:
+/// from the background run that held it when this engine's scan met it, or
+/// from the user. [PhotoScanStatus.recheckWaiting] looks such photos up in
+/// the ledger, on the meals-changed signal, at each of the shell's looks
+/// for the background run's meals (ui/di.dart otherEngineLookFor: each
+/// return to the app, and every few seconds while Today is on screen) and
+/// as each scan begins (h1212 race-3).
+///
 /// The count is honest rather than exact. Which photos have no verdict is
-/// only known for sure once each is read and looked up in the ledger, so
-/// the watcher's list is an estimate (LibraryPhotoIntake.checkedThrough)
-/// and the row waits for the pipeline to find the first one: a scan that
-/// only walks photos already logged shows nothing, as before. A photo the
-/// estimate missed joins the count when its analysis starts, and one it
-/// counted for nothing leaves it when the scan has passed it.
+/// only known for sure as the scan gets to each one and looks it up in the
+/// ledger, so the watcher's list is an estimate
+/// (LibraryPhotoIntake.checkedThrough) and the row waits for the pipeline
+/// to find the first one: a scan that only walks photos already logged
+/// shows nothing, as before. A photo the estimate missed joins the count
+/// when its analysis starts, and one it counted for nothing leaves it when
+/// the scan has passed it.
 library;
 
+import 'dart:async' show unawaited;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show ChangeNotifier;
 
+import '../../core/contracts.dart' show IngestionStatus;
 import '../../core/outcome_kind.dart' show AnalysisErrorKind;
 
 /// How one automatic photo's turn ended, as the row counts it.
@@ -91,7 +102,29 @@ class PhotoScan {
   }
 }
 
+/// A photo let go unchecked: why ([AnalysisErrorKind.none]: no reason to
+/// give), and the hash its turn read (null: none), which is how its ledger
+/// row is found. One per let-go: a lookup begun for one is not taken for
+/// the next ([PhotoScanStatus.recheckWaiting]).
+class _Waiting {
+  _Waiting(this.kind, this.hash);
+
+  final AnalysisErrorKind kind;
+  final String? hash;
+}
+
 class PhotoScanStatus extends ChangeNotifier {
+  /// [ledgerStatus]: the status of the ledger row of a photo hash (null:
+  /// no row), read by [recheckWaiting]. Null: nothing is looked up.
+  ///
+  /// [resting]: why the scan rests now, while it does (scan_wait.dart: the
+  /// AI service could not answer). The photos it leaves unread wait like
+  /// the ones that were refused.
+  PhotoScanStatus({this.ledgerStatus, this.resting});
+
+  final Future<IngestionStatus?> Function(String hash)? ledgerStatus;
+  final AnalysisErrorKind? Function()? resting;
+
   /// Scans running now. They nest: the catch-up holds one around the
   /// window scan and the late-import pass, and a scan the live watcher
   /// starts for a new photo runs beside it.
@@ -113,11 +146,11 @@ class PhotoScanStatus extends ChangeNotifier {
   /// This round met a photo that had no verdict: the row may show.
   bool _found = false;
 
-  /// Let go unchecked, each with why ([AnalysisErrorKind.none]: no reason
-  /// to give), oldest first. Kept across rounds until a scan of the whole
-  /// window takes them up again, or a verdict settles them.
-  final Map<String, AnalysisErrorKind> _waiting =
-      <String, AnalysisErrorKind>{};
+  /// Let go unchecked, oldest first. Kept across rounds until a scan of the
+  /// whole window takes them up again, or a verdict settles them: one this
+  /// engine's pipeline reaches, or one reached elsewhere ([settled],
+  /// [recheckWaiting]).
+  final Map<String, _Waiting> _waiting = <String, _Waiting>{};
 
   /// Since [reset], until the next scan begins: the photo still in flight
   /// then is not this row's to report any more. The watcher begins none
@@ -154,8 +187,8 @@ class PhotoScanStatus extends ChangeNotifier {
   /// has one.
   AnalysisErrorKind? get waitingKind {
     AnalysisErrorKind? newest;
-    for (final kind in _waiting.values) {
-      if (kind != AnalysisErrorKind.none) newest = kind;
+    for (final waiting in _waiting.values) {
+      if (waiting.kind != AnalysisErrorKind.none) newest = waiting.kind;
     }
     return newest;
   }
@@ -193,6 +226,10 @@ class PhotoScanStatus extends ChangeNotifier {
   /// late-import pass first reads the library's change history before it
   /// can list anything. Without it the row went away after that last
   /// photo and came back for each photo found later.
+  ///
+  /// The photos still waiting are looked up again ([recheckWaiting]): a
+  /// verdict reached elsewhere since is found as the next scan begins,
+  /// even one that changed no meal (not food).
   PhotoScan begin(
       {Iterable<String> expected = const <String>[],
       bool wholeWindow = false,
@@ -223,6 +260,7 @@ class PhotoScanStatus extends ChangeNotifier {
       }
       if (untilEnd) _holdingRow++;
     });
+    unawaited(recheckWaiting());
     return PhotoScan._(this, untilEnd: untilEnd);
   }
 
@@ -237,9 +275,17 @@ class PhotoScanStatus extends ChangeNotifier {
   }
 
   /// A scan is done with [id] without a verdict of its own: read before,
-  /// left unread (the app went to the background), unreadable, too big.
+  /// left unread (the app went to the background, or the scan rests),
+  /// unreadable, too big. While it rests ([resting]) the photo waits with
+  /// those that were sent and refused; the estimate alone, after a launch
+  /// say, brings no row up here either.
   void passed(String id) {
     if (!_expected.contains(id)) return;
+    final kind = resting?.call();
+    if (kind != null && (_found || _waiting.isNotEmpty)) {
+      finished(id, ScanVerdict.waiting, kind: kind);
+      return;
+    }
     _update(() => _expected.remove(id));
   }
 
@@ -257,8 +303,10 @@ class PhotoScanStatus extends ChangeNotifier {
 
   /// [id]'s turn ended with [verdict]. [kind]: why a
   /// [ScanVerdict.waiting] photo was let go ([AnalysisErrorKind.none] or
-  /// null: no reason to give).
-  void finished(String id, ScanVerdict verdict, {AnalysisErrorKind? kind}) {
+  /// null: no reason to give). [hash]: the photo's ledger hash, when its
+  /// turn read one, for [recheckWaiting].
+  void finished(String id, ScanVerdict verdict,
+      {AnalysisErrorKind? kind, String? hash}) {
     if (id.isEmpty || _switchedOff) return;
     _update(() {
       _expected.remove(id);
@@ -271,7 +319,8 @@ class PhotoScanStatus extends ChangeNotifier {
         case ScanVerdict.waiting:
           _found = true;
           _done.add(id);
-          _waiting[id] = kind ?? AnalysisErrorKind.none;
+          _waiting[id] = _Waiting(kind ?? AnalysisErrorKind.none,
+              hash == null || hash.isEmpty ? null : hash);
         case ScanVerdict.none:
           break;
       }
@@ -279,14 +328,51 @@ class PhotoScanStatus extends ChangeNotifier {
   }
 
   /// [id] got its verdict some other way (the user picked the photo in the
-  /// add flow or logged it from Photo Coverage): no scan has it left to
-  /// check, and it waits no longer.
+  /// add flow or logged it from Photo Coverage, or the ledger says another
+  /// run gave it one: [recheckWaiting]): no scan has it left to check, and
+  /// it waits no longer.
   void settled(String id) {
     if (!_expected.contains(id) && !_waiting.containsKey(id)) return;
     _update(() {
       _expected.remove(id);
       _waiting.remove(id);
     });
+  }
+
+  /// Looks each waiting photo up in the ledger ([ledgerStatus]) by the hash
+  /// its turn read, and settles ([settled]) those whose row holds a verdict
+  /// now: a meal, not food or leftovers deducted ('skipped'), a failure
+  /// kept, a meal deleted since. Another run reached it, such as the
+  /// background run that held the photo when this engine's scan met it
+  /// (h1212 race-3), or the user did. The meals would not tell: a leftover
+  /// cut changes the meal it cut, and 'not food' changes none.
+  ///
+  /// A row another run still holds, a released one, a photo whose hash is
+  /// not known and a lookup that fails all keep it waiting, and so does a
+  /// photo taken up again meanwhile: its own turn says how it ends. Never
+  /// throws.
+  Future<void> recheckWaiting() async {
+    final lookup = ledgerStatus;
+    if (lookup == null) return;
+    final known = [
+      for (final MapEntry(key: id, value: waiting) in _waiting.entries)
+        if (waiting.hash case final hash?) (id, hash, waiting),
+    ];
+    for (final (id, hash, waiting) in known) {
+      try {
+        final verdict = switch (await lookup(hash)) {
+          IngestionStatus.saved ||
+          IngestionStatus.skipped ||
+          IngestionStatus.failed ||
+          IngestionStatus.deleted =>
+            true,
+          IngestionStatus.processing || null => false,
+        };
+        if (verdict && identical(_waiting[id], waiting)) settled(id);
+      } catch (_) {
+        // Not known: it waits, as it did before the lookup.
+      }
+    }
   }
 
   /// Forgets everything shown (Watch Camera Roll was switched off). Scans

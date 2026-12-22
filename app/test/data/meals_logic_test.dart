@@ -327,14 +327,46 @@ void main() {
       'note': 'TEXT',
     };
 
-    test('a key with no column here stays as it is, for SQLite to refuse '
-        'the row; a known one is matched whatever its case', () {
+    // A key is pasted into the INSERT as SQL text (sqflite quotes only SQL
+    // keywords), so only this schema's own column names may reach it
+    // (hunt r3import-1, 2026-12-13).
+    test('a key with no column here refuses the row; a known one is '
+        'matched whatever its case and written as the schema spells it', () {
       expect(
           importableRow(
               {'chat_id': 1, 'Date': '2026-07-30', 'edited_at': 'x'}, columns),
-          {'chat_id': 1, 'Date': '2026-07-30', 'edited_at': 'x'});
+          isNull);
+      expect(importableRow({'chat_id': 1, 'Date': '2026-07-30'}, columns),
+          {'chat_id': 1, 'date': '2026-07-30'});
       expect(importableRow({'WEIGHT_KG': '72.4'}, columns),
-          {'WEIGHT_KG': 72.4});
+          {'weight_kg': 72.4});
+    });
+
+    test('a key that is SQL, or a column name with a space or a quote, '
+        'refuses the row', () {
+      for (final key in [
+        'chat_id, date) SELECT chat_id, date FROM body_weight WHERE ? --',
+        ' date',
+        'date ',
+        'date"',
+        '"date"',
+        '[date]',
+        'date\u0000',
+      ]) {
+        expect(importableRow({'chat_id': 1, key: '2026-07-30'}, columns),
+            isNull,
+            reason: key);
+      }
+    });
+
+    test('two keys that name one column (differing only in case) refuse '
+        'the row', () {
+      expect(
+          importableRow(
+              {'chat_id': 1, 'date': '2026-07-30', 'DATE': '2026-07-29'},
+              columns),
+          isNull);
+      expect(importableRow({'Note': 'a', 'nOTE': 'a'}, columns), isNull);
     });
 
     test('a number column takes null, a number, true or false as 1 or 0, '
@@ -446,7 +478,7 @@ void main() {
     });
 
     test('a text column still takes text, a number, true or false, and '
-        'null as they are; a key with no column keeps even a list', () {
+        'null as they are; a key with no column refuses even a list', () {
       // SQLite stores a number in a text column as text, and sqflite binds
       // true or false as 1 or 0. A key with no column: kExportFormat.
       expect(
@@ -458,10 +490,50 @@ void main() {
           {'chat_id': 1, 'date': '2026-07-30', 'note': 5});
       expect(importableRow({'note': true, 'date': null}, columns),
           {'note': true, 'date': null});
-      expect(importableRow({'chat_id': 1, 'added_later': [1]}, columns), {
-        'chat_id': 1,
-        'added_later': [1],
-      });
+      expect(importableRow({'chat_id': 1, 'added_later': [1]}, columns),
+          isNull);
+    });
+  });
+
+  group('importedDate: the day a row of an import file belongs to', () {
+    test('a month or day written without its zero gets it', () {
+      for (final (written, stored) in const [
+        ('2026-09-03', '2026-09-03'),
+        ('2026-9-3', '2026-09-03'),
+        ('2026-09-3', '2026-09-03'),
+        ('2026-9-03', '2026-09-03'),
+        ('2026-10-1', '2026-10-01'),
+        ('2024-2-29', '2024-02-29'),
+        (' 2026-9-3 ', '2026-09-03'),
+      ]) {
+        expect(importedDate(written), stored, reason: written);
+      }
+    });
+
+    test('anything that names no calendar day is null', () {
+      for (final bad in <Object?>[
+        // DateTime rolls these over into a day the file does not name.
+        '2026-02-30',
+        '2026-2-29',
+        '2026-13-1',
+        '2026-0-5',
+        '2026-9-0',
+        '2026-9-31',
+        '2026/9/3',
+        '3-9-2026',
+        '26-9-3',
+        '20026-9-3',
+        '2026-009-03',
+        '2026-9',
+        '2026-9-3T08:00:00',
+        'yesterday',
+        '',
+        20260903,
+        true,
+        null,
+      ]) {
+        expect(importedDate(bad), isNull, reason: '$bad');
+      }
     });
   });
 

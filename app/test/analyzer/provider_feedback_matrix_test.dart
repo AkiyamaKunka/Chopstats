@@ -165,6 +165,14 @@ void main() {
             '"message": "You exceeded your current quota. Please migrate '
             'to a paid tier. Quota exceeded for metric: '
             'GenerateRequestsPerDayPerProjectPerModel-FreeTier, limit: 20"}}'),
+        // The status word of a rate limit, but no retry gets past it.
+        Scenario.billing: const Fx(
+            402,
+            '{"error": {"code": 402, "message": "Your prepayment credits are '
+            'depleted. Please go to AI Studio at https://ai.studio/projects '
+            'to manage your project and billing.", "status": '
+            '"RESOURCE_EXHAUSTED"}}',
+            expectCalls: 1),
         Scenario.overloaded: const Fx(
             503,
             '{"error": {"code": 503, "message": "The model is overloaded. '
@@ -320,6 +328,12 @@ void main() {
             '{"error":{"code":"InternalError","message":"Internal server '
             'error, please try again later."}}',
             expectCalls: 3),
+        // help.aliyun.com/zh/model-studio/error-code
+        Scenario.contentFilter: const Fx(
+            400,
+            '{"error":{"code":"data_inspection_failed","message":"Input data '
+            'may contain inappropriate content."}}',
+            expectSays: 'declined'),
         Scenario.junkReply: const Fx(200, ''),
       },
     ),
@@ -363,7 +377,8 @@ void main() {
             400,
             '{"error":{"code":"SensitiveContentDetected","message":"The '
             'request failed because the input text may contain sensitive '
-            'information."}}'),
+            'information."}}',
+            expectSays: 'declined'),
         Scenario.junkReply: const Fx(200, ''),
       },
     ),
@@ -397,6 +412,12 @@ void main() {
             429,
             '{"error":{"code":"1305","message":"当前API请求过多，请稍后重试。"}}',
             expectCalls: 1),
+        // docs.bigmodel.cn/cn/faq/api-code
+        Scenario.contentFilter: const Fx(
+            400,
+            '{"error":{"code":"1301","message":"系统检测到输入或生成内容可能包含'
+            '不安全或敏感内容，请您避免输入易产生敏感内容的提示语，感谢您的配合"}}',
+            expectSays: 'declined'),
         Scenario.junkReply: const Fx(200, ''),
       },
     ),

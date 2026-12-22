@@ -1,0 +1,169 @@
+// Search meals: which logged meals hold what is typed, and which of a meal's
+// other names it shows as the reason. A name is written by a model, a person
+// or an import, in any language; what is typed comes from a phone's keyboard.
+import 'package:calorie_tracker/core/meal_search.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+MealName _meal(String title, [List<String> otherNames = const []]) => MealName(
+    id: 1,
+    date: '2026-12-03',
+    time: '07:10 PM',
+    title: title,
+    otherNames: otherNames);
+
+bool _finds(String typed, String title, [List<String> otherNames = const []]) =>
+    MealQuery(typed).matches(_meal(title, otherNames));
+
+void main() {
+  group('a meal is found', () {
+    test('by part of its name, whatever the case', () {
+      expect(_finds('ramen', 'Tonkotsu ramen'), isTrue);
+      expect(_finds('RAM', 'Tonkotsu ramen'), isTrue);
+      expect(_finds('kot', 'Tonkotsu ramen'), isTrue);
+      expect(_finds('udon', 'Tonkotsu ramen'), isFalse);
+      expect(_finds('rice', 'Burger, iceberg lettuce'), isFalse,
+          reason: 'one word is never found across two');
+    });
+
+    test('by every word typed, in any order', () {
+      expect(_finds('soup beef', 'Beef noodle soup'), isTrue);
+      expect(_finds('soup beef egg', 'Beef noodle soup'), isFalse);
+      expect(_finds('  beef   soup ', 'Beef noodle soup'), isTrue);
+    });
+
+    test('by its foods and its restaurant, the words shared among them', () {
+      const names = ['Shoyu ramen, small', 'Boiled egg', "McDonald's", '麦当劳'];
+      expect(_finds('egg', 'Lunch set', names), isTrue);
+      expect(_finds('lunch ramen', 'Lunch set', names), isTrue);
+      expect(_finds('麦当劳', 'Lunch set', names), isTrue);
+      expect(_finds('ramen tea', 'Lunch set', names), isFalse);
+      expect(_finds('small-boiled', 'Lunch set', names), isFalse,
+          reason: 'one word is never found across two names');
+    });
+
+    test('with or without accents, typed or stored', () {
+      for (final (typed, name) in const [
+        ('creme', 'Crème brûlée'),
+        ('CRÈME', 'Creme caramel'),
+        ('smorrebrod', 'Smørrebrød'),
+        ('pho bo', 'Phở bò tái'),
+        ('phở', 'Pho with beef'),
+        ('banh mi dac biet', 'Bánh mì đặc biệt'),
+        ('niurou', 'Hóngshāo niúròu miàn'),
+        ('gyudon', 'Gyūdon'),
+        ('paczki', 'Pączki'),
+        ('sis', 'Şiş kebap'),
+        // The accent as a character of its own.
+        ('creme', 'Cre\u0300me bru\u0302le\u0301e'),
+        ('cre\u0300me', 'Crème brûlée'),
+      ]) {
+        expect(_finds(typed, name), isTrue, reason: '$typed in $name');
+      }
+      expect(_finds('phở', 'Phad thai'), isFalse);
+    });
+
+    test('whatever the width of its letters and digits', () {
+      expect(_finds('kfc', 'ＫＦＣ 炸鸡'), isTrue);
+      expect(_finds('ＫＦＣ', 'KFC bucket'), isTrue);
+      expect(_finds('７up', '7Up'), isTrue);
+      expect(_finds('牛奶 ２５０', '牛奶（250 毫升）'), isTrue);
+    });
+
+    test('by Chinese as it is typed, inside a longer name too', () {
+      expect(_finds('牛肉面', '红烧牛肉面'), isTrue);
+      expect(_finds('肉面', '红烧牛肉面'), isTrue);
+      expect(_finds('面牛肉', '红烧牛肉面'), isFalse);
+      expect(_finds('牛面', '红烧牛肉面'), isFalse);
+      expect(_finds('大碗 牛肉', '红烧牛肉面（大碗）'), isTrue);
+      expect(_finds('kfc炸鸡', 'KFC 炸鸡'), isTrue);
+      expect(_finds('炸鸡kfc', '炸鸡 KFC'), isTrue);
+    });
+
+    test('with a comma between the words, as with a space', () {
+      expect(_finds('Shoyu ramen, small', 'Small bowl of shoyu ramen'), isTrue);
+      expect(_finds('米饭、鸡蛋', '早餐', ['煎鸡蛋', '白米饭']), isTrue);
+      expect(_finds('米饭，鸡蛋', '早餐', ['煎鸡蛋', '白米饭']), isTrue);
+      expect(_finds('米饭、豆浆', '早餐', ['煎鸡蛋', '白米饭']), isFalse);
+    });
+
+    test('with "&" for "and", and without its apostrophe', () {
+      expect(_finds('mac & cheese', 'Mac and cheese'), isTrue);
+      expect(_finds('mac&cheese', 'Mac and cheese'), isTrue);
+      expect(_finds('mac and cheese', 'Mac & cheese'), isTrue);
+      expect(_finds('mcdonalds', 'McDonald’s fries'), isTrue);
+      expect(_finds('mcdonald’s', "McDonald's fries"), isTrue);
+      expect(_finds('7 eleven', '7-Eleven hot dog'), isTrue);
+    });
+
+    test('in a script that is not folded, and by an emoji', () {
+      expect(_finds('БОРЩ', 'Борщ со сметаной'), isTrue);
+      expect(_finds('сметаной борщ', 'Борщ со сметаной'), isTrue);
+      expect(_finds('щи', 'Борщ со сметаной'), isFalse);
+      expect(_finds('ไทย', 'ผัดไทย'), isTrue);
+      expect(_finds('🍜', 'Lunch 🍜'), isTrue);
+      expect(_finds('🍜', 'Lunch 🍕'), isFalse);
+    });
+
+    test('by the whole of a word in such a script, not by what folding leaves',
+        () {
+      expect(_finds('борщ2', '2 eggs'), isFalse);
+      expect(_finds('ไทย7', '7Up'), isFalse);
+      expect(_finds('𰻝𰻝面', '牛肉面'), isFalse);
+      expect(_finds('𰻝𰻝面', '油泼𰻝𰻝面'), isTrue);
+    });
+
+    test('whatever marks stand on their own between the words', () {
+      expect(_finds('beef - noodles', 'Beef noodle soup, noodles'), isTrue);
+      expect(_finds('mac & cheese', 'Mac cheese'), isTrue);
+      expect(_finds('burger + fries', 'Burger, fries'), isTrue);
+      expect(_finds('牛肉面 （', '红烧牛肉面'), isTrue);
+    });
+
+    test('with or without the ® and ™ of a brand', () {
+      expect(_finds('Big Mac® meal', 'Big Mac meal'), isTrue);
+      expect(_finds('Whopper™', 'Whopper'), isTrue);
+      expect(_finds('麦当劳巨无霸', '麦当劳®巨无霸'), isTrue);
+    });
+  });
+
+  test('nothing typed asks for nothing, and every meal is listed', () {
+    for (final typed in const ['', '   ', '\u3000', ' , ', '（', '&', '®']) {
+      final query = MealQuery(typed);
+      expect(query.isEmpty, isTrue, reason: '"$typed"');
+      expect(query.matches(_meal('')), isTrue);
+      expect(query.why(_meal('Lunch', ['Rice'])), isEmpty);
+    }
+    expect(MealQuery('rice').isEmpty, isFalse);
+  });
+
+  group('the reason', () {
+    List<String> why(String typed, String title,
+            [List<String> otherNames = const []]) =>
+        MealQuery(typed).why(_meal(title, otherNames));
+
+    test('is not said when the name says it', () {
+      expect(why('ramen', 'Tonkotsu ramen', ['Ramen egg', 'Pork']), isEmpty);
+      expect(why('ramen tonkotsu', 'Tonkotsu ramen', ['Ramen']), isEmpty);
+    });
+
+    test('is the first other name that holds a word the title lacks', () {
+      const foods = ['Rice', 'Shoyu ramen, small', 'Ramen egg'];
+      expect(why('ramen', 'Lunch set', foods), ['Shoyu ramen, small']);
+      expect(why('lunch egg', 'Lunch set', foods), ['Ramen egg']);
+      expect(why('mcdonald', 'Big Mac', ['Bun', "McDonald's", '麦当劳']),
+          ["McDonald's"]);
+      expect(why('牛肉', '午餐', ['米饭', '红烧牛肉']), ['红烧牛肉']);
+    });
+
+    test('is as many names as the words need, in the meal\'s order', () {
+      const foods = ['White rice', 'Fried egg', 'Miso soup'];
+      expect(why('miso rice', 'Breakfast', foods), ['White rice', 'Miso soup']);
+      expect(why('fried egg', 'Breakfast', foods), ['Fried egg'],
+          reason: 'one name holds both');
+    });
+
+    test('is its food for a meal without a name', () {
+      expect(why('rice', '', ['Fried rice']), ['Fried rice']);
+    });
+  });
+}

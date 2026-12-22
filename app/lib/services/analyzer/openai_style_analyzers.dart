@@ -14,6 +14,8 @@ class OpenAiAnalyzer extends _HttpVisionAnalyzer {
   String get model => settings.openaiModel;
   @override
   String get providerLabel => 'OpenAI';
+  @override
+  String get keySite => apiKeySites['openai']!;
 
   /// One fixed endpoint, so a 404 is the MODEL (`model_not_found`): a typed
   /// id persists across upgrades and OpenAI retires ids. The generic
@@ -68,6 +70,7 @@ class OpenAiAnalyzer extends _HttpVisionAnalyzer {
 /// - [extraBody] for provider extension fields — Doubao and GLM vision
 ///   models THINK by default; `thinking: {type: disabled}` cuts the cost
 ///   and latency of a fixed-schema extraction task (researched 2026-07-29).
+///   Qwen's models do too; its switch is `enable_thinking: false`.
 class OpenAiCompatAnalyzer extends _HttpVisionAnalyzer {
   OpenAiCompatAnalyzer(
     super.settings, {
@@ -79,6 +82,7 @@ class OpenAiCompatAnalyzer extends _HttpVisionAnalyzer {
     this.extraBody = const {},
     this.extraHeaders = const {},
     this.notFoundHint,
+    this.keySite = "the provider's website",
     super.client,
     super.sleep,
     super.normalizer,
@@ -98,6 +102,12 @@ class OpenAiCompatAnalyzer extends _HttpVisionAnalyzer {
 
   /// Per-provider HTTP-404 explanation (see [notFoundMessage]).
   final String? notFoundHint;
+
+  /// Where this provider's key is copied from ([apiKeySites]), for the
+  /// line a key no request can carry gets. Every compat provider's key is
+  /// checked: a configuration without a site names the provider's website.
+  @override
+  final String keySite;
 
   @override
   String? get apiKey => keyOf(settings);
@@ -120,6 +130,7 @@ class OpenAiCompatAnalyzer extends _HttpVisionAnalyzer {
     // and sending {type: disabled} to one is a hard 400 on every call.
     final extras = Map<String, Object?>.of(extraBody);
     if (model.contains('thinking')) extras.remove('thinking');
+    if (!_qwenThinkingCanBeOff(model)) extras.remove('enable_thinking');
     return http.Request('POST', endpoint)
       ..headers.addAll(extraHeaders)
       ..headers['Authorization'] = 'Bearer $key'
@@ -157,6 +168,8 @@ class AnthropicAnalyzer extends _HttpVisionAnalyzer {
   String get model => settings.anthropicModel;
   @override
   String get providerLabel => 'Anthropic';
+  @override
+  String get keySite => apiKeySites['anthropic']!;
 
   /// One fixed endpoint, so a 404 is the MODEL (`not_found_error`
   /// "model: …"): claude-3-5-sonnet-* and claude-3-opus answer this today.
@@ -202,11 +215,15 @@ class AnthropicAnalyzer extends _HttpVisionAnalyzer {
   String extractText(Map<String, dynamic> body) {
     // Content may lead with thinking blocks (claude-sonnet-5's adaptive
     // thinking) — the answer is the FIRST TEXT block, not content.first.
+    String? text;
     for (final block in body['content'] as List) {
       if (block is Map && block['type'] == 'text') {
-        return block['text'] as String;
+        text = block['text'] as String;
+        break;
       }
     }
+    _requireWholeAnswer(text, body['stop_reason']);
+    if (text != null) return text;
     throw const FormatException('no text block in reply');
   }
 }
@@ -226,14 +243,29 @@ OpenAiCompatAnalyzer createQwenAnalyzer(AppSettings settings,
             'https://dashscope.aliyuncs.com/compatible-mode/v1/chat/completions'),
         label: 'Qwen',
         keyOf: (s) => s.qwenApiKey,
+        keySite: apiKeySites['qwen']!,
         modelOf: (s) => s.qwenModel,
-        // json_object works on the stable qwen3-vl/qwen-vl IDs and needs
-        // the word "json" in a message — both shared prompts say JSON.
-        // qwen3-vl defaults to thinking OFF in compat mode: send nothing.
+        // json_object needs the word "json" in a message — both shared
+        // prompts say JSON. Over plain HTTP enable_thinking is a top-level
+        // field; buildRequest sends it only to a model that has the switch.
+        extraBody: const {'enable_thinking': false},
         notFoundHint: 'Qwen model not found — check the model name in '
-            'Settings (stable IDs like qwen3-vl-flash; -latest snapshots '
-            'lack JSON mode).',
+            'Settings (for example qwen3.8-flash).',
         client: client);
+
+/// Whether Alibaba documents that thinking can be switched off for the Qwen
+/// model named [model] (help.aliyun.com/zh/model-studio/deep-thinking): the
+/// 3.5 to 4 generations think by default and take the switch, except the
+/// few that always think, where `enable_thinking: false` is a 400. No other
+/// name, all typed by the user, gets the field: an unknown model may refuse
+/// it.
+bool _qwenThinkingCanBeOff(String model) =>
+    RegExp(r'^qwen(3\.[5-8]|4)-').hasMatch(model) &&
+    !const {
+      'qwen3.7-max-preview',
+      'qwen3.7-max-2026-05-17',
+      'qwen3.8-2.4t-a95b',
+    }.contains(model);
 
 OpenAiCompatAnalyzer createDoubaoAnalyzer(AppSettings settings,
         {http.Client? client}) =>
@@ -242,6 +274,7 @@ OpenAiCompatAnalyzer createDoubaoAnalyzer(AppSettings settings,
             'https://ark.cn-beijing.volces.com/api/v3/chat/completions'),
         label: 'Doubao',
         keyOf: (s) => s.doubaoApiKey,
+        keySite: apiKeySites['doubao']!,
         modelOf: (s) => s.doubaoModel,
         // Seed models deep-think by default and bill the reasoning as
         // output tokens — pointless for a fixed-schema extraction.
@@ -262,6 +295,7 @@ OpenAiCompatAnalyzer createGlmAnalyzer(AppSettings settings,
             'https://open.bigmodel.cn/api/paas/v4/chat/completions'),
         label: 'GLM',
         keyOf: (s) => s.glmApiKey,
+        keySite: apiKeySites['glm']!,
         modelOf: (s) => s.glmModel,
         // Zhipu's reference marks response_format TEXT-models-only; a
         // vision call must not send it (prompt + fence-stripping parse
@@ -283,6 +317,7 @@ OpenAiCompatAnalyzer createDeepseekAnalyzer(AppSettings settings,
         endpoint: Uri.parse('https://api.deepseek.com/chat/completions'),
         label: 'DeepSeek',
         keyOf: (s) => s.deepseekApiKey,
+        keySite: apiKeySites['deepseek']!,
         modelOf: (s) => s.deepseekModel,
         // response_format json_object is documented; thinking DEFAULTS to
         // enabled and bills the reasoning as output — pointless for a
@@ -303,6 +338,7 @@ OpenAiCompatAnalyzer createXaiAnalyzer(AppSettings settings,
         endpoint: Uri.parse('https://api.x.ai/v1/chat/completions'),
         label: 'xAI',
         keyOf: (s) => s.xaiApiKey,
+        keySite: apiKeySites['xai']!,
         modelOf: (s) => s.xaiModel,
         // JSON mode on the image path is not documented: let the prompt
         // and the fence-stripping parser carry the contract (as for
@@ -318,6 +354,7 @@ OpenAiCompatAnalyzer createOpenRouterAnalyzer(AppSettings settings,
         endpoint: Uri.parse('https://openrouter.ai/api/v1/chat/completions'),
         label: 'OpenRouter',
         keyOf: (s) => s.openrouterApiKey,
+        keySite: apiKeySites['openrouter']!,
         modelOf: (s) => s.openrouterModel,
         // One key fronts hundreds of models with different parameter
         // support; json_object is not universal, so it is never sent.

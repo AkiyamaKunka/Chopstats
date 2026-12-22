@@ -45,7 +45,11 @@
 /// request and no upload key. The brand-only http path above is what the
 /// switch turned off brings back. Every request goes through an
 /// HttpsOnlyServerClient (services/server_http_client.dart), which refuses
-/// such an address too and never follows a redirect.
+/// such an address too and never follows a redirect. An address no request
+/// can be built on (core/server_transport.dart serverAddressUnusable: one
+/// an older app saved with a query or a fragment, or one that does not
+/// parse) is no usable address either: the request and the upload key went
+/// to the server's root, whose 404 read as an outdated server.
 ///
 /// The server's own request gate is stricter about coordinate-shaped text
 /// than the composer (LookupRequestForClients.withoutGateCoordinates), so
@@ -65,7 +69,13 @@ import 'package:crypto/crypto.dart' show sha256;
 import 'package:http/http.dart' as http;
 
 import '../../../core/server_transport.dart'
-    show serverAddressRefused, serverKeyForOtherHost;
+    show
+        kServerKeyUnsendableMessage,
+        serverAddressRefused,
+        serverAddressUnusable,
+        serverKeyForOtherHost,
+        serverKeySendable;
+import '../../http_reply.dart';
 import '../../server_http_client.dart' show HttpsOnlyServerClient;
 import '../../settings/app_settings.dart';
 import 'http_lookup_client.dart' show LookupAbort, countOf, dedupe, redactRaw;
@@ -113,7 +123,13 @@ class _Server {
   /// Built like ServerAnalyzer's URLs: the path appended to the address.
   Uri endpoint(String path) => Uri.parse('$base$path');
 
+  /// Null for an address no request can be built on
+  /// ([serverAddressUnusable]: it does not parse, or a query or a fragment
+  /// would swallow the path appended to it and send the request and the
+  /// upload key to the server's root), as ServerAnalyzer sends nothing
+  /// there; and for one with no host, or not http(s).
   static _Server? parse(String base) {
+    if (serverAddressUnusable(base)) return null;
     final u = Uri.tryParse(base);
     if (u == null ||
         u.host.isEmpty ||
@@ -150,7 +166,8 @@ class ServerLookupClient implements LookupClient {
       );
     }
     final base = _settings.serverBaseUrl;
-    // Not https:// with the switch on: no usable address, nothing sent.
+    // Not https:// with the switch on, or no request can be built on it:
+    // no usable address, nothing sent.
     final server = serverAddressRefused(base) ? null : _Server.parse(base);
     if (server == null) {
       return (
@@ -205,6 +222,7 @@ class ServerLookupClient implements LookupClient {
     if (serverKeyForOtherHost(_settings.serverKeyHost, server.base)) {
       return _local(_keyElsewhere);
     }
+    if (!serverKeySendable(key)) return _local(_keyUnsendable);
     if (cancel?.isCancelled ?? false) return _local(_cancelled);
     // The https gate: over http, only chains that printed text names.
     // Then the server gate's reading: a name or unit it would refuse as a
@@ -227,7 +245,6 @@ class ServerLookupClient implements LookupClient {
       server.endpoint('/api/restaurant_lookup'),
       key,
       {...outgoing.body, 'backend': 'claude'},
-      itemCount: outgoing.items.length.clamp(0, kLookupMaxItems),
       cancel: cancel,
     );
     _budget.recordSpend(outcome.cost);
@@ -243,6 +260,16 @@ class ServerLookupClient implements LookupClient {
       transient: true,
       message: 'The server upload key was saved for another server address '
           '— check it in Settings.');
+
+  /// A saved upload key no request header can carry (serverKeySendable,
+  /// ServerAnalyzer's rule): dart:io refused it before anything left the
+  /// phone, and the error read as a dropped connection, transient, counted
+  /// against the day and asked again. Refused like a rejected key, with
+  /// zero calls and a line that never quotes the key.
+  static const LookupFailure _keyUnsendable = LookupFailure(
+      LookupFailureCode.auth,
+      transient: false,
+      message: kServerKeyUnsendableMessage);
 
   /// Sends only the job id. A job id the server could never have issued is
   /// a resubmit with zero calls.
@@ -260,15 +287,11 @@ class ServerLookupClient implements LookupClient {
     if (serverKeyForOtherHost(_settings.serverKeyHost, server.base)) {
       return _local(_keyElsewhere);
     }
-    // The job's request is not known here (a poll can follow a restart):
-    // item_index is bounded by the request cap. The server already bounded
-    // it by the job's own request, and lane B judges every match against
-    // the meal's current items.
+    if (!serverKeySendable(key)) return _local(_keyUnsendable);
     return _exchange(
       server.endpoint('/api/restaurant_lookup/status'),
       key,
       {'job_id': jobId},
-      itemCount: kLookupMaxItems,
       polledJobId: jobId,
     );
   }
@@ -325,9 +348,7 @@ class ServerLookupClient implements LookupClient {
   /// included) and abortable by [cancel]. Never throws.
   Future<LookupOutcome> _exchange(
       Uri url, String key, Map<String, Object?> body,
-      {required int itemCount,
-      String? polledJobId,
-      LookupCancelToken? cancel}) async {
+      {String? polledJobId, LookupCancelToken? cancel}) async {
     const cost = LookupCost(httpCalls: 1);
     final abort = Completer<void>();
     void doAbort() {
@@ -341,7 +362,7 @@ class ServerLookupClient implements LookupClient {
       ..body = jsonEncode(body);
     final http.Response resp;
     try {
-      final send = _client.send(req).then(http.Response.fromStream);
+      final send = _client.send(req).then(readReply);
       resp = await Future.any<http.Response>([
         send,
         if (cancel != null)
@@ -369,7 +390,7 @@ class ServerLookupClient implements LookupClient {
     if (cancel?.isCancelled ?? false) return _failure(_cancelled, cost);
     try {
       return _fromResponse(resp.statusCode, resp.body,
-          itemCount: itemCount, polledJobId: polledJobId);
+          polledJobId: polledJobId);
     } catch (e) {
       // A reply shape no branch anticipated: never a throw.
       return _failure(
@@ -381,7 +402,7 @@ class ServerLookupClient implements LookupClient {
   }
 
   LookupOutcome _fromResponse(int status, String text,
-      {required int itemCount, String? polledJobId}) {
+      {String? polledJobId}) {
     const cost = LookupCost(httpCalls: 1);
     Object? decoded;
     var isJson = true;
@@ -407,7 +428,7 @@ class ServerLookupClient implements LookupClient {
                 transient: false, message: 'reply is not a JSON object'),
             cost);
       }
-      return _fromJob(map, itemCount: itemCount, polledJobId: polledJobId);
+      return _fromJob(map, polledJobId: polledJobId);
     }
     if (status >= 300 && status < 400) {
       return _failure(
@@ -500,8 +521,7 @@ class ServerLookupClient implements LookupClient {
   }
 
   /// A job body (`{state, job_id, …}`) as an outcome.
-  LookupOutcome _fromJob(Map<String, dynamic> body,
-      {required int itemCount, String? polledJobId}) {
+  LookupOutcome _fromJob(Map<String, dynamic> body, {String? polledJobId}) {
     const cost = LookupCost(httpCalls: 1);
     final rawId = body['job_id'];
     final jobId =
@@ -515,7 +535,7 @@ class ServerLookupClient implements LookupClient {
             jobId: jobId,
             cost: cost);
       case 'done':
-        return _done(body, jobId: jobId, itemCount: itemCount);
+        return _done(body, jobId: jobId);
       case 'failed':
         return _jobFailed(body['reason'], jobId: jobId);
       // Only a poll can learn that the server forgot its job; the same
@@ -531,8 +551,7 @@ class ServerLookupClient implements LookupClient {
         jobId: jobId);
   }
 
-  LookupOutcome _done(Map<String, dynamic> body,
-      {String? jobId, required int itemCount}) {
+  LookupOutcome _done(Map<String, dynamic> body, {String? jobId}) {
     const cost = LookupCost(httpCalls: 1);
     // The payer receipt: a done job names the plan that ran it, and only
     // Claude runs lookups (design D18).
@@ -549,7 +568,7 @@ class ServerLookupClient implements LookupClient {
           cost,
           jobId: jobId);
     }
-    final result = LookupResult.parse(body['lookup'], itemCount: itemCount);
+    final result = LookupResult.parse(body['lookup']);
     if (result == null) {
       return _failure(
           const LookupFailure(LookupFailureCode.malformedReply,

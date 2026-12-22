@@ -6,6 +6,8 @@
 // On 2026-11-27 an iPhone logged a noon meal at 23:05, and nothing on the
 // phone could say whether iOS had been holding a request for a background
 // scan at all: the Settings row showed only when the last one ran.
+import 'dart:async';
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -182,6 +184,115 @@ void main() {
       expect(row, findsNothing);
       expect(find.textContaining(en), findsNothing);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    // At the app's start the answer waits until iOS has been asked, and a
+    // scheduler can be slow. What else the row knows does not wait with it.
+    testWidgets('while iOS\'s answer is on its way the row shows the last '
+        'run, then the answer', (tester) async {
+      _tallView(tester);
+      final answer = Completer<BackgroundSchedule?>();
+      Widget waiting({bool refreshOn = true}) => _app(
+        SettingsScreen(
+          key: UniqueKey(),
+          settings: FakeSettings(apiKey: 'k', watcherEnabled: true),
+          analyzer: FakeAnalyzer(),
+          dao: FakeDao(),
+          requestPhotoPermission: () async => true,
+          lastBackgroundScan: () async => lastRun,
+          backgroundRefreshEnabled: () async => refreshOn,
+          backgroundSchedule: () => answer.future,
+          openSystemSettings: () async {},
+        ),
+      );
+      await tester.pumpWidget(waiting(refreshOn: false));
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: row, matching: find.text('Off')),
+        findsOneWidget,
+        reason: 'the switch in iOS\'s settings is the remedy either way',
+      );
+
+      await tester.pumpWidget(waiting());
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: row, matching: find.textContaining('8:33 AM')),
+        findsOneWidget,
+      );
+      expect(find.textContaining(en), findsNothing);
+
+      answer.complete(_refused());
+      await tester.pumpAndSettle();
+      expect(
+        find.descendant(of: row, matching: find.text('Not scheduled')),
+        findsOneWidget,
+      );
+      expect(find.textContaining(en), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    // iOS refuses every request while Background App Refresh is off, so
+    // the answer Settings holds as the user comes back from switching it on
+    // is a refusal. The row went to a red "Not scheduled" with it, until
+    // iOS had been asked again.
+    for (final (answer, value) in [
+      (_held(), '8:33 AM'),
+      (_refused(BackgroundRefusal.tooManyPending), 'Not scheduled'),
+    ]) {
+      testWidgets('Background App Refresh switched on in iOS\'s settings: '
+          'the refusal from before is not shown on the way back, then '
+          '"$value"', (tester) async {
+        _tallView(tester);
+        var refreshOn = false;
+        var ios = Completer<BackgroundSchedule?>()..complete(_refused());
+        await tester.pumpWidget(
+          _app(
+            SettingsScreen(
+              settings: FakeSettings(apiKey: 'k', watcherEnabled: true),
+              analyzer: FakeAnalyzer(),
+              dao: FakeDao(),
+              requestPhotoPermission: () async => true,
+              lastBackgroundScan: () async => lastRun,
+              backgroundRefreshEnabled: () async => refreshOn,
+              backgroundSchedule: () => ios.future,
+              openSystemSettings: () async {},
+            ),
+          ),
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(of: row, matching: find.text('Off')),
+          findsOneWidget,
+        );
+
+        refreshOn = true;
+        ios = Completer(); // asked, and not answered yet
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+        expect(
+          find.descendant(of: row, matching: find.textContaining('8:33 AM')),
+          findsOneWidget,
+        );
+        expect(find.textContaining(en), findsNothing);
+
+        ios.complete(answer);
+        await tester.pumpAndSettle();
+        final shown = find.descendant(
+          of: row,
+          matching: find.textContaining(value),
+        );
+        expect(shown, findsOneWidget);
+
+        // At the next return the switch is as it was: the row stays as it
+        // is until iOS has answered.
+        ios = Completer();
+        tester.binding.handleAppLifecycleStateChanged(
+          AppLifecycleState.resumed,
+        );
+        await tester.pumpAndSettle();
+        expect(shown, findsOneWidget);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+    }
 
     testWidgets('a return to the app reads iOS\'s answer again: the row '
         'clears itself once a request is held', (tester) async {

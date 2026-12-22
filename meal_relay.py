@@ -17,10 +17,11 @@ import os
 import sys
 import logging
 from datetime import datetime
-from http.server import HTTPServer, BaseHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import database
-from config import ANDROID_API_KEY, TELEGRAM_CHAT_ID
+from config import ANDROID_API_KEY, TELEGRAM_CHAT_ID, is_placeholder_secret
+from utils import ConnectionCapMixIn, ConnectionDeadlineMixIn
 
 # ─── Logging ──────────────────────────────────────────────────
 logging.basicConfig(
@@ -34,13 +35,27 @@ PORT = 8765
 HOST = os.environ.get("MEAL_RELAY_HOST", "127.0.0.1")
 RELAY_API_KEY = os.environ.get("MEAL_RELAY_API_KEY") or ANDROID_API_KEY
 MAX_BODY_BYTES = 2 * 1024 * 1024
+# A thread per connection, at most this many at once (r3ssec-1). The stdlib
+# HTTPServer served ONE request at a time with no timeout: a single
+# connection that sent nothing stopped every other client for good.
+MAX_CONNECTIONS = 64
 
 
-class MealHandler(BaseHTTPRequestHandler):
+class MealHandler(ConnectionDeadlineMixIn, BaseHTTPRequestHandler):
     """Handle incoming meal data from Android."""
 
+    # Seconds a socket read or write may wait: a connection that stops
+    # sending is dropped instead of holding its thread forever. Also the
+    # time a request line and headers, and a request without the key, get
+    # in all (make_server): sent a byte at a time, they kept it for good.
+    timeout = 30
+
+    def may_stay(self) -> bool:
+        return self._authorized()
+
     def _authorized(self) -> bool:
-        if not RELAY_API_KEY:
+        # No key, or still the docs' public example key: no entry.
+        if not RELAY_API_KEY or is_placeholder_secret(RELAY_API_KEY):
             return False
         provided = self.headers.get("X-API-Key", "")
         # BYTES, as in telegram_bot._authorized_api_request: compare_digest
@@ -165,13 +180,26 @@ class MealHandler(BaseHTTPRequestHandler):
         pass
 
 
+class _RelayServer(ConnectionCapMixIn, ThreadingHTTPServer):
+    """The stdlib's threaded HTTP server with a connection cap."""
+
+
+def make_server(host: str, port: int) -> _RelayServer:
+    return _RelayServer((host, port), MealHandler,
+                        max_connections=MAX_CONNECTIONS,
+                        deadline_s=MealHandler.timeout)
+
+
 def main():
+    if database.init_error:
+        raise database.init_error
+
     port = PORT
     if "--port" in sys.argv:
         idx = sys.argv.index("--port")
         port = int(sys.argv[idx + 1])
 
-    server = HTTPServer((HOST, port), MealHandler)
+    server = make_server(HOST, port)
     log.info(f"🔗 Meal Relay Server running on port {port}")
     log.info(f"   Listening on: http://{HOST}:{port}")
     log.info("   Press Ctrl+C to stop.\n")

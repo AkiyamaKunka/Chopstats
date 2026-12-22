@@ -3,34 +3,49 @@
 /// in free text (NlExecutor.describeMeal → estimate → the meal editor as a
 /// preview → insert), enter numbers manually, or FIX/delete a logged meal
 /// (FixMealScreen → handleText, spec §4). Since 2026-07-31 this sheet is
-/// the ONE owner of every meal action — the Today chat bar is gone.
+/// the ONE owner of every meal action — the Today chat bar is gone. The +
+/// of a day in History opens it for that day, with the ways in that log on
+/// a day.
 library;
 
+import 'dart:async' show unawaited;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
 import '../../core/app_channel.dart' show photoLibraryInBuild;
-import '../../core/coerce.dart' show isoDate;
+import '../../core/coerce.dart' show isoDate, otherDay, safeNumber;
 import '../../core/contracts.dart';
 import '../../core/shared_generated.dart' show SharedConstants;
 import '../../core/leftover_logic.dart' show revertedLeftover;
 import '../../core/outcome_kind.dart';
+import '../../services/analyzer/api_key_chars.dart'
+    show isApiKeyUnsendableMessage;
 import '../../services/analyzer/platform_decode.dart';
+import '../../services/describe_draft.dart';
+import '../../services/photo/filename_dates.dart' show capturedAtForDay;
 import '../../services/photo/system_photo_picker.dart';
+import '../../services/report/notification_permission.dart'
+    show holdNotificationAsk;
 import '../ai_consent.dart';
+import '../ai_setup.dart';
 import '../outcome_text.dart';
+import '../overflow_scroll_physics.dart';
 import '../photo_pipeline.dart';
 import '../l10n.dart';
 import '../unit_text.dart';
 import '../large_text.dart';
+import '../meal_reveal.dart' show MealReveal, revealForMeal;
 import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/discard_guard.dart';
 import '../widgets/grouped.dart';
+import '../widgets/meal_result_sheet.dart';
+import '../widgets/picked_photo_view.dart';
 import '../widgets/reply_note.dart';
 import '../widgets/states.dart';
+import 'day_detail_screen.dart' show dayTitle;
 import 'fix_meal_screen.dart';
 import 'leftover_flow.dart';
 import 'meal_editor_screen.dart';
@@ -39,8 +54,21 @@ import '../services.dart';
 import '../widgets/small_spinner.dart';
 
 /// Entry point wired to the FAB. [onChanged] refreshes the Today screen.
+/// The app ends on the meal that was logged, or whose leftovers were
+/// deducted: its card on screen, ringed ([_showLogged]).
+///
+/// [day] ('YYYY-MM-DD') is the day of the page whose + was tapped; null is
+/// Today's own button. For another day than today the title names it, what
+/// is logged goes on it (a photo keeps the day it was taken, so a day to
+/// come has no photo row), and Leftovers and Fix are left out: they act on
+/// the recent meals, whatever the day. [now] is the clock that says which
+/// day is today; null is the device's (tests inject).
 Future<void> openAddFlow(BuildContext context, UiServices services,
-    {Future<void> Function()? onChanged}) async {
+    {String? day,
+    DateTime Function()? now,
+    Future<void> Function()? onChanged}) async {
+  final at = (now ?? DateTime.now)();
+  final other = otherDay(day, at);
   // Native-ized in loop cycle 2 (interaction lens #1): drag handle, a
   // title, and the same grouped-row language as Settings — the sheet is
   // the app's single logging entry point and looked stock-Material.
@@ -51,7 +79,9 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
   // fixing a meal is not a fault, so not red.
   final choice = await showGroupedSheet<String>(
     context,
-    title: context.l10n.addSheetTitle,
+    title: other == null
+        ? context.l10n.addSheetTitle
+        : context.l10n.addSheetDayTitle(dayTitle(context, other, at)),
     // Scrolls inside the sheet since the 5th tile (leftovers, 2026-08-05):
     // on a short viewport the fixed Column overflowed instead of scrolling.
     builder: (ctx) => Column(
@@ -60,22 +90,24 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
       children: [
         GroupedSection(
           children: [
-            GroupedRow(
-              key: const Key('addFromPhotos'),
-              icon: Icons.photo_library_outlined,
-              iconColor: Theme.of(ctx).colorScheme.primary,
-              title: ctx.l10n.addFromPhotos,
-              onTap: () => Navigator.of(ctx).pop('photos'),
-            ),
+            if (other == null || other.compareTo(isoDate(at)) < 0)
+              GroupedRow(
+                key: const Key('addFromPhotos'),
+                icon: Icons.photo_library_outlined,
+                iconColor: Theme.of(ctx).colorScheme.primary,
+                title: ctx.l10n.addFromPhotos,
+                onTap: () => Navigator.of(ctx).pop('photos'),
+              ),
             if (services.usualFoods != null) usualFoodsRow(ctx),
-            GroupedRow(
-              key: const Key('addLeftover'),
-              icon: Icons.restaurant_outlined,
-              iconColor: Theme.of(ctx).colorScheme.secondary,
-              title: ctx.l10n.addLeftover,
-              value: ctx.l10n.addLeftoverNote,
-              onTap: () => Navigator.of(ctx).pop('leftover'),
-            ),
+            if (other == null)
+              GroupedRow(
+                key: const Key('addLeftover'),
+                icon: Icons.restaurant_outlined,
+                iconColor: Theme.of(ctx).colorScheme.secondary,
+                title: ctx.l10n.addLeftover,
+                value: ctx.l10n.addLeftoverNote,
+                onTap: () => Navigator.of(ctx).pop('leftover'),
+              ),
             GroupedRow(
               key: const Key('addFromText'),
               icon: Icons.edit_note,
@@ -101,45 +133,78 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
         // Corrections lived in a chat bar pinned to Today until
         // 2026-07-31 — the user's verdict: one button owns ALL meal
         // actions, adding and fixing alike.
-        GroupedSection(
-          footer: ctx.l10n.addFixFooter,
-          children: [
-            GroupedRow(
-              key: const Key('addFixMeal'),
-              icon: Icons.build_outlined,
-              iconColor: Theme.of(ctx).colorScheme.tertiary,
-              title: ctx.l10n.addFix,
-              onTap: () => Navigator.of(ctx).pop('fix'),
-            ),
-          ],
-        ),
+        if (other == null)
+          GroupedSection(
+            footer: ctx.l10n.addFixFooter,
+            children: [
+              GroupedRow(
+                key: const Key('addFixMeal'),
+                icon: Icons.build_outlined,
+                iconColor: Theme.of(ctx).colorScheme.tertiary,
+                title: ctx.l10n.addFix,
+                onTap: () => Navigator.of(ctx).pop('fix'),
+              ),
+            ],
+          ),
       ],
     ),
   );
   if (!context.mounted) return;
+  // The meals logged from here, in order; a photo that was analyzed goes to
+  // its meal by itself (AddPhotoScreen).
+  final logged = <int>[];
+  // Completes once the editor opened from here has left the screen.
+  Future<void>? editorGone;
   if (choice == 'photos') {
     // Android: the system Photo Picker (Play's photo policy); null on iOS.
-    await Navigator.of(context).push(MaterialPageRoute<void>(
+    // A write that lands after Back (the undo of a wrong leftover verdict,
+    // the deduction) comes after the reload below, so it reloads again.
+    final left = Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => AddPhotoScreen(
-            services: services, systemPicker: platformSystemPhotoPicker())));
+            services: services,
+            onLogged: logged.add,
+            systemPicker: platformSystemPhotoPicker(),
+            onChangedAfterClose: onChanged,
+            day: day)));
+    // The meal is saved, and its signal sent, before the result is on
+    // screen: Android's notifications question waits for Today, where the
+    // reload below sends the signal again.
+    await holdNotificationAsk(until: left);
   } else if (choice == 'leftover') {
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => LeftoverScreen(
-            services: services, systemPicker: platformSystemPhotoPicker())));
+            services: services,
+            onDeducted: logged.add,
+            systemPicker: platformSystemPhotoPicker(),
+            onChangedAfterClose: onChanged)));
   } else if (choice == 'text') {
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => AddTextScreen(
             executor: services.executor,
+            onLogged: logged.add,
             dao: services.dao,
-            settings: services.settings)));
+            settings: services.settings,
+            draft: services.describeDraft,
+            initialDate: day)));
   } else if (choice == 'usual') {
     // Logged again with saved numbers: no model, so no AI consent.
     await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => UsualFoodsScreen(usual: services.usualFoods!)));
+        builder: (_) => UsualFoodsScreen(
+            usual: services.usualFoods!,
+            onLogged: logged.add,
+            day: day,
+            now: now)));
   } else if (choice == 'manual') {
-    // Defaults to today/now inside the editor (MealDraft.blank).
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => MealEditorScreen(dao: services.dao)));
+    // Without a day: today, inside the editor (MealDraft.blank). The time
+    // is now's either way.
+    final editor = MaterialPageRoute<void>(
+        builder: (_) => MealEditorScreen(
+            dao: services.dao,
+            onLogged: logged.add,
+            initialDate: day,
+            now: now));
+    editorGone = editor.completed;
+    await Navigator.of(context).push(editor);
   } else if (choice == 'fix') {
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => FixMealScreen(
@@ -151,7 +216,40 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
   } else {
     return;
   }
+  await _showLogged(services, logged, editorGone, day);
   await onChanged?.call();
+}
+
+/// The app goes to the last of [logged] that is still in the log (Undo
+/// takes a usual food out again), as it does for a tap on a meal's
+/// notification. A card the user tapped meanwhile wins: the shell takes
+/// that request with the next frame, so it is looked for before anything
+/// is awaited.
+///
+/// The day of a meal of another day opens as a page of its own, so that
+/// waits for [editorGone]. As the editor closes, its Save button flies back
+/// to + Log, which goes away with its tab when the day opens, and Flutter
+/// cannot send a button on from a place that is gone.
+///
+/// Nothing for a meal of [day], the page the sheet was opened from: that
+/// page is what is on the screen again, and it rings the meal itself.
+Future<void> _showLogged(UiServices services, List<int> logged,
+    Future<void>? editorGone, String? day) async {
+  final reveals = services.mealReveals;
+  if (reveals == null || reveals.waiting != null) return;
+  try {
+    for (final id in logged.reversed) {
+      final meal = (await services.dao.mealSnapshot(id))?.meal;
+      if (meal == null) continue;
+      if (meal.date == day) return;
+      if (meal.date != isoDate(DateTime.now())) await editorGone;
+      if (reveals.waiting == null) reveals.request(MealReveal(id));
+      return;
+    }
+  } catch (e) {
+    // The page below says itself that the log cannot be read.
+    debugPrint('Log: the new meal could not be read (${e.runtimeType})');
+  }
 }
 
 /// Recent-photos grid → tap → analyzing spinner → result card. On Android
@@ -166,7 +264,30 @@ class AddPhotoScreen extends StatefulWidget {
   /// opens this picker at once. With full access it keeps the grid and
   /// adds a row that opens the picker. Null on iOS: the grid as before.
   final SystemPhotoPicker? systemPicker;
-  const AddPhotoScreen({super.key, required this.services, this.systemPicker});
+
+  /// The reload of the screen below (openAddFlow's onChanged), for the
+  /// "Not leftovers" undo when it lands after the user went back: Back
+  /// completes the push at once, so the screen below reloaded then,
+  /// before the undo, and went on showing the meal cut. Called once the
+  /// undo has changed the meal on a screen that was left; nothing is
+  /// shown. Null: nothing to tell.
+  final Future<void> Function()? onChangedAfterClose;
+
+  /// Told the id of a meal logged by hand for a photo.
+  final void Function(int mealId)? onLogged;
+
+  /// The day of the History page this was opened from ('YYYY-MM-DD'); null
+  /// from Today's button. A photo goes under the day it was taken; this one
+  /// counts only where the photo has no date the app believes
+  /// ([capturedAtForDay]).
+  final String? day;
+  const AddPhotoScreen(
+      {super.key,
+      required this.services,
+      this.onLogged,
+      this.systemPicker,
+      this.onChangedAfterClose,
+      this.day});
 
   @override
   State<AddPhotoScreen> createState() => _AddPhotoScreenState();
@@ -175,6 +296,10 @@ class AddPhotoScreen extends StatefulWidget {
 class _AddPhotoScreenState extends State<AddPhotoScreen> {
   late Future<List<RecentAsset>> _assets;
   bool _analyzing = false;
+
+  /// The photo on the overlay while [_analyzing]: the library's, by its id,
+  /// or the bytes of one with no id (Android's system picker).
+  ({String assetId, Uint8List? bytes}) _shown = (assetId: '', bytes: null);
   bool _permissionDenied = false;
   // iOS "limited" / Android "selected photos": the grid holds only the
   // photos picked in that one system dialog, so a meal shot later never
@@ -199,10 +324,18 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
   /// Set while the picker is open: one pick at a time.
   bool _picking = false;
 
+  /// Set from "Set up AI" until the page it opened has slid away: before
+  /// that, a tap already reaches the grid under it.
+  bool _settingUp = false;
+
+  /// The listing error last written to the debug log: once, not at every
+  /// rebuild of the error.
+  Object? _loggedLoadError;
+
   /// One photo at a time, from the grid or the picker: a grid tap while
   /// the picker was opening ran a second analysis beside the picked
   /// photo's, two dialogs stacked (review 2026-11-13).
-  bool get _busy => _analyzing || _askingConsent || _picking;
+  bool get _busy => _analyzing || _askingConsent || _picking || _settingUp;
 
   @override
   void initState() {
@@ -293,9 +426,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
                 if (open != null)
                   TextButton(
                     key: const Key('addPhotosLimitedSettings'),
-                    style: TextButton.styleFrom(
-                        padding: EdgeInsets.zero,
-                        visualDensity: VisualDensity.compact),
+                    style: TextButton.styleFrom(padding: EdgeInsets.zero),
                     onPressed: () => open(),
                     child: Text(context.l10n.openSystemSettings),
                   ),
@@ -327,15 +458,24 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     final allowed = await ensureAiConsent(context, widget.services.settings);
     _askingConsent = false;
     if (!allowed || !mounted || _analyzing) return;
-    setState(() => _analyzing = true);
-    // ORIGINAL bytes for THIS photo only — md5 identity (§6.2) needs the
-    // original, but only the chosen one.
-    final deliberate = await widget.services.picker.loadOriginal(asset);
-    if (!mounted) return;
+    setState(() {
+      _analyzing = true;
+      _shown = (assetId: asset.id, bytes: null);
+    });
+    // The overlay says that the user can go back, and an original still in
+    // iCloud takes seconds to arrive: the photo goes on when this screen is
+    // closed, so what the message below needs is taken now.
+    final messenger = ScaffoldMessenger.of(context);
+    final unreadable = context.l10n.addPhotoUnreadable;
+    IntakePhoto? deliberate;
+    try {
+      // ORIGINAL bytes for THIS photo only — md5 identity (§6.2) needs the
+      // original, but only the chosen one.
+      deliberate = await widget.services.picker.loadOriginal(asset);
+    } catch (_) {} // unreadable, and the overlay must not stay up
     if (deliberate == null) {
-      setState(() => _analyzing = false);
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.addPhotoUnreadable)));
+      if (mounted) setState(() => _analyzing = false);
+      messenger.showSnackBar(SnackBar(content: Text(unreadable)));
       return;
     }
     await _analyze(deliberate);
@@ -359,7 +499,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     _picking = true;
     final SystemPick pick;
     try {
-      pick = await system.pick(max: 1);
+      pick = await system.pick(max: 1, forLog: true);
     } finally {
       _picking = false;
     }
@@ -452,8 +592,36 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
   /// below. Read only while [mounted].
   bool get _popped => !(ModalRoute.of(context)?.isActive ?? true);
 
-  Future<void> _analyze(IntakePhoto deliberate) async {
-    if (!_analyzing) setState(() => _analyzing = true);
+  /// Says [outcome] on the app's root snackbar, for a user who left before
+  /// it came back (the AppBar back stays live under the overlay). Every
+  /// kind, once: what would have shown it is gone with the screen, and
+  /// process() says nothing about a photo picked here
+  /// ([IntakePhoto.callerAnnounces]).
+  void _sayWhenGone(PhotoOutcome outcome) {
+    try {
+      widget.services.announceOutcome?.call(pickedOutcomeToSay(outcome));
+    } catch (_) {}
+  }
+
+  /// [notLeftovers]: the user said so of this photo, taken for an earlier
+  /// meal's leftovers ([_undoLeftover]). It is sent as a meal of its own.
+  Future<void> _analyze(IntakePhoto picked,
+      {bool notLeftovers = false}) async {
+    // Up already for a grid photo, whose screen may be gone by now ([_pick]).
+    if (!_analyzing) {
+      setState(() {
+        _analyzing = true;
+        _shown = (
+          assetId: picked.assetId,
+          bytes: picked.assetId.isEmpty ? picked.bytes : null
+        );
+      });
+    }
+    picked = _datedForPage(picked);
+    // This screen answers for the photo, so the pipeline's snackbar does
+    // not repeat it behind the answer. A Retry hands in the same object.
+    final deliberate = (notLeftovers ? picked.asSeparateMeal() : picked)
+        .withCallerAnnouncing();
     // Through the APP'S ONE pipeline (services.processPhoto → enqueue), not
     // a private instance: a second analyzer call concurrent with the
     // watcher self-inflicts rate limits and doubles resident photo bytes.
@@ -463,23 +631,32 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         : await PhotoPipeline(
                 dao: widget.services.dao, analyzer: widget.services.analyzer)
             .process(deliberate);
+    if (notLeftovers && outcome.retryable) await _keepFromScan(deliberate);
+    // Popped and still mounted for the exit transition counts as gone:
+    // the dialog came up over Today with buttons that did nothing once
+    // the screen was disposed (h1212 race-2).
     if (!mounted || _popped) {
-      // Backed out mid-analysis (the AppBar back stays live under the
-      // overlay): the dialog below is gone with the screen, and process()
-      // itself announces only saves, leftover deductions and permanent
-      // failures — not food, duplicate, already logged, still analyzing
-      // and a transient failure were dropped without a word (2026-10-12).
-      // Same filter as the share sheet's, so nothing is said twice.
-      // Popped and still mounted for the exit transition counts as gone:
-      // the dialog came up over Today with buttons that did nothing once
-      // the screen was disposed (h1212 race-2).
-      final say = unannouncedOutcome(outcome, picked: true);
-      if (say != null) {
-        try {
-          widget.services.announceOutcome?.call(say);
-        } catch (_) {}
-      }
+      _sayWhenGone(outcome);
       return;
+    }
+    // Logged: the meal itself is the answer. The dialog below says so only
+    // when the meal cannot be read back.
+    final savedId =
+        outcome.kind == PhotoOutcomeKind.saved ? outcome.mealId : null;
+    if (savedId != null) {
+      MealSnapshot? stored;
+      try {
+        // Under the overlay, so nothing else can start meanwhile.
+        stored = await widget.services.dao.mealSnapshot(savedId);
+      } catch (_) {}
+      if (!mounted || _popped) {
+        _sayWhenGone(outcome);
+        return;
+      }
+      if (stored != null) {
+        await _showResult(stored, deliberate, outcome);
+        return;
+      }
     }
     setState(() => _analyzing = false);
     // A refused photo must not be a dead end: the model saying "not food"
@@ -500,6 +677,12 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
             outcome.mealId != null &&
             outcome.previousAnalysis != null &&
             outcome.analysis != null;
+    // The log counts this file as the meal of another one. That can be
+    // wrong, and the user can want a second meal of it: with OK alone, no
+    // pick of the photo could ever log it.
+    final canLogSeparately =
+        outcome.kind == PhotoOutcomeKind.alreadyTracked &&
+            outcome.reason == otherFileReason;
     final failed = outcome.kind == PhotoOutcomeKind.failed;
     // No key (or no server) is setup that is missing, not an analysis that
     // failed: the title said "Analysis failed" for a photo nothing ever
@@ -531,12 +714,25 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         !quotaPaused &&
         !badAddress;
     final l = context.l10n;
+    // What only the AI's settings can put right: the key or the server is
+    // missing, was refused, or cannot be used. The way there is the main
+    // button then, and the photo waits for the user to come back.
+    final setUpLabel = notSetUp
+        ? l.setUpAi
+        : failed &&
+                (badAddress ||
+                    outcome.errorKind == AnalysisErrorKind.rejectedKey ||
+                    isApiKeyUnsendableMessage(outcome.message))
+            ? l.fixAction
+            : null;
     final String body;
     if (quotaPaused) {
       final until = widget.services.settings.quotaPauseUntil;
       body = until == null
           ? l.outcomeQuotaPausedPickMsgNoTime
           : l.outcomeQuotaPausedPickMsg(dayTimeLabel(l, until.toLocal()));
+    } else if (outcome.kind == PhotoOutcomeKind.saved) {
+      body = outcomeSavedLine(l, outcome);
     } else {
       body = outcomeBody(l, outcome, deliberate: true);
     }
@@ -564,7 +760,11 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
           PhotoOutcomeKind.failed => badAddress
               ? l.outcomeCheckServer
               : (notSetUp ? l.outcomeNotSetUp : l.outcomeFailed),
-          PhotoOutcomeKind.leftoverApplied => l.outcomeLeftoverApplied,
+          // "Updated" when this photo put calories back or changed
+          // nothing, as its body says (h1212 r2reports-1).
+          PhotoOutcomeKind.leftoverApplied => isLeftoverCut(outcome)
+              ? l.outcomeLeftoverApplied
+              : l.outcomeLeftoverUpdated,
           // A share's note (share intake), never a picked photo's verdict.
           PhotoOutcomeKind.refusedFiles => l.outcomeFailed,
         }),
@@ -580,7 +780,24 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
               onPressed: () => Navigator.of(ctx).pop('retry'),
               child: Text(l.retry),
             ),
-          if (canLogManually)
+          if (canLogSeparately)
+            TextButton(
+              key: const Key('logSeparatelyButton'),
+              onPressed: () => Navigator.of(ctx).pop('separate'),
+              child: Text(l.editorSimilarLogSeparately),
+            ),
+          if (setUpLabel != null) ...[
+            TextButton(
+              key: const Key('logManuallyButton'),
+              onPressed: () => Navigator.of(ctx).pop('manual'),
+              child: Text(l.logManually),
+            ),
+            FilledButton(
+              key: const Key('setUpAiButton'),
+              onPressed: () => Navigator.of(ctx).pop('setUp'),
+              child: Text(setUpLabel),
+            ),
+          ] else if (canLogManually)
             FilledButton(
               key: const Key('logManuallyButton'),
               onPressed: () => Navigator.of(ctx).pop('manual'),
@@ -596,7 +813,16 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
       ),
     );
     if (!mounted) return;
-    if (choice == 'retry') {
+    if (choice == 'setUp') {
+      _settingUp = true;
+      try {
+        await openAiSetup(context, widget.services);
+      } finally {
+        _settingUp = false;
+      }
+      if (!mounted || _popped) return;
+    }
+    if (choice == 'retry' || choice == 'setUp' || choice == 'separate') {
       // The consent first, as for the pick itself: the recipient may have
       // been stopped or switched since (that is one reason a photo comes
       // back unsent — photo_pipeline.dart AiSendGate), and a Retry that
@@ -607,33 +833,138 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         return;
       }
       // Same photo, same shared FIFO: the hash was released, so this is a
-      // fresh reservation, never a second one.
-      await _analyze(deliberate);
+      // fresh reservation, never a second one. A photo logged by another
+      // file gives up that row when it is sent as a meal of its own.
+      await _analyze(
+          choice == 'separate' ? deliberate.asSeparateMeal() : deliberate,
+          notLeftovers: notLeftovers);
       return;
     }
     if (choice == 'undoLeftover') {
+      final changedAfterClose = widget.onChangedAfterClose;
       final undone = await _undoLeftover(outcome);
-      if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(undone
-              ? l.outcomeUndoLeftoverDone
-              : l.outcomeUndoLeftoverStale)));
+      // Backed out while the undo was written: the editor below would open
+      // over the screen the user went back to, and a meal saved there pops
+      // back to this disposed screen, so Today never reloads for it. As on
+      // a disposed screen, the undo stands and nothing more is shown. That
+      // Back reloaded Today before the undo landed: it is told again.
+      if (!mounted || _popped) {
+        if (changedAfterClose != null &&
+            undone != _LeftoverUndo.leftAlone) {
+          await changedAfterClose();
+        }
+        return;
+      }
+      final said = switch (undone) {
+        _LeftoverUndo.cutUndone => l.outcomeUndoLeftoverDone,
+        _LeftoverUndo.updateUndone => l.outcomeUndoLeftoverUpdateDone,
+        _LeftoverUndo.leftAlone => l.outcomeUndoLeftoverStale,
+      };
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(said)));
+      // The photo goes to the AI once more, as a meal of its own: with no
+      // earlier meal shown, it cannot be taken for that meal's leftovers
+      // again. The consent first, as for Retry above; without it nothing
+      // is sent, and the form below takes the meal by hand. A try that
+      // fails offers that form too (Log manually).
+      if (await ensureAiConsent(context, widget.services.settings)) {
+        if (mounted && !_popped) {
+          await _analyze(deliberate, notLeftovers: true);
+        }
+        return;
+      }
+      if (!mounted || _popped) return;
     }
     if (choice == 'manual' || choice == 'undoLeftover') {
       final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
         builder: (_) => MealEditorScreen(
           dao: widget.services.dao,
+          initialDate: widget.day,
           fromPhoto: deliberate,
           makeThumb: makeMealThumbAny,
+          onLogged: widget.onLogged,
         ),
       ));
       if (saved == true && mounted) {
-        Navigator.of(context).pop();
+        _closeThis();
         return;
       }
     }
-    if (outcome.kind == PhotoOutcomeKind.saved && mounted) {
-      Navigator.of(context).pop();
+    if (outcome.kind == PhotoOutcomeKind.saved) _closeThis();
+    // Deducted, and not taken back: done here too. After "Not leftovers"
+    // and a Back from the form the photo is not logged yet, and this
+    // screen stays.
+    if (outcome.kind == PhotoOutcomeKind.leftoverApplied &&
+        choice != 'undoLeftover') {
+      final cut = revealForMeal(outcome);
+      if (cut != null) _leaveFor(cut);
+    }
+  }
+
+  /// A photo the user said shows no leftovers, let go by a try that failed:
+  /// its ledger row goes back to 'skipped', as the leftover verdict had
+  /// left it. With no row, the scan of the library would send it with the
+  /// day's meals, and the same wrong verdict would cut the meal again with
+  /// nobody there to undo it. Retry and Log manually still take it.
+  Future<void> _keepFromScan(IntakePhoto photo) async {
+    try {
+      final dao = widget.services.dao;
+      final hash = await widget.services.hashPhoto(photo.bytes);
+      if (await dao.photoStatus(hash) != null) return;
+      await dao.markPhotoHash(hash, IngestionStatus.skipped);
+    } catch (_) {}
+  }
+
+  /// The meal the photo was logged as, on the result sheet. Once that has
+  /// closed, whichever way, this screen closes as well.
+  Future<void> _showResult(
+      MealSnapshot stored, IntakePhoto photo, PhotoOutcome outcome) async {
+    setState(() => _analyzing = false);
+    await showMealResultSheet(context,
+        services: widget.services,
+        stored: stored,
+        photo: photo,
+        note: _oldPhotoNote(photo, outcome));
+    var meal = stored.meal;
+    if (widget.day != null) {
+      // Edit on the sheet can have moved it to another day.
+      try {
+        meal = (await widget.services.dao.mealSnapshot(meal.id))?.meal ?? meal;
+      } catch (_) {} // the day it was logged on, then
+    }
+    // The page this was opened from is the meal's own day: it shows the
+    // meal itself, and Back from it leads where it did.
+    _leaveFor(meal.date == widget.day ? null : MealReveal(meal.id));
+  }
+
+  /// Closes this screen, and the app goes to [meal]'s card, as it does for
+  /// a tap on a meal's notification. A card the user tapped meanwhile wins.
+  /// Null: only closes it.
+  ///
+  /// Nothing is awaited in here: the shell acts on the request after this
+  /// frame and closes what is still open over it, so a wait in between
+  /// could close one screen too many.
+  void _leaveFor(MealReveal? meal) {
+    if (!mounted || _popped) return;
+    final reveals = widget.services.mealReveals;
+    if (meal != null && reveals != null && reveals.waiting == null) {
+      reveals.request(meal);
+    }
+    _closeThis();
+  }
+
+  /// Closes this screen, unless it has closed already, and nothing over it.
+  /// A question can come up here while the photo is analyzed (a setup link
+  /// opened in another app), and the photo's answer then covers it: a pop
+  /// would close that question, unanswered, in this screen's place.
+  void _closeThis() {
+    if (!mounted || _popped) return;
+    final navigator = Navigator.of(context);
+    final route = ModalRoute.of(context);
+    if (route == null || route.isCurrent) {
+      navigator.pop();
+    } else {
+      navigator.removeRoute(route);
     }
   }
 
@@ -655,24 +986,52 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         DateFormat.yMMMd(locale).format(taken), window);
   }
 
+  /// [photo] with the date the page it was picked from gives it
+  /// ([capturedAtForDay]). As it is when it has one already, and from
+  /// Today's button.
+  IntakePhoto _datedForPage(IntakePhoto photo) {
+    final day = widget.day;
+    if (day == null || photo.capturedAt != null) return photo;
+    final at = capturedAtForDay(day,
+        fileName: photo.fileName,
+        assetCreateDate: photo.capture?.createDate,
+        bytes: photo.bytes,
+        now: DateTime.now());
+    return at == null ? photo : photo.withCapturedAt(at);
+  }
+
   /// Puts the cut meal back as it was before THIS deduction. Re-reads the
   /// row first and writes only while it still shows that deduction
   /// (revertedLeftover) — a deleted meal or a later fix is left alone —
   /// and compare-and-set against the text it read (design R6a), so a write
   /// landing in between (a restaurant lookup, a chat fix) is never undone
   /// with it. The write keeps corrected=1 (spec §2.4); the photo's ledger
-  /// row stays 'skipped', which the editor's photo save turns into
-  /// 'saved'.
-  Future<bool> _undoLeftover(PhotoOutcome outcome) async {
+  /// row stays 'skipped', which the photo's own meal, analyzed again or
+  /// typed in, turns into 'saved'.
+  ///
+  /// The snackbar says what the write did: an undo that put calories back
+  /// undid a cut, one that lowered or kept the total undid an update (a
+  /// later photo of a meal already cut that put calories back or changed
+  /// nothing). "Deduction undone" was said of both (h1212 r2reports-1
+  /// review). The undo of a repeat of this same photo goes back to before
+  /// its first cut (revertedLeftover), so it is a cut undone even when
+  /// the repeat itself changed nothing.
+  Future<_LeftoverUndo> _undoLeftover(PhotoOutcome outcome) async {
     final dao = widget.services.dao;
     final id = outcome.mealId!;
     final current = await dao.mealSnapshot(id);
-    if (current == null) return false;
+    if (current == null) return _LeftoverUndo.leftAlone;
     final restored = revertedLeftover(current.meal.analysis,
         applied: outcome.analysis!, before: outcome.previousAnalysis!);
-    if (restored == null) return false;
-    return dao.updateMealAnalysisIfUnchanged(id,
-        expectedRaw: current.rawAnalysis, analysis: restored);
+    if (restored == null) return _LeftoverUndo.leftAlone;
+    if (!await dao.updateMealAnalysisIfUnchanged(id,
+        expectedRaw: current.rawAnalysis, analysis: restored)) {
+      return _LeftoverUndo.leftAlone;
+    }
+    return safeNumber(restored['total_calories']) >
+            safeNumber(current.meal.analysis['total_calories'])
+        ? _LeftoverUndo.cutUndone
+        : _LeftoverUndo.updateUndone;
   }
 
   @override
@@ -688,11 +1047,27 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
                 return const LoadingState();
               }
               if (snap.hasError) {
+                // The user reads one translated sentence and can list the
+                // library again; the error (a PlatformException, English)
+                // is for the debug log only, and its type is enough there.
+                final error = snap.error;
+                if (!identical(error, _loggedLoadError)) {
+                  _loggedLoadError = error;
+                  debugPrint('Recent photos could not be listed: '
+                      '${error.runtimeType}');
+                }
                 return Center(
-                    child: Padding(
-                  padding: const EdgeInsets.all(24),
-                  child: Text(context.l10n.addPhotosLoadFailed('${snap.error}')),
-                ));
+                  child: InlineError(
+                    key: const Key('addPhotosLoadError'),
+                    message: context.l10n.addPhotosLoadFailed,
+                    // A block: setState refuses a callback that returns
+                    // the Future.
+                    onRetry: () => setState(() {
+                      _assets = _load();
+                    }),
+                    retryKey: const Key('addPhotosRetry'),
+                  ),
+                );
               }
               final assets = snap.data ?? const <RecentAsset>[];
               if (_pickerOnly || (_pickerRow && assets.isEmpty)) {
@@ -841,11 +1216,21 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
           ),
           if (_analyzing)
             // Live region inside: a slow round-trip is otherwise silent
-            // to a screen reader until the outcome dialog.
+            // to a screen reader until the result.
             AnalyzingOverlay(
               label: context.l10n.analyzing,
               labelKey: const Key('photoAnalyzingText'),
               spinnerKey: const Key('photoAnalyzing'),
+              picture: PickedPhotoView(
+                assetId: _shown.assetId,
+                bytes: _shown.bytes,
+                library: widget.services.photoLibrary,
+                small: _shown.assetId.isEmpty
+                    ? null
+                    : _thumbFor(_shown.assetId),
+                height: 200,
+              ),
+              note: context.l10n.analyzingLeaveNote,
             ),
         ],
       ),
@@ -869,23 +1254,38 @@ class AddTextScreen extends StatefulWidget {
   final NlExecutor executor;
   final MealsDao dao;
 
+  /// Told the id of the meal once it is logged.
+  final void Function(int mealId)? onLogged;
+
   /// For the AI consent before the text leaves the phone (with today's
   /// date only: describeMeal sends no other meals). Required, so a call site cannot drop the question
   /// silently (a merge keeping another branch's constructor call fails to
   /// compile instead); tests that are about something else pass a
   /// FakeSettings, which allows every recipient.
   final SettingsStore settings;
+
+  /// The day the preview opens on ('YYYY-MM-DD'); null is today. It is not
+  /// part of what is sent.
+  final String? initialDate;
+
+  /// Keeps what is typed while the user is in another app, where the phone
+  /// may close this one. Null keeps nothing (tests about something else).
+  final DescribeDraft? draft;
   const AddTextScreen(
       {super.key,
       required this.executor,
+      this.onLogged,
       required this.dao,
-      required this.settings});
+      required this.settings,
+      this.initialDate,
+      this.draft});
 
   @override
   State<AddTextScreen> createState() => _AddTextScreenState();
 }
 
-class _AddTextScreenState extends State<AddTextScreen> {
+class _AddTextScreenState extends State<AddTextScreen>
+    with WidgetsBindingObserver {
   final TextEditingController _controller = TextEditingController();
   bool _sending = false;
   bool _askingConsent = false;
@@ -905,10 +1305,33 @@ class _AddTextScreenState extends State<AddTextScreen> {
     _controller.addListener(() {
       if (mounted && _typed != _shownTyped) setState(() {});
     });
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_putBack());
+  }
+
+  /// The words kept when the phone closed the app, unless the user has
+  /// typed something since.
+  Future<void> _putBack() async {
+    final text = await widget.draft?.read();
+    if (text == null || !mounted || _controller.text.isNotEmpty) return;
+    _controller.value = TextEditingValue(
+        text: text, selection: TextSelection.collapsed(offset: text.length));
+  }
+
+  /// Out of view, the app can be closed at any moment. Both phones report
+  /// hidden on the way out, before paused.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.hidden) return;
+    // Popped: the meal is saved, or the words were discarded.
+    if (!_popped) unawaited(widget.draft?.keep(_controller.text));
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // The user has left: saved, discarded or empty, nothing to put back.
+    unawaited(widget.draft?.delete());
     _controller.dispose();
     super.dispose();
   }
@@ -928,6 +1351,12 @@ class _AddTextScreenState extends State<AddTextScreen> {
     });
   }
 
+  /// Popped and still mounted for its exit transition (300–500 ms): the
+  /// user has left, and an editor pushed from here lands over the screen
+  /// below (h1213 r3life-2, AddPhotoScreen's twin). Read only while
+  /// [mounted].
+  bool get _popped => !(ModalRoute.of(context)?.isActive ?? true);
+
   /// Describe → PREVIEW → save. The analysis opens in the meal editor
   /// instead of being written straight to the log: a text estimate is the
   /// model's guess about a meal it never saw, so the numbers deserve a look
@@ -942,13 +1371,16 @@ class _AddTextScreenState extends State<AddTextScreen> {
     _askingConsent = true;
     final allowed = await ensureAiConsent(context, widget.settings);
     _askingConsent = false;
-    if (!allowed || !mounted || _sending) return;
+    if (!allowed || !mounted || _popped || _sending) return;
     setState(() {
       _sending = true;
       _error = null;
     });
     final outcome = await widget.executor.describeMeal(text);
-    if (!mounted) return;
+    // Back stays free while the text is on its way: a reply for a screen
+    // the user has left is dropped, also one still mounted for its exit
+    // transition, whose editor came up over Today.
+    if (!mounted || _popped) return;
     setState(() => _sending = false);
     if (!outcome.ok) {
       setState(() => _error = outcome.error);
@@ -964,7 +1396,9 @@ class _AddTextScreenState extends State<AddTextScreen> {
       builder: (_) => MealEditorScreen(
         dao: widget.dao,
         initialAnalysis: outcome.analysis,
+        initialDate: widget.initialDate,
         newMealSource: MealSource.manualText, // spec §4.6 parity
+        onLogged: widget.onLogged,
       ),
     ));
     if (saved == true && mounted) Navigator.of(context).pop();
@@ -996,6 +1430,9 @@ class _AddTextScreenState extends State<AddTextScreen> {
               key: const Key('addTextField'),
               controller: _controller,
               maxLines: 4,
+              // Scrolls inside itself only once its text runs past its
+              // lines; until then a drag from it scrolls the page (iOS).
+              scrollPhysics: const OverflowScrollPhysics(),
               autofocus: true,
               textInputAction: TextInputAction.newline,
               decoration: InputDecoration(
@@ -1034,3 +1471,8 @@ class _AddTextScreenState extends State<AddTextScreen> {
     );
   }
 }
+
+/// How [_AddPhotoScreenState._undoLeftover] ended: the meal back as it
+/// was before the photo, with calories put back ([cutUndone]) or not
+/// ([updateUndone]), or left as it is (changed or deleted since).
+enum _LeftoverUndo { cutUndone, updateUndone, leftAlone }

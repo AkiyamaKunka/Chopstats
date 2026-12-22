@@ -7,20 +7,39 @@
 /// share's files that gave no photo, whose line adds why: see
 /// [refusedFilesLine]), so every test that pins that prose keeps holding;
 /// anything the classifier does not recognise falls back to the raw message
-/// rather than a wrong guess.
+/// rather than a wrong guess. Except a photo whose intake threw on this
+/// phone ([intakeFailedReason]): its message carries the exception's text
+/// (sqflite's names the SQL and the meal's values), so it gets a fixed
+/// sentence ([AppLocalizations.errPhotoNotSaved],
+/// [AppLocalizations.reasonPhotoNotSaved]) in both languages, or the
+/// sentence of a phone whose storage is full ([intakeStorageFullReason]).
 library;
+
+import 'package:intl/intl.dart' show DateFormat;
 
 import '../core/app_channel.dart' show photoLibraryInBuild;
 import '../core/chain_match.dart' show chainByKey;
+import '../core/cjk_spacing.dart';
 import '../core/coerce.dart' show calendarDaysBetween;
 import '../core/contracts.dart' show RefusedShareFiles, ShareRefusal;
 import '../core/outcome_kind.dart';
 import '../core/server_transport.dart'
-    show isServerKeyOtherHostMessage, isServerNeedsHttpsMessage;
+    show
+        isServerCertificateMessage,
+        isServerKeyOtherHostMessage,
+        isServerKeyUnsendableMessage,
+        isServerNeedsHttpsMessage,
+        serverSetupGap;
 import '../l10n/app_localizations.dart';
 import '../services/assist/meal_assist.dart' show AssistAppliedNotice;
 import 'format.dart'
-    show englishClock, formatKcal, mealDescription, phoneUses24HourClock;
+    show
+        englishClock,
+        formatKcal,
+        friendlyHistoryDay,
+        isoDate,
+        mealDescription,
+        phoneUses24HourClock;
 import 'photo_pipeline.dart';
 import 'provider_names.dart';
 
@@ -39,8 +58,8 @@ String? _shownName(AppLocalizations l, PhotoOutcome o) {
 /// never past its lookback window) could re-offer it — so "照片已保留，稍后
 /// 会自动重试" would promise a retry that never comes. Those kinds say
 /// what happened and point at the dialog's Retry instead. Snackbars, the
-/// headless meal card and the coverage screen (whose rows really are kept)
-/// keep the default.
+/// headless meal card and the coverage screen keep the default, the last
+/// one only while Watch Camera Roll is on ([promisesRetry]).
 String outcomeBody(AppLocalizations l, PhotoOutcome o,
     {bool deliberate = false}) {
   final d = o.detail;
@@ -55,7 +74,8 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
       // These lines promise nothing and name the fix.
       AnalysisErrorKind.noApiKey ||
       AnalysisErrorKind.noServerKey ||
-      AnalysisErrorKind.regionBlocked =>
+      AnalysisErrorKind.regionBlocked ||
+      AnalysisErrorKind.serverNotReady =>
         null,
       _ => retryReason(l, o),
     };
@@ -68,20 +88,34 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
   if (o.kind == PhotoOutcomeKind.failed && o.reason == notAllowedReason) {
     return l.errNotAllowed;
   }
+  // The intake threw on this phone (a full disk, a locked database): a
+  // fixed sentence, never the exception's text, which names the SQL and
+  // the meal's values (photo_pipeline.dart's outer catch).
+  if (o.kind == PhotoOutcomeKind.failed && o.reason == intakeFailedReason) {
+    return l.errPhotoNotSaved;
+  }
+  // The same for want of room: why, and what to do.
+  if (o.kind == PhotoOutcomeKind.failed &&
+      o.reason == intakeStorageFullReason) {
+    return l.errStorageFull;
+  }
   switch (o.kind) {
     case PhotoOutcomeKind.saved:
-      final name = _shownName(l, o), kcal = o.kcal;
-      if (name != null && kcal != null) {
-        return l.outcomeSavedMsg(l.outcomeSavedSummary(name, kcal));
-      }
-      return d == null ? o.message : l.outcomeSavedMsg(d);
+      final summary = _savedSummary(l, o);
+      return summary == null ? o.message : l.outcomeSavedMsg(summary);
     case PhotoOutcomeKind.leftoverApplied:
-      final name = _shownName(l, o), kcal = o.kcal, cut = o.deductedKcal;
-      if (name != null && kcal != null && cut != null) {
-        return l.outcomeLeftoverMsg(
-            l.outcomeLeftoverSummary(name, formatKcal(cut), kcal));
+      final name = _shownName(l, o), kcal = o.kcal, change = o.deductedKcal;
+      final String summary;
+      if (name != null && kcal != null && change != null) {
+        summary = leftoverSummary(l, name, change, kcal);
+      } else if (d != null) {
+        summary = d;
+      } else {
+        return o.message;
       }
-      return d == null ? o.message : l.outcomeLeftoverMsg(d);
+      return isLeftoverCut(o)
+          ? l.outcomeLeftoverMsg(summary)
+          : l.outcomeLeftoverUpdatedMsg(summary);
     case PhotoOutcomeKind.skipped:
       return l.outcomeNotFoodMsg;
     case PhotoOutcomeKind.duplicate:
@@ -104,15 +138,26 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
                 ? l.errServerNeedsHttps
                 : isBadServerAddress(o.message)
                     ? l.errBadServerAddress
-                    : l.errNoServerKey,
+                    : isServerKeyUnsendableMessage(o.message)
+                        ? l.errServerKeyUnsendable
+                        : l.errNoServerKey,
         AnalysisErrorKind.rejectedKey => l.errRejectedKey,
+        AnalysisErrorKind.unsendableKey => l.errKeyUnsendable,
         AnalysisErrorKind.regionBlocked =>
-          l.errRegionBlocked(regionProvider(l, o.message)),
+          joinCjkSpaces(l.errRegionBlocked(regionProvider(l, o.message))),
         AnalysisErrorKind.contentBlocked => l.errContentBlocked,
+        AnalysisErrorKind.answerCutOff => l.errAnswerCutOff,
         AnalysisErrorKind.rateLimited => l.errRateLimited,
         AnalysisErrorKind.quotaPaused => l.errQuotaPaused,
         AnalysisErrorKind.billing => l.errBilling,
-        AnalysisErrorKind.network => l.errNetwork,
+        AnalysisErrorKind.accountBlocked => accountBlockedText(l, o.message),
+        // The own server's failed handshake is kept like any request that
+        // did not get through, but it is not the network's doing.
+        AnalysisErrorKind.network => isServerCertificateMessage(o.message)
+            ? l.errServerCertificate
+            : isServerNotHttpsMessage(o.message)
+                ? l.errServerNotHttps
+                : l.errNetwork,
         AnalysisErrorKind.badModel => badModelText(l, o.message),
         AnalysisErrorKind.badResponse => l.errBadResponse,
         AnalysisErrorKind.badPhoto => l.errBadPhoto,
@@ -130,24 +175,92 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
             : l.errServerRejectedPlay(rejectionCode(o.message)),
         AnalysisErrorKind.leftoverUnsure => l.errLeftoverUnsure,
         AnalysisErrorKind.profileTooLong => l.errProfileTooLong,
+        // The own server's plan refused the model for good: the CLI's
+        // words and where to choose another.
+        AnalysisErrorKind.modelRefused =>
+          l.errServerModelRefused(serverReason(o.message) ?? _bare(o.message)),
+        AnalysisErrorKind.serverNotReady => serverNotReadyText(l, o.message),
         AnalysisErrorKind.none || AnalysisErrorKind.unknown => o.message,
       };
   }
 }
 
-/// The snackbar line for a pipeline `notify`: on every path a save, a
-/// leftover deduction or a PERMANENT failure (kept in 之前失败 for a
+/// Whether [outcomeBody] says of the failed photo [o] that it "is kept and
+/// retried later". Watch Camera Roll's scans are what retries it, so Photo
+/// Coverage, which works with it off too, asks before it says so.
+bool promisesRetry(PhotoOutcome o) =>
+    o.kind == PhotoOutcomeKind.failed &&
+    o.retryable &&
+    (couldNotBeHad(o.errorKind) ||
+        o.errorKind == AnalysisErrorKind.quotaPaused);
+
+/// Whether a leftover verdict [o] cut its meal: its change is unknown
+/// (built without it) or positive. A second photo of a meal already cut
+/// can also put calories back (more eaten since) or change nothing; those
+/// are "updated", never "deducted" (h1212 r2reports-1).
+bool isLeftoverCut(PhotoOutcome o) => (o.deductedKcal ?? 1) > 0;
+
+/// The {summary} of a leftover verdict in the app language: the meal
+/// [name], the [change] THIS photo made to the meal as the user saw it,
+/// and its new [total]. '−N' for a cut, '+N' for calories put back, or
+/// no change; N with its thousands separator like every other total
+/// (h1212 notif-5). English is byte-identical to the pipeline's detail.
+String leftoverSummary(
+        AppLocalizations l, String name, int change, String total) =>
+    change > 0
+        ? l.outcomeLeftoverSummary(name, formatKcal(change), total)
+        : change < 0
+            ? l.outcomeLeftoverRiseSummary(name, formatKcal(-change), total)
+            : l.outcomeLeftoverSameSummary(name, total);
+
+/// A saved meal's name and calories; null when the outcome has neither
+/// them nor a ready-made summary.
+String? _savedSummary(AppLocalizations l, PhotoOutcome o) {
+  final name = _shownName(l, o), kcal = o.kcal;
+  return name != null && kcal != null
+      ? l.outcomeSavedSummary(name, kcal)
+      : o.detail;
+}
+
+/// The line for a photo that was logged: [outcomeBody]'s, with the meal's
+/// day when that is not [now]'s. A photo's meal goes to the day the photo
+/// was taken, so last night's dinner, logged this morning, is not on Today,
+/// where the user would look for it.
+String outcomeSavedLine(AppLocalizations l, PhotoOutcome o, {DateTime? now}) {
+  final date = o.mealDate, summary = _savedSummary(l, o);
+  final at = now ?? DateTime.now();
+  if (date != null && summary != null && date != isoDate(at)) {
+    try {
+      return l.outcomeSavedOnDayMsg(
+          friendlyHistoryDay(date,
+              now: at,
+              localeName: l.localeName,
+              pattern: l.historyDayPattern,
+              todayLabel: l.tabToday),
+          summary);
+    } catch (_) {
+      // The names of the days are loaded with the app's first frame. Before
+      // it the meal is said without its day, rather than not at all.
+    }
+  }
+  return outcomeBody(l, o);
+}
+
+/// The snackbar line for a pipeline `notify`: a save ([outcomeSavedLine]),
+/// a leftover deduction or a PERMANENT failure (kept in 之前失败 for a
 /// deliberate retry; transient failures are released silently), and for a
 /// share-sheet photo also the refusals — not food, duplicate, already
 /// logged, still analyzing (bindStream, 2026-10-10) — and its transient
-/// failures, worded below. English is
-/// byte-identical to the strings the pipeline used to hand the snackbar.
+/// failures, worded below. English is byte-identical to the strings the
+/// pipeline used to hand the snackbar, except that a save of another day
+/// names it.
 ///
 /// A [PhotoOutcome.shared] transient failure says so and asks for a
 /// re-share: the share copy is gone and nothing re-offers it, so "kept for
-/// retry" would be untrue (2026-10-12). A [PhotoOutcome.picked] one (the
-/// add flow closed mid-analysis) asks for a re-pick, and the refusals
-/// above are said for it too.
+/// retry" would be untrue (2026-10-12). A photo picked in the add flow is
+/// answered on its own screen; once that is closed, every kind of its
+/// verdict is said here (pickedOutcomeToSay), and a transient failure
+/// ([PhotoOutcome.picked]) asks for a re-pick.
 ///
 /// A share refused because the saved server address cannot be used (not
 /// https://, or not a web address: [isUnusableServerAddress]) is not
@@ -157,7 +270,7 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
 ///
 /// A share's files that gave no photo get one line after its photos'
 /// ([refusedFilesLine]).
-String outcomeSnackbar(AppLocalizations l, PhotoOutcome o) {
+String outcomeSnackbar(AppLocalizations l, PhotoOutcome o, {DateTime? now}) {
   if (o.shared && o.kind == PhotoOutcomeKind.failed && o.retryable) {
     if (o.errorKind == AnalysisErrorKind.noServerKey &&
         isUnusableServerAddress(o.message)) {
@@ -166,9 +279,12 @@ String outcomeSnackbar(AppLocalizations l, PhotoOutcome o) {
     return l.outcomeShareRetryMsg(retryReason(l, o) ?? _bare(o.message));
   }
   // The same for a photo picked in the add flow and backed out of
-  // mid-analysis (unannouncedOutcome): released, so ask for a re-pick.
+  // mid-analysis (pickedOutcomeToSay): released, so ask for a re-pick.
   if (o.picked && o.kind == PhotoOutcomeKind.failed && o.retryable) {
     return l.outcomePickRetryMsg(retryReason(l, o) ?? _bare(o.message));
+  }
+  if (o.kind == PhotoOutcomeKind.saved) {
+    return outcomeSavedLine(l, o, now: now);
   }
   final body = outcomeBody(l, o);
   // Unsent for want of the AI consent: its own sentence, never "kept for
@@ -237,17 +353,20 @@ String assistBrandLabel(AppLocalizations l, String? chainKey, String brandName) 
 
 /// The snackbar after the restaurant assist applied a chain's published
 /// numbers (design R6b): "Used McDonald's published numbers: 540 → 590
-/// kcal" / "已采用 麦当劳 公布的数值：540 → 590 千卡". Its action is
+/// kcal" / "已采用麦当劳公布的数值：540 → 590 千卡". Its action is
 /// [AppLocalizations.assistUndo]. English takes the name's possessive
-/// ([_possessive]); Chinese the name as it is. The totals are grouped as
-/// everywhere else ("1,250"), never "1250".
+/// ([_possessive]); Chinese the name as it is, with the template's spaces
+/// beside a Chinese name joined (joinCjkSpaces, owner 2026-12-13); a Latin
+/// name keeps them ("已采用 Chipotle 公布的数值"). No chain name has a space
+/// of its own between two Chinese characters (cjk_spacing_test). The
+/// totals are grouped as everywhere else ("1,250"), never "1250".
 String assistAppliedSnackbar(AppLocalizations l, AssistAppliedNotice n) {
   final name = assistBrandLabel(l, n.chainKey, n.brandName);
-  return l.assistAppliedSnack(
+  return joinCjkSpaces(l.assistAppliedSnack(
     l.localeName.startsWith('zh') ? name : _possessive(name),
     formatKcal(n.oldKcal),
     formatKcal(n.newKcal),
-  );
+  ));
 }
 
 /// That snackbar's Undo: reverts the application, and when nothing was
@@ -277,27 +396,82 @@ String _possessive(String name) {
 /// A short "why" for a released (retryable) failure, for the lines that
 /// wrap it in parentheses; null for a kind without one (the caller falls
 /// back to its own wording).
+///
+/// Said by the line where the kind covers several: the own server's
+/// failed handshake is network (kept, waiting) but not the network's
+/// doing, and a saved address no request can be built on is noServerKey
+/// but no missing address. Today's "not checked yet" row passes the kind
+/// alone, so it keeps the kind's words.
 String? retryReason(AppLocalizations l, PhotoOutcome o) {
   // Analyzed, but the meal its leftovers belong to changed (design R6a).
   if (o.reason == leftoverConflictReason) return l.reasonLeftoverConflict;
   // Not sent: the AI recipient was not allowed at the photo's turn.
   if (o.reason == notAllowedReason) return l.reasonNotAllowed;
+  // The intake threw on this phone: never the exception's text.
+  if (o.reason == intakeFailedReason) return l.reasonPhotoNotSaved;
+  if (o.reason == intakeStorageFullReason) return l.reasonStorageFull;
   return switch (o.errorKind) {
     AnalysisErrorKind.rateLimited => l.reasonRateLimited,
     AnalysisErrorKind.quotaPaused => l.reasonQuotaPaused,
     AnalysisErrorKind.billing => l.reasonBilling,
-    AnalysisErrorKind.network => l.reasonNetwork,
+    AnalysisErrorKind.network => isServerCertificateMessage(o.message)
+        ? l.reasonServerCertificate
+        : isServerNotHttpsMessage(o.message)
+            ? l.reasonServerNotHttps
+            : l.reasonNetwork,
     AnalysisErrorKind.serverBusy => l.reasonServerBusy,
-    AnalysisErrorKind.serverError => l.reasonServerFailed,
+    AnalysisErrorKind.serverError ||
+    AnalysisErrorKind.serverNotReady =>
+      l.reasonServerFailed,
     AnalysisErrorKind.noApiKey => l.reasonNoApiKey,
     AnalysisErrorKind.noServerKey => isServerKeyOtherHostMessage(o.message)
         ? l.reasonServerKeyOtherHost
         : isServerNeedsHttpsMessage(o.message)
             ? l.reasonServerNeedsHttps
-            : l.reasonNoServerKey,
+            : isBadServerAddress(o.message)
+                ? l.reasonBadServerAddress
+                : isServerKeyUnsendableMessage(o.message)
+                    ? l.reasonServerKeyUnsendable
+                    : l.reasonNoServerKey,
     AnalysisErrorKind.regionBlocked =>
-      l.reasonRegionBlocked(regionProvider(l, o.message)),
+      joinCjkSpaces(l.reasonRegionBlocked(regionProvider(l, o.message))),
     _ => null,
+  };
+}
+
+/// Why Leftovers has no estimate for a photo, in the words the same photo
+/// added as a meal fails with. Nothing sends a leftover photo again and Photo
+/// Coverage does not list it, so no line here says that it is kept or points
+/// there: after a failure that passes, the user picks the photo again.
+/// [error] is LeftoverOutcome.error. Without one, or when the AI's answer
+/// cannot be read, it is the photo that gave no estimate.
+String leftoverFailureText(AppLocalizations l, String? error) {
+  final o = PhotoOutcome(PhotoOutcomeKind.failed, error ?? '',
+      errorKind: classifyAnalysisError(error));
+  // The own server's run is over, as when any other service answers with
+  // something that cannot be read: "pick it again later" would ask for the
+  // same run once more.
+  if (_ranWithoutResult(o.message)) return l.leftoverFailed;
+  return switch (o.errorKind) {
+    AnalysisErrorKind.none ||
+    AnalysisErrorKind.badResponse ||
+    // Their own lines are advice for logging a meal: by hand, or fewer foods
+    // at a time. Logging what was left would add its calories.
+    AnalysisErrorKind.contentBlocked ||
+    AnalysisErrorKind.answerCutOff =>
+      l.leftoverFailed,
+    AnalysisErrorKind.quotaPaused => l.leftoverQuotaPaused,
+    // These lines promise nothing and name the fix.
+    AnalysisErrorKind.noApiKey ||
+    AnalysisErrorKind.noServerKey ||
+    AnalysisErrorKind.regionBlocked =>
+      outcomeBody(l, o),
+    AnalysisErrorKind.serverRejected =>
+      l.errServerRejectedPlay(rejectionCode(o.message)),
+    _ => switch (retryReason(l, o)) {
+        final reason? => l.outcomePickRetryMsg(reason),
+        null => outcomeBody(l, o),
+      },
   };
 }
 
@@ -307,16 +481,26 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
 bool isBadServerAddress(String message) =>
     message.contains('not a valid web address');
 
+/// The own server's "No https answer came from `host` …"
+/// (core/server_transport.dart serverNotHttpsMessage): what answers at its
+/// https:// address does not speak https at all, the server's http port or
+/// a Wi-Fi sign-in page. Its twin for a certificate that fails verification
+/// is isServerCertificateMessage there.
+bool isServerNotHttpsMessage(String message) =>
+    message.contains('No https answer came from');
+
 /// The saved server address is set but nothing is sent to it: it does not
 /// parse ([isBadServerAddress]), it is not https:// while the https
-/// switch is on (core/server_transport.dart), or the upload key was saved
-/// for another address ([isServerKeyOtherHostMessage]). Either way "check
-/// your server settings", not "AI isn't set up yet", and Retry would fail
-/// the same way.
+/// switch is on (core/server_transport.dart), the upload key was saved
+/// for another address ([isServerKeyOtherHostMessage]), or the key has a
+/// character no request can carry ([isServerKeyUnsendableMessage]).
+/// Either way "check your server settings", not "AI isn't set up yet", and
+/// Retry would fail the same way.
 bool isUnusableServerAddress(String message) =>
     isBadServerAddress(message) ||
     isServerNeedsHttpsMessage(message) ||
-    isServerKeyOtherHostMessage(message);
+    isServerKeyOtherHostMessage(message) ||
+    isServerKeyUnsendableMessage(message);
 
 /// Who refused the network region, out of the analyzers' "`Provider` is
 /// not available from your current network region …" (Gemini's region
@@ -379,16 +563,30 @@ String? serverReason(String message) {
       : '${String.fromCharCodes(runes.take(159))}…';
 }
 
+/// Whether the own server gives as its [serverReason] that the run is over
+/// and gave nothing to use ("the analysis ran but …" for a meal photo, "the
+/// estimation ran but …" for a leftover one).
+bool _ranWithoutResult(String message) =>
+    serverReason(message)?.contains('produced no usable result') ?? false;
+
 /// [serverReason] for display: the server's known "ran but produced no
 /// usable result" in the app language, any other reason verbatim (the
 /// CLI's own sentence, e.g. "Fable 5 requires usage credits").
 String serverReasonText(AppLocalizations l, String message) {
   final reason = serverReason(message);
   if (reason == null) return message;
-  if (reason.contains('produced no usable result')) {
-    return l.serverReasonNoResult;
-  }
+  if (_ranWithoutResult(message)) return l.serverReasonNoResult;
   return reason;
+}
+
+/// What the own server is missing before it can run its AI
+/// (core/server_transport.dart serverSetupGap), out of [message]; [message]
+/// itself when it names nothing known.
+String serverNotReadyText(AppLocalizations l, String message) {
+  final missing = serverSetupGap(message);
+  return missing == null
+      ? message
+      : l.errServerNotReady(missing.gap, missing.name);
 }
 
 /// The bad-model line, keeping the provider-specific remedy where the
@@ -404,6 +602,17 @@ String badModelText(AppLocalizations l, String? message) {
   return l.errBadModel;
 }
 
+/// The line for a key whose account or project may not use the service
+/// ([AnalysisErrorKind.accountBlocked]): Google's project, a Doubao model
+/// that is not activated, which its bad-model line explains, or a Qwen model
+/// that is not open to the key.
+String accountBlockedText(AppLocalizations l, String? message) {
+  final m = message ?? '';
+  if (m.startsWith('Doubao')) return l.errBadModelDoubao;
+  if (m.startsWith('Qwen')) return l.errBadModelQwen;
+  return l.errProjectBlocked;
+}
+
 /// Calendar days from [from]'s date to [to]'s date (1 = the next day): the
 /// core's [calendarDaysBetween], under the name run 7's callers and tests
 /// use. Two LOCAL midnights are 23 h apart across a spring-forward change,
@@ -412,7 +621,7 @@ int calendarDayDiff(DateTime from, DateTime to) =>
     calendarDaysBetween(from, to);
 
 /// "Today 9:30 PM" / "Tomorrow 7:00 AM" / "Yesterday 2:02 PM" /
-/// "09-28 2:02 PM", or "Today 21:30" ... on a 24-hour phone: English
+/// "Sep 28 2:02 PM", or "Today 21:30" ... on a 24-hour phone: English
 /// follows the phone's 12/24-hour setting ([use24h] overrides it), as
 /// Report Time beside it does (it was always 24-hour: 'Report Time 9:30
 /// PM' above 'Next summary Today 21:30'); Chinese is 24-hour either way.
@@ -432,9 +641,17 @@ String dayTimeLabel(AppLocalizations l, DateTime when,
   if (diff == 0) return l.timeToday(hhmm);
   if (diff == 1) return l.timeTomorrow(hhmm);
   if (diff == -1) return l.timeYesterday(hhmm);
-  return '${when.month.toString().padLeft(2, '0')}-'
-      '${when.day.toString().padLeft(2, '0')} $hhmm';
+  return '${_monthDay(l, when)} $hhmm';
 }
+
+/// 'Sep 28' / '9月28日', as DateFormat.MMMd writes them. Chinese is spelled
+/// out here, and English asks for 'en_US': the background scan's isolate
+/// loads no date symbols, where intl knows that one locale and throws for
+/// any other.
+String _monthDay(AppLocalizations l, DateTime d) =>
+    l.localeName.startsWith('zh')
+        ? '${d.month}月${d.day}日'
+        : DateFormat.MMMd('en_US').format(d);
 
 /// Why the automatic scan is paused and when it is next tried — the
 /// Settings footer line and the background run's notice. Null for a kind
@@ -447,14 +664,31 @@ String? autoScanPausedLine(AppLocalizations l,
         DateTime? now}) =>
     switch (kind) {
       'rejectedKey' => l.autoScanPausedKey(dayTimeLabel(l, until, now: now)),
-      'regionBlocked' => l.autoScanPausedRegion(
+      // A saved key with a character no request can carry. Test This
+      // Provider is not offered: it cannot pass with such a key.
+      'unsendableKey' =>
+        l.autoScanPausedKeyUnsendable(dayTimeLabel(l, until, now: now)),
+      'regionBlocked' => joinCjkSpaces(l.autoScanPausedRegion(
           providerDisplayLabel(l, provider, serverBackend),
-          dayTimeLabel(l, until, now: now)),
-      'billing' => l.autoScanPausedBilling(
+          dayTimeLabel(l, until, now: now))),
+      'billing' => joinCjkSpaces(l.autoScanPausedBilling(
           providerDisplayLabel(l, provider, serverBackend),
-          dayTimeLabel(l, until, now: now)),
+          dayTimeLabel(l, until, now: now))),
+      'accountBlocked' => joinCjkSpaces(l.autoScanPausedAccount(
+          providerDisplayLabel(l, provider, serverBackend),
+          dayTimeLabel(l, until, now: now))),
       // A dietary profile too long for the own server (r171 C22).
       'profileTooLong' =>
         l.autoScanPausedProfile(dayTimeLabel(l, until, now: now)),
+      // A model the provider does not have. Test This Provider asks the
+      // model, so passing it resumes the scan, as another model does.
+      'badModel' =>
+        l.autoScanPausedModelMissing(dayTimeLabel(l, until, now: now)),
+      // One the own server's plan refuses for good (r4contract-1).
+      'modelRefused' =>
+        l.autoScanPausedModel(dayTimeLabel(l, until, now: now)),
+      // The own server's AI is off, or something it needs is missing there.
+      'serverNotReady' =>
+        l.autoScanPausedServer(dayTimeLabel(l, until, now: now)),
       _ => null,
     };

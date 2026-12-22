@@ -1,5 +1,7 @@
 # H1: Ray-Ban Meta Gen 2 acceptance test (owner checklist)
 
+This page records the test of an older build. The app is now called Chopstats, not Bitewise, and its switch **Include Meta glasses photos** is now called **Meta glasses photos**.
+
 Written 2026-10-24 for stage H1 of the Meta glasses and restaurant assist design. This is a plain-language checklist for testing the glasses while you can still return them. Do it in order. Part A is the only part that decides whether you keep the glasses, and it needs no new Bitewise build.
 
 | Part | Question it answers | What it needs | Your time |
@@ -57,7 +59,7 @@ Go to **Settings > Apps > Meta AI** (设置 > App > Meta AI):
 
 ### 1.5 Where Bitewise's diagnostics are
 In Bitewise, go to **Settings > AI Provider > Test This Provider** (AI 服务 > 测试当前服务). This opens the **Test AI provider** screen (测试 AI 服务). You do **not** need to tap "Run the checks", which spends two small AI calls. Scroll down to these sections:
-- **Recent background scans** (最近的后台扫描), already in the app. Its first line, **Next scan** (下一次扫描), says whether iOS holds a request for the next background scan, and when the app last asked. Each scan lists its counts; a scan that left photos for later also says **Why they were left** (留待之后的原因), and an iPhone scan that skipped photos a meal already has says **Already logged, not read again** (之前已记录，不再读取).
+- **Recent background scans** (最近的后台扫描), already in the app. Its first line, **Next scan** (下一次扫描), says whether iOS holds a request for the next background scan, and when the app last asked. Each scan lists its counts; a scan that left photos for later also says **Why they were left** (留待之后的原因), and a scan that passed over photos an earlier one had checked says **Already checked, not read again** (之前已检查，不再读取).
 - **Late imports (other apps, glasses)** (后导入的照片（其他 App、眼镜）), stage G1b.
 - **Glasses check** (眼镜检查), stage G3.
 - **Restaurant lookups** (餐厅查询) and the last decisions, stage R7b.
@@ -188,9 +190,9 @@ The card covers the last 20 glasses photos from the last 14 days. It never shows
 
 ### Before the test (Claude or you, not at the restaurant)
 1. Your server is redeployed with the lookup endpoints (docs/SERVER_DEPLOY.md), and you have approved `CLAUDE_LOOKUP_ENABLED=1` after the lookup order on that page passes (`scripts/lookup_smoke.py --init-only`, then one real lookup through the API).
-2. TLS (docs/SERVER_TLS.md) is required for the **location half** on Claude Plan. Without https, Bitewise looks up **brand only** (C1 and C2 still work; skip C3 and C4).
-3. In Bitewise **Settings > Restaurant nutrition** (餐厅营养), read the hint under the mode. It must **not** say "Your server needs an update" or "Restaurant lookup is turned off on your server". On http it says "Nearby-restaurant lookups need https…", which means brand only.
-4. The assist is **Off by default**. For the test, set **Restaurant nutrition lookup** to **Always** (总是). "Always" skips only the AI's confidence check; every privacy gate still applies. The consent sheet appears; tap **Use location** (使用位置), or **Brand only** (仅按品牌) on http. Check that **Use photo location** (使用照片位置) is ON. The footnote should say "Lookups go to your own server, which uses Claude web search (Anthropic)."
+2. TLS (docs/SERVER_TLS.md) is required on Claude Plan. Bitewise sends nothing to a server address without https, so without it there is no lookup at all.
+3. In Bitewise **Settings > Restaurant nutrition** (餐厅营养), read the hint under the mode. It must **not** say "Your server needs an update" or "Restaurant lookup is turned off on your server". On http it says "Your server address does not start with https://…", which means no lookups.
+4. The assist is **Off by default**. For the test, set **Restaurant nutrition lookup** to **Always** (总是). "Always" skips only the AI's confidence check; every privacy gate still applies. The consent sheet appears; tap **Use location** (使用位置). Check that **Use photo location** (使用照片位置) is ON. The footnote should say "Lookups go to your own server, which uses Claude web search (Anthropic)."
 
 ### Where and what to order
 - Pick a **free-standing** location of a chain that is in Bitewise's chain table: **McDonald's, Chick-fil-A, Culver's, Starbucks, Panera Bread or Chipotle**. Each one's own website (for example mcdonalds.com) is the only source Bitewise accepts for an automatic apply. Avoid malls, food courts and busy blocks: with 3 or more restaurants close together, Bitewise only suggests.
@@ -206,7 +208,7 @@ The card covers the last 20 glasses photos from the last 14 days. It never shows
    - Tap **Use published numbers** (采用公布数值). The published numbers replace the AI's estimate.
 3. **Expected with a direct Anthropic or OpenRouter key (automatic apply):**
    - A snackbar: "Used McDonald's's published numbers: 540 → 590 kcal" with **Undo**. The numbers are examples.
-   - A chip on the meal card: "McDonald's numbers used for 1 item(s)", plus a small "updated" dot until you open the meal.
+   - A chip on the meal card: "McDonald's numbers used for 1 item", plus a small "updated" dot until you open the meal.
    - In the meal editor, the same source card, with "via {provider} · {date}" and "Number found on the source page".
 4. **Also fine with a direct key (suggestion instead of apply):** the chip reads "{chain} publishes {kcal} kcal — tap to review". This happens when the match is not airtight: a combo, a size range, numbers very different from the AI's estimate, or a meal older than 12 hours. Write down the decision code from Diagnostics. On Claude Plan, any code other than `not_grounded` is worth writing down too.
 

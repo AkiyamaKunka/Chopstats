@@ -23,17 +23,20 @@ String backupSizeLabel(int bytes) {
   return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
 
-/// The backup's date as the sheets show it ('11-09' style via
-/// AppFormats.shortDate), from a header's exported_at.
+/// The backup's date as the sheets show it ('Nov 9', '11月9日':
+/// AppFormats.shortDate), from a header's exported_at, else its last day.
 String backupDateLabel(BuildContext context, BackupHeader h) {
   final stamp = DateTime.tryParse(h.exportedAt ?? '');
-  if (stamp == null) return h.lastDate ?? '';
+  if (stamp == null) return AppFormats.shortDate(context, h.lastDate ?? '');
   return AppFormats.shortDate(context, isoDate(stamp.toLocal()));
 }
 
 /// The status line under the iCloud Backup switch. A backup that landed
 /// without some months of this iPhone's pictures (their files are another
-/// iPhone's) says so instead of reading as complete.
+/// iPhone's) says so instead of reading as complete, on a line of its own:
+/// the status has no full stop, and after a space the size ran into the
+/// count ('… · 1.2 MB 2 months of pictures …'; in Chinese '1.2 MB 有 2 个月
+/// 的图片…' could read as what the backup holds).
 String backupStatusLine(BuildContext context, BackupStatus s,
     {DateTime? now}) {
   final l = context.l10n;
@@ -42,7 +45,7 @@ String backupStatusLine(BuildContext context, BackupStatus s,
   final landed =
       s.state == BackupState.ok || s.state == BackupState.uploading;
   return landed && s.skippedMonths > 0
-      ? '$line ${l.backupStatusSkippedMonths(s.skippedMonths)}'
+      ? '$line\n${l.backupStatusSkippedMonths(s.skippedMonths)}'
       : line;
 }
 

@@ -10,7 +10,13 @@ import 'package:calorie_tracker/core/shared_generated.dart' show sharedUsChains;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
+import 'package:calorie_tracker/main.dart'
+    show messengerKey, showAppSnackbarWithAction;
+import 'package:calorie_tracker/services/assist/meal_assist.dart'
+    show AssistAppliedNotice;
 import 'package:calorie_tracker/ui/assist_view.dart';
+import 'package:calorie_tracker/ui/outcome_text.dart'
+    show assistAppliedSnackbar;
 import 'package:calorie_tracker/ui/screens/today_screen.dart';
 import 'package:calorie_tracker/ui/widgets/assist_source_card.dart';
 import 'package:calorie_tracker/ui/widgets/chain_picker_sheet.dart';
@@ -32,6 +38,9 @@ Widget _app(Widget child, {String lang = 'en'}) => MaterialApp(
 final AppLocalizations _en = AppLocalizationsEn();
 final AppLocalizations _zh = AppLocalizationsZh();
 
+/// The day the cards below are read: the year of every date they show.
+final _now = DateTime(2026, 10, 26, 12);
+
 /// [analysis] with its block's source and notes replaced.
 Map<String, dynamic> _withSource(
   Map<String, dynamic> analysis, {
@@ -51,6 +60,21 @@ Map<String, dynamic> _saved(Map<String, dynamic> analysis, Object? on) {
     ..['fetched_on'] = on;
   return Map<String, dynamic>.from(analysis)..['assist'] = block;
 }
+
+/// Every line [v] says beside its numbers, the meal's and then each food's;
+/// null when it says none.
+String? _why(AssistView v, AppLocalizations l) {
+  final lines = [
+    ...v.whyLines(l),
+    for (final item in v.items) ...v.whyLines(l, item),
+  ];
+  return lines.isEmpty ? null : lines.join('\n');
+}
+
+const String _sizeEn =
+    "The photo doesn't show which size. Check the published sizes before "
+    'using these numbers.';
+const String _sizeZh = '照片看不出是哪种份量。使用这些数值前，请先核对公布的各个份量。';
 
 void main() {
   group('AssistView', () {
@@ -95,11 +119,11 @@ void main() {
     test('the chip, en and zh, only while the stamps hold', () {
       expect(
         AssistView.of(appliedBigMac()).chipText(_en),
-        "McDonald's numbers used for 1 item(s)",
+        "McDonald's numbers used for 1 item",
       );
       expect(
         AssistView.of(appliedBigMac()).chipText(_zh),
-        '已采用 麦当劳 公布的数值（1 项）',
+        '已采用麦当劳公布的数值（1 项）',
       );
       expect(
         AssistView.of(suggestedBigMac()).chipText(_en),
@@ -107,7 +131,7 @@ void main() {
       );
       expect(
         AssistView.of(suggestedBigMac()).chipText(_zh),
-        '麦当劳 公布为 590 千卡 — 点按查看',
+        '麦当劳公布为 590 千卡 — 点按查看',
       );
       for (final a in [
         bigMacAnalysis(),
@@ -128,11 +152,11 @@ void main() {
       expect(shared.reason, AssistReason.portionNotWhole);
       expect(shared.acceptNeedsConfirm, isTrue);
       expect(
-        shared.whyText(_en),
+        _why(shared, _en),
         'The photo looked shared or partly eaten — the published number is '
         'one whole serving.',
       );
-      expect(shared.whyText(_zh), '照片看起来是分享的或没吃完 — 公布的数值是一整份。');
+      expect(_why(shared, _zh), '照片看起来是分享的或没吃完 — 公布的数值是一整份。');
       expect(shared.chipText(_en), "McDonald's: 590 kcal for a whole serving");
       expect(shared.chipText(_zh), '麦当劳：整份 590 千卡');
 
@@ -153,16 +177,16 @@ void main() {
       // says it), no confirm.
       final plain = AssistView.of(suggestedBigMac());
       expect(plain.reason, AssistReason.notGrounded);
-      expect(plain.whyText(_en), isNull);
+      expect(_why(plain, _en), isNull);
       expect(plain.acceptNeedsConfirm, isFalse);
       expect(assistSizesText(_en, plain.items.single), isNull);
 
       // An applied or stale block says nothing of the kind.
-      expect(AssistView.of(appliedBigMac()).whyText(_en), isNull);
+      expect(_why(AssistView.of(appliedBigMac()), _en), isNull);
       final stale = AssistView.of(
         editedFirstItem(suggestedSharedBigMac(), 600),
       );
-      expect(stale.whyText(_en), isNull);
+      expect(_why(stale, _en), isNull);
       expect(stale.acceptNeedsConfirm, isFalse);
 
       // Every reason line, en and zh.
@@ -170,18 +194,301 @@ void main() {
         (AssistReason.combo, 'combo', '套餐'),
         (AssistReason.closestItem, 'closest menu item', '最接近'),
         (AssistReason.unitMismatch, 'published serving', '公布的份量'),
+        (AssistReason.ratioOutOfBand, "Far from the AI's", '相差很大'),
         (AssistReason.declinedBefore, 'turned these numbers down', '拒绝过'),
       ]) {
         final a = suggestedBigMac();
         (a['assist'] as Map)['reason'] = reason;
         final v = AssistView.of(a);
-        expect(v.whyText(_en), contains(en), reason: reason);
-        expect(v.whyText(_zh), contains(zh), reason: reason);
+        expect(_why(v, _en), contains(en), reason: reason);
+        expect(_why(v, _zh), contains(zh), reason: reason);
       }
       // A reason that is not a code is no reason.
       final hostile = suggestedBigMac();
       (hostile['assist'] as Map)['reason'] = '<b>portion_not_whole</b>';
       expect(AssistView.of(hostile).reason, isEmpty);
+    });
+
+    test('two foods: the one with an unclear size says so and makes the card '
+        'ask first, whichever is listed first', () {
+      for (final friesFirst in [false, true]) {
+        final v = AssistView.of(suggestedBigMacAndFries(friesFirst: friesFirst));
+        final [first, second] = v.items;
+        final (fries, bigMac) = friesFirst ? (first, second) : (second, first);
+        // The card's one reason is the first food's.
+        expect(
+          v.reason,
+          friesFirst ? AssistReason.sizeAmbiguous : AssistReason.notGrounded,
+        );
+        expect(v.whyLines(_en), isEmpty);
+        expect(v.whyLines(_en, bigMac), isEmpty);
+        expect(v.whyLines(_en, fries), [_sizeEn]);
+        expect(v.whyLines(_zh, fries), [_sizeZh]);
+        expect(v.acceptNeedsConfirm, isTrue, reason: 'fries $friesFirst');
+      }
+    });
+
+    test('a suggestion stored before checks were says its reason as one', () {
+      final a = suggestedBigMacAndFries();
+      final block = a['assist'] as Map;
+      for (final m in block['matches'] as List) {
+        (m as Map).remove('checks');
+      }
+      expect(AssistView.of(a).acceptNeedsConfirm, isFalse);
+      block['reason'] = AssistReason.sizeAmbiguous;
+      final v = AssistView.of(a);
+      expect(v.whyLines(_en), [_sizeEn]);
+      expect(v.items.expand((i) => v.whyLines(_en, i)), isEmpty);
+      expect(v.acceptNeedsConfirm, isTrue);
+    });
+
+    test('an unclear size can be chosen, the one offered chosen first', () {
+      Map<int, String> choices(AssistItemView item) =>
+          item.choices.map((i, z) => MapEntry(i, assistSizeText(_en, z)));
+      Map<String, dynamic> suggested(void Function(Map match) change) {
+        final a = suggestedFriesSizes();
+        change(((a['assist'] as Map)['matches'] as List).single as Map);
+        return a;
+      }
+
+      final v = AssistView.of(suggestedFriesSizes());
+      final fries = v.items.single;
+      expect(fries.index, 0);
+      expect(choices(fries), {
+        0: 'Small 230 kcal',
+        1: 'Medium 320 kcal',
+        2: 'Large 480 kcal',
+      });
+      expect(fries.offered, 1);
+      // Beside the sizes to choose from; the card only lists them.
+      expect(v.confirmLines(_en, fries), [
+        "The photo doesn't show which size. Choose the one you had.",
+      ]);
+      expect(v.confirmLines(_zh, fries), ['照片看不出是哪种份量，请选择你点的那一种。']);
+      expect(v.whyLines(_en, fries), [_sizeEn]);
+      final alsoFar = suggested(
+        (m) => m['checks'] = [
+          AssistReason.sizeAmbiguous,
+          AssistReason.ratioOutOfBand,
+        ],
+      );
+      final both = AssistView.of(alsoFar);
+      expect(
+        both.confirmLines(_en, both.items.single).last,
+        "The photo doesn't show which size. Choose the one you had.",
+        reason: 'right above the sizes',
+      );
+      expect(both.confirmLines(_en, both.items.single), hasLength(2));
+      // A food with nothing to choose has no such line.
+      final far = AssistView.of(farBigMac(1300));
+      expect(far.items.single.choices, isEmpty);
+      expect(
+        far.confirmLines(_en, far.items.single),
+        far.whyLines(_en, far.items.single),
+      );
+
+      // A size published as a range has no number to use.
+      final range = AssistView.of(
+        suggested((m) {
+          m['sizes'] = [
+            {
+              'label': 'Kids',
+              'calories': null,
+              'calories_range': [100, 140],
+              'qty': 1,
+            },
+            ...m['sizes'] as List,
+          ];
+          m['size_index'] = 2;
+        }),
+      ).items.single;
+      expect(choices(range).keys, [1, 2, 3]);
+      expect(range.offered, 2);
+      expect(range.sizes, hasLength(4));
+
+      // Nothing to choose: the size is clear, or the stored list cannot be
+      // used (a block from before sizes could be chosen, no such place).
+      for (final change in <void Function(Map)>[
+        (m) => m.remove('checks'),
+        (m) => m.remove('size_index'),
+        (m) => m['size_index'] = 3,
+        (m) => m['size_index'] = '1',
+        (m) => m['sizes'] = [
+          for (final z in m['sizes'] as List) {...z as Map}..remove('qty'),
+        ],
+        (m) => m['sizes'] = [null, (m['sizes'] as List)[1], 'Large'],
+      ]) {
+        final view = AssistView.of(suggested(change));
+        final item = view.items.single;
+        expect(item.choices, isEmpty);
+        expect(item.offered, -1);
+        expect(view.canAccept, isTrue);
+        expect(
+          view.confirmLines(_en, item),
+          item.checks.isEmpty ? isEmpty : [_sizeEn],
+        );
+      }
+    });
+
+    test('several of a food: each size to choose says how many of it count '
+        'and their number', () {
+      List<String> rows(Map<String, dynamic> a, AppLocalizations l) {
+        final item = AssistView.of(a).items.single;
+        return [
+          for (final z in item.choices.values) assistChoiceText(l, item, z),
+        ];
+      }
+
+      expect(rows(suggestedFriesSizes(), _en), [
+        'Small 230 kcal',
+        'Medium 320 kcal',
+        'Large 480 kcal',
+      ]);
+      // Two servings, published by the serving.
+      final two = suggestedFriesSizes(qty: 2, kcal: 640);
+      expect(rows(two, _en), [
+        '2 × Small · 460 kcal',
+        '2 × Medium · 640 kcal',
+        '2 × Large · 960 kcal',
+      ]);
+      expect(rows(two, _zh).first, '2 × Small · 460 千卡');
+      // Two cartons offered as one Large: that only one counts is said.
+      expect(rows(suggestedFriesSizes(qty: 2, kcal: 474, unit: 'carton'), _en), [
+        '2 × Small · 460 kcal',
+        '2 × Medium · 640 kcal',
+        '1 × Large · 480 kcal',
+      ]);
+      // Each size counted once for the two of them.
+      expect(rows(suggestedFriesSizes(qty: 2, kcal: 300, unit: 'carton'), _en), [
+        '1 × Small · 230 kcal',
+        '1 × Medium · 320 kcal',
+        '1 × Large · 480 kcal',
+      ]);
+      // A size with neither a label nor a serving, and half of it.
+      final bare = suggestedFriesSizes(qty: 0.5, kcal: 160);
+      final match = ((bare['assist'] as Map)['matches'] as List).single as Map;
+      for (final z in match['sizes'] as List) {
+        (z as Map)
+          ..remove('label')
+          ..remove('serving');
+      }
+      expect(rows(bare, _en).first, '0.5 × 230 kcal');
+    });
+
+    test('a size the name says, far from the estimate, can be changed too', () {
+      final v = AssistView.of(
+        suggestedFriesSizes(name: 'Small French Fries', kcal: 450),
+      );
+      final fries = v.items.single;
+      expect(fries.checks, [AssistReason.ratioOutOfBand]);
+      expect(fries.option, 'Small');
+      expect(fries.choices.keys, [0, 1, 2]);
+      expect(fries.offered, 0);
+      // The photo did show a size, so only the distance is said.
+      expect(v.confirmLines(_en, fries), v.whyLines(_en, fries));
+      expect(v.confirmLines(_en, fries).single, startsWith("Far from the AI's"));
+    });
+
+    test('a number far from the estimate says so and asks first', () {
+      final v = AssistView.of(farBigMac(1300));
+      expect(v.whyLines(_en, v.items.single), [
+        "Far from the AI's estimate for this food. Check that it is the same "
+            'dish and amount.',
+      ]);
+      expect(v.whyLines(_zh, v.items.single), [
+        '与 AI 对这份食物的估算相差很大，请确认是同一道菜、同样的份量。',
+      ]);
+      expect(v.acceptNeedsConfirm, isTrue);
+    });
+
+    test('another country\'s page, an old one and a part counted twice are '
+        'said for the whole card, and ask first', () {
+      const ukFile =
+          'https://www.mcdonalds.com/content/dam/sites/uk/nfl/pdf/'
+          'nutrition/menu.pdf';
+      const usPage =
+          'https://www.mcdonalds.com/us/en-us/product/big-mac.html';
+      for (final (analysis, en, zh) in [
+        (
+          bigMacFrom(ukFile),
+          "This is the chain's page for another country. Portions and "
+              'recipes may differ.',
+          '这是该品牌其他国家的页面，份量和配方可能不同。',
+        ),
+        (
+          bigMacFrom(usPage, year: 2016),
+          'This page is from 2016. The numbers may have changed.',
+          '这个页面是 2016 年的，数值可能已经变了。',
+        ),
+        (
+          bowlWithCreamTwice(),
+          // "May": chips and guacamole is another food than the guacamole of
+          // the bowl beside it, and only the names are compared.
+          'Part of a dish here is also listed as its own food, so it may '
+              'count twice.',
+          '有道菜的一部分也单独列成了一种食物，可能会被重复计算。',
+        ),
+      ]) {
+        final v = AssistView.of(analysis);
+        expect(v.whyLines(_en), [en]);
+        expect(v.whyLines(_zh), [zh]);
+        expect(v.whyLines(_en, v.items.single), isEmpty);
+        expect(v.acceptNeedsConfirm, isTrue, reason: en);
+      }
+      // Both at once: both are said.
+      expect(
+        AssistView.of(bigMacFrom(ukFile, year: 2016)).whyLines(_en),
+        hasLength(2),
+      );
+      // The US page of this year has nothing to say.
+      expect(AssistView.of(bigMacFrom(usPage)).acceptNeedsConfirm, isFalse);
+      // A stored year that is no year is not said.
+      final noYear = bigMacFrom(usPage, year: 2016);
+      ((noYear['assist'] as Map)['source'] as Map)['year'] = '<b>2016</b>';
+      expect(AssistView.of(noYear).whyLines(_en), isEmpty);
+      expect(AssistView.of(noYear).acceptNeedsConfirm, isFalse);
+    });
+
+    test('checks are read as untrusted: known codes, each once, in order', () {
+      final a = suggestedBigMac();
+      final block = a['assist'] as Map;
+      final match = (block['matches'] as List).single as Map;
+      block['checks'] = ['<b>', AssistReason.combo, 7, null, 'not_grounded'];
+      match['checks'] = [
+        AssistReason.unitMismatch,
+        AssistReason.portionNotWhole,
+        AssistReason.combo,
+        AssistReason.combo,
+        {'x': 1},
+      ];
+      final v = AssistView.of(a);
+      expect(v.checks, isEmpty);
+      expect(v.items.single.checks, [
+        AssistReason.combo,
+        AssistReason.unitMismatch,
+      ]);
+      for (final junk in ['combo', 3, <String, Object?>{}, null]) {
+        block['checks'] = junk;
+        match['checks'] = junk;
+        expect(AssistView.of(a).acceptNeedsConfirm, isFalse, reason: '$junk');
+      }
+    });
+
+    test('a food published as a range beside one with a number: the range '
+        'says it is not used, and is nothing to ask about', () {
+      final a = suggestedBigMacAndFries();
+      final matches = (a['assist'] as Map)['matches'] as List;
+      final fries = matches[1] as Map;
+      fries['published'] = {...fries['published'] as Map, 'calories': null};
+      fries['calories_range'] = [230, 480];
+      final v = AssistView.of(a);
+      expect(v.canAccept, isTrue);
+      expect(v.whyLines(_en), isEmpty);
+      expect(v.whyLines(_en, v.items[1]), [
+        'Published as a range, not one number, so there is nothing to use as '
+            'is. You can type the calories yourself.',
+      ]);
+      expect(v.acceptNeedsConfirm, isFalse);
     });
 
     test('the place step named the chain: only then can Correct teach the '
@@ -287,6 +594,7 @@ void main() {
         _app(
           AssistSourceCard(
             view: AssistView.of(appliedBigMac(notes: 'Regular size.')),
+            now: _now,
             onUseEstimate: () => used++,
             onWrongRestaurant: () {},
             onNotRestaurant: () {},
@@ -302,7 +610,7 @@ void main() {
       expect(find.text('590 kcal · P 25 g · C 46 g · F 34 g'), findsOneWidget);
       expect(find.text('Source: mcdonalds.com'), findsOneWidget);
       expect(find.byKey(const Key('assistSourceNotOfficial')), findsNothing);
-      expect(find.text('via Claude · 2026-10-24'), findsOneWidget);
+      expect(find.text('via Claude · Oct 24'), findsOneWidget);
       expect(find.text('Number found on the source page'), findsOneWidget);
       expect(find.text('Regular size.'), findsOneWidget);
       for (final k in [
@@ -353,6 +661,7 @@ void main() {
         _app(
           AssistSourceCard(
             view: AssistView.of(appliedBigMac()),
+            now: _now,
             onUseEstimate: () {},
             onWrongRestaurant: () {},
             onNotRestaurant: () {},
@@ -365,7 +674,7 @@ void main() {
       expect(find.text('已采用公布的数值'), findsOneWidget);
       expect(find.text('590 千卡 · 蛋 25 g · 碳 46 g · 脂 34 g'), findsOneWidget);
       expect(find.text('来源：mcdonalds.com'), findsOneWidget);
-      expect(find.text('通过 Claude · 2026-10-24'), findsOneWidget);
+      expect(find.text('通过 Claude · 10月24日'), findsOneWidget);
       expect(find.text('数值见于来源页面'), findsOneWidget);
       expect(find.text('改用 AI 估算'), findsOneWidget);
       expect(find.text('不是这家'), findsOneWidget);
@@ -380,14 +689,16 @@ void main() {
           'en',
           'Use published numbers',
           'Not confirmed on the source page',
-          'via Claude (server) · 2026-10-24',
+          'via Claude (server) · Oct 24',
         ),
-        ('zh', '采用公布数值', '未在来源页面确认', '通过 你服务器上的 Claude · 2026-10-24'),
+        // No space between 通过 and the plan's name (joinCjkSpaces).
+        ('zh', '采用公布数值', '未在来源页面确认', '通过你服务器上的 Claude · 10月24日'),
       ]) {
         await tester.pumpWidget(
           _app(
             AssistSourceCard(
               view: AssistView.of(suggestedBigMac()),
+              now: _now,
               onUseEstimate: () {},
               onAccept: () {},
               onWrongRestaurant: () {},
@@ -490,15 +801,57 @@ void main() {
       expect(find.byKey(const Key('assistSizes')), findsNothing);
     });
 
-    testWidgets('context only names no restaurant (en, zh)', (tester) async {
-      for (final (lang, text) in [
-        ('en', 'No published nutrition found — AI estimate kept'),
-        ('zh', '未找到公布的营养信息 — 保留 AI 估算'),
+    testWidgets('a card of two foods: the line stands under the food it is '
+        'about, in either order (en, zh)', (tester) async {
+      for (final (lang, why) in [('en', _sizeEn), ('zh', _sizeZh)]) {
+        for (final friesFirst in [false, true]) {
+          await tester.pumpWidget(
+            _app(
+              AssistSourceCard(
+                view: AssistView.of(
+                  suggestedBigMacAndFries(friesFirst: friesFirst),
+                ),
+                onAccept: () {},
+              ),
+              lang: lang,
+            ),
+          );
+          final reason = '$lang, fries first: $friesFirst';
+          expect(find.text(why), findsOneWidget, reason: reason);
+          final line = tester.getTopLeft(find.text(why)).dy;
+          final fries = tester.getTopLeft(find.text('World Famous Fries')).dy;
+          final bigMac = tester.getTopLeft(find.text('Big Mac')).dy;
+          expect(line, greaterThan(fries), reason: reason);
+          if (friesFirst) expect(line, lessThan(bigMac), reason: reason);
+        }
+      }
+    });
+
+    testWidgets('context only names no restaurant (en, zh), and says when '
+        'numbers were found but are too far off', (tester) async {
+      for (final (lang, analysis, text) in [
+        (
+          'en',
+          contextOnlyBigMac(),
+          'No published nutrition found — AI estimate kept',
+        ),
+        ('zh', contextOnlyBigMac(), '未找到公布的营养信息 — 保留 AI 估算'),
+        (
+          'en',
+          farBigMac(1600),
+          "Published numbers found, but too far from the AI's estimate to "
+              'use — AI estimate kept',
+        ),
+        (
+          'zh',
+          farBigMac(1600),
+          '找到了公布的数值，但与 AI 估算相差太大，没有采用 — 保留 AI 估算',
+        ),
       ]) {
         await tester.pumpWidget(
           _app(
             AssistSourceCard(
-              view: AssistView.of(contextOnlyBigMac()),
+              view: AssistView.of(analysis),
               onLookUp: () {},
             ),
             lang: lang,
@@ -552,6 +905,61 @@ void main() {
         await tester.tap(notes);
       }
       expect(opened, isEmpty);
+    });
+
+    // Run 4 decision 2 (owner, 2026-12-13): the source link sat on its own
+    // line 28 pt tall (4-pt padding around one line), under both
+    // platforms' minimum tap size. Its hit area is now 44 pt on iOS and 48
+    // on Android; the text, its look and where it starts stay the same.
+    testWidgets('the source link is 44 pt tall on iOS and 48 on Android, '
+        'its text as it was', (tester) async {
+      for (final (platform, height) in const [
+        (TargetPlatform.iOS, 44.0),
+        (TargetPlatform.android, 48.0),
+      ]) {
+        final opened = <String>[];
+        await tester.pumpWidget(MaterialApp(
+          theme: ThemeData(platform: platform),
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: AssistSourceCard(
+                view: AssistView.of(appliedBigMac()),
+                onUseEstimate: () {},
+                onOpenSource: opened.add,
+              ),
+            ),
+          ),
+        ));
+        // The theme animates from the last platform's.
+        await tester.pumpAndSettle();
+        final link = find.byKey(const Key('assistSourceLink'));
+        final box = tester.getRect(link);
+        expect(box.height, height, reason: '$platform');
+        expect(box.width, greaterThanOrEqualTo(48), reason: '$platform');
+        final text = find.descendant(
+          of: link,
+          matching: find.text('Source: mcdonalds.com'),
+        );
+        final textBox = tester.getRect(text);
+        // One line of text where it was: at the link's start, 4 pt below
+        // the link's top (the padding it always had). The extra height
+        // goes below the text, so the text does not move.
+        expect(textBox.height, 20, reason: '$platform');
+        expect(textBox.left, box.left, reason: '$platform');
+        expect(textBox.top, box.top + 4, reason: '$platform');
+        final style = tester.widget<Text>(text).style!;
+        expect(style.decoration, TextDecoration.underline);
+        // A tap anywhere in the hit area opens the source, even at its
+        // top and bottom edges, outside the text.
+        await tester.tapAt(Offset(textBox.left + 4, box.top + 1));
+        await tester.tapAt(Offset(textBox.left + 4, box.bottom - 1));
+        expect(opened, [
+          'https://mcdonalds.com/us/en-us/product/big-mac.html',
+          'https://mcdonalds.com/us/en-us/product/big-mac.html',
+        ], reason: '$platform');
+      }
     });
 
     // RC 1.6.0: VoiceOver read the source link as plain text inside the
@@ -618,14 +1026,15 @@ void main() {
       tester,
     ) async {
       for (final (lang, via) in [
-        ('en', 'via Claude · saved answer from 2026-03-02'),
-        ('zh', '通过 Claude · 2026-03-02 保存的结果'),
+        ('en', 'via Claude · saved answer from Mar 2'),
+        ('zh', '通过 Claude · 3月2日保存的结果'),
       ]) {
         var again = 0;
         await tester.pumpWidget(
           _app(
             AssistSourceCard(
               view: AssistView.of(_saved(appliedBigMac(), '2026-03-02')),
+              now: _now,
               onUseEstimate: () {},
               onWrongRestaurant: () {},
               onNotRestaurant: () {},
@@ -635,7 +1044,8 @@ void main() {
           ),
         );
         expect(find.text(via), findsOneWidget, reason: lang);
-        expect(find.textContaining('2026-10-24'), findsNothing, reason: lang);
+        expect(find.textContaining(lang == 'en' ? 'Oct 24' : '10月24日'),
+            findsNothing, reason: lang);
         final button = find.byKey(const Key('assistSearchAgain'));
         expect(button, findsOneWidget, reason: lang);
         expect(
@@ -658,13 +1068,14 @@ void main() {
         _app(
           AssistSourceCard(
             view: AssistView.of(_saved(suggestedBigMac(), '2026-03-02')),
+            now: _now,
             onAccept: () {},
             onSearchAgain: () {},
           ),
         ),
       );
       expect(
-        find.text('via Claude (server) · saved answer from 2026-03-02'),
+        find.text('via Claude (server) · saved answer from Mar 2'),
         findsOneWidget,
       );
       expect(find.byKey(const Key('assistUsePublished')), findsOneWidget);
@@ -802,14 +1213,15 @@ void main() {
         (
           'en',
           'No published nutrition found — AI estimate kept',
-          'Saved answer from 2026-03-02.',
+          'Saved answer from Mar 2.',
         ),
-        ('zh', '未找到公布的营养信息 — 保留 AI 估算', '2026-03-02 保存的结果。'),
+        ('zh', '未找到公布的营养信息 — 保留 AI 估算', '3月2日保存的结果。'),
       ]) {
         await tester.pumpWidget(
           _app(
             AssistSourceCard(
               view: AssistView.of(_saved(contextOnlyBigMac(), '2026-03-02')),
+              now: _now,
               onSearchAgain: () {},
             ),
             lang: lang,
@@ -827,18 +1239,39 @@ void main() {
       expect(find.byKey(const Key('assistContextSaved')), findsNothing);
     });
 
+    testWidgets("last year's answer carries its year (en, zh)",
+        (tester) async {
+      for (final (lang, via) in [
+        ('en', 'via Claude · saved answer from Mar 2, 2026'),
+        ('zh', '通过 Claude · 2026年3月2日保存的结果'),
+      ]) {
+        await tester.pumpWidget(
+          _app(
+            AssistSourceCard(
+              view: AssistView.of(_saved(appliedBigMac(), '2026-03-02')),
+              now: DateTime(2027, 1, 5),
+              onSearchAgain: () {},
+            ),
+            lang: lang,
+          ),
+        );
+        expect(find.text(via), findsOneWidget, reason: lang);
+      }
+    });
+
     testWidgets('without fetched_on nothing changes: the decision day, and no '
         'Search again even with the callback', (tester) async {
       await tester.pumpWidget(
         _app(
           AssistSourceCard(
             view: AssistView.of(appliedBigMac()),
+            now: _now,
             onUseEstimate: () {},
             onSearchAgain: () {},
           ),
         ),
       );
-      expect(find.text('via Claude · 2026-10-24'), findsOneWidget);
+      expect(find.text('via Claude · Oct 24'), findsOneWidget);
       expect(find.byKey(const Key('assistSearchAgain')), findsNothing);
     });
 
@@ -867,6 +1300,51 @@ void main() {
   });
 
   group('MealCard', () {
+    // Run 5 decision 1 (owner, 2026-12-13): in zh the chain's Chinese
+    // name joins the template's own spaces, on the card's chip and in the
+    // "used the chain's numbers" bar; a Latin name keeps them.
+    testWidgets('zh: the chip and the applied snackbar join a Chinese '
+        'chain name', (tester) async {
+      await tester.pumpWidget(
+        _app(MealCard(meal: assistMeal(appliedBigMac())), lang: 'zh'),
+      );
+      expect(find.text('已采用麦当劳公布的数值（1 项）'), findsOneWidget);
+
+      await tester.pumpWidget(
+        _app(MealCard(meal: assistMeal(suggestedBigMac())), lang: 'zh'),
+      );
+      expect(find.text('麦当劳公布为 590 千卡 — 点按查看'), findsOneWidget);
+
+      await tester.pumpWidget(MaterialApp(
+        scaffoldMessengerKey: messengerKey,
+        home: const Scaffold(body: Text('')),
+      ));
+      AssistAppliedNotice notice(String key, String name) =>
+          AssistAppliedNotice(
+            mealId: 1,
+            chainKey: key,
+            brandName: name,
+            oldKcal: 540,
+            newKcal: 590,
+            undo: () async => true,
+          );
+      showAppSnackbarWithAction(
+          assistAppliedSnackbar(_zh, notice('mcdonalds', "McDonald's")),
+          _zh.assistUndo,
+          () {});
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text('已采用麦当劳公布的数值：540 → 590 千卡'), findsOneWidget);
+      expect(find.text('撤销'), findsOneWidget);
+      // No Chinese name in the table: the Latin name keeps its spaces.
+      expect(assistAppliedSnackbar(_zh, notice('chipotle', 'Chipotle')),
+          '已采用 Chipotle 公布的数值：540 → 590 千卡');
+      expect(
+        AssistView.of(appliedBigMac()).chipText(_en),
+        "McDonald's numbers used for 1 item",
+      );
+    });
+
     testWidgets('the chip while the stamps hold, and the unseen dot', (
       tester,
     ) async {
@@ -874,7 +1352,7 @@ void main() {
         _app(MealCard(meal: assistMeal(appliedBigMac()), assistUnseen: true)),
       );
       expect(
-        find.text("McDonald's numbers used for 1 item(s)"),
+        find.text("McDonald's numbers used for 1 item"),
         findsOneWidget,
       );
       expect(find.byKey(const Key('assistUnseenDot')), findsOneWidget);
@@ -895,7 +1373,7 @@ void main() {
       await tester.pumpWidget(
         _app(MealCard(meal: assistMeal(suggestedBigMac())), lang: 'zh'),
       );
-      expect(find.text('麦当劳 公布为 590 千卡 — 点按查看'), findsOneWidget);
+      expect(find.text('麦当劳公布为 590 千卡 — 点按查看'), findsOneWidget);
 
       for (final a in [
         editedFirstItem(appliedBigMac(), 600),
@@ -1064,6 +1542,195 @@ void main() {
       );
       await tester.pump();
       expect(find.text('No chain matches.'), findsOneWidget);
+    });
+  });
+
+  // Hunt r2assist-1: 'Use published numbers' was offered on suggestions
+  // accepting writes nothing for (a published range alone, a leftover
+  // deduction since), and the tap did nothing and said nothing. A leftover
+  // deduction keeps the suggestion's other answers and offers no lookup
+  // (its review: shown stale, the card offered only Look up, which on such
+  // a meal can only answer has_leftover).
+  group('a suggestion accepting cannot write (hunt r2assist-1)', () {
+    const rangeEn =
+        'Published as a range, not one number, so there is nothing to use '
+        'as is. You can type the calories yourself.';
+    const rangeZh = '公布的是热量范围，不是单个数值，无法直接采用。你可以自己输入热量。';
+    const leftoverEn =
+        'Leftovers were deducted from this meal — the published number is '
+        "one whole serving, so it can't be used here.";
+    const leftoverZh = '这餐已扣除剩菜 — 公布的数值是一整份，无法直接采用。';
+
+    test('AssistView.canAccept is the write\'s own rule; a range says why in '
+        'place of its reason and asks nothing; so does a leftover since', () {
+      expect(AssistView.of(suggestedBigMac()).canAccept, isTrue);
+      expect(AssistView.of(suggestedSharedBigMac()).canAccept, isTrue);
+
+      for (final a in [suggestedBigMacRange(), suggestedBigMacMealRange()]) {
+        final v = AssistView.of(a);
+        final reason = v.reason;
+        expect(v.kind, AssistViewKind.suggested, reason: reason);
+        expect(v.canAccept, isFalse, reason: reason);
+        expect(acceptAssistSuggestion(a, now: assistFixtureNow), isNull);
+        // A combo asks first; with nothing to use there is nothing to ask.
+        expect(v.acceptNeedsConfirm, isFalse, reason: reason);
+        expect(_why(v, _en), rangeEn, reason: reason);
+        expect(_why(v, _zh), rangeZh, reason: reason);
+      }
+      expect(
+        AssistView.of(suggestedBigMacMealRange()).reason,
+        AssistReason.combo,
+      );
+      // The chip shows what was published, a range as designed.
+      expect(
+        AssistView.of(suggestedBigMacRange()).chipText(_en),
+        "McDonald's publishes 540–620 kcal — tap to review",
+      );
+      expect(
+        AssistView.of(suggestedBigMacRange()).chipText(_zh),
+        '麦当劳公布为 540–620 千卡 — 点按查看',
+      );
+
+      final eaten = suggestedBigMacThenLeftover();
+      expect(
+        assistStampValid(eaten),
+        isTrue,
+        reason: 'the Big Mac is as stamped',
+      );
+      // Still a suggestion, which Wrong restaurant and Not from a
+      // restaurant answer (review of r2assist-1: shown stale, the card
+      // offered only Look up, which can only answer has_leftover), with
+      // nothing to accept, no chip, and a line saying why.
+      final left = AssistView.of(eaten);
+      expect(left.kind, AssistViewKind.suggested);
+      expect(left.canAccept, isFalse);
+      expect(left.acceptNeedsConfirm, isFalse);
+      expect(left.showsChip, isFalse);
+      expect(left.chipText(_en), isNull);
+      expect(left.chipText(_zh), isNull);
+      expect(_why(left, _en), leftoverEn);
+      expect(_why(left, _zh), leftoverZh);
+      expect(left.hasSource, isTrue);
+      expect(left.items.single.calories, 590);
+      // The deduction comes first, whatever the reason or a range says.
+      for (final a in [suggestedSharedBigMac(), suggestedBigMacMealRange()]) {
+        final v = AssistView.of({...a, 'leftover': eaten['leftover']});
+        expect(v.kind, AssistViewKind.suggested);
+        expect(v.canAccept, isFalse);
+        expect(v.acceptNeedsConfirm, isFalse);
+        expect(v.chipText(_en), isNull);
+        expect(_why(v, _en), leftoverEn);
+      }
+      // A suggestion whose numbers changed since stays stale, leftover or
+      // not.
+      expect(
+        AssistView.of({
+          ...editedFirstItem(suggestedBigMac(), 600),
+          'leftover': eaten['leftover'],
+        }).kind,
+        AssistViewKind.suggestedStale,
+      );
+
+      // An imported block naming a chain outside the table: shown, with
+      // nothing to accept.
+      final foreign = suggestedBigMac();
+      (foreign['assist'] as Map)['chain_key'] = 'joes_diner';
+      expect(AssistView.of(foreign).kind, AssistViewKind.suggested);
+      expect(AssistView.of(foreign).canAccept, isFalse);
+      // Anything but a suggestion: never.
+      for (final a in [
+        appliedBigMac(),
+        editedFirstItem(suggestedBigMac(), 600),
+        contextOnlyBigMac(),
+        bigMacAnalysis(),
+      ]) {
+        expect(AssistView.of(a).canAccept, isFalse);
+      }
+    });
+
+    testWidgets('a range alone: no Use published numbers, a line says why '
+        '(en, zh), and the card can still be answered', (tester) async {
+      for (final (lang, why) in [('en', rangeEn), ('zh', rangeZh)]) {
+        for (final a in [suggestedBigMacRange(), suggestedBigMacMealRange()]) {
+          await tester.pumpWidget(
+            _app(
+              AssistSourceCard(
+                view: AssistView.of(a),
+                onAccept: () {},
+                onWrongRestaurant: () {},
+                onNotRestaurant: () {},
+              ),
+              lang: lang,
+            ),
+          );
+          final reason = '$lang ${(a['assist'] as Map)['reason']}';
+          expect(
+            find.byKey(const Key('assistUsePublished')),
+            findsNothing,
+            reason: reason,
+          );
+          expect(find.byKey(const Key('assistWhy')), findsOneWidget);
+          expect(find.text(why), findsOneWidget, reason: reason);
+          expect(
+            find.byKey(const Key('assistWrongRestaurant')),
+            findsOneWidget,
+          );
+          expect(find.byKey(const Key('assistNotRestaurant')), findsOneWidget);
+        }
+      }
+      // A suggestion accepting can write keeps the button.
+      await tester.pumpWidget(
+        _app(
+          AssistSourceCard(
+            view: AssistView.of(suggestedBigMac()),
+            onAccept: () {},
+          ),
+        ),
+      );
+      expect(find.byKey(const Key('assistUsePublished')), findsOneWidget);
+    });
+
+    testWidgets('a leftover deduction since: a line says why (en, zh), no '
+        'Use published numbers and no Look up; Wrong restaurant and Not '
+        'from a restaurant still answer it', (tester) async {
+      for (final (lang, why) in [('en', leftoverEn), ('zh', leftoverZh)]) {
+        await tester.pumpWidget(
+          _app(
+            AssistSourceCard(
+              view: AssistView.of(suggestedBigMacThenLeftover()),
+              onAccept: () {},
+              onWrongRestaurant: () {},
+              onNotRestaurant: () {},
+              onLookUp: () {},
+            ),
+            lang: lang,
+          ),
+        );
+        expect(find.byKey(const Key('assistWhy')), findsOneWidget);
+        expect(find.text(why), findsOneWidget, reason: lang);
+        expect(find.byKey(const Key('assistStale')), findsNothing);
+        expect(find.byKey(const Key('assistUsePublished')), findsNothing);
+        // A lookup on a meal with a leftover deduction can only answer
+        // has_leftover (and would write that over the suggestion).
+        expect(find.byKey(const Key('assistLookUp')), findsNothing);
+        expect(find.byKey(const Key('assistWrongRestaurant')), findsOneWidget);
+        expect(find.byKey(const Key('assistNotRestaurant')), findsOneWidget);
+      }
+    });
+
+    testWidgets('the meal card: no chip once a leftover deduction left the '
+        'suggestion nothing to use; a range keeps its chip', (tester) async {
+      await tester.pumpWidget(
+        _app(MealCard(meal: assistMeal(suggestedBigMacThenLeftover()))),
+      );
+      expect(find.byKey(const Key('assistChip')), findsNothing);
+      await tester.pumpWidget(
+        _app(MealCard(meal: assistMeal(suggestedBigMacRange()))),
+      );
+      expect(
+        find.text("McDonald's publishes 540–620 kcal — tap to review"),
+        findsOneWidget,
+      );
     });
   });
 }

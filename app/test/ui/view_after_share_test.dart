@@ -9,15 +9,18 @@
 /// text field has the focus: the request waits until that ends, for a
 /// minute at most. A tap on the cards' group summary (Android) asks for
 /// the day of the group's newest meal, with nothing ringed, under the same
-/// rules.
+/// rules, and a tap on the daily summary's card (both phones) for the day
+/// the card describes.
 library;
 
-import 'dart:async' show unawaited;
+import 'dart:async' show Completer, unawaited;
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/main.dart'
     show messengerKey, showAppSnackbar, showAppSnackbarWithView;
+import 'package:calorie_tracker/services/report/notifications.dart'
+    show ReportNotifier;
 import 'package:calorie_tracker/ui/app.dart';
 import 'package:calorie_tracker/ui/di.dart' show outcomeAnnouncer;
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
@@ -708,6 +711,47 @@ void main() {
       await drain(tester);
     });
 
+    // h1213 r3life-1 and its review: a clean editor holds Back while its
+    // own Save runs, so for that time the shell could not go there at
+    // once, and View is taken away as it is while the user types.
+    // Accepted: the save takes a few frames, and the hold is what keeps
+    // the save's own pop from taking the screen below.
+    testWidgets('View is taken away while a clean editor saves; the save '
+        'lands and the editor closes', (tester) async {
+      final dao = _GatedSaveDao();
+      for (var i = 1; i <= 3; i++) {
+        dao.seed(_meal(i, _today, 5 + i, 'Meal $i'));
+      }
+      final reveals = MealReveals();
+      await tester.pumpWidget(CalorieTrackerApp(
+          services: _services(dao, reveals), messengerKey: messengerKey));
+      await tester.pumpAndSettle();
+      announcer(reveals)(shared(3));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.widgetWithText(SnackBarAction, 'View'), findsOneWidget);
+      await tester.tap(_card(1));
+      await tester.pumpAndSettle();
+      expect(find.widgetWithText(SnackBarAction, 'View'), findsOneWidget,
+          reason: 'a clean editor only opened: it could still close');
+
+      final gate = Completer<void>();
+      dao.gate = gate;
+      await tester.tap(find.byKey(const Key('saveMealButton')));
+      for (var i = 0; i < 4; i++) {
+        await tester.pump(const Duration(milliseconds: 16));
+      }
+      expect(reveals.waiting, isNull, reason: 'nothing asked for');
+      gate.complete();
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byType(MealEditorScreen), findsNothing);
+      expect(dao.updates.map((u) => u.$1), [1], reason: 'the save landed');
+      expect(find.widgetWithText(SnackBarAction, 'View'), findsNothing,
+          reason: 'taken away while the editor held Back for its save');
+      await drain(tester);
+    });
+
     testWidgets('a screen that takes unsaved changes with no typing (its '
         'pop held): View is taken away, and a meal asked for meanwhile is '
         'shown once it lets go', (tester) async {
@@ -916,6 +960,134 @@ void main() {
       expect(reveals.waiting, isNull);
     });
   });
+
+  // The daily summary's card names the day it describes in its payload. The
+  // app opened where it was left before that: the evening card on Settings,
+  // and yesterday's card, read in the morning, on an empty Today.
+  group("the daily summary's card", () {
+    /// The payload of the card that describes [day], shown that evening.
+    String card(String day) {
+      final d = DateTime.parse(day);
+      return ReportNotifier.dailySlotPayload(
+          DateTime(d.year, d.month, d.day, 21),
+          day: d);
+    }
+
+    testWidgets('tapped the same evening: Today, wherever the app was left, '
+        'nothing ringed, a day open in History closed', (tester) async {
+      final dao = _day(count: 3);
+      final reveals = MealReveals();
+      await _pumpApp(tester, dao, reveals);
+      await tester.tap(_navTab('Settings'));
+      await tester.pumpAndSettle();
+      expect(_tab(tester), 3);
+
+      MealCardTaps(reveals).onTap(card(_today));
+      await _frames(tester);
+      expect(_tab(tester), 0, reason: 'Today');
+      expect(_lit(tester), isEmpty, reason: 'no one meal');
+      expect(reveals.waiting, isNull, reason: 'taken');
+
+      await _openToday(tester);
+      MealCardTaps(reveals).onTap(card(_today));
+      await _frames(tester);
+      expect(find.byType(DayDetailScreen), findsNothing);
+      expect(_tab(tester), 0);
+    });
+
+    testWidgets('tapped the next morning: the day it describes in History, '
+        'nothing ringed', (tester) async {
+      final dao = _day(count: 2)..seed(_meal(20, _yesterday, 19, 'Dinner'));
+      final reveals = MealReveals();
+      await _pumpApp(tester, dao, reveals);
+
+      MealCardTaps(reveals).onTap(card(_yesterday));
+      await _frames(tester);
+      expect(_tab(tester), 1, reason: 'History');
+      final day = tester.widget<DayDetailScreen>(find.byType(DayDetailScreen));
+      expect(day.date, _yesterday);
+      expect(day.revealMealId, isNull, reason: 'no one meal');
+      expect(_card(20), findsOneWidget);
+      expect(_lit(tester), isEmpty);
+      expect(reveals.waiting, isNull, reason: 'taken');
+
+      // Back lands on History, as from any day it opens.
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(DayDetailScreen), findsNothing);
+      expect(_tab(tester), 1);
+    });
+
+    testWidgets('a day with nothing logged opens too, with its + to add a '
+        'meal', (tester) async {
+      final reveals = MealReveals();
+      await _pumpApp(tester, _day(count: 1), reveals);
+
+      MealCardTaps(reveals).onTap(card(_yesterday));
+      await _frames(tester);
+      final day = tester.widget<DayDetailScreen>(find.byType(DayDetailScreen));
+      expect(day.date, _yesterday);
+      expect(find.byKey(const Key('dayEmpty')), findsOneWidget);
+      expect(find.byKey(const Key('addMealToDay')), findsOneWidget);
+    });
+
+    testWidgets('a screen holding unsaved changes holds it, as it holds a '
+        "meal card's", (tester) async {
+      final dao = _day(count: 1)..seed(_meal(20, _yesterday, 19, 'Dinner'));
+      final reveals = MealReveals();
+      await _pumpApp(tester, dao, reveals);
+      Navigator.of(_shell(tester)).push(MaterialPageRoute<void>(
+          builder: (_) => const _HeldPage()));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('change'));
+      await tester.pump();
+
+      MealCardTaps(reveals).onTap(card(_yesterday));
+      await tester.pumpAndSettle();
+      expect(find.byType(_HeldPage), findsOneWidget, reason: 'never closed');
+      expect(find.byType(DayDetailScreen), findsNothing);
+
+      // The user lets go of the change: nothing would be lost now, and the
+      // day opens.
+      await tester.tap(find.text('change'));
+      await _frames(tester);
+      expect(find.byType(_HeldPage), findsNothing);
+      expect(
+          tester.widget<DayDetailScreen>(find.byType(DayDetailScreen)).date,
+          _yesterday);
+    });
+
+    for (final (time, yesterday) in [
+      ('the same evening', false),
+      ('the next morning', true),
+    ]) {
+      testWidgets('one that started the app $time: its day once the shell is '
+          'up, even where the app starts on Settings', (tester) async {
+        final dao = _day(count: 1)..seed(_meal(20, _yesterday, 19, 'Dinner'));
+        final reveals = MealReveals();
+        await MealCardTaps(reveals)
+            .launch(() async => card(yesterday ? _yesterday : _today));
+        // No key and no meal logged yet: the shell's first tab is Settings.
+        await tester.pumpWidget(CalorieTrackerApp(
+            services: UiServices(
+          dao: dao,
+          analyzer: FakeAnalyzer(),
+          executor: FakeExecutor(),
+          settings: FakeSettings(apiKey: ''),
+          picker: FakePicker(),
+          requestPhotoPermission: () async => true,
+          mealReveals: reveals,
+        )));
+        await _frames(tester);
+        expect(_tab(tester), yesterday ? 1 : 0,
+            reason: 'not the first tab, Settings');
+        expect(find.byType(DayDetailScreen),
+            yesterday ? findsOneWidget : findsNothing);
+        expect(_lit(tester), isEmpty);
+        expect(reveals.waiting, isNull);
+      });
+    }
+  });
 }
 
 /// A screen that takes unsaved changes from a control, not a text field:
@@ -944,4 +1116,21 @@ class _HeldPageState extends State<_HeldPage> {
           ),
         ),
       );
+}
+
+/// The editor's compare-and-set save waits for [gate] while it is set.
+class _GatedSaveDao extends FakeDao {
+  Completer<void>? gate;
+
+  @override
+  Future<bool> updateMealFieldsIfUnchanged(int mealId,
+      {required String expectedRaw,
+      Map<String, dynamic>? analysis,
+      String? date,
+      String? time}) async {
+    final g = gate;
+    if (g != null) await g.future;
+    return super.updateMealFieldsIfUnchanged(mealId,
+        expectedRaw: expectedRaw, analysis: analysis, date: date, time: time);
+  }
 }

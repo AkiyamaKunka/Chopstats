@@ -1,11 +1,17 @@
+import errno
 import sys
 import os
 import hashlib
 import io
 import service_health
 import json
+import logging
 import pytest
+import shutil
+import socket
 from datetime import datetime, timedelta, timezone
+from html import unescape
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch, MagicMock
 
@@ -547,6 +553,81 @@ def test_today_summary_flags_calories_above_typical(mock_db, monkeypatch):
     assert "headroom" not in summary
 
 
+def _seed_macro_meal(chat_id, date_str, cal, p, c, f, image_hash):
+    database.save_meal(
+        chat_id, date_str, "12:00 PM", datetime.now().isoformat(), "test", image_hash, "file",
+        {"is_food": True, "meal_description": "Meal", "total_calories": cal,
+         "total_protein_g": p, "total_carbs_g": c, "total_fat_g": f},
+    )
+
+
+def test_today_summary_totals_and_typical_gap_carry_no_float_noise(mock_db, monkeypatch):
+    """Summed one-decimal values printed the binary noise of the sum:
+    'Carbs: 0.30000000000000004g' and '~120.29999999999995 kcal above
+    typical' (h1213 review of r4math-1/2). A sum or difference drops only
+    the noise; its own decimals stay as stored (12.25)."""
+    monkeypatch.setattr(database, "get_android_timezone", lambda *args, **kwargs: "+0800")
+    today = database.user_local_now().date()
+    _seed_macro_meal(12345, today.isoformat(), 300.1, 23.7, 0.1, 12.25, "h-t1")
+    _seed_macro_meal(12345, today.isoformat(), 200.2, 69.4, 0.2, 0, "h-t2")
+    _seed_macro_meal(12345, today.isoformat(), 100, 14.9, 0, 0, "h-t3")
+    _seed_food_meal(12345, (today - timedelta(days=1)).isoformat(), 480, "h-d1")
+    _seed_food_meal(12345, (today - timedelta(days=2)).isoformat(), 480, "h-d2")
+
+    summary = telegram_bot.format_today_summary(12345)
+
+    assert "🔥 <b>600.3 kcal</b>" in summary
+    assert "🥩 Protein: 108.0g" in summary
+    assert "🍞 Carbs: 0.3g" in summary
+    assert "🧈 Fat: 12.25g" in summary
+    assert "📊 Typical day: ~480 kcal" in summary
+    assert "📈 ~120.3 kcal above typical" in summary
+
+
+def test_today_summary_headroom_carries_no_float_noise(mock_db, monkeypatch):
+    monkeypatch.setattr(database, "get_android_timezone", lambda *args, **kwargs: "+0800")
+    today = database.user_local_now().date()
+    _seed_food_meal(12345, today.isoformat(), 360.3, "h-t1")
+    _seed_food_meal(12345, (today - timedelta(days=1)).isoformat(), 480, "h-d1")
+    _seed_food_meal(12345, (today - timedelta(days=2)).isoformat(), 480, "h-d2")
+
+    summary = telegram_bot.format_today_summary(12345)
+
+    # 480 - 360.3 is 119.69999999999999 in binary.
+    assert "⏳ ~119.7 kcal headroom vs typical" in summary
+
+
+def test_history_and_meals_list_day_totals_carry_no_float_noise(mock_db, monkeypatch):
+    """A day's summed kcal printed its binary noise: 612.4 + 300.2 read
+    '~912.5999999999999 kcal' in /history and in the /meals total (h1213
+    review of r4math-1/2)."""
+    monkeypatch.setattr(database, "get_android_timezone", lambda *args, **kwargs: "+0800")
+    today = database.user_local_now().date()
+    _seed_food_meal(12345, today.isoformat(), 612.4, "h-t1")
+    _seed_food_meal(12345, today.isoformat(), 300.2, "h-t2")
+    _seed_food_meal(12345, (today - timedelta(days=1)).isoformat(), 12.25, "h-d1")
+
+    history = telegram_bot.format_history(12345)
+    assert "• Today: <b>~912.6 kcal</b>" in history
+    assert ": <b>~12.25 kcal</b>" in history
+    assert "🔥 <b>Total: ~912.6 kcal</b> (2 meals)" in telegram_bot.format_meals_list(12345)
+
+
+def test_running_daily_totals_carry_no_float_noise(mock_db, monkeypatch):
+    """The totals block under every logged meal printed a sum's binary
+    noise: 'C: 0.30000000000000004g' (h1213 review of r4math-1/2)."""
+    monkeypatch.setattr(database, "get_android_timezone", lambda *args, **kwargs: "+0800")
+    today = database.user_local_now().date()
+    _seed_macro_meal(12345, today.isoformat(), 612.4, 23.7, 0.1, 12.25, "h-t1")
+    _seed_macro_meal(12345, today.isoformat(), 300.2, 69.4, 0.2, 0, "h-t2")
+    _seed_macro_meal(12345, today.isoformat(), 0, 14.9, 0, 0, "h-t3")
+
+    block = telegram_bot.format_daily_totals(12345)
+
+    assert "🔥 912.6 kcal" in block
+    assert "🥩 P: 108.0g | 🍞 C: 0.3g | 🧈 F: 12.25g" in block
+
+
 def test_today_summary_hides_typical_day_with_sparse_history(mock_db, monkeypatch):
     """Fewer than 2 prior days with data suppresses the typical-day block."""
     monkeypatch.setattr(database, "get_android_timezone", lambda *args, **kwargs: "+0800")
@@ -624,6 +705,35 @@ def test_b7_nl_delete_requires_confirmation_then_deletes(mock_db, monkeypatch, t
     assert len(remaining) == 1
     assert remaining[0]["analysis"]["meal_description"] == expected_remaining
     assert 12345 not in telegram_bot._pending_nl_deletes
+
+
+def test_nl_delete_label_prints_whole_float_total_bare(mock_db, monkeypatch, tmp_path):
+    """A model's total answered as a whole float ("total_calories": 550.0)
+    printed '~550.0 kcal' in the staging label, beside a correction line
+    that says 550 (h1213 review of r4math-2). Mirrors the app's
+    'a whole double total reads bare in the label (550, not 550.0)'."""
+    monkeypatch.setattr(telegram_bot, "SERVICE_HEALTH_PATH", tmp_path / "health.json")
+    monkeypatch.setattr(telegram_bot, "ALLOWED_CHAT_ID", 12345)
+    monkeypatch.setattr(database, "get_android_timezone", lambda *args, **kwargs: "+0800")
+    monkeypatch.setattr(telegram_bot, "get_recent_meals", _wide_recent_meals)
+    telegram_bot._pending_nl_deletes.clear()
+
+    today = database.user_local_now().date().isoformat()
+    now_iso = datetime.now().isoformat()
+    for i, (desc, cal) in enumerate((("Porridge", 150), ("Noodles", 550.0), ("Rice", 612.4))):
+        database.save_meal(12345, today, f"12:0{i}", now_iso, "test", f"hash{i}", f"file{i}",
+                           {"is_food": True, "meal_description": desc, "total_calories": cal})
+
+    bot = FakeBot()
+    telegram_bot.handle_text_message(_delete_intent_client([0, 1, 2]), bot, 12345, "delete all three")
+
+    labels = telegram_bot._pending_nl_deletes[12345]["labels"]
+    assert sorted(labels) == [
+        f"Noodles ({today} 12:01, ~550 kcal)",
+        f"Porridge ({today} 12:00, ~150 kcal)",
+        f"Rice ({today} 12:02, ~612.4 kcal)",
+    ]
+    assert "550.0" not in bot.sent[-1]["text"]
 
 
 def test_nl_delete_cancel_keeps_meals(mock_db, monkeypatch, tmp_path):
@@ -1279,6 +1389,42 @@ def test_nl_log_activity_saves(mock_db, monkeypatch):
     assert rows[0]["distance_km"] == 5
 
 
+def test_nl_entries_are_logged_on_the_day_the_request_was_sent(mock_db, monkeypatch):
+    """A weigh-in, a workout and a new meal are logged on the day (a new
+    meal at the clock) the prompt called today, not when the reply landed:
+    a request sent at 23:59:50 whose reply came at 00:00:05 went to the
+    next day (hunt r2nlchat-3; the app's executor is the same)."""
+    clock = {"now": datetime(2026, 12, 12, 23, 59, 50)}
+    monkeypatch.setattr(database, "user_local_now", lambda *a, **k: clock["now"])
+    _no_pause(monkeypatch)
+    monkeypatch.setattr(telegram_bot, "get_recent_meals", _wide_recent_meals)
+    prompts = []
+
+    class _AnswersAfterMidnight:
+        def generate_content(self, **kwargs):
+            prompts.append(kwargs["contents"][0])
+            clock["now"] = datetime(2026, 12, 13, 0, 0, 5)
+            return SimpleNamespace(text=json.dumps({"intent": "multi", "actions": [
+                {"intent": "log_weight", "weight_kg": 72.3},
+                {"intent": "log_activity", "steps": 8000},
+                {"intent": "new_meal", "analysis": {
+                    "is_food": True, "meal_description": "牛肉面", "total_calories": 650}},
+            ]}))
+
+    bot = FakeBot()
+    telegram_bot.handle_text_message(SimpleNamespace(models=_AnswersAfterMidnight()),
+                                     bot, CHAT, "72.3 kg, 8000 steps, a bowl of beef noodles")
+    assert "today is 2026-12-12" in prompts[0]
+    everything = ("1970-01-01", "9999-12-31")
+    assert [w["date"] for w in database.get_body_weights(CHAT, *everything)] == ["2026-12-12"]
+    assert [a["date"] for a in database.get_activities(CHAT, *everything)] == ["2026-12-12"]
+    assert [(m["date"], m["time"]) for m in database.get_meals(CHAT, *everything)] \
+        == [("2026-12-12", "11:59 PM")]
+    replies = "\n".join(m["text"] for m in bot.sent)
+    assert "for 2026-12-12." in replies
+    assert "(2026-12-12)." in replies
+
+
 # ── Deterministic zero-Gemini fast path ──
 def test_run_query_answered_without_gemini(mock_db, monkeypatch):
     _stable_tz(monkeypatch)
@@ -1638,6 +1784,69 @@ def test_correction_reply_escapes_hostile_meal_and_gemini_text(mock_db, monkeypa
     assert "&lt;img src=x onerror=alert(1)&gt;" in reply
 
 
+@pytest.mark.parametrize("extra", [{}, {"meal_description": None},
+                                   {"meal_description": "   "}])
+def test_nl_correction_without_description_keeps_the_stored_name(mock_db, monkeypatch, extra):
+    """The model sent only the numbers it changed: the write erased the
+    meal's name while the reply said it was kept ('白粥 → 白粥', or '白粥 → '
+    for a null one). A correction with no name keeps the stored one
+    (hunt r2nlchat-5; the app's twin is the same)."""
+    _stable_tz(monkeypatch)
+    _no_pause(monkeypatch)
+    monkeypatch.setattr(telegram_bot, "get_recent_meals", _wide_recent_meals)
+    today = database.user_local_now().date().isoformat()
+    database.save_meal(CHAT, today, "08:00", datetime.now().isoformat(), "t", "hp", "f",
+                       {"is_food": True, "meal_description": "白粥", "total_calories": 150})
+    bot = FakeBot()
+    telegram_bot.handle_text_message(_intent_client({
+        "intent": "correction", "meal_index": 0,
+        "analysis": {"is_food": True, "total_calories": 300,
+                     "food_items": [{"name": "白粥", "estimated_calories": 300}],
+                     **extra},
+    }), bot, CHAT, "早饭的粥改成两碗")
+    stored = _wide_recent_meals(CHAT)[0]["analysis"]
+    assert stored["meal_description"] == "白粥"
+    assert stored["total_calories"] == 300
+    reply = bot.sent[-1]["text"]
+    assert "<b>白粥</b> → <b>白粥</b>" in reply
+    assert "→ <b></b>" not in reply
+
+
+@pytest.mark.parametrize("old,new,line", [
+    (612.4, 580, "🔥 612.4 kcal → 580 kcal (-32.4)"),
+    (452.5, 380.1, "🔥 452.5 kcal → 380.1 kcal (-72.4)"),
+    (100.25, 100, "🔥 100.2 kcal → 100 kcal (-0.2)"),
+    (100, 100.25, "🔥 100 kcal → 100.2 kcal (+0.2)"),
+    (33.3, 66.6, "🔥 33.3 kcal → 66.6 kcal (+33.3)"),
+    (550.0, 300.0, "🔥 550 kcal → 300 kcal (-250)"),
+    (100.04, 100, "🔥 100 kcal → 100 kcal (0)"),
+    (550, 780, "🔥 550 kcal → 780 kcal (+230)"),
+    # The old and new totals read like the change (h1213 review of
+    # r4math-2): a whole double total bare, a summed total without noise.
+    (612.4000000000001, 580.0, "🔥 612.4 kcal → 580 kcal (-32.4)"),
+    (23.7 + 69.4 + 14.9, 100, "🔥 108 kcal → 100 kcal (-8)"),
+    (-100.25, 0, "🔥 -100.2 kcal → 0 kcal (+100.2)"),
+])
+def test_nl_correction_kcal_change_reads_to_a_tenth(mock_db, monkeypatch, old, new, line):
+    """A total with a decimal made the change a raw float difference:
+    '580 kcal (-32.39999999999998)' (h1213 r4math-2). It is rounded to 0.1
+    kcal, a whole change bare, as the app's executor says it."""
+    _stable_tz(monkeypatch)
+    _no_pause(monkeypatch)
+    monkeypatch.setattr(telegram_bot, "get_recent_meals", _wide_recent_meals)
+    today = database.user_local_now().date().isoformat()
+    database.save_meal(CHAT, today, "12:00", datetime.now().isoformat(), "t", "hz", "f",
+                       {"is_food": True, "meal_description": "面条", "total_calories": old})
+    bot = FakeBot()
+    telegram_bot.handle_text_message(_intent_client({
+        "intent": "correction", "meal_index": 0,
+        "analysis": {"is_food": True, "meal_description": "牛肉面", "total_calories": new},
+    }), bot, CHAT, "那碗面其实是牛肉面")
+    reply = bot.sent[-1]["text"]
+    assert line in reply
+    assert "999999" not in reply and "000000" not in reply
+
+
 # ── Quota-pause resilience: all nine fitness commands are pure DB ──
 _FITNESS_COMMAND_CALLS = [
     ("/weight", lambda bot: telegram_bot._cmd_weight(bot, CHAT, [])),
@@ -1697,6 +1906,45 @@ def test_nl_log_weight_numeric_field_fallback_saves(mock_db, monkeypatch):
     latest = database.get_latest_body_weight(CHAT)
     assert latest is not None
     assert latest["weight_kg"] == 72.5
+
+
+# A weigh-in told with an old weight, a goal or the amount lost: the first
+# weight typed was saved as today's, over the model's answer ("went from
+# 90kg to 75kg" logged 90 kg). Two different weights read as none, and the
+# model's weight_kg decides (hunt r2nlchat-2; the app's twin is the same).
+@pytest.mark.parametrize("text,today", [
+    ("went from 90kg to 75kg since March", 75.0),
+    ("目标60kg，现在68kg", 68.0),
+    ("lost 30 kg so far, now at 95 kg", 95.0),
+])
+def test_nl_log_weight_two_weights_saves_the_models(mock_db, monkeypatch, text, today):
+    _stable_tz(monkeypatch)
+    _no_pause(monkeypatch)
+    bot = FakeBot()
+    client = _intent_client({"intent": "log_weight", "weight_kg": today, "reply": "ok"})
+    telegram_bot.handle_text_message(client, bot, CHAT, text)
+    latest = database.get_latest_body_weight(CHAT)
+    assert latest is not None and latest["weight_kg"] == today
+
+
+@pytest.mark.parametrize("bad_field", [None, "75", -50])
+def test_nl_log_weight_two_weights_without_the_models_saves_nothing(mock_db, monkeypatch, bad_field):
+    _stable_tz(monkeypatch)
+    _no_pause(monkeypatch)
+    bot = FakeBot()
+    client = _intent_client({"intent": "log_weight", "weight_kg": bad_field, "reply": "ok"})
+    telegram_bot.handle_text_message(client, bot, CHAT, "went from 90kg to 75kg since March")
+    assert database.get_latest_body_weight(CHAT) is None
+    assert any("couldn't read a valid body weight" in m["text"] for m in bot.sent)
+
+
+def test_weight_command_with_two_weights_saves_nothing(mock_db, monkeypatch):
+    # /weight has no model to decide, so it asks again instead of guessing.
+    _stable_tz(monkeypatch)
+    bot = FakeBot()
+    telegram_bot._cmd_weight(bot, CHAT, ["90kg", "75kg"])
+    assert database.get_latest_body_weight(CHAT) is None
+    assert any("couldn't read a weight" in m["text"] for m in bot.sent)
 
 
 @pytest.mark.parametrize("payload", [
@@ -1906,6 +2154,14 @@ def test_nl_unhashable_or_nonstring_intent_falls_back_to_chat(mock_db, monkeypat
     "burned 450 kcal on today's run",
     "log my run today: 9.2km",
     "chicken salad wrap, trying to hit my macros",
+    # A food logged in other words, with a question: answered with the
+    # macro card, the food was never saved (hunt r2nlchat-6).
+    "drank a protein shake, how's my protein now?",
+    "just finished a protein bar - how are my macros?",
+    "snacked on almonds, macros so far?",
+    "eating a salad now, how are my macros?",
+    "having a protein shake, how's my protein?",
+    "chicken salad wrap, how are my macros?",
 ])
 def test_fitness_fastpath_ignores_logging_shaped_messages(mock_db, monkeypatch, text):
     """Meal/activity LOGGING sentences that merely contain 'today's run' or
@@ -1941,6 +2197,59 @@ def test_fitness_fastpath_still_answers_plain_questions(mock_db, monkeypatch):
     assert telegram_bot._maybe_answer_fitness_query(bot, CHAT, "what should I run today?") is True
     assert telegram_bot._maybe_answer_fitness_query(bot, CHAT, "how's my protein?") is True
     assert telegram_bot._maybe_answer_fitness_query(bot, CHAT, "what's this week's plan?") is True
+
+
+@pytest.mark.parametrize("text", [
+    "today's run?", "how are my macros?", "macros so far?", "my macros",
+    "how are my macros looking today?", "what are my macros?",
+    "hey, how's my protein looking?", "what's my run today?",
+    "my training plan this week?", "this week's run plan",
+    "how's my protein intake?", "How are my macros going so far?",
+    # Phone keyboards type a curly apostrophe.
+    "how\u2019s my macros?", "what\u2019s my run today?",
+])
+def test_fitness_fastpath_answers_a_question_that_is_the_whole_message(
+        mock_db, monkeypatch, text):
+    _stable_tz(monkeypatch)
+    bot = FakeBot()
+    assert telegram_bot._maybe_answer_fitness_query(bot, CHAT, text) is True
+    assert len(bot.sent) == 1
+
+
+@pytest.mark.parametrize("text", [
+    "how's my fat loss going this month?",
+    "what's my running pace been lately?",
+])
+def test_fitness_fastpath_leaves_other_questions_to_the_model(mock_db, monkeypatch, text):
+    """A question that only starts like a macro or run one is not that
+    question: the macro or run card was the wrong answer (hunt r2nlchat-6)."""
+    _stable_tz(monkeypatch)
+    bot = FakeBot()
+    assert telegram_bot._maybe_answer_fitness_query(bot, CHAT, text) is False
+    assert bot.sent == []
+
+
+def test_fitness_fastpath_food_logged_with_a_question_is_saved(mock_db, monkeypatch):
+    """End to end: the shake goes through exactly one Gemini call and is
+    saved, instead of a macro card saying "describe a meal" right after the
+    user did (hunt r2nlchat-6)."""
+    _stable_tz(monkeypatch)
+    _no_pause(monkeypatch)
+    monkeypatch.setattr(telegram_bot, "get_recent_meals", _wide_recent_meals)
+    client, calls = _counting_client({
+        "intent": "new_meal",
+        "analysis": {"is_food": True, "meal_description": "Protein shake",
+                     "food_items": [{"name": "Protein shake", "estimated_calories": 160,
+                                     "protein_g": 30, "carbs_g": 6, "fat_g": 2}],
+                     "total_calories": 160, "total_protein_g": 30,
+                     "total_carbs_g": 6, "total_fat_g": 2},
+    })
+    bot = FakeBot()
+    telegram_bot.handle_text_message(client, bot, CHAT,
+                                     "drank a protein shake, how's my protein now?")
+    assert len(calls) == 1
+    rows = database.get_meals(CHAT, "1970-01-01", "9999-12-31")
+    assert [r["analysis"]["meal_description"] for r in rows] == ["Protein shake"]
 
 
 @pytest.mark.parametrize("captured_at,expect_capture_dating", [
@@ -3922,6 +4231,81 @@ def test_process_update_rejects_unauthorized_chat(monkeypatch, tmp_path):
     assert "not authorized" in bot.sent[-1]["text"]
 
 
+def _message_from(chat_id, text="hi"):
+    return {"update_id": 1, "message": {
+        "chat": {"id": chat_id}, "from": {"first_name": "Name"}, "text": text}}
+
+
+@pytest.fixture
+def day_clock(monkeypatch):
+    """The owner is chat 12345, and clock[0] is the monotonic time."""
+    clock = [5000.0]
+    monkeypatch.setattr(telegram_bot, "ALLOWED_CHAT_ID", 12345)
+    monkeypatch.setattr(telegram_bot.time, "monotonic", lambda: clock[0])
+    return clock
+
+
+DAY = 24 * 60 * 60
+
+
+def test_a_stranger_gets_one_reply_a_day(day_clock, caplog):
+    """Every message used to be answered from the poll loop, so a burst of
+    them held up the owner's next message for the time of all the replies."""
+    bot = FakeBot()
+    with caplog.at_level(logging.WARNING):
+        for _ in range(99):
+            telegram_bot._process_update(None, bot, _message_from(777))
+            day_clock[0] += 1
+    (reply,) = bot.sent
+    assert reply["chat_id"] == 777 and "not authorized" in reply["text"]
+    assert caplog.text.count("Unauthorized access attempt") == 1
+
+    # Another chat has a reply of its own.
+    telegram_bot._process_update(None, bot, _message_from(-888))
+    assert [m["chat_id"] for m in bot.sent] == [777, -888]
+
+    day_clock[0] = 5000.0 + DAY - 1
+    telegram_bot._process_update(None, bot, _message_from(777))
+    assert len(bot.sent) == 2
+    day_clock[0] += 1
+    telegram_bot._process_update(None, bot, _message_from(777))
+    assert [m["chat_id"] for m in bot.sent] == [777, -888, 777]
+
+
+def test_the_replies_to_many_strangers_are_bounded_too(day_clock):
+    bot = FakeBot()
+    most = telegram_bot.STRANGER_REPLY_MAX_CHATS
+    assert most == 32  # docs/SERVER.md, "Failure Modes"
+    for chat_id in range(1000, 1000 + most + 50):
+        telegram_bot._process_update(None, bot, _message_from(chat_id))
+    assert [m["chat_id"] for m in bot.sent] == list(range(1000, 1000 + most))
+    assert len(telegram_bot._stranger_replied_at) == most
+
+    # A day later there is room again, and the old ones are forgotten.
+    day_clock[0] += DAY
+    telegram_bot._process_update(None, bot, _message_from(1000 + most))
+    assert bot.sent[-1]["chat_id"] == 1000 + most
+    assert len(telegram_bot._stranger_replied_at) == 1
+
+
+def test_the_owners_chat_is_never_limited(day_clock):
+    bot = FakeBot()
+    for chat_id in range(1000, 1400):
+        telegram_bot._process_update(None, bot, _message_from(chat_id))
+    bot.sent.clear()
+    for _ in range(20):
+        telegram_bot._process_update(None, bot, _message_from(12345, "/help"))
+    assert [m["text"] for m in bot.sent] == [telegram_bot.HELP_TEXT] * 20
+    assert 12345 not in telegram_bot._stranger_replied_at
+
+
+@pytest.mark.parametrize("chat_id", [[1], {"id": 1}], ids=["list", "object"])
+def test_a_chat_id_that_is_no_id_is_ignored(day_clock, chat_id):
+    bot = FakeBot()
+    telegram_bot._process_update(None, bot, _message_from(chat_id))
+    assert bot.sent == []
+
+
 # ═══ HTML-injection & formatting audit at the send boundary (hunter 4) ═══
 
 import re as _re_h4
@@ -4934,8 +5318,9 @@ def _build_shape_corpus(seed, n):
 def test_update_shape_fuzz_realistic_shapes_hold_invariants(mock_db, monkeypatch, tmp_path):
     """Seeded fuzz over realistic Telegram update shapes. Invariants:
     (1) _process_update never raises for shapes the real API can send;
-    (2) an unauthorized chat gets exactly the not-authorized reply and its
-        text/photos never reach the NL handler or the database;
+    (2) an unauthorized chat gets exactly the not-authorized reply, once
+        (the corpus has one outsider), and its text/photos never reach the
+        NL handler or the database;
     (3) every authorized photo-bearing message produces at least one reply
         (processed, duplicate notice, or already-logged notice);
     (4) every callback query is answered exactly once;
@@ -4945,6 +5330,7 @@ def test_update_shape_fuzz_realistic_shapes_hold_invariants(mock_db, monkeypatch
     monkeypatch.setattr(telegram_bot, "clear_failed_uploads",
                         lambda selector, confirmed=False: "cleared (fuzz stub)")
     corpus = _build_shape_corpus(seed, n)
+    outsider_replies = 0
     for i, (update, meta) in enumerate(corpus):
         bot = ShapeBot()
         calls_before = len(text_calls)
@@ -4960,7 +5346,9 @@ def test_update_shape_fuzz_realistic_shapes_hold_invariants(mock_db, monkeypatch
             assert bot.sent == [] and bot.answered == [], context
             assert len(text_calls) == calls_before, context
         elif not meta["authorized"]:
-            assert len(bot.sent) == 1 and "not authorized" in bot.sent[0]["text"], context
+            outsider_replies += len(bot.sent)
+            assert outsider_replies == 1, context
+            assert all("not authorized" in m["text"] for m in bot.sent), context
             assert len(text_calls) == calls_before, context
         elif meta["photo_bearing"]:
             assert bot.sent, context
@@ -5994,7 +6382,10 @@ def test_main_boot_order_heartbeat_ready_alert_and_stopping(monkeypatch):
     monkeypatch.setattr(telegram_bot, "_sweep_stranded_pending_uploads",
                         lambda bot: order.append("sweep"))
     monkeypatch.setattr(telegram_bot, "_build_api_app",
-                        lambda bot, client: SimpleNamespace(run=lambda **kw: None))
+                        lambda bot, client: SimpleNamespace())
+    # Never a real server on :5000 from a test.
+    monkeypatch.setattr(telegram_bot, "_serve_api",
+                        lambda app, host, port: None)
     monkeypatch.setattr(telegram_bot, "_record_clean_shutdown",
                         lambda: order.append("clean-shutdown"))
 
@@ -6007,6 +6398,41 @@ def test_main_boot_order_heartbeat_ready_alert_and_stopping(monkeypatch):
     assert order.index("boot-alert") < order.index("sweep"), \
         "the tripwire must record the boot before the sweep can crash it"
     assert order[-2:] == ["STOPPING=1", "clean-shutdown"]
+
+
+@pytest.mark.parametrize("key", [
+    "replace-with-random-upload-api-key",   # docs/SERVER.md, .env.example
+    "Replace-With-Random-Upload-API-Key"])
+def test_main_refuses_to_start_on_the_documented_placeholder_key(
+        monkeypatch, caplog, key):
+    """A server whose ANDROID_API_KEY is still the docs' example value would
+    let anyone who read the public repo in (r3ssec-3): main() stops as it
+    does for an unset key, before anything starts, and says what to do
+    without printing the key."""
+    built = []
+    monkeypatch.setattr(telegram_bot, "TelegramBot",
+                        lambda token: built.append(token))
+    monkeypatch.setattr(telegram_bot, "BOT_TOKEN", "tok")
+    monkeypatch.setattr(telegram_bot, "GEMINI_API_KEY", "key")
+    monkeypatch.setattr(telegram_bot, "ALLOWED_CHAT_ID", 1)
+    monkeypatch.setattr(telegram_bot, "ANDROID_API_KEY", key)
+    monkeypatch.setattr(telegram_bot, "_serve_api",
+                        lambda app, host, port: built.append("api"))
+    monkeypatch.setattr(telegram_bot, "_start_watchdog_heartbeat",
+                        lambda: built.append("heartbeat"))
+    monkeypatch.setattr(telegram_bot, "_sd_notify",
+                        lambda state: built.append(state))
+    monkeypatch.delenv("TELEGRAM_POLLING", raising=False)
+
+    with caplog.at_level("INFO", logger="calorie_bot"):
+        with pytest.raises(SystemExit) as stopped:
+            telegram_bot.main()
+
+    assert stopped.value.code == 1
+    assert built == [], "nothing may start on the placeholder key"
+    logged = "\n".join(r.getMessage() for r in caplog.records)
+    assert "Generate a random value" in logged
+    assert key.lower() not in logged.lower()
 
 
 def test_poll_outage_alert_fires_wechat_first_then_chat_once(monkeypatch):
@@ -6137,8 +6563,236 @@ def _stub_main_boot(monkeypatch, bot_cls):
                         lambda bot: None)
     monkeypatch.setattr(telegram_bot, "_failed_upload_items", lambda: [])
     monkeypatch.setattr(telegram_bot, "_build_api_app",
-                        lambda bot, client: SimpleNamespace(run=lambda **kw: None))
+                        lambda bot, client: SimpleNamespace())
+    # Never a real server on :5000 from a test.
+    monkeypatch.setattr(telegram_bot, "_serve_api",
+                        lambda app, host, port: None)
     monkeypatch.setattr(telegram_bot, "_record_clean_shutdown", lambda: None)
+
+
+class _ApiServeRecorder:
+    """main()'s _serve_api, recorded: it runs on main()'s own thread."""
+
+    def __init__(self, monkeypatch):
+        import threading as real_threading
+        self.calls = []
+        self.done = real_threading.Event()
+        monkeypatch.setattr(telegram_bot, "_serve_api", self)
+
+    def __call__(self, app, host, port):
+        self.calls.append((app, host, port))
+        self.done.set()
+
+
+class _FirstPollStops:
+    def __init__(self, token):
+        pass
+
+    def get_updates(self, timeout=30):
+        raise KeyboardInterrupt
+
+
+def _stub_one_round(monkeypatch, polling):
+    """_stub_main_boot, with main() ending in the first round of its loop,
+    whichever TELEGRAM_POLLING picks -> the messages it sends."""
+    sent = []
+
+    class Bot(_FirstPollStops):
+        def send_message(self, chat_id, text, **kwargs):
+            sent.append(text)
+            return {"message_id": len(sent)}
+
+    def stop():
+        raise KeyboardInterrupt
+
+    _stub_main_boot(monkeypatch, Bot)
+    monkeypatch.setattr(telegram_bot, "_api_only_idle_loop", stop)
+    monkeypatch.setenv("TELEGRAM_POLLING", polling)
+    return sent
+
+
+@pytest.mark.parametrize("bind_env, host", [
+    (None, "0.0.0.0"), ("127.0.0.1", "127.0.0.1")])
+def test_main_serves_the_api_through_serve_api_on_port_5000(
+        monkeypatch, bind_env, host):
+    """main() serves the API with _serve_api, the server that times out an
+    idle connection and caps how many it holds (r3ssec-1); Flask's own
+    app.run had neither. API_BIND_HOST still picks the address."""
+    _stub_main_boot(monkeypatch, _FirstPollStops)
+    monkeypatch.delenv("TELEGRAM_POLLING", raising=False)
+    app = SimpleNamespace()  # no run(): app.run is not how it is served
+    monkeypatch.setattr(telegram_bot, "_build_api_app",
+                        lambda bot, client: app)
+    if bind_env is None:
+        monkeypatch.delenv("API_BIND_HOST", raising=False)
+    else:
+        monkeypatch.setenv("API_BIND_HOST", bind_env)
+    served = _ApiServeRecorder(monkeypatch)
+
+    telegram_bot.main()
+
+    assert served.done.wait(5), "main() did not start the API"
+    assert served.calls == [(app, host, 5000)]
+
+
+@pytest.mark.parametrize("polling", ["1", "0"])
+def test_a_start_names_a_chat_command_only_while_the_chat_is_answered(
+        mock_db, monkeypatch, tmp_path, polling):
+    """A start can send three messages that name a command: the crash
+    alert, the summary of the uploads it recovered, and the notice about
+    saved uploads. With TELEGRAM_POLLING=0 nobody answers a command."""
+    real = {name: getattr(telegram_bot, name) for name in (
+        "_record_boot_and_maybe_alert", "_sweep_stranded_pending_uploads",
+        "_failed_upload_items")}
+    sent = _stub_one_round(monkeypatch, polling)
+    for name, function in real.items():
+        monkeypatch.setattr(telegram_bot, name, function)
+    pending = tmp_path / "pending"
+    pending.mkdir()
+    (pending / "20261220_120000_0123456789ab.jpg").write_bytes(b"a photo")
+    monkeypatch.setattr(telegram_bot, "API_UPLOAD_PENDING_DIR", pending)
+    monkeypatch.setattr(telegram_bot, "API_UPLOAD_FAILED_DIR", tmp_path / "failed")
+    now = datetime.now().isoformat(timespec="seconds")
+    health = tmp_path / "health.json"
+    health.write_text(json.dumps({"recent_crash_boots": [now, now]}))
+    monkeypatch.setattr(telegram_bot, "SERVICE_HEALTH_PATH", health)
+
+    telegram_bot.main()
+
+    alert, recovered, saved = sent
+    assert "crash-restarted 3 times" in alert
+    assert "Recovered 1 upload(s)" in recovered
+    assert "1 saved upload(s) on disk" in saved
+    assert ["<code>/" in text for text in sent] == [polling == "1"] * 3
+
+
+@pytest.mark.parametrize("polling", ["1", "0"])
+@pytest.mark.parametrize("address, taken, reason", [
+    ("127.0.0.1", True, "another program uses it"),
+    # An address for examples (RFC 5737): no machine has it.
+    ("192.0.2.10", False, os.strerror(errno.EADDRNOTAVAIL)),
+], ids=["in use", "not this machine's address"])
+def test_a_port_that_cannot_be_opened_is_not_called_started(
+        monkeypatch, caplog, polling, address, taken, reason):
+    """werkzeug prints the reason and ends the thread it runs on. That was
+    a thread of the API's own: the journal said "started on port 5000",
+    systemd saw a healthy service, and the phone got no answer. A server
+    for the app only now fails; a chat bot goes on and tells its owner.
+
+    systemd starts the server that fails again every few seconds. So its
+    start says nothing of the uploads saved on disk: its owner would get
+    that message all night."""
+    serve, make = telegram_bot._serve_api, telegram_bot._make_api_server
+    sent = _stub_one_round(monkeypatch, polling)
+    monkeypatch.setattr(telegram_bot, "_serve_api", serve)
+    monkeypatch.setattr(telegram_bot, "_failed_upload_items",
+                        lambda: [Path("a_photo.jpg")])
+    with socket.socket() as other_program:
+        other_program.bind(("127.0.0.1", 0))
+        if taken:
+            other_program.listen()
+        port = other_program.getsockname()[1]
+        monkeypatch.setattr(telegram_bot, "_make_api_server",
+                            lambda app, host, _: make(app, address, port))
+        with caplog.at_level(logging.INFO, logger="calorie_bot"):
+            if polling == "1":
+                telegram_bot.main()
+            else:
+                with pytest.raises(SystemExit) as stopped:
+                    telegram_bot.main()
+                assert stopped.value.code == 1
+    (error,) = [r.getMessage() for r in caplog.records
+                if r.levelno == logging.ERROR]
+    assert "The phone API is not running" in error and reason in error
+    assert "started on port 5000" not in caplog.text
+    if polling == "0":
+        assert sent == []
+    else:
+        no_app, saved = sent
+        assert "Port 5000" in no_app and reason in unescape(no_app)
+        assert ("AirPlay Receiver" in no_app) is (
+            taken and sys.platform == "darwin")
+        assert "1 saved upload(s) on disk" in saved
+
+
+def _damaged_database(monkeypatch, tmp_path):
+    """The database module as it is after its import found a damaged
+    meals.db -> the file."""
+    path = tmp_path / "damaged" / "meals.db"
+    path.parent.mkdir()
+    path.write_bytes(b"not a database" * 100)
+    monkeypatch.setattr(database, "DB_PATH", path)
+    monkeypatch.setattr(database, "init_error", None)
+    database.open_or_keep_error()
+    return path
+
+
+def _boot_steps(monkeypatch):
+    """The steps of main()'s start that a database matters to, recorded."""
+    steps = []
+    for name, step in {"_record_boot_and_maybe_alert": "counted",
+                       "_sweep_stranded_pending_uploads": "swept",
+                       "_serve_api": "served"}.items():
+        monkeypatch.setattr(telegram_bot, name,
+                            lambda *_, step=step: steps.append(step))
+    return steps
+
+
+def test_an_app_only_server_starts_without_its_database(
+        monkeypatch, tmp_path, caplog):
+    """The app's requests never use it. The sweep of stranded uploads
+    does, and is left out. The error's kind is in the line because the
+    deploy guide's smoke test looks for the word "Error"."""
+    sent = _stub_one_round(monkeypatch, "0")
+    steps = _boot_steps(monkeypatch)
+    _damaged_database(monkeypatch, tmp_path)
+    with caplog.at_level(logging.ERROR, logger="calorie_bot"):
+        telegram_bot.main()
+    assert steps == ["counted", "served"]
+    assert "DatabaseError: file is not a database" in caplog.text
+    assert sent == []
+
+
+@pytest.mark.parametrize("free", [0, 10 ** 9], ids=["a full disk", "space left"])
+def test_a_chat_bot_waits_for_its_database_and_says_why(
+        monkeypatch, tmp_path, caplog, free):
+    """It cannot work without it. When it ended instead, systemd started
+    it again for ever, and on a full disk nobody was told: the crash alert
+    counts starts in a file. SQLite's own words there are "unable to open
+    database file", which do not name the disk. The first message here does
+    not get out, as when the network is not up yet, and is sent again."""
+    monkeypatch.setattr(shutil, "disk_usage",
+                        lambda path: SimpleNamespace(free=free))
+    sent = _stub_one_round(monkeypatch, "1")
+    steps = _boot_steps(monkeypatch)
+    path = _damaged_database(monkeypatch, tmp_path)
+    send = telegram_bot.TelegramBot.send_message
+    waits = []
+
+    def first_one_fails(*args, **kwargs):
+        answer = send(*args, **kwargs)
+        return answer if len(sent) > 1 else None
+
+    def wait(seconds):
+        waits.append(seconds)
+        assert steps == ["counted"]
+        if len(waits) == 3:
+            path.unlink()  # its owner put it right
+
+    monkeypatch.setattr(telegram_bot.TelegramBot, "send_message",
+                        first_one_fails)
+    monkeypatch.setattr(telegram_bot, "_sleep_with_progress_stamps", wait)
+    with caplog.at_level(logging.ERROR, logger="calorie_bot"):
+        telegram_bot.main()
+    assert waits == [60, 60, 60]
+    assert steps == ["counted", "swept", "served"]
+    assert database.init_error is None
+    assert "DatabaseError: file is not a database" in caplog.text
+    not_delivered, told, open_again = sent
+    assert not_delivered == told
+    assert "file is not a database" in told
+    assert ("the disk is full" in told) is (free == 0)
+    assert "open again" in open_again
 
 
 def _run_main_for_ticks(monkeypatch, ticks):
@@ -6338,3 +6992,45 @@ def test_gemini_fallback_still_runs_when_a_client_exists(monkeypatch):
     monkeypatch.setattr(tb, "_record_gemini_health", lambda *a, **kw: None)
     out = tb.analyze_food_photo_with_retries(object(), b"jpegbytes")
     assert out == {"is_food": True}
+
+
+def _store_quota_pause(monkeypatch, tmp_path, until: datetime):
+    health_path = tmp_path / "service_health.json"
+    health_path.write_text(json.dumps({
+        "gemini": {
+            "quota_pause_until": until.isoformat(timespec="seconds"),
+            "quota_pause_reason": "daily free-tier quota exhausted",
+        }
+    }))
+    monkeypatch.setattr(telegram_bot, "SERVICE_HEALTH_PATH", health_path)
+    return health_path
+
+
+def test_quota_pause_armed_under_a_clock_set_ahead_is_no_pause(monkeypatch, tmp_path):
+    """The app's twin (h1213 r3time3-3): a pause end further out than the
+    cooldown it was armed for (+ minutes of slack) was written while the
+    clock read ahead, and held Gemini off until the clock caught up."""
+    cooldown = timedelta(seconds=telegram_bot.GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS)
+    health_path = _store_quota_pause(
+        monkeypatch, tmp_path, datetime.now() + timedelta(days=30) + cooldown)
+
+    assert telegram_bot._gemini_quota_pause() is None
+    assert telegram_bot._gemini_quota_pause_summary() == ""
+    gemini = json.loads(health_path.read_text())["gemini"]
+    assert "paused" not in telegram_bot._gemini_health_label_from(gemini)
+    # Kept for the next success to clear (_record_gemini_health pops it).
+    assert gemini["quota_pause_until"]
+
+
+@pytest.mark.parametrize("past_cooldown, paused", [
+    (timedelta(minutes=4), True),
+    (timedelta(minutes=6), False),
+])
+def test_quota_pause_cap_has_minutes_of_slack(monkeypatch, tmp_path, past_cooldown, paused):
+    cooldown = timedelta(seconds=telegram_bot.GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS)
+    health_path = _store_quota_pause(
+        monkeypatch, tmp_path, datetime.now() + cooldown + past_cooldown)
+
+    assert (telegram_bot._gemini_quota_pause() is not None) is paused
+    gemini = json.loads(health_path.read_text())["gemini"]
+    assert ("paused" in telegram_bot._gemini_health_label_from(gemini)) is paused

@@ -17,6 +17,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:image/image.dart' as img;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../../support/declared_pictures.dart';
+
 const _me = '0123456789abcdef0123456789abcdef';
 
 Uint8List _exifJpeg(int shade) {
@@ -154,6 +156,22 @@ void main() {
         installId: _me, seq: 1, month: '2026-10');
     expect(f.header.thumbs, 1);
     expect(f.header.thumbsSkipped, 1);
+  });
+
+  test('a picture that says it is huge is left out and counted: no other '
+      'phone gets it from the backup', () async {
+    final id = await seed('2026-10-03', hash: 'h1');
+    final id2 = await seed('2026-10-04', hash: 'h2');
+    await a.saveMealThumb(id, declaredJpeg(16000, 16000));
+    await a.saveMealThumb(id2, _exifJpeg(30));
+    final f = await writer.writePictures('${tmp.path}/p.json',
+        installId: _me, seq: 1, month: '2026-10');
+    await expectHonest(f);
+    expect(f.header.thumbs, 1);
+    expect(f.header.thumbsSkipped, 1);
+    final env = jsonDecode(await File(f.path).readAsString()) as Map;
+    final rows = (env['tables'] as Map)['meal_thumbs'] as List;
+    expect((rows.single as Map)['image_hash'], 'h2');
   });
 
   test('a full export restores meals and pictures on a fresh phone',
