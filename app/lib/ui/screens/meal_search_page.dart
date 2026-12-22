@@ -14,6 +14,7 @@ import '../large_text.dart';
 import '../refresh_signal.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart';
+import '../widgets/headings.dart';
 import '../widgets/history_body.dart';
 import '../widgets/states.dart';
 
@@ -140,7 +141,7 @@ class _MealSearchPageState extends State<MealSearchPage> {
 
   @override
   Widget build(BuildContext context) => Scaffold(
-        appBar: AppBar(title: Text(context.l10n.historySearch)),
+        appBar: AppBar(title: PageTitle(context.l10n.historySearch)),
         body: ContentWidthCap(
           child: Column(
             children: [

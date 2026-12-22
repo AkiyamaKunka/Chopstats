@@ -57,6 +57,7 @@ import '../services.dart';
 import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart';
+import '../widgets/headings.dart';
 import '../widgets/photo_access.dart';
 import '../widgets/states.dart';
 import '../write_failure_text.dart';
@@ -787,7 +788,7 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     final l = context.l10n;
     final theme = Theme.of(context);
     return Scaffold(
-      appBar: AppBar(title: Text(l.leftoverTitle)),
+      appBar: AppBar(title: PageTitle(l.leftoverTitle)),
       body: Stack(children: [
         // The scrim stops a finger, not a screen reader: while a photo is
         // analyzed the step is out of its reach too ('Change' under the

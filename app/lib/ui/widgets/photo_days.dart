@@ -6,6 +6,7 @@ import 'package:flutter/material.dart';
 import '../../core/coerce.dart' show isoDate;
 import '../screens/day_detail_screen.dart' show dayTitle;
 import '../theme/tokens.dart';
+import 'headings.dart';
 
 /// One list of rows for all days, a day's name being a row too, and not one
 /// grid for each day: a sliver builds its first child even when it is far
@@ -90,6 +91,7 @@ class SliverPhotoDays extends StatelessWidget {
             AppSpace.s4, AppSpace.headerToCells),
         child: Semantics(
           header: true,
+          headingLevel: sectionHeadingLevel,
           container: true,
           child: Text(
             dayTitle(context, day, now),

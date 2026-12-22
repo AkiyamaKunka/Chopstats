@@ -21,6 +21,7 @@ import '../l10n.dart';
 import '../large_text.dart';
 import '../unit_text.dart';
 import '../theme/tokens.dart';
+import 'headings.dart';
 
 /// Apple's ACTUAL neutral system values, not seed-derived: deriving these
 /// from the clay scheme tinted every page pink (user verdict 2026-08-02).
@@ -176,6 +177,7 @@ Widget _sectionHeader(BuildContext context, String header,
     // case, a size up, semibold.
     child: Semantics(
       header: true,
+      headingLevel: sectionHeadingLevel,
       container: true,
       liveRegion: live ? true : null,
       child: Text(
@@ -814,6 +816,7 @@ Widget appLargeTitleBar(
     key: key,
     title: Semantics(
       header: true,
+      headingLevel: pageHeadingLevel,
       // As AppBar names a route: Android names the page, iOS does not.
       namesRoute: switch (defaultTargetPlatform) {
         TargetPlatform.android ||
@@ -991,6 +994,7 @@ class GroupedSheet extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
               child: Semantics(
                 header: true,
+                headingLevel: pageHeadingLevel,
                 child: unitText(context.l10n, title!,
                     style: type.title2.copyWith(color: colors.label)),
               ),

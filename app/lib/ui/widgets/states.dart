@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import '../l10n.dart';
 import '../large_text.dart';
 import '../theme/tokens.dart';
+import 'headings.dart';
 import 'nav_bar_dimming.dart';
 
 /// A centred empty state: icon, title, optional message and action.
@@ -103,6 +104,7 @@ class EmptyState extends StatelessWidget {
           const SizedBox(height: AppSpace.s12),
           Semantics(
             header: true,
+            headingLevel: sectionHeadingLevel,
             liveRegion: live ? true : null,
             child: Text(title,
                 textAlign: TextAlign.center,
