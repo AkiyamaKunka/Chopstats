@@ -452,6 +452,7 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
   Future<PhotoReservationResult> reservePhotoHash(String imageHash,
       {required String source,
       bool reclaimDeliberate = false,
+      bool separateMeal = false,
       String assetId = '',
       DateTime? capturedAt}) {
     final hash = normalizeImageHash(imageHash);
@@ -497,13 +498,16 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
       // hash only, which the edited copy's hash matches nothing by), so
       // deleting the meal could not free them and a deliberate re-add was
       // refused as "already logged" for a meal that no longer exists.
+      // It also reclaims a row that does name a meal once the user asked for
+      // a meal of this photo's own: with no meal of the hash, the one named
+      // is another file's.
       // Automatic intake stays strict. decideReservation (the server port)
       // is unchanged.
       if (reclaimDeliberate &&
           decision == ReserveDecision.refuse &&
           mealRows.isEmpty &&
           ledger?['status'] == IngestionStatus.saved.name &&
-          ledger?['meal_id'] == null) {
+          (separateMeal || ledger?['meal_id'] == null)) {
         decision = ReserveDecision.reclaim;
       }
       // App-only asset rule (see the contract): automatic intake about to
@@ -607,10 +611,27 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
   /// the meals-table backstop of reservePhotoHash read it. Without this the
   /// row stayed (failed or skipped, no meal) beside the meal on Today until
   /// some later import (h1213 r3db-1 review).
+  ///
+  /// A 'saved' verdict yields the other way: the meal [mealId] it names can
+  /// have been deleted since it was found. [deleteMeal] could not see this
+  /// row yet, and left 'saved' it would call the photo logged for good, so
+  /// it is written as deleteMeal leaves the rows of its meal.
   Future<int> _settleHeld(DatabaseExecutor executor, String hash,
       IngestionStatus status, String stamp, {int? mealId, DateTime? at}) {
     final held = [localChatId, hash, IngestionStatus.processing.name, stamp];
     final now = (at ?? _clock()).toIso8601String();
+    if (status == IngestionStatus.saved && mealId != null) {
+      const named = 'SELECT id FROM meals WHERE id = ? AND chat_id = ?';
+      return executor.rawUpdate(
+          'UPDATE photo_ingestions SET '
+          'status = CASE WHEN EXISTS ($named) THEN ? ELSE ? END, '
+          'meal_id = ($named), last_seen_at = ? '
+          'WHERE $_heldWhere',
+          [
+            mealId, localChatId, status.name, IngestionStatus.deleted.name, //
+            mealId, localChatId, now, ...held,
+          ]);
+    }
     if (status != IngestionStatus.skipped && status != IngestionStatus.failed) {
       return executor.update('photo_ingestions',
           {'status': status.name, 'meal_id': mealId, 'last_seen_at': now},

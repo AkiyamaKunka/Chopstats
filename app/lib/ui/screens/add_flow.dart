@@ -676,6 +676,12 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
             outcome.mealId != null &&
             outcome.previousAnalysis != null &&
             outcome.analysis != null;
+    // The log counts this file as the meal of another one. That can be
+    // wrong, and the user can want a second meal of it: with OK alone, no
+    // pick of the photo could ever log it.
+    final canLogSeparately =
+        outcome.kind == PhotoOutcomeKind.alreadyTracked &&
+            outcome.reason == otherFileReason;
     final failed = outcome.kind == PhotoOutcomeKind.failed;
     // No key (or no server) is setup that is missing, not an analysis that
     // failed: the title said "Analysis failed" for a photo nothing ever
@@ -775,6 +781,12 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
               onPressed: () => Navigator.of(ctx).pop('retry'),
               child: Text(l.retry),
             ),
+          if (canLogSeparately)
+            TextButton(
+              key: const Key('logSeparatelyButton'),
+              onPressed: () => Navigator.of(ctx).pop('separate'),
+              child: Text(l.editorSimilarLogSeparately),
+            ),
           if (setUpLabel != null) ...[
             TextButton(
               key: const Key('logManuallyButton'),
@@ -811,7 +823,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
       }
       if (!mounted || _popped) return;
     }
-    if (choice == 'retry' || choice == 'setUp') {
+    if (choice == 'retry' || choice == 'setUp' || choice == 'separate') {
       // The consent first, as for the pick itself: the recipient may have
       // been stopped or switched since (that is one reason a photo comes
       // back unsent — photo_pipeline.dart AiSendGate), and a Retry that
@@ -822,8 +834,11 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         return;
       }
       // Same photo, same shared FIFO: the hash was released, so this is a
-      // fresh reservation, never a second one.
-      await _analyze(deliberate, notLeftovers: notLeftovers);
+      // fresh reservation, never a second one. A photo logged by another
+      // file gives up that row when it is sent as a meal of its own.
+      await _analyze(
+          choice == 'separate' ? deliberate.asSeparateMeal() : deliberate,
+          notLeftovers: notLeftovers);
       return;
     }
     if (choice == 'undoLeftover') {
