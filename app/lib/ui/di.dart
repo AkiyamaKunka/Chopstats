@@ -30,7 +30,9 @@ import '../services/assist/assist_places_store.dart';
 import '../services/assist/meal_assist.dart';
 import '../services/backup/backup_coordinator.dart';
 import '../services/backup/cloud_backup_channel.dart';
+import '../services/backup/file_pick_channel.dart' show takeLatePick;
 import '../services/backup/save_file_channel.dart' show takeLateSaveResult;
+import '../services/describe_draft.dart';
 import '../services/nl/executor.dart';
 import '../services/garmin_client.dart';
 import '../services/local_store.dart' show LocalNoBackupStore;
@@ -49,8 +51,9 @@ import '../services/photo/glasses.dart' show captureMetaFor;
 import '../services/photo/glasses_check.dart' show recordGlassesCheckLocally;
 import '../services/photo/photo_changes.dart' show platformPhotoChangeSource;
 import '../services/photo/photo_hash.dart' show originalBytesMd5;
+import '../services/photo/origin_cache.dart'
+    show pruneAndroidOriginCacheAtLaunch, pruneOriginCacheAtLaunch;
 import '../services/photo/photo_hash_memory.dart' show PhotoHashMemory;
-import '../services/photo/origin_cache.dart' show pruneOriginCacheAtLaunch;
 import '../services/photo/photo_library.dart';
 import '../services/photo/photo_location.dart';
 import '../services/photo/scan_status.dart' show PhotoScanStatus;
@@ -159,6 +162,10 @@ class AppServices {
     // asks for the app's language and the phone's region, which the step
     // above settles on Android, and it writes a preference too.
     await settings.startUnits(phoneRegionNow());
+    if (Platform.isAndroid) {
+      // Android 10: the same copies of originals as on the iPhone below.
+      unawaited(pruneAndroidOriginCacheAtLaunch(settings.lookbackDays));
+    }
     if (Platform.isIOS) {
       // This engine's GPU goes off whenever the app is in the background:
       // no dart:ui decode may start there (platform_decode.dart).
@@ -360,6 +367,12 @@ class AppServices {
     final otherEngineMeals =
         OtherEngineMeals(store: LocalNoBackupStore.platform());
     await otherEngineMeals.prime();
+
+    // The words typed in Describe while the user is in another app
+    // (describe_draft.dart). The look deletes those of an earlier day.
+    final describeDraft = DescribeDraft(LocalNoBackupStore.platform(),
+        meals: () async => (await dao.backupCounts()).meals);
+    unawaited(describeDraft.read());
 
     // Photo pipeline glue (spec §2.3/§3/§6): intake streams → md5 → reserve
     // → analyze → save/skip/fail, notification-style snackbar on save.
@@ -752,6 +765,8 @@ class AppServices {
               shown: () => watchRetiredNoticeShown(prefs)),
       // A Save to Device that outlived its engine (MainActivity).
       lateSaveResult: Platform.isAndroid ? takeLateSaveResult : null,
+      latePick: Platform.isAndroid ? takeLatePick : null,
+      describeDraft: describeDraft,
       mealReveals: mealReveals,
       // Today's "Checking photos" row and its Retry. Not in the Play
       // build, which scans nothing (core/app_channel.dart).

@@ -26,7 +26,7 @@ import 'package:calorie_tracker/services/analyzer/platform_decode.dart'
 import 'package:calorie_tracker/services/backup/cloud_backup_channel.dart'
     show cloudBackupChannelName;
 import 'package:calorie_tracker/services/backup/file_pick_channel.dart'
-    show filesChannelName;
+    show filesChannelName, takeLatePickMethod;
 import 'package:calorie_tracker/services/backup/save_file_channel.dart'
     show saveFileMethod, takeSaveResultMethod;
 import 'package:calorie_tracker/services/photo/background.dart'
@@ -105,7 +105,7 @@ final Map<String, Map<String, Set<String>>> _senders = {
     backgroundScheduleChannelName: {'pending', 'submit'},
   },
   'lib/services/backup/file_pick_channel.dart': {
-    filesChannelName: {'pickFiles'},
+    filesChannelName: {'pickFiles', takeLatePickMethod},
   },
   'lib/services/backup/save_file_channel.dart': {
     filesChannelName: {saveFileMethod, takeSaveResultMethod},
@@ -142,6 +142,7 @@ final Map<String, Map<String, Set<String>>> _senders = {
 final Map<String, String> _methodConstants = {
   'saveFileMethod': saveFileMethod,
   'takeSaveResultMethod': takeSaveResultMethod,
+  'takeLatePickMethod': takeLatePickMethod,
   'pickImagesMethod': pickImagesMethod,
   'shareIntakeReadyMethod': shareIntakeReadyMethod,
 };

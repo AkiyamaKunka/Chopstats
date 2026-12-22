@@ -23,8 +23,11 @@ import 'package:calorie_tracker/core/server_transport.dart'
         serverKeyShownAt;
 import 'package:calorie_tracker/services/analysis_keep_alive.dart'
     show AnalysisKeepAlive;
+import 'package:calorie_tracker/services/backup/file_pick_channel.dart'
+    show LatePick;
 import 'package:calorie_tracker/services/backup/save_file_channel.dart'
     show SaveFileStatus;
+import 'package:calorie_tracker/services/describe_draft.dart';
 import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/services/photo/photo_hash.dart'
     show originalBytesMd5;
@@ -623,6 +626,8 @@ UiServices makeServices({
   UsualFoods? usualFoods,
   AnalysisKeepAlive? analysisKeepAlive,
   Future<SaveFileStatus?> Function()? lateSaveResult,
+  Future<LatePick?> Function()? latePick,
+  DescribeDraft? describeDraft,
   PhotoScanStatus? photoScanStatus,
   Future<void> Function()? retryPhotoScan,
   MealReveals? mealReveals,
@@ -651,6 +656,8 @@ UiServices makeServices({
     usualFoods: usualFoods,
     analysisKeepAlive: analysisKeepAlive,
     lateSaveResult: lateSaveResult,
+    latePick: latePick,
+    describeDraft: describeDraft,
     photoScanStatus: photoScanStatus,
     retryPhotoScan: retryPhotoScan,
     mealReveals: mealReveals,

@@ -16,6 +16,7 @@ import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../../core/app_channel.dart' show photoLibraryInBuild;
 import '../../core/cjk_spacing.dart';
+import '../../core/coerce.dart' show isoDate;
 import '../../core/contracts.dart';
 import '../../core/server_transport.dart'
     show serverAddressRefused, serverAddressUnusable;
@@ -297,6 +298,29 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (mounted) setState(() => _backgroundSchedule = schedule);
   }
 
+  /// Android: when the last background scan started, if that was more than
+  /// a day ago; null otherwise. The job is due every 30 minutes, so the
+  /// phone is likely holding it back: a maker's own launch switch, or
+  /// Android's limits on an app that is seldom opened. Neither can be
+  /// asked for. No scan at all is not counted: it may just have been
+  /// switched on.
+  DateTime? get _backgroundHeldSince {
+    final last = _lastBackgroundScan;
+    return defaultTargetPlatform == TargetPlatform.android &&
+            _watcherEnabled &&
+            !_backgroundRefreshOff &&
+            last != null &&
+            DateTime.now().difference(last) > const Duration(days: 1)
+        ? last
+        : null;
+  }
+
+  /// Whether the background scan row leads to the phone's settings, where
+  /// what stops the scan is changed (Android: App info).
+  bool get _backgroundFixInSettings =>
+      widget.openSystemSettings != null &&
+      (_backgroundRefreshOff || _backgroundHeldSince != null);
+
   /// "Next summary: today 21:30" — or "not scheduled", which is the whole
   /// point: on iOS the card is armed ahead of time, and a phone that shows
   /// nothing at the slot should be able to say WHY in Settings.
@@ -517,6 +541,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (!mounted) return;
     setState(() => _watcherEnabled = enable);
     await widget.settings.update(watcherEnabled: enable);
+    // The time of the last scan from before it was off is gone now.
+    if (enable) await _probeBackgroundScan();
   }
 
   /// Android: partial photo access is fixed in place, with Android 14+'s
@@ -885,6 +911,13 @@ class _SettingsScreenState extends State<SettingsScreen>
     final notScheduled = _showBackgroundScanRow && _backgroundNotScheduled
         ? backgroundNotScheduledLine(l10n, _backgroundSchedule?.refusal)
         : null;
+    // Android: no scan has started for a day. In place of the line above,
+    // which only says to open the app.
+    final heldSince = _backgroundHeldSince;
+    final scan = heldSince == null
+        ? stuck
+        : l10n.backgroundScanHeldBack(
+            AppFormats.shortDate(context, isoDate(heldSince)));
     // Not full access: the switch is on, but photos taken from now on are
     // outside what the app may read, so they are never logged.
     // Android: the link under the footer fixes it in place, so the line
@@ -899,7 +932,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     final glasses = defaultTargetPlatform == TargetPlatform.android
         ? l10n.watchGlassesAndroidNote
         : null;
-    return [?limited, ?paused, ?notScheduled, ?stuck, footer, ?glasses]
+    return [?limited, ?paused, ?notScheduled, ?scan, footer, ?glasses]
         .join('\n');
   }
 
@@ -1031,6 +1064,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 // Stuck only while the watcher is on, like its footer line.
                 iconColor: _backgroundRefreshOff ||
                         _backgroundNotScheduled ||
+                        _backgroundHeldSince != null ||
                         (_watcherEnabled && _backgroundStuck)
                     ? theme.colorScheme.error
                     : theme.colorScheme.secondary,
@@ -1056,11 +1090,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                             ? _lastBackgroundLabel(_lastBackgroundScan)
                             : '…',
                 valueWraps: true,
-                onTap: _backgroundRefreshOff && widget.openSystemSettings != null
+                onTap: _backgroundFixInSettings
                     ? () => widget.openSystemSettings!()
                     : null,
-                showChevron: _backgroundRefreshOff &&
-                    widget.openSystemSettings != null,
+                showChevron: _backgroundFixInSettings,
               ),
             if (widget.coverage != null && widget.processPhoto != null)
               GroupedRow(

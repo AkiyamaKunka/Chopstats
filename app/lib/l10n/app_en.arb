@@ -522,6 +522,16 @@
   "@backgroundScanStuck": {
     "description": "Photos footer line in Settings when the recorded background runs keep starting but log nothing."
   },
+  "backgroundScanHeldBack": "No background scan since {date}. Your phone may be holding Chopstats back: in App info, set battery use to Unrestricted, and allow auto-start if your phone has that switch.",
+  "@backgroundScanHeldBack": {
+    "description": "Photos footer line in Settings, Android: Watch Camera Roll is on and no background scan has started for more than a day. A tap on the Background scan row opens App info. 'May', because a phone that was off or without a network shows it too; the names of the switches differ between makers, so no path is given.",
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "example": "Dec 19"
+      }
+    }
+  },
   "backgroundScanNotScheduled": "Not scheduled",
   "@backgroundScanNotScheduled": {
     "description": "iPhone, Settings › Photos: the Background scan row's value while iOS holds no request for the next background scan (it refused the last one the app made). Short: it shares the row with the title. The footer line under the group says why (backgroundScanNotScheduledUnavailable or backgroundScanNotScheduledRefused)."
@@ -3978,6 +3988,14 @@
   "exportSaveFailed": "The export could not be saved. Try Share… instead.",
   "@exportSaveFailed": {
     "description": "Snackbar: Save to Device… could not write the file (the folder refused it, the disk is full, or the system screen could not run)."
+  },
+  "latePickPhoto": "Android closed Chopstats while you were choosing. Choose the photo again.",
+  "@latePickPhoto": {
+    "description": "Android: snackbar at the app's start. Android closed the app while its photo picker was open for Leftovers, so the photo the user chose there cannot be used (a photo chosen to be logged is logged, and says nothing)."
+  },
+  "latePickFile": "Android closed Chopstats while you were choosing. Choose the file again.",
+  "@latePickFile": {
+    "description": "Android: the same snackbar as latePickPhoto, for a file chosen for Settings › Your Data › Import."
   },
   "settingsHealthReminder": "Chopstats does not give medical advice. For decisions about your health or diet, consult a healthcare professional.",
   "@settingsHealthReminder": {

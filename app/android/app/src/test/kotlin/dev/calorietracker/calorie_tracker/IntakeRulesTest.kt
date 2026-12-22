@@ -6,6 +6,7 @@ import java.io.File
 import java.io.IOException
 import java.nio.file.Files
 import java.util.Locale
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -1065,6 +1066,49 @@ class IntakeRulesTest {
         assertEquals((1..100).toList(), IntakeRules.firstPicks(picked, 100))
         assertEquals(listOf(1, 2), IntakeRules.firstPicks(listOf(1, 2), 5))
         assertEquals(listOf(1), IntakeRules.firstPicks(picked, 0))
+    }
+
+    // --- A pick that comes back to a recreated activity: Android closed
+    // the app while the picker was up, so the call that opened it is gone.
+
+    @Test
+    fun aLatePickIsLoggedOnlyWhenItWasForTheLog() {
+        assertEquals(IntakeRules.LatePick.LOG, IntakeRules.latePick(picked = 1, forLog = true))
+        assertEquals(IntakeRules.LatePick.LOG, IntakeRules.latePick(picked = 3, forLog = true))
+        // For Leftovers, or for a use nothing tells: never a meal.
+        assertEquals(IntakeRules.LatePick.CHOOSE_AGAIN, IntakeRules.latePick(picked = 1, forLog = false))
+        // The picker was closed with nothing chosen.
+        assertEquals(IntakeRules.LatePick.NOTHING, IntakeRules.latePick(picked = 0, forLog = true))
+        assertEquals(IntakeRules.LatePick.NOTHING, IntakeRules.latePick(picked = 0, forLog = false))
+    }
+
+    @Test
+    fun aLatePickIsNamedByWhenItWasTakenUnlessItsNameTells() {
+        val shanghai = TimeZone.getTimeZone("Asia/Shanghai")
+        val dinner = 1794569400000L // 2026-11-13 19:30:00 there
+        assertEquals("IMG_20261113_193000_1000000034.jpg", IntakeRules.datedName("1000000034.jpg", dinner, shanghai))
+        assertEquals("IMG_20261113_113000_lunch.jpg", IntakeRules.datedName("lunch.jpg", dinner, TimeZone.getTimeZone("UTC")))
+        // Ten digits are no date, and eight are none alone.
+        assertEquals("IMG_20261113_193000_20261113.jpg", IntakeRules.datedName("20261113.jpg", dinner, shanghai))
+        for (name in listOf("PXL_20261113_013000000.jpg", "20261113_193042.jpg", "IMG_20261112_080000.jpg")) {
+            assertEquals(name, IntakeRules.datedName(name, dinner, shanghai))
+        }
+        // No date the provider gives.
+        assertEquals("lunch.jpg", IntakeRules.datedName("lunch.jpg", null, shanghai))
+    }
+
+    @Test
+    fun aLatePicksDateIsWrittenInPlainDigitsInEveryLanguage() {
+        val before = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("ar-EG-u-nu-arab"))
+            assertEquals(
+                "IMG_20261113_193000_1.jpg",
+                IntakeRules.datedName("1.jpg", 1794569400000L, TimeZone.getTimeZone("Asia/Shanghai")),
+            )
+        } finally {
+            Locale.setDefault(before)
+        }
     }
 
     // --- picked_photos: only what earlier picks left.

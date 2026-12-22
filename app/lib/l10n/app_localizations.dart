@@ -846,6 +846,12 @@ abstract class AppLocalizations {
   /// **'Background scan is stuck — opening Chopstats once catches up.'**
   String get backgroundScanStuck;
 
+  /// Photos footer line in Settings, Android: Watch Camera Roll is on and no background scan has started for more than a day. A tap on the Background scan row opens App info. 'May', because a phone that was off or without a network shows it too; the names of the switches differ between makers, so no path is given.
+  ///
+  /// In en, this message translates to:
+  /// **'No background scan since {date}. Your phone may be holding Chopstats back: in App info, set battery use to Unrestricted, and allow auto-start if your phone has that switch.'**
+  String backgroundScanHeldBack(String date);
+
   /// iPhone, Settings › Photos: the Background scan row's value while iOS holds no request for the next background scan (it refused the last one the app made). Short: it shares the row with the title. The footer line under the group says why (backgroundScanNotScheduledUnavailable or backgroundScanNotScheduledRefused).
   ///
   /// In en, this message translates to:
@@ -5972,6 +5978,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The export could not be saved. Try Share… instead.'**
   String get exportSaveFailed;
+
+  /// Android: snackbar at the app's start. Android closed the app while its photo picker was open for Leftovers, so the photo the user chose there cannot be used (a photo chosen to be logged is logged, and says nothing).
+  ///
+  /// In en, this message translates to:
+  /// **'Android closed Chopstats while you were choosing. Choose the photo again.'**
+  String get latePickPhoto;
+
+  /// Android: the same snackbar as latePickPhoto, for a file chosen for Settings › Your Data › Import.
+  ///
+  /// In en, this message translates to:
+  /// **'Android closed Chopstats while you were choosing. Choose the file again.'**
+  String get latePickFile;
 
   /// Settings › Your Data, both platforms: a line under the section. Google Play's Health Content and Services policy asks apps to remind users to consult a healthcare professional. The policy's full not-a-medical-device disclaimer belongs in the store description, which the release lane writes; it is not part of this string.
   ///

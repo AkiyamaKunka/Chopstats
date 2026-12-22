@@ -501,6 +501,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backgroundScanStuck => '后台扫描卡住了 —— 打开筷拍一次即可补上。';
 
   @override
+  String backgroundScanHeldBack(String date) {
+    return '$date以来没有后台扫描，可能是手机限制了筷拍在后台运行。请在应用信息里把电池用量设为「无限制」；如果有「自启动」开关，也请打开。';
+  }
+
+  @override
   String get backgroundScanNotScheduled => '未安排';
 
   @override
@@ -3602,6 +3607,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get exportSaveFailed => '导出文件没能保存。可以改用「分享…」。';
+
+  @override
+  String get latePickPhoto => '选择时系统关闭了筷拍。请重新选择照片。';
+
+  @override
+  String get latePickFile => '选择时系统关闭了筷拍。请重新选择文件。';
 
   @override
   String get settingsHealthReminder => '筷拍不提供医疗建议。涉及健康或饮食的决定，请咨询医疗专业人士。';
