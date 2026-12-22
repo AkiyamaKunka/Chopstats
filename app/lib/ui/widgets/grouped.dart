@@ -399,8 +399,8 @@ class GroupedRow extends StatelessWidget {
     this.icon,
     this.iconColor,
     required this.title,
+    this.titleMaxLines,
     this.value,
-    this.valueWraps = false,
     this.trailing,
     this.onTap,
     this.showChevron,
@@ -429,8 +429,8 @@ class GroupedRow extends StatelessWidget {
   })  : icon = null,
         iconColor = null,
         title = '',
+        titleMaxLines = null,
         value = null,
-        valueWraps = false,
         destructive = false,
         linkUrl = null,
         subtitle = null;
@@ -439,14 +439,18 @@ class GroupedRow extends StatelessWidget {
   final Color? iconColor;
   final String title;
 
-  /// The current state, shown where iOS shows it: right side, secondary.
-  final String? value;
+  /// The lines a title may take before it is cut, up to the accessibility
+  /// text sizes. Null, for the app's own words: as many as they need. For
+  /// words that can be of any length (a meal's name) in a row that has to
+  /// leave room for what is below it.
+  final int? titleMaxLines;
 
-  /// Puts [value] under the title when one line cannot hold both, as an
-  /// iOS value cell does, instead of cutting the title. For a day with its
-  /// time: beside 'Yesterday 10:45 PM', 'Background scan' does not fit on a
-  /// 393 pt iPhone.
-  final bool valueWraps;
+  /// The current state, shown where iOS shows it: right side, secondary.
+  /// Under the title when one line cannot hold both, as in an iOS value
+  /// cell: neither is cut, and no word is broken in a narrow title. Beside
+  /// 'Yesterday 10:45 PM', 'Background scan' does not fit on a 393 pt
+  /// iPhone; at the larger text sizes most values do not.
+  final String? value;
   final Widget? trailing;
   final VoidCallback? onTap;
 
@@ -527,58 +531,32 @@ class GroupedRow extends StatelessWidget {
               ),
           ],
         );
-      } else if (valueWraps && value != null) {
-        // The row below while both fit in it, else the two lines above.
-        body = OverflowBar(
-          alignment: MainAxisAlignment.spaceBetween,
-          spacing: 12,
-          overflowSpacing: 2,
-          children: [
-            Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [Text(title, style: titleStyle), ?sub],
-            ),
-            unitText(context.l10n, value!, style: valueStyle),
-          ],
-        );
       } else {
         final titleText = Text(
           title,
           style: titleStyle,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+          maxLines: titleMaxLines,
+          overflow: titleMaxLines == null ? null : TextOverflow.ellipsis,
         );
-        body = Row(
-          children: [
-            Expanded(
-              child: sub == null
-                  ? titleText
-                  : Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [titleText, sub],
-                    ),
-            ),
-            if (value != null) ...[
-              const SizedBox(width: 12),
-              // NOT Flexible: a flex value would split the row 50/50
-              // with the title and truncate "Backfill Lookback" beside
-              // a five-character value. The cap keeps a runaway value
-              // from crushing the title instead.
-              ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 170),
-                child: Text(
-                  value!,
-                  style: valueStyle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.end,
-                ),
-              ),
-            ],
-          ],
-        );
+        final titled = sub == null
+            ? titleText
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [titleText, sub],
+              );
+        // One line while both fit in it, else the two lines above.
+        body = value == null
+            ? titled
+            : OverflowBar(
+                alignment: MainAxisAlignment.spaceBetween,
+                spacing: 12,
+                overflowSpacing: 2,
+                children: [
+                  titled,
+                  unitText(context.l10n, value!, style: valueStyle),
+                ],
+              );
       }
     }
 
@@ -1013,14 +991,14 @@ class GroupedSheet extends StatelessWidget {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
               child: Semantics(
                 header: true,
-                child: Text(title!,
+                child: unitText(context.l10n, title!,
                     style: type.title2.copyWith(color: colors.label)),
               ),
             ),
           if (subtitle != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-              child: Text(subtitle!,
+              child: unitText(context.l10n, subtitle!,
                   style: theme.textTheme.bodyMedium
                       ?.copyWith(color: colors.secondaryLabel)),
             ),

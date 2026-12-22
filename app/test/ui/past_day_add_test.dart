@@ -217,12 +217,12 @@ void main() {
           locale: locale);
       await tester.tap(_key('open'));
       await tester.pumpAndSettle();
-      final title = tester
-          .widget<Text>(find
-              .descendant(
-                  of: find.byType(BottomSheet), matching: find.byType(Text))
-              .first)
-          .data!;
+      final heading = tester.widget<Text>(find
+          .descendant(of: find.byType(BottomSheet), matching: find.byType(Text))
+          .first);
+      // A Chinese date is drawn through a span (lib/ui/unit_text.dart); this
+      // is what it reads.
+      final title = heading.data ?? heading.textSpan!.toPlainText();
       expect(tester.getSemantics(find.text(title)),
           isSemantics(label: title, isHeader: true));
       final rows = [
@@ -255,8 +255,8 @@ void main() {
       (
         _zh,
         '记录一餐',
-        '记录一餐 · 12月20日 星期日',
-        '记录一餐 · 12月22日 星期二',
+        '记录一餐 · 12月20日周日',
+        '记录一餐 · 12月22日周二',
         '记录一餐 · 2025年12月20日周六',
       ),
     ]) {
@@ -348,8 +348,8 @@ void main() {
       ),
       (
         _zh,
-        '点一下，就按这些数值记到12月20日 星期日，时间沿用上次的。不用拍照，也不用 AI。',
-        '已记到12月20日 星期日：Oatmeal · 320 千卡',
+        '点一下，就按这些数值记到12月20日周日，时间沿用上次的。不用拍照，也不用 AI。',
+        '已记到12月20日周日：Oatmeal · 320 千卡',
       ),
     ]) {
       testWidgets('${locale.languageCode}: one tap logs on that day, and the '
@@ -378,7 +378,7 @@ void main() {
 
     for (final (locale, name, said) in const [
       (_en, 'Oatmeal', 'Meal logged for Sunday, Dec 20: Oatmeal · 320 kcal'),
-      (_zh, 'Oatmeal', '已记到12月20日 星期日：Oatmeal · 320 千卡'),
+      (_zh, 'Oatmeal', '已记到12月20日周日：Oatmeal · 320 千卡'),
       (
         _en,
         'Grilled salmon with quinoa and roasted vegetables',
@@ -388,7 +388,7 @@ void main() {
       (
         _zh,
         '香煎三文鱼藜麦沙拉配烤时蔬和一小碗南瓜浓汤',
-        '已记到12月20日 星期日：香煎三文鱼藜麦沙拉配烤时蔬和一小碗南瓜浓汤 · 320 千卡',
+        '已记到12月20日周日：香煎三文鱼藜麦沙拉配烤时蔬和一小碗南瓜浓汤 · 320 千卡',
       ),
     ]) {
       testWidgets('${locale.languageCode}: at 320 pt and the largest text '

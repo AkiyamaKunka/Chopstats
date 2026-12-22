@@ -897,7 +897,7 @@ through `report_number`, §5.1) where friendly is
 `Today` for today, else `strftime("%A, %b %d")` (e.g. `Tuesday, Jul 15`). Footer:
 `📊 Average: ~{int(sum/len)} kcal / day` — averaged over **days that have data**, not the whole
 window. The app's average also leaves out today while it goes on (§9, History ranges). The app
-writes a one-digit day without the zero (`Friday, Dec 4`; zh `12月4日 星期五`), the
+writes a one-digit day without the zero (`Friday, Dec 4`; zh `12月4日周五`), the
 month-day form of its other screens (`ui/app_formats.dart` `shortDate`). Stored days, and the days
 in chat replies, exports and Diagnostics, stay `YYYY-MM-DD`.
 The app also lists tomorrow, first, when it has meals (a meal dated ahead by a capture time from

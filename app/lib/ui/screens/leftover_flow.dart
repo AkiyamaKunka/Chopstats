@@ -883,6 +883,8 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
               key: const Key('leftoverChosenMeal'),
               title: mealDescription(meal.analysis,
                   fallback: l.nlUnnamedMeal),
+              // The photos below have the height this row leaves them.
+              titleMaxLines: 2,
               value: '~${l.kcalAmount(formatKcal(safeCal(meal)))}',
               // At accessibility sizes the button squeezed the meal's
               // own row; it goes under the section there instead.
