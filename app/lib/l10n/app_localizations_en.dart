@@ -2435,6 +2435,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String setupLinkReplacesAi(String provider) {
+    return 'This replaces $provider, which you use now. Its key stays saved.';
+  }
+
+  @override
+  String setupLinkReplacesServer(String host) {
+    return 'This replaces your server, $host, and its upload key.';
+  }
+
+  @override
   String get setupLinkConfirm => 'Use this server';
 
   @override

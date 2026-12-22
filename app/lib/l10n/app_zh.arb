@@ -616,6 +616,8 @@
   "macroNoBreakdown": "没有记录营养素分布。",
   "setupLinkTitle": "用此链接配置服务器？",
   "setupLinkBody": "服务器：{server}\nAI：{backend}\n上传密钥：••••{keyTail}\n\n你的餐食照片会发送到这台服务器进行分析，请确认它是你自己的。",
+  "setupLinkReplacesAi": "这会替换你现在使用的 {provider}，它的 API Key 会保留。",
+  "setupLinkReplacesServer": "这会替换你的服务器 {host} 和它的上传密钥。",
   "setupLinkConfirm": "使用这台服务器",
   "setupLinkDone": "服务器已配置 —— 照片将由你的服务器分析。",
   "setupLinkInvalid": "这个配置链接无效。",

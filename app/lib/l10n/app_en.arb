@@ -2039,6 +2039,24 @@
       }
     }
   },
+  "setupLinkReplacesAi": "This replaces {provider}, which you use now. Its key stays saved.",
+  "@setupLinkReplacesAi": {
+    "description": "Paragraph of the setup-link dialog, only while another AI service is in use: {provider} is its name (Gemini, OpenAI, …). Its key stays in Settings.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "setupLinkReplacesServer": "This replaces your server, {host}, and its upload key.",
+  "@setupLinkReplacesServer": {
+    "description": "Paragraph of the setup-link dialog, only when the app holds the upload key of another server: {host} is that server's name or IP address. The link's address and key are saved over it.",
+    "placeholders": {
+      "host": {
+        "type": "String"
+      }
+    }
+  },
   "setupLinkConfirm": "Use this server",
   "setupLinkDone": "Server configured — your server will analyze the photos.",
   "setupLinkInvalid": "That setup link is not valid.",
