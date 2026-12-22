@@ -9,6 +9,9 @@ setup-python@v5).
 They also run once per change: on its pull request and again on main, not
 on every push of a working branch as well. The tests run on the push of a
 release or hotfix branch too, because its own commit can be tagged.
+
+The app's suite runs in parts side by side, and once more on a Mac for the
+tests that measure with the iPhone's fonts: no file may fall between them.
 """
 import re
 from pathlib import Path
@@ -119,3 +122,33 @@ def test_the_three_workflows_name_one_flutter_version():
     assert len(versions) == 1, versions
     (named_by,) = versions.values()
     assert named_by == {"mobile-build.yml", "release.yml", "python-tests.yml"}
+
+
+def _tests_workflow():
+    return (ROOT / ".github" / "workflows" / "python-tests.yml").read_text(
+        encoding="utf-8")
+
+
+def test_the_parts_of_the_app_suite_hold_every_test_file_once():
+    text = _tests_workflow()
+    parts = [int(n) for n in
+             re.search(r"^ +part: \[([\d, ]+)\]", text, re.M).group(1).split(",")]
+    # awk 'NR % 3 == <part>': a part the list lacks would never be tested.
+    (divisor,) = re.findall(r"NR % (\d+) == \$\{\{ matrix\.part \}\}", text)
+    assert parts == list(range(int(divisor)))
+    # A step that is for one part only names one there is.
+    named = re.findall(r"if: matrix\.part == (\d+)", text)
+    assert named and {int(n) for n in named} <= set(parts)
+
+
+def test_the_layout_job_runs_every_file_that_skips_without_the_fonts():
+    pattern = re.search(r"grep -rlE '([^']+)' test --include='\*_test\.dart'",
+                        _tests_workflow()).group(1)
+    app = ROOT / "app"
+    missed = [str(f.relative_to(app))
+              for f in sorted((app / "test").rglob("*_test.dart"))
+              for text in [f.read_text(encoding="utf-8")]
+              if re.search(r"SFNS\.ttf|sfFontPath|cjkFontPath|loadIphoneFonts",
+                           text)
+              and "skip:" in text and not re.search(pattern, text)]
+    assert missed == []
