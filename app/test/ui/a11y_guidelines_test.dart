@@ -184,6 +184,24 @@ void main() {
         Scaffold(body: HistoryScreen(dao: mealsDao(), days: 30)),
       );
       await expectGuidelines(tester);
+      expectTapSize(tester, const Key('historySearchButton'));
+      handle.dispose();
+    });
+
+    testWidgets('$lang: Search meals, with a word typed', (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpScreen(
+        tester,
+        lang,
+        Scaffold(body: HistoryScreen(dao: mealsDao())),
+      );
+      await tester.tap(find.byKey(const Key('historySearchButton')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('mealSearchField')), 'rice');
+      await tester.pumpAndSettle();
+      expect(find.text('Rice'), findsNWidgets(4), reason: 'meals listed');
+      await expectGuidelines(tester);
+      expectTapSize(tester, const Key('mealSearchClear'));
       handle.dispose();
     });
 
@@ -202,6 +220,8 @@ void main() {
       final handle = tester.ensureSemantics();
       final dao = FakeDao();
       for (final (date, kg) in const [
+        // Older than 30 days: the chart has its range control.
+        ('2026-05-04', 72.9),
         ('2026-07-26', 71.4),
         ('2026-07-29', 71.0),
         ('2026-08-01', 70.6),

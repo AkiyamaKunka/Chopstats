@@ -7,11 +7,14 @@ library;
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:calorie_tracker/core/outcome_kind.dart' show AnalysisErrorKind;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/photo/background_restriction.dart'
@@ -354,6 +357,43 @@ void main() {
     changes.fire();
     await tester.pump();
     expect(find.textContaining('rejected the API key'), findsNothing);
+  });
+
+  testWidgets('the Photos footer says that photos wait while the AI service '
+      'cannot answer, why, and when the app looks again; switching the scan '
+      'on looks at once', (tester) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final now = DateTime.now();
+    final settings = FakeSettings(
+        apiKey: 'k', watcherEnabled: true, watcherDisclosureSeen: true)
+      ..autoScanRestKind = AnalysisErrorKind.serverBusy
+      ..autoScanRestUntil = DateTime(now.year, now.month, now.day, 23, 59);
+    final intake = FakeIntake();
+    await tester.pumpWidget(_wrap(SettingsScreen(
+      settings: settings,
+      analyzer: FakeAnalyzer(),
+      dao: FakeDao(),
+      photoIntake: intake,
+      requestPhotoPermission: () async => true,
+    )));
+    await tester.pumpAndSettle();
+    final waiting = find.textContaining(
+        'Watch Camera Roll is waiting (your server is busy with another '
+        'analysis). Photos are kept; next try:');
+    expect(waiting, findsOneWidget);
+
+    final toggle = find.byKey(const Key('watcherToggle'));
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(waiting, findsNothing, reason: 'nothing waits while it is off');
+    final scans = intake.backfillScans;
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(settings.autoScanRestUntil, isNull);
+    expect(intake.backfillScans, scans + 1);
+    expect(waiting, findsNothing);
   });
 
   testWidgets('a latched automatic scan says why — in the Photos footer, '
@@ -967,30 +1007,69 @@ void importExportTests() {
     });
   }
 
-  testWidgets('import: an empty clipboard says so and keeps the field',
-      (tester) async {
-    tester.view.physicalSize = const Size(800, 3000);
-    tester.view.devicePixelRatio = 1.0;
-    addTearDown(tester.view.reset);
-    tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
-        SystemChannels.platform, (call) async => null);
-    addTearDown(() => tester.binding.defaultBinaryMessenger
-        .setMockMethodCallHandler(SystemChannels.platform, null));
-    final dao = FakeDao();
-    await tester.pumpWidget(_wrap(SettingsScreen(
-      settings: FakeSettings(apiKey: 'k'),
-      analyzer: FakeAnalyzer(),
-      dao: dao,
-      requestPhotoPermission: () async => true,
-    )));
-    await tester.tap(find.byKey(const Key('importButton')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.byKey(const Key('importFromClipboard')));
-    await tester.pumpAndSettle();
-    expect(find.text('There is no text on the clipboard.'), findsOneWidget);
-    expect(find.byKey(const Key('importField')), findsOneWidget);
-    expect(dao.imported, isEmpty);
-  });
+  // iOS answers an empty clipboard and a paste the user did not allow the
+  // same way: with nothing. The line under the button is true of both, says
+  // what to do, and doing it works in the dialog that is still open.
+  for (final (locale, line, read) in [
+    (
+      const Locale('en'),
+      'No text came from the clipboard. Copy the export and try again. If '
+          'your phone asks, allow the paste.',
+      'Read 1 KB from the clipboard',
+    ),
+    (
+      const Locale('zh'),
+      '没有从剪贴板读到文本。请先复制导出内容，再试一次。如果手机询问，请允许粘贴。',
+      '已读取 1 KB',
+    ),
+  ]) {
+    testWidgets('import [${locale.languageCode}]: no text from the clipboard '
+        'says what to do and keeps the field', (tester) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      Map<String, dynamic>? clipboard;
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async =>
+              call.method == 'Clipboard.getData' ? clipboard : null);
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null));
+      final dao = FakeDao();
+      await tester.pumpWidget(MaterialApp(
+        locale: locale,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SettingsScreen(
+            settings: FakeSettings(apiKey: 'k'),
+            analyzer: FakeAnalyzer(),
+            dao: dao,
+            requestPhotoPermission: () async => true,
+          ),
+        ),
+      ));
+      await tester.tap(find.byKey(const Key('importButton')));
+      await tester.pumpAndSettle();
+      for (final nothing in [
+        null, // empty, or a paste that was not allowed
+        <String, dynamic>{'text': ' \n'},
+      ]) {
+        clipboard = nothing;
+        await tester.tap(find.byKey(const Key('importFromClipboard')));
+        await tester.pumpAndSettle();
+        expect(find.text(line), findsOneWidget, reason: '$nothing');
+        expect(find.byKey(const Key('importField')), findsOneWidget);
+      }
+
+      clipboard = <String, dynamic>{'text': '{"tables":{}}'};
+      await tester.tap(find.byKey(const Key('importFromClipboard')));
+      await tester.pumpAndSettle();
+      expect(find.text(line), findsNothing);
+      expect(find.text(read), findsOneWidget);
+      expect(dao.imported, isEmpty, reason: 'nothing before Import is tapped');
+    });
+  }
 }
 
 // ─── Claude-plan model & effort choice (2026-08-05) ──────────────────
@@ -1185,6 +1264,41 @@ void planTuningTests() {
       expect(find.byKey(const Key('backgroundScanRow')), findsNothing);
     });
 
+    // True in any font, so a computer without the iPhone's checks it too;
+    // row_fit_layout_test measures the widths a phone has.
+    testWidgets('a day and a time too long for the line go under the title, '
+        'and neither is cut', (tester) async {
+      tester.view.physicalSize = const Size(375, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final now = DateTime.now();
+      DateTime at(int days) =>
+          DateTime(now.year, now.month, now.day + days, 22, 45);
+      await tester.pumpWidget(_wrap(SettingsScreen(
+        settings: FakeSettings(apiKey: 'k', watcherEnabled: true),
+        analyzer: FakeAnalyzer(),
+        dao: FakeDao(),
+        requestPhotoPermission: () async => true,
+        lastBackgroundScan: () async => at(-1),
+        nextSummaryAt: () async => at(1),
+      )));
+      await tester.pumpAndSettle();
+      for (final (key, title, value) in const [
+        ('backgroundScanRow', 'Background scan', 'Yesterday 10:45 PM'),
+        ('nextSummaryRow', 'Next summary', 'Tomorrow 10:45 PM'),
+      ]) {
+        Finder shown(String text) => find.descendant(
+            of: find.byKey(Key(key)), matching: find.text(text));
+        for (final text in [title, value]) {
+          final drawn = tester.renderObject<RenderParagraph>(shown(text));
+          expect(drawn.didExceedMaxLines, isFalse, reason: text);
+        }
+        expect(tester.getTopLeft(shown(value)).dy,
+            greaterThanOrEqualTo(tester.getBottomLeft(shown(title)).dy),
+            reason: value);
+      }
+    });
+
     // 2026-10-19: the launch time kept advancing through the Oct 11 and
     // Oct 15 stalls while no run logged a thing; the recorded runs say so.
     testWidgets('a stuck background scan turns the row red and the footer '
@@ -1305,6 +1419,107 @@ void planTuningTests() {
       expect(find.textContaining('app switcher'), findsNothing);
       expect(find.textContaining('background turn'), findsNothing);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    // The phone can hold the scan back with no Restricted setting to show
+    // for it: a maker's own launch switch, or Android's limits on an app
+    // that was not opened for days. The row then kept an old time in its
+    // usual colour, and the missing meals read as a fault of the app.
+    group('no background scan for a day', () {
+      const held = 'No background scan since';
+      final row = find.byKey(const Key('backgroundScanRow'));
+
+      DateTime daysAgo(int days) {
+        final now = DateTime.now();
+        return DateTime(now.year, now.month, now.day - days, 14, 2);
+      }
+
+      Future<void> open(
+        WidgetTester tester, {
+        required Future<DateTime?> Function() last,
+        bool watcher = true,
+        bool allowed = true,
+        Future<void> Function()? openSettings,
+      }) async {
+        tester.view.physicalSize = const Size(800, 3000);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(_wrap(SettingsScreen(
+          key: UniqueKey(),
+          settings: FakeSettings(
+              apiKey: 'k',
+              watcherEnabled: watcher,
+              watcherDisclosureSeen: true),
+          analyzer: FakeAnalyzer(),
+          dao: FakeDao(),
+          requestPhotoPermission: () async => true,
+          lastBackgroundScan: last,
+          backgroundRefreshEnabled: () async => allowed,
+          openSystemSettings: openSettings ?? () async {},
+        )));
+        await tester.pumpAndSettle();
+      }
+
+      bool red(WidgetTester tester) =>
+          tester
+              .widget<RowBadge>(
+                  find.descendant(of: row, matching: find.byType(RowBadge)))
+              .color ==
+          Theme.of(tester.element(row)).colorScheme.error;
+
+      testWidgets('Android: the row is red, says what to allow, and opens '
+          'App info', (tester) async {
+        var opened = 0;
+        await open(tester,
+            last: () async => daysAgo(3), openSettings: () async => opened++);
+        expect(red(tester), isTrue);
+        final date = DateFormat.MMMd('en').format(daysAgo(3));
+        expect(
+            find.textContaining('$held $date. Your phone may be holding '
+                'Chopstats back: in App info, set battery use to '
+                'Unrestricted'),
+            findsOneWidget);
+        await tester.tap(row);
+        await tester.pump();
+        expect(opened, 1);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+      testWidgets('Android: not within a day, not before the first scan, not '
+          'over the Restricted remedy', (tester) async {
+        final recently = DateTime.now().subtract(const Duration(hours: 23));
+        for (final last in [recently, null]) {
+          await open(tester, last: () async => last);
+          expect(red(tester), isFalse, reason: '$last');
+          expect(find.textContaining(held), findsNothing, reason: '$last');
+        }
+        await open(tester, last: () async => daysAgo(3), allowed: false);
+        expect(find.text('Restricted'), findsOneWidget);
+        expect(find.textContaining(held), findsNothing);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+      // Off, no scan is due; the time of the last one is forgotten then
+      // (background_glue.dart syncBackgroundScan). The screen may have
+      // read it before.
+      testWidgets('Android: Watch Camera Roll just switched on is not blamed '
+          'on the phone', (tester) async {
+        DateTime? last = daysAgo(9);
+        await open(tester, last: () async => last, watcher: false);
+        expect(row, findsNothing);
+        expect(find.textContaining(held), findsNothing);
+        last = null;
+        await tester.tap(find.byKey(const Key('watcherToggle')));
+        await tester.pumpAndSettle();
+        expect(red(tester), isFalse);
+        expect(find.text('Not run yet'), findsOneWidget);
+        expect(find.textContaining(held), findsNothing);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+      testWidgets('iPhone: nothing new, its footer explains the gaps',
+          (tester) async {
+        await open(tester, last: () async => daysAgo(3));
+        expect(red(tester), isFalse);
+        expect(find.textContaining(held), findsNothing);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+    });
 
     // U21 (run 7): the background job records its launches whatever the
     // watcher is, so a fresh iPhone install showed 'Not run yet', a time

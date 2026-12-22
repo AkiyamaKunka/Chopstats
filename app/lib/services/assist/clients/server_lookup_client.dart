@@ -75,6 +75,7 @@ import '../../../core/server_transport.dart'
         serverAddressUnusable,
         serverKeyForOtherHost,
         serverKeySendable;
+import '../../http_reply.dart';
 import '../../server_http_client.dart' show HttpsOnlyServerClient;
 import '../../settings/app_settings.dart';
 import 'http_lookup_client.dart' show LookupAbort, countOf, dedupe, redactRaw;
@@ -244,7 +245,6 @@ class ServerLookupClient implements LookupClient {
       server.endpoint('/api/restaurant_lookup'),
       key,
       {...outgoing.body, 'backend': 'claude'},
-      itemCount: outgoing.items.length.clamp(0, kLookupMaxItems),
       cancel: cancel,
     );
     _budget.recordSpend(outcome.cost);
@@ -288,15 +288,10 @@ class ServerLookupClient implements LookupClient {
       return _local(_keyElsewhere);
     }
     if (!serverKeySendable(key)) return _local(_keyUnsendable);
-    // The job's request is not known here (a poll can follow a restart):
-    // item_index is bounded by the request cap. The server already bounded
-    // it by the job's own request, and lane B judges every match against
-    // the meal's current items.
     return _exchange(
       server.endpoint('/api/restaurant_lookup/status'),
       key,
       {'job_id': jobId},
-      itemCount: kLookupMaxItems,
       polledJobId: jobId,
     );
   }
@@ -353,9 +348,7 @@ class ServerLookupClient implements LookupClient {
   /// included) and abortable by [cancel]. Never throws.
   Future<LookupOutcome> _exchange(
       Uri url, String key, Map<String, Object?> body,
-      {required int itemCount,
-      String? polledJobId,
-      LookupCancelToken? cancel}) async {
+      {String? polledJobId, LookupCancelToken? cancel}) async {
     const cost = LookupCost(httpCalls: 1);
     final abort = Completer<void>();
     void doAbort() {
@@ -369,7 +362,7 @@ class ServerLookupClient implements LookupClient {
       ..body = jsonEncode(body);
     final http.Response resp;
     try {
-      final send = _client.send(req).then(http.Response.fromStream);
+      final send = _client.send(req).then(readReply);
       resp = await Future.any<http.Response>([
         send,
         if (cancel != null)
@@ -397,7 +390,7 @@ class ServerLookupClient implements LookupClient {
     if (cancel?.isCancelled ?? false) return _failure(_cancelled, cost);
     try {
       return _fromResponse(resp.statusCode, resp.body,
-          itemCount: itemCount, polledJobId: polledJobId);
+          polledJobId: polledJobId);
     } catch (e) {
       // A reply shape no branch anticipated: never a throw.
       return _failure(
@@ -409,7 +402,7 @@ class ServerLookupClient implements LookupClient {
   }
 
   LookupOutcome _fromResponse(int status, String text,
-      {required int itemCount, String? polledJobId}) {
+      {String? polledJobId}) {
     const cost = LookupCost(httpCalls: 1);
     Object? decoded;
     var isJson = true;
@@ -435,7 +428,7 @@ class ServerLookupClient implements LookupClient {
                 transient: false, message: 'reply is not a JSON object'),
             cost);
       }
-      return _fromJob(map, itemCount: itemCount, polledJobId: polledJobId);
+      return _fromJob(map, polledJobId: polledJobId);
     }
     if (status >= 300 && status < 400) {
       return _failure(
@@ -528,8 +521,7 @@ class ServerLookupClient implements LookupClient {
   }
 
   /// A job body (`{state, job_id, …}`) as an outcome.
-  LookupOutcome _fromJob(Map<String, dynamic> body,
-      {required int itemCount, String? polledJobId}) {
+  LookupOutcome _fromJob(Map<String, dynamic> body, {String? polledJobId}) {
     const cost = LookupCost(httpCalls: 1);
     final rawId = body['job_id'];
     final jobId =
@@ -543,7 +535,7 @@ class ServerLookupClient implements LookupClient {
             jobId: jobId,
             cost: cost);
       case 'done':
-        return _done(body, jobId: jobId, itemCount: itemCount);
+        return _done(body, jobId: jobId);
       case 'failed':
         return _jobFailed(body['reason'], jobId: jobId);
       // Only a poll can learn that the server forgot its job; the same
@@ -559,8 +551,7 @@ class ServerLookupClient implements LookupClient {
         jobId: jobId);
   }
 
-  LookupOutcome _done(Map<String, dynamic> body,
-      {String? jobId, required int itemCount}) {
+  LookupOutcome _done(Map<String, dynamic> body, {String? jobId}) {
     const cost = LookupCost(httpCalls: 1);
     // The payer receipt: a done job names the plan that ran it, and only
     // Claude runs lookups (design D18).
@@ -577,7 +568,7 @@ class ServerLookupClient implements LookupClient {
           cost,
           jobId: jobId);
     }
-    final result = LookupResult.parse(body['lookup'], itemCount: itemCount);
+    final result = LookupResult.parse(body['lookup']);
     if (result == null) {
       return _failure(
           const LookupFailure(LookupFailureCode.malformedReply,

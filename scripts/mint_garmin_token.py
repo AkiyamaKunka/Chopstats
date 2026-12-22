@@ -12,9 +12,12 @@ Usage:
 
 On success the tokens land in ~/.garminconnect_cn (or ~/.garminconnect),
 ready to copy to the VM:  GARMIN_TOKEN_DIR=<that path>, GARMIN_ENABLED=1,
-and for --cn also GARMIN_IS_CN=1.
+and for --cn also GARMIN_IS_CN=1. Run it again when the server's sign-in no
+longer works, and once for a folder made with garminconnect before 0.3 (two
+files, oauth1_token.json and oauth2_token.json): newer ones cannot read it.
 """
 import getpass
+import os
 import sys
 from pathlib import Path
 
@@ -34,15 +37,22 @@ def main() -> None:
     email = input("Garmin account email/phone: ").strip()
     password = getpass.getpass("Password (hidden): ")
 
-    client = Garmin(email=email, password=password, is_cn=is_cn)
-    result = client.login()
-    # Newer releases return (oauth1, oauth2) or need an MFA round-trip;
-    # handle the documented MFA shape when it appears.
-    if isinstance(result, tuple) and result and result[0] == "needs_mfa":
-        code = input("MFA code (from SMS/email/app): ").strip()
-        client.resume_login(result[1], code)
+    client = Garmin(
+        email=email, password=password, is_cn=is_cn,
+        prompt_mfa=lambda: input("MFA code (from SMS/email/app): ").strip())
+    # Sign in first, then save. Given a folder, or GARMINTOKENS, login()
+    # would load the sign-in saved there instead of asking Garmin, which
+    # fails when that one no longer works, and would hide a failed save.
+    os.environ.pop("GARMINTOKENS", None)
+    client.login()
+    # login() also succeeds when Garmin did not give the token that lasts.
+    # dump() would then write a file that the server cannot use, over one
+    # that may still work.
+    if not getattr(client.client, "di_token", True):
+        sys.exit("\nGarmin took the sign-in but gave no token that lasts, so "
+                 "nothing was saved. Try again later.")
+    client.client.dump(str(token_dir))
 
-    client.garth.dump(str(token_dir))
     print(f"\n✅ Token saved to {token_dir}")
     print("It refreshes itself; your password was not written anywhere.")
     print("Tell Claude it's ready — the copy to the VM happens file-to-file.")

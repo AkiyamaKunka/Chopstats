@@ -8,15 +8,17 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/picture_header.dart';
 import 'package:calorie_tracker/data/db.dart';
 import 'package:calorie_tracker/data/meals_dao_impl.dart';
 import 'package:calorie_tracker/data/meals_logic.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
-/// The smallest byte run the importer accepts as a JPEG.
-Uint8List _jpeg(int tag, {int size = 64}) =>
-    Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, ...List.filled(size - 6, tag), 0xFF, 0xD9]);
+import '../support/declared_pictures.dart';
+import '../support/meal_writes.dart';
+
+Uint8List _jpeg(int tag, {int size = 64}) => smallJpeg(tag, size: size);
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -267,6 +269,41 @@ void main() {
       expect(s.thumbsSkipped, 5);
       final local = (await b.mealsBetween('2026-10-01', '2026-10-31')).single;
       expect(await b.mealThumb(local.id), isNull);
+    });
+
+    test('a few KB that say they are a huge picture are refused: drawing one '
+        'took 1 GB', () async {
+      await seed(b, date: '2026-10-03', hash: 'h1');
+      final huge = [
+        declaredJpeg(16000, 16000),
+        for (final scans in JpegScans.values)
+          declaredJpeg(kMaxThumbSidePx + 1, 120, scans: scans),
+        declaredJpeg(120, kMaxThumbSidePx + 1),
+        // No frame, so no size.
+        Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xD9]),
+      ];
+      final s = await b
+          .importJson(picturesFile([for (final j in huge) thumbRow('h1', j)]));
+      expect(s.thumbsAdded, 0);
+      expect(s.thumbsSkipped, huge.length);
+      expect(await dbB.query('meal_thumbs'), isEmpty);
+
+      final largest = declaredJpeg(kMaxThumbSidePx, kMaxThumbSidePx);
+      final ok = await b.importJson(picturesFile([thumbRow('h1', largest)]));
+      expect(ok.thumbsAdded, 1);
+      final local = (await b.mealsBetween('2026-10-01', '2026-10-31')).single;
+      expect(await b.mealThumb(local.id), largest);
+    });
+
+    test('one an earlier version stored is not given out, so no screen draws '
+        'it', () async {
+      final id = await seed(b, date: '2026-10-03', hash: 'h1');
+      await dbB.insert('meal_thumbs',
+          {'meal_id': id, 'jpeg': declaredJpeg(16000, 16000)});
+      expect(await b.mealThumb(id), isNull);
+      // The photo library's own picture takes its place.
+      await b.saveMealThumb(id, _jpeg(4));
+      expect(await b.mealThumb(id), _jpeg(4));
     });
   });
 

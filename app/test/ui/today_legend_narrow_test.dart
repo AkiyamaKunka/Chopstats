@@ -14,6 +14,12 @@
 // number under its label. Wide enough phones keep the ring beside the
 // rows.
 //
+// Room alone decides at the accessibility sizes too. There every row used
+// to take two lines, also the ones that fit on one, and the card filled the
+// first screen with no meal in view. A number ends at its row's right edge
+// on either line: at the largest size only some rows fit on one line, and
+// the numbers still make one column.
+//
 // The glyph-exact cases measure with the iPhone's own fonts (macOS only,
 // skipped elsewhere); the structural checks hold for any font, CI's test
 // font included.
@@ -142,6 +148,15 @@ void _expectWhole(WidgetTester tester, String tag) {
   }
 }
 
+/// Every number ends at its row's right edge, beside its label or under it.
+void _expectOneColumn(WidgetTester tester, String tag) {
+  for (final row in _rows(tester)) {
+    expect(tester.getRect(_in(row, row.value)).right,
+        closeTo(tester.getRect(find.byWidget(row)).right, 0.01),
+        reason: '$tag: "${row.value}" ends at the right edge');
+  }
+}
+
 void main() {
   setUpAll(loadIphoneFonts);
 
@@ -208,6 +223,53 @@ void main() {
           }
         }, skip: !haveIphoneFonts);
       }
+
+      // The accessibility sizes, on a 390-pt phone and on the narrowest.
+      for (final (width, scale) in const [
+        (390.0, 1.65),
+        (390.0, 2.0),
+        (390.0, 2.35),
+        (320.0, 1.65),
+        (320.0, 2.0),
+      ]) {
+        for (final day in const [_fourDigit, _fiveDigit]) {
+          final tag = '$lang ${width.toInt()} pt ${scale}x ${day.$1}';
+          testWidgets('$tag: every legend row reads whole on one line',
+              (tester) async {
+            await pumpToday(tester, day,
+                lang: lang, width: width, scale: scale);
+            expect(tester.takeException(), isNull);
+            expect(_stacked(tester), isTrue,
+                reason: '$tag: the ring stays above the rows');
+            _expectWhole(tester, tag);
+            for (final row in _rows(tester)) {
+              expect(_onOneLine(tester, row), isTrue,
+                  reason: '$tag: "${row.label}" and "${row.value}" both fit');
+            }
+          }, skip: !haveIphoneFonts);
+        }
+      }
+    }
+
+    // The largest size (AX5) on a 390-pt phone: 'Typical' and its number
+    // need more than the card has, 日常 and its number do not.
+    for (final (lang, under) in const [
+      ('en', ['Typical']),
+      ('zh', <String>[]),
+    ]) {
+      testWidgets('$lang 390 pt 3.12x: only a row without the room takes two '
+          'lines, and the numbers make one column', (tester) async {
+        await pumpToday(tester, _fourDigit,
+            lang: lang, width: 390, scale: 3.12);
+        expect(tester.takeException(), isNull);
+        _expectWhole(tester, lang);
+        final rows = _rows(tester);
+        expect([
+          for (final row in rows)
+            if (!_onOneLine(tester, row)) row.label
+        ], under);
+        _expectOneColumn(tester, lang);
+      }, skip: !haveIphoneFonts);
     }
   });
 
@@ -257,10 +319,44 @@ void main() {
       }
     }
 
+    // 800 pt: every row has the room, whatever the font.
+    for (final lang in const ['en', 'zh']) {
+      for (final width in const [320.0, 390.0, 800.0]) {
+        for (final scale in const [2.0, 3.12]) {
+          final tag = '$lang ${width.toInt()} pt ${scale}x';
+          testWidgets('$tag: a row keeps its number beside its label exactly '
+              'when both fit, and the numbers make one column',
+              (tester) async {
+            await pumpToday(tester, _fourDigit,
+                lang: lang, width: width, scale: scale);
+            expect(tester.takeException(), isNull);
+            final rows = _rows(tester);
+            expect(rows, hasLength(3));
+            for (final row in rows) {
+              expect(_para(tester, _in(row, row.label)).didExceedMaxLines,
+                  isFalse,
+                  reason: '$tag: "${row.label}" is cut');
+              final rowWidth = tester.getRect(find.byWidget(row)).width;
+              final fits = _oneLine(tester, row) <= rowWidth + 0.01;
+              if (width == 800) expect(fits, isTrue, reason: tag);
+              expect(_onOneLine(tester, row), fits,
+                  reason: '$tag: "${row.label}"');
+            }
+            _expectOneColumn(tester, tag);
+          });
+        }
+      }
+    }
+
     // One row on its own, at the width it needs and 1 pt less.
-    for (final emphasized in const [false, true]) {
+    for (final (emphasized, scale) in const [
+      (false, 1.0),
+      (true, 1.0),
+      (false, 2.0),
+      (true, 2.0),
+    ]) {
       testWidgets('a row ${emphasized ? '(emphasized) ' : ''}without room '
-          'for one line puts its number under its whole label',
+          'for one line puts its number under its whole label, ${scale}x',
           (tester) async {
         Future<ArithmeticRow> pumpRow(double width) async {
           await pumpApp(
@@ -277,7 +373,10 @@ void main() {
                         emphasized: emphasized),
                   ),
                 ),
-              ));
+              ),
+              // Wider than any font needs at this size.
+              size: const Size(800, 844),
+              scale: scale);
           expect(tester.takeException(), isNull, reason: 'at $width pt');
           return tester.widget<ArithmeticRow>(find.byType(ArithmeticRow));
         }
@@ -286,6 +385,7 @@ void main() {
         var row = await pumpRow(need);
         expect(_onOneLine(tester, row), isTrue,
             reason: 'at ${need.toStringAsFixed(1)} pt it fits');
+        _expectOneColumn(tester, 'beside its label');
         row = await pumpRow(need - 1);
         expect(_onOneLine(tester, row), isFalse,
             reason: '1 pt short, the number goes under the label');
@@ -300,6 +400,7 @@ void main() {
         expect(tester.getRect(value).width,
             closeTo(_natural(_para(tester, value)), 0.01),
             reason: 'the number keeps its size under the label');
+        _expectOneColumn(tester, 'under its label');
         // Far too narrow for anything: still no overflow.
         await pumpRow(40);
       });

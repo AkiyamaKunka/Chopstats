@@ -21,7 +21,6 @@ import 'package:calorie_tracker/ui/photo_pipeline.dart' show PhotoPipeline;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../ui/fakes.dart' show FakeAnalyzer, FakeDao, FakeSettings;
-import '../photo/watcher_test.dart' show FakePhotoLibrary;
 
 class _Source implements SharedMediaSource {
   final StreamController<List<String>> controller =
@@ -56,7 +55,6 @@ void main() {
       pipeline.bindStream(SharedPhotoConsentGate(FakeSettings()).gate(
           ShareIntake(
                   source: source,
-                  library: FakePhotoLibrary(),
                   readBytes: (p) async => disk[p],
                   cleanup: (p) async => disk.remove(p),
                   clock: () => DateTime(2026, 11, 13, 12))

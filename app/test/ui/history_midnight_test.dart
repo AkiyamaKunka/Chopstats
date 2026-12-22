@@ -59,12 +59,13 @@ DateTime Function() _runningClock(WidgetTester tester, DateTime start) {
 }
 
 void main() {
+  // Rows are built as they near the screen: this one has room for every day.
   Future<void> pumpHistory(
           WidgetTester tester, _Dao dao, DateTime Function() clock,
           {Key? key}) =>
       pumpApp(tester,
           Scaffold(body: HistoryScreen(key: key, dao: dao, clock: clock)),
-          size: const Size(800, 2400));
+          size: const Size(800, 2800));
 
   testWidgets('History left open across midnight shows the new window',
       (tester) async {

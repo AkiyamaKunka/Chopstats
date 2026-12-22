@@ -52,6 +52,47 @@ void main() {
     expect(heard, isEmpty, reason: 'the row never appeared');
   });
 
+  test('while the scan rests, the photos left unread wait with the refused '
+      'ones; a list alone brings no row up', () {
+    AnalysisErrorKind? resting = AnalysisErrorKind.serverBusy;
+    final row = PhotoScanStatus(resting: () => resting);
+    // Nothing refused in this session: which of them have no verdict is
+    // only an estimate.
+    var scan = row.begin(expected: ['a', 'b']);
+    row
+      ..passed('a')
+      ..passed('b');
+    scan.end();
+    expect(shown(row), 'idle');
+
+    scan = row.begin(expected: ['a', 'b', 'c'], wholeWindow: true);
+    row
+      ..checking('a')
+      ..finished('a', ScanVerdict.waiting, kind: AnalysisErrorKind.network)
+      ..passed('a')
+      ..passed('b')
+      ..passed('c');
+    scan.end();
+    expect(row.phase, PhotoScanPhase.waiting);
+    expect(row.waitingCount, 3);
+
+    // A photo taken meanwhile joins them.
+    scan = row.begin(expected: ['d']);
+    row.passed('d');
+    scan.end();
+    expect(row.waitingCount, 4);
+
+    // Once the scan goes on, one left unread is nothing to count again.
+    resting = null;
+    scan = row.begin(expected: ['a', 'b', 'c', 'd'], wholeWindow: true);
+    row
+      ..checking('a')
+      ..finished('a', ScanVerdict.checked)
+      ..passed('b');
+    scan.end();
+    expect(row.waitingCount, 0);
+  });
+
   test('the row appears when the first unchecked photo is sent, counts as '
       'photos finish, and goes when the scan ends', () {
     final scan = status.begin(expected: ['a', 'b', 'c']);

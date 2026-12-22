@@ -16,6 +16,7 @@ import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/services/photo/photo_hash.dart';
+import 'package:calorie_tracker/ui/meal_reveal.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/screens/add_flow.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
@@ -60,6 +61,42 @@ class _AccessLibrary implements PhotoLibrary {
 IntakePhoto _photo(String id) => IntakePhoto(
     Uint8List.fromList(List.filled(16, 3)), id, '$id.jpg',
     capturedAt: DateTime(2026, 7, 30, 12));
+
+/// Takes every photo for the leftovers of a meal it is shown; shown none, it
+/// says what is on the photo ([alone]).
+class _SeesLeftovers extends FakeAnalyzer {
+  _SeesLeftovers({required this.riceLeft});
+  final double riceLeft;
+
+  AnalysisOutcome alone = const AnalysisOutcome(analysis: {
+    'is_food': true,
+    'meal_description': 'Beef noodles',
+    'total_calories': 620,
+    'food_items': [
+      {'name': 'Beef noodles', 'estimated_calories': 620},
+    ],
+  }, isFood: true, wall: Duration.zero);
+
+  /// How many earlier meals each request showed.
+  final shown = <int>[];
+
+  @override
+  Future<AnalysisOutcome> analyzePhoto(Uint8List originalBytes,
+      {List<Map<String, dynamic>>? recentMeals}) async {
+    shown.add(recentMeals?.length ?? 0);
+    if (shown.last == 0) return alone;
+    return AnalysisOutcome(analysis: {
+      'is_food': true,
+      'leftover_of': 0,
+      'confidence': 0.9,
+      'leftover_fraction': 0.4,
+      'items': [
+        {'name': 'Rice (~200 g)', 'left_fraction': riceLeft},
+        {'name': 'Pork (~150 g)', 'left_fraction': 0.0},
+      ],
+    }, isFood: true, wall: Duration.zero);
+  }
+}
 
 void main() {
   testWidgets('the grid reads THUMBNAILS only — no originals until a tap',
@@ -253,33 +290,128 @@ void main() {
       FakeDao dao,
       FakePicker picker,
       UiServices services,
+      _SeesLeftovers model,
       PhotoPipeline pipeline
-    }) setUpFlow({Meal? meal, double riceLeft = 1.0}) {
-      final dao = FakeDao()..seed(meal ?? tray());
-      final analyzer = FakeAnalyzer()
-        ..nextPhotoOutcome = AnalysisOutcome(analysis: {
-          'is_food': true,
-          'leftover_of': 0,
-          'confidence': 0.9,
-          'leftover_fraction': 0.4,
-          'items': [
-            {'name': 'Rice (~200 g)', 'left_fraction': riceLeft},
-            {'name': 'Pork (~150 g)', 'left_fraction': 0.0},
-          ],
-        }, isFood: true, wall: Duration.zero);
+    }) setUpFlow(
+        {Meal? meal,
+        double riceLeft = 1.0,
+        MealReveals? reveals,
+        FakeSettings? settings}) {
+      final dao = FakeDao()
+        ..seed(meal ?? tray())
+        ..nextId = 2; // the tray is meal 1
+      final model = _SeesLeftovers(riceLeft: riceLeft);
       final pipeline = PhotoPipeline(
           dao: dao,
-          analyzer: analyzer,
+          analyzer: model,
+          thumbnailer: (_) async => null,
           hasher: (b) async => originalBytesMd5(b));
       final picker = FakePicker()..photos = [_photo('a0')];
       return (
         dao: dao,
         picker: picker,
         services: makeServices(
-            dao: dao, picker: picker, processPhoto: pipeline.process),
+            dao: dao,
+            picker: picker,
+            settings: settings,
+            mealReveals: reveals,
+            hashPhoto: (b) async => originalBytesMd5(b),
+            processPhoto: pipeline.process),
+        model: model,
         pipeline: pipeline,
       );
     }
+
+    // OK left the user on the photo grid, with the meal that had just been
+    // cut nowhere on screen.
+    group('when it was right,', () {
+      Future<MealReveals> cut(WidgetTester tester) async {
+        final reveals = MealReveals();
+        final f = setUpFlow(reveals: reveals);
+        await tester.pumpWidget(const MaterialApp(home: Text('home')));
+        unawaited(tester.state<NavigatorState>(find.byType(Navigator)).push(
+            MaterialPageRoute<void>(
+                builder: (_) => AddPhotoScreen(services: f.services))));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('recentPhoto0')));
+        await tester.pumpAndSettle();
+        expect(find.text('Leftovers deducted'), findsOneWidget);
+        expect(reveals.waiting, isNull);
+        return reveals;
+      }
+
+      for (final (name, leave)
+          in <(String, Future<void> Function(WidgetTester))>[
+        ('OK', (t) => t.tap(find.text('OK'))),
+        ('a tap outside the dialog', (t) => t.tapAt(const Offset(5, 5))),
+      ]) {
+        testWidgets('$name closes the photo screen and goes to the meal that '
+            'was cut', (tester) async {
+          final reveals = await cut(tester);
+          await leave(tester);
+          await tester.pumpAndSettle();
+          expect(find.byType(AddPhotoScreen), findsNothing);
+          expect(find.text('home'), findsOneWidget);
+          expect(reveals.waiting, const MealReveal(1));
+        });
+      }
+
+      testWidgets('OK twice in one frame closes the dialog and the photo '
+          'screen, and nothing under them', (tester) async {
+        await cut(tester);
+        // A screen reader's activation is no touch: the navigator lets no
+        // second touch through before the next frame.
+        final ok = tester
+            .widget<TextButton>(find.widgetWithText(TextButton, 'OK'))
+            .onPressed!;
+        ok();
+        ok();
+        await tester.pumpAndSettle();
+        expect(find.byType(AddPhotoScreen), findsNothing);
+        expect(find.text('home'), findsOneWidget);
+      });
+
+      testWidgets('a card tapped meanwhile wins over it', (tester) async {
+        final reveals = await cut(tester);
+        reveals.request(const MealReveal(3));
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        expect(find.text('home'), findsOneWidget);
+        expect(reveals.waiting, const MealReveal(3));
+      });
+    });
+
+    // The photo is sent once more, so the consent is checked once more.
+    testWidgets('"not leftovers" with the consent withdrawn: asked before the '
+        'photo is sent again; Not now opens the form, and Back from it the '
+        'photos', (tester) async {
+      final reveals = MealReveals();
+      final settings = FakeSettings()..apiKey = 'test-key';
+      final f = setUpFlow(reveals: reveals, settings: settings);
+      await tester.pumpWidget(
+          MaterialApp(home: AddPhotoScreen(services: f.services)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('recentPhoto0')));
+      await tester.pumpAndSettle();
+      settings.aiConsent = {};
+      await tester.tap(find.byKey(const Key('undoLeftoverButton')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('aiConsentDialog')), findsOneWidget);
+      expect(f.model.shown, [1], reason: 'nothing is sent before the answer');
+
+      await tester.tap(find.byKey(const Key('aiConsentNotNow')));
+      await tester.pumpAndSettle();
+      expect(f.model.shown, [1]);
+      expect(f.dao.byId(1).analysis['total_calories'], 965,
+          reason: 'the undo stands');
+      expect(find.byType(MealEditorScreen), findsOneWidget);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      expect(find.byType(MealEditorScreen), findsNothing);
+      expect(find.byKey(const Key('recentPhoto0')), findsOneWidget,
+          reason: 'the photo is not logged yet, so its screen stays');
+      expect(reveals.waiting, isNull);
+    });
 
     testWidgets('"not leftovers" puts the meal back and logs the photo as '
         'its own meal', (tester) async {
@@ -304,21 +436,96 @@ void main() {
       expect(restored.corrected, isTrue,
           reason: 'spec §2.4: every analysis rewrite sets corrected=1');
       expect(find.textContaining('Deduction undone'), findsOneWidget);
-      expect(find.byType(MealEditorScreen), findsOneWidget,
-          reason: 'the photo goes on to be logged as a new meal');
+      expect(f.model.shown, [1, 0],
+          reason: 'sent again with no meal it could be the leftovers of');
+      expect(find.byType(MealEditorScreen), findsNothing,
+          reason: 'nothing to type: the AI read the photo');
+      expect(find.byKey(const Key('mealResultSheet')), findsOneWidget);
+      expect(find.text('Beef noodles'), findsWidgets);
 
+      final day = await f.dao.mealsBetween('2026-07-30', '2026-07-30');
+      expect(day.map((m) => m.analysis['total_calories']),
+          unorderedEquals([965, 620]),
+          reason: 'both meals count, neither cut');
+      expect(f.dao.ledger[hash], IngestionStatus.saved,
+          reason: 'the photo is attached to its new meal');
+    });
+
+    /// Taps "not leftovers" on the picked photo, with [alone] the answer to
+    /// it sent on its own.
+    Future<
+        ({
+          FakeDao dao,
+          _SeesLeftovers model,
+          PhotoPipeline pipeline,
+          String hash
+        })> notLeftovers(WidgetTester tester, AnalysisOutcome alone) async {
+      final f = setUpFlow();
+      f.model.alone = alone;
+      await tester.pumpWidget(
+          MaterialApp(home: AddPhotoScreen(services: f.services)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('recentPhoto0')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('undoLeftoverButton')));
+      await tester.pumpAndSettle();
+      expect(f.dao.byId(1).analysis['total_calories'], 965);
+      return (
+        dao: f.dao,
+        model: f.model,
+        pipeline: f.pipeline,
+        hash: originalBytesMd5(_photo('a0').bytes)
+      );
+    }
+
+    const noNetwork = AnalysisOutcome(
+        error: 'Network error', retryable: true, wall: Duration.zero);
+
+    testWidgets('"not leftovers", and the AI cannot be reached: Retry sends '
+        'it as a meal of its own again', (tester) async {
+      final f = await notLeftovers(tester, noNetwork);
+      expect(find.text('Analysis failed'), findsOneWidget);
+      f.model.alone = const AnalysisOutcome(
+          analysis: {'is_food': true, 'total_calories': 620},
+          isFood: true,
+          wall: Duration.zero);
+      await tester.tap(find.byKey(const Key('retryAnalysisButton')));
+      await tester.pumpAndSettle();
+      expect(f.model.shown, [1, 0, 0]);
+      expect(find.byKey(const Key('mealResultSheet')), findsOneWidget);
+      expect(f.dao.byId(1).analysis['total_calories'], 965);
+    });
+
+    testWidgets('"not leftovers", and the AI cannot be reached: Log manually '
+        'opens the form with the photo', (tester) async {
+      final f = await notLeftovers(tester, noNetwork);
+      await tester.tap(find.byKey(const Key('logManuallyButton')));
+      await tester.pumpAndSettle();
+      expect(find.byType(MealEditorScreen), findsOneWidget);
       await tester.enterText(
           find.byKey(const Key('editorDescription')), 'Noodles');
       await tester.enterText(find.byKey(const Key('editorCalories')), '600');
       await tester.tap(find.byKey(const Key('saveMealButton')));
       await tester.pump();
-
       final day = await f.dao.mealsBetween('2026-07-30', '2026-07-30');
       expect(day.map((m) => m.analysis['total_calories']),
-          containsAll([965, 600]),
-          reason: 'both meals count, neither cut');
-      expect(f.dao.ledger[hash], IngestionStatus.saved,
-          reason: 'the photo is attached to its new meal');
+          unorderedEquals([965, 600]));
+      expect(f.dao.ledger[f.hash], IngestionStatus.saved);
+    });
+
+    // A failed try lets its photo go, and the scan of the library takes
+    // what no run has settled: with the day's meals, so the same wrong
+    // verdict, and nobody there to undo it.
+    testWidgets('"not leftovers", and the AI cannot be reached: the scan '
+        'does not take the photo for leftovers again', (tester) async {
+      final f = await notLeftovers(tester, noNetwork);
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(f.dao.ledger[f.hash], IngestionStatus.skipped);
+      final scanned = await f.pipeline.process(_photo('a0'));
+      expect(scanned.kind, PhotoOutcomeKind.alreadyTracked);
+      expect(f.model.shown, [1, 0]);
+      expect(f.dao.byId(1).analysis['total_calories'], 965);
     });
 
     // h1212 r2leftovers-1: picking the photo again is the only way to say
@@ -355,7 +562,7 @@ void main() {
       expect(restored.analysis['total_calories'], 965);
       expect(restored.analysis.containsKey('leftover'), isFalse);
       expect(find.textContaining('Deduction undone'), findsOneWidget);
-      expect(find.byType(MealEditorScreen), findsOneWidget);
+      expect(find.byKey(const Key('mealResultSheet')), findsOneWidget);
     });
 
     // h1212 r2reports-1 review: undoing a photo that put calories back
@@ -402,7 +609,7 @@ void main() {
           find.text('Update undone — the earlier meal is back as it was.'),
           findsOneWidget);
       expect(find.textContaining('Deduction undone'), findsNothing);
-      expect(find.byType(MealEditorScreen), findsOneWidget);
+      expect(find.byKey(const Key('mealResultSheet')), findsOneWidget);
       expect(AppLocalizationsZh().outcomeUndoLeftoverUpdateDone,
           '已撤销更新，之前那一餐已恢复原样。');
     });
@@ -460,8 +667,9 @@ void main() {
     // which stays mounted for its exit transition, and Edit meal then
     // opened over the screen below; a meal saved there popped back to the
     // disposed screen, so the screen below never reloaded for it.
-    testWidgets('Back while the undo is written: the undo lands, and no '
-        'Edit meal opens over the screen below', (tester) async {
+    testWidgets('Back while the undo is written: the undo lands, the photo is '
+        'not sent again, and nothing opens over the screen below',
+        (tester) async {
       final f = setUpFlow();
       await tester.pumpWidget(MaterialApp(
         home: Builder(
@@ -500,6 +708,8 @@ void main() {
       expect(find.byType(AddPhotoScreen), findsNothing);
       expect(find.byType(MealEditorScreen), findsNothing,
           reason: 'no editor over the screen the user went back to');
+      expect(f.model.shown, [1]);
+      expect(find.byKey(const Key('mealResultSheet')), findsNothing);
       expect(find.byKey(const Key('openAddPhoto')), findsOneWidget);
       expect(f.dao.byId(1).analysis['total_calories'], 965,
           reason: 'the undo the user asked for still lands');
@@ -571,6 +781,71 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.text('Meal logged'), findsOneWidget);
       expect(find.byKey(const Key('undoLeftoverButton')), findsNothing);
+    });
+  });
+
+  // The log can count a file as the meal of another one (a copy of it that
+  // was shared, the photo before an edit in Photos). The dialog had only OK,
+  // so a second serving that was taken for the first could not be logged.
+  group('"Already logged"', () {
+    /// Taps the photo. The pipeline's answers, one a time: "already logged"
+    /// for [reason], then a saved meal.
+    Future<List<IntakePhoto>> tapPhoto(WidgetTester tester, String? reason,
+        {FakeSettings? settings}) async {
+      final processed = <IntakePhoto>[];
+      await tester.pumpWidget(MaterialApp(
+          home: AddPhotoScreen(
+              services: makeServices(
+                  picker: FakePicker()..photos = [_photo('a0')],
+                  settings: settings,
+                  processPhoto: (photo) async {
+                    processed.add(photo);
+                    return processed.length == 1
+                        ? PhotoOutcome(PhotoOutcomeKind.alreadyTracked,
+                            'This photo was already logged.',
+                            reason: reason)
+                        : const PhotoOutcome(
+                            PhotoOutcomeKind.saved, 'Meal logged: ok');
+                  }))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('recentPhoto0')));
+      await tester.pumpAndSettle();
+      expect(find.text('Already logged'), findsOneWidget);
+      return processed;
+    }
+
+    testWidgets('by the meal of another file: the photo can be logged as a '
+        'meal of its own', (tester) async {
+      final processed = await tapPhoto(tester, otherFileReason);
+      expect(processed.single.separateMeal, isFalse);
+      await tester.tap(find.text('Log as a separate meal'));
+      await tester.pumpAndSettle();
+      expect(processed, hasLength(2));
+      expect(processed.last.assetId, 'a0');
+      expect((processed.last.separateMeal, processed.last.deliberate),
+          (true, true));
+      expect(find.text('Meal logged'), findsOneWidget);
+    });
+
+    testWidgets('and is not sent before the user agreed to the AI service',
+        (tester) async {
+      final settings = FakeSettings()..apiKey = 'test-key';
+      final processed =
+          await tapPhoto(tester, otherFileReason, settings: settings);
+      settings.aiConsent = {};
+      await tester.tap(find.byKey(const Key('logSeparatelyButton')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('aiConsentDialog')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('aiConsentNotNow')));
+      await tester.pumpAndSettle();
+      expect(processed, hasLength(1));
+    });
+
+    testWidgets('by its own meal: only OK', (tester) async {
+      await tapPhoto(tester, null);
+      expect(find.byKey(const Key('logSeparatelyButton')), findsNothing);
+      expect(find.byType(TextButton), findsOneWidget);
+      expect(find.byType(FilledButton), findsNothing);
     });
   });
 

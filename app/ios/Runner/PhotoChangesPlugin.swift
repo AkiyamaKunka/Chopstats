@@ -29,6 +29,8 @@ import UIKit
 ///                                             ids, error_code?}
 ///   assetDates {ids} → {status: ok|denied, ids: [{id, created_ms?,
 ///                       added_ms?}]}
+///   originalBytes {id} → the image's bytes, nil when there are none to be
+///                        had
 ///
 /// - token: base64 of the PHPersistentChangeToken archived with secure
 ///   coding. In a reply it is always the token to store next: the one the
@@ -58,6 +60,11 @@ import UIKit
 ///   image assets by identifier, for a glasses photo whose creation date
 ///   may only be its import time. Ones that are gone, hidden or not images
 ///   are left out. Needs no history: iOS 15 answers too, without added_ms.
+/// - originalBytes: for a photo that photo_manager cannot read because of
+///   its name (lib/services/photo/ios_original.dart). The request is the one
+///   photo_manager makes, so the bytes are the same: of an edited photo the
+///   edited version, and from iCloud when the phone has only a small copy,
+///   which takes as long as the download.
 ///
 /// Read-only on PhotoKit: no change requests, and it never asks for
 /// authorization — without access it answers denied. All PhotoKit work
@@ -122,6 +129,15 @@ final class PhotoChangesPlugin: NSObject, FlutterPlugin {
     case "assetDates":
       let request = AssetDatesRequest(args)
       work = { [self] _ in assetDates(request) }
+    case "originalBytes":
+      let id = args["id"] as? String ?? ""
+      queue.async { [self] in
+        originalBytes(id) { data in
+          let bytes = data.map { FlutterStandardTypedData(bytes: $0) }
+          DispatchQueue.main.async { result(bytes) }
+        }
+      }
+      return
     default:
       result(FlutterMethodNotImplemented)
       return
@@ -300,6 +316,23 @@ final class PhotoChangesPlugin: NSObject, FlutterPlugin {
       out.append(photoChangesEntry(asset))
     }
     return ["status": "ok", "ids": out]
+  }
+
+  /// Answers when PhotoKit has the bytes; the queue does not wait for them.
+  private func originalBytes(_ id: String, _ reply: @escaping (Data?) -> Void) {
+    guard hasAccess,
+      let asset = PHAsset.fetchAssets(withLocalIdentifiers: [id], options: nil).firstObject,
+      asset.mediaType == .image
+    else { return reply(nil) }
+    let options = PHImageRequestOptions()
+    options.deliveryMode = .highQualityFormat
+    options.isNetworkAccessAllowed = true
+    PHImageManager.default().requestImageDataAndOrientation(for: asset, options: options) {
+      data, _, _, info in
+      // A smaller version can come first, marked as such; the original follows.
+      if (info?[PHImageResultIsDegradedKey] as? NSNumber)?.boolValue == true { return }
+      reply(data)
+    }
   }
 }
 

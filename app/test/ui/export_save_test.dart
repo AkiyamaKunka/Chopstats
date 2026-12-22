@@ -230,7 +230,7 @@ void main() {
     expect(shared.single.existed, isTrue);
     expect(shared.single.path.split('/').last,
         matches(RegExp(r'^chopstats-\d{4}-\d\d-\d\d\.json$')));
-    // share_plus 13.2.1 (Share.kt) copies the file into
+    // share_plus 13.3.1 (Share.kt) copies the file into
     // cacheDir/share_plus/ and shares that copy: the original goes now.
     expect(exportsLeft(), isEmpty);
   });

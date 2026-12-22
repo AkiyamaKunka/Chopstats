@@ -5,8 +5,9 @@
 // Why this exists: share-sheet photos have NO library asset, and when the
 // filename carries no timestamp (WeChat saves, downloads, UUID names) the
 // §6.3 chain came up empty and the meal was silently dated at INTAKE time.
-// The JPEG's own EXIF DateTimeOriginal is the camera's shutter stamp — the
-// most exact record of when the food was actually in front of the lens.
+// The photo's own EXIF DateTimeOriginal (in a JPEG, or in the HEIC an iPhone
+// takes) is the camera's shutter stamp — the most exact record of when the
+// food was actually in front of the lens.
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
@@ -96,6 +97,18 @@ void main() {
       expect(exifCapturedAt(bytes), DateTime(2026, 7, 28, 19, 35, 7));
     });
 
+    test('reads it from a HEIC too, the original an iPhone takes', () {
+      final bytes = heifWithExif(
+          dateTimeOriginal: '2026:07:28 19:35:07', offset: '-05:00');
+      expect(exifCapturedAt(bytes), DateTime(2026, 7, 28, 19, 35, 7));
+      expect(exifCapturedAt(Uint8List.sublistView(bytes, 0, 620)), isNull,
+          reason: 'a HEIC cut off before its EXIF block ends');
+      expect(
+          exifCapturedAt(heifWithExif(
+              dateTimeOriginal: 'not a date', offset: '-05:00')),
+          isNull);
+    });
+
     test('no EXIF, junk bytes, and junk tag values all return null', () {
       expect(exifCapturedAt(Uint8List.fromList(List.filled(64, 7))), isNull);
       expect(exifCapturedAt(jpegWithExif()), isNull);
@@ -114,6 +127,61 @@ void main() {
           validateCapturedAt(exifCapturedAt(tooOld), now: DateTime.now()),
           isNull,
           reason: 'a 6-year-old EXIF date must not backdate a meal');
+    });
+  });
+
+  group('capturedAtForDay (a photo picked on the page of a past day)', () {
+    DateTime? taken(String day,
+            {String name = 'meal.jpg', DateTime? library, String? exif}) =>
+        capturedAtForDay(day,
+            fileName: name,
+            assetCreateDate: library,
+            bytes: jpegWithExif(dateTimeOriginal: exif),
+            now: DateTime(2026, 12, 21, 15, 4, 30));
+
+    test('a date on that day counts, however old: the first one, in the '
+        "rule's order", () {
+      final library = DateTime(2024, 10, 23, 12, 30);
+      expect(taken('2024-10-23', library: library), library);
+      expect(
+          taken('2024-10-23',
+              name: 'IMG_20241023_193000.jpg',
+              library: library,
+              exif: '2024:10:23 08:05:00'),
+          DateTime(2024, 10, 23, 19, 30));
+      expect(
+          taken('2024-10-23',
+              name: 'IMG_20241022_193000.jpg',
+              library: DateTime(2025, 1, 2, 9),
+              exif: '2024:10:23 08:05:00'),
+          DateTime(2024, 10, 23, 8, 5));
+    });
+
+    test('taken on other days only: null, the rule alone decides', () {
+      expect(
+          taken('2024-10-23',
+              name: 'IMG_20241022_193000.jpg',
+              library: DateTime(2024, 10, 24, 0, 10),
+              exif: '2026:12:20 08:05:00'),
+          isNull);
+    });
+
+    test('with no date at all: that day, at the time it is now', () {
+      expect(taken('2024-10-23'), DateTime(2024, 10, 23, 15, 4));
+    });
+
+    test('the day is the one where the photo was taken', () {
+      // 19:30 in Chicago (CDT, −05:00) on Oct 8 is 00:30Z on Oct 9.
+      final dinner = assetInstant(DateTime.utc(2024, 10, 9, 0, 30));
+      final shot = jpegWithExif(
+          dateTimeOriginal: '2024:10:08 19:30:00', offset: '-05:00');
+      DateTime? on(String day) => capturedAtForDay(day,
+          fileName: 'IMG_1234.HEIC',
+          assetCreateDate: dinner,
+          bytes: shot,
+          now: DateTime(2026, 12, 21, 15, 4));
+      expect(on('2024-10-08'), dinner);
+      expect(on('2024-10-09'), isNull);
     });
   });
 
@@ -218,6 +286,41 @@ void main() {
           '${lastNight.day.toString().padLeft(2, '0')}',
           reason: 'the meal belongs to the day it was EATEN');
       expect(meal.time, '11:50 PM');
+    });
+
+    // An iPhone shares its HEIC original with a name that carries no date
+    // (IMG_1234.HEIC), so its EXIF is all that says when it was taken.
+    test('a shared HEIC is dated by its EXIF as a JPEG is: last night\'s '
+        'dinner lands on last night', () async {
+      final now = DateTime.now();
+      final lastNight = DateTime(now.year, now.month, now.day - 1);
+      String two(int n) => n.toString().padLeft(2, '0');
+      final meal = await savedMealFor(IntakePhoto(
+          heifWithExif(
+              dateTimeOriginal: '${lastNight.year}:${two(lastNight.month)}:'
+                  '${two(lastNight.day)} 19:35:07',
+              offset: '-05:00'),
+          '',
+          'IMG_1234.HEIC',
+          deliberate: true));
+      expect(
+          meal.date,
+          '${lastNight.year}-${two(lastNight.month)}-${two(lastNight.day)}');
+      expect(meal.time, '07:35 PM');
+    });
+
+    test('a HEIC whose EXIF date is years old is refused as a JPEG\'s is',
+        () async {
+      final meal = await savedMealFor(IntakePhoto(
+          heifWithExif(
+              dateTimeOriginal: '2015:03:04 09:00:00', offset: '-05:00'),
+          '',
+          'IMG_0007.HEIC',
+          deliberate: true));
+      final today = DateTime.now();
+      expect(meal.date,
+          '${today.year}-${today.month.toString().padLeft(2, '0')}-'
+          '${today.day.toString().padLeft(2, '0')}');
     });
 
     test('an ANCIENT EXIF date is refused by the pipeline — the meal lands '

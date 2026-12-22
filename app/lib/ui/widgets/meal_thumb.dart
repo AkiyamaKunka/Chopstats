@@ -43,10 +43,19 @@ class MealThumbView extends StatelessWidget {
       builder: (context, snap) {
         final bytes = snap.data;
         if (bytes == null || bytes.isEmpty) return placeholder();
+        // Decoded for the square it is drawn in, not at the size the file
+        // has. Twice the square's side leaves room for the part a cover fit
+        // cuts off, and leaves the app's own 160 px thumbnails as they are.
+        final box = (2 * size * MediaQuery.devicePixelRatioOf(context)).ceil();
         return ClipRRect(
           borderRadius: BorderRadius.circular(10),
-          child: Image.memory(
-            bytes,
+          child: Image(
+            image: ResizeImage(
+              MemoryImage(bytes),
+              width: box,
+              height: box,
+              policy: ResizeImagePolicy.fit,
+            ),
             key: const Key('mealThumbImage'),
             width: size,
             height: size,

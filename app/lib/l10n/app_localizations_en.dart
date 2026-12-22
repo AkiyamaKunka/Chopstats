@@ -88,6 +88,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Tap \"Log\" below to add one from a photo, a description or by hand — or turn on \"Watch Camera Roll\" in Settings and new food photos log themselves.';
 
   @override
+  String get todayEmptyHintNoAi =>
+      'Set up an AI service once, and it estimates meals from a photo or a description. Or tap \"Log\" below to enter one by hand.';
+
+  @override
+  String get setUpAi => 'Set up AI';
+
+  @override
   String get fabLog => 'Log';
 
   @override
@@ -102,11 +109,31 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get historyAverageWithoutToday => 'Doesn\'t include today yet.';
+
+  @override
   String get historyNoMeals => 'no meals logged';
 
   @override
   String historyEmpty(int days) {
     return 'No meals logged in the past $days days.';
+  }
+
+  @override
+  String get historyRangeAll => 'All';
+
+  @override
+  String get historyBarsWeekly => 'Each bar is one week\'s daily average.';
+
+  @override
+  String get historyBarsMonthly => 'Each bar is one month\'s daily average.';
+
+  @override
+  String get historySearch => 'Search meals';
+
+  @override
+  String historySearchNone(String query) {
+    return 'No meals match “$query”.';
   }
 
   @override
@@ -133,6 +160,42 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bodyNoChange => 'no change';
+
+  @override
+  String bodyAverage(String average) {
+    return '7-day average: $average';
+  }
+
+  @override
+  String bodyAverageChange(String direction, String change) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': 'up $change from the 7 days before',
+      'down': 'down $change from the 7 days before',
+      'other': 'the same as the 7 days before',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bodyRangeFew(int count, int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Only one weight logged in the past $days days.',
+      zero: 'No weight logged in the past $days days.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String bodyChartSemantics(
+    String from,
+    String to,
+    String highest,
+    String lowest,
+  ) {
+    return 'Weight chart from $from to $to: highest $highest, lowest $lowest';
+  }
 
   @override
   String get bodyWaist => 'Waist';
@@ -259,7 +322,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsAiFooter =>
-      'Photos are analyzed by the provider you pick. Its key is stored only on this phone and sent only to that provider.';
+      'Photos are analyzed by the provider you pick. Its key is stored on this phone and sent only to that provider.';
 
   @override
   String get settingsRowAiProvider => 'AI Provider';
@@ -479,6 +542,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Background scan is stuck — opening Chopstats once catches up.';
 
   @override
+  String backgroundScanHeldBack(String date) {
+    return 'No background scan since $date. Your phone may be holding Chopstats back: in App info, set battery use to Unrestricted, and allow auto-start if your phone has that switch.';
+  }
+
+  @override
   String get backgroundScanNotScheduled => 'Not scheduled';
 
   @override
@@ -557,7 +625,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get connectionTypeFooter =>
-      'An API key stays on this phone. Some providers have a free tier; others charge your account for each request. Your own server analyzes photos with the AI configured on it; this phone keeps only its address and upload key.';
+      'An API key is stored on this phone. Some providers have a free tier; others charge your account for each request. Your own server analyzes photos with the AI configured on it; this phone keeps only its address and upload key.';
 
   @override
   String get typeApiKey => 'API Key';
@@ -580,7 +648,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get apiProviderFooter =>
-      'The key stays on this phone. Some providers have a free tier; others charge for each request.';
+      'The key is stored on this phone. Some providers have a free tier; others charge for each request.';
 
   @override
   String get noteVpn => '';
@@ -610,43 +678,43 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get apiKeyFooterDefault =>
-      'The key saves as you type. Stored securely on this device only.';
+      'The key saves as you type. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterGemini =>
-      'From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this device only.';
+      'From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterOpenai =>
-      'From platform.openai.com/api-keys. Pay as you go. Stored securely on this device only.';
+      'From platform.openai.com/api-keys. Pay as you go. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterAnthropic =>
-      'From console.anthropic.com (API keys). Pay as you go. Stored securely on this device only.';
+      'From console.anthropic.com (API keys). Pay as you go. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterQwen =>
-      'From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this device only.';
+      'From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterDoubao =>
-      'From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this device only.';
+      'From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterGlm =>
-      'From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this device only.';
+      'From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterDeepseek =>
-      'From platform.deepseek.com (API keys). Pay as you go. Stored securely on this device only.';
+      'From platform.deepseek.com (API keys). Pay as you go. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterXai =>
-      'From console.x.ai (API keys). Pay as you go. Stored securely on this device only.';
+      'From console.x.ai (API keys). Pay as you go. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterOpenrouter =>
-      'From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this device only.';
+      'From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this phone.';
 
   @override
   String get modelHeader => 'Model';
@@ -664,7 +732,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String modelHelperQwen(String model) {
-    return 'Default: $model. Doubles as the cheap tier — qwen3-vl-plus is the stronger paid model.';
+    return 'Default: $model. It is the cheap one — qwen3.7-plus is stronger and costs more.';
   }
 
   @override
@@ -766,7 +834,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get subInactiveFooter =>
-      'An API key is currently active. This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.';
+      'This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.';
 
   @override
   String get connectDialogTitle => 'Finish connecting Claude';
@@ -806,6 +874,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get addSheetTitle => 'Log a meal';
 
   @override
+  String addSheetDayTitle(String date) {
+    return 'Log a meal · $date';
+  }
+
+  @override
   String get addFromPhotos => 'From recent photos';
 
   @override
@@ -842,14 +915,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get analyzing => 'Analyzing…';
 
   @override
+  String get analyzingLeaveNote =>
+      'You can go back. The result is shown when it is ready.';
+
+  @override
   String get reportTitle => 'Daily intake';
 
   @override
   String reportMeals(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count meals',
+      other: '$countString meals',
       one: '1 meal',
     );
     return '$_temp0';
@@ -862,7 +943,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get reportFooter => 'Logged with Chopstats';
 
   @override
-  String get historyDayPattern => 'EEEE, MMM dd';
+  String get historyDayPattern => 'EEEE, MMM d';
 
   @override
   String garminBurnLine(String burn, String net) {
@@ -1000,11 +1081,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get planModelFable => 'Fable — frontier';
-
-  @override
-  String typicalDayOnly(String typical) {
-    return 'Typical day: ~$typical kcal';
-  }
 
   @override
   String get garminIdleLine =>
@@ -1277,6 +1353,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Re-copy the key from the provider console, and check that it belongs to this provider (keys are not interchangeable).';
 
   @override
+  String get diagKeyCheckUnclear =>
+      'The provider answered the key check with an error that is not about the key. The checks below show what works.';
+
+  @override
   String diagModelNotFound(String model) {
     return 'The key works, but the model \"$model\" was not found.';
   }
@@ -1383,7 +1463,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String diagBgRunAlreadyLogged(int count) {
-    return 'Already logged, not read again: $count';
+    return 'Already checked, not read again: $count';
   }
 
   @override
@@ -1637,6 +1717,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get outcomeSaved => 'Meal logged';
 
   @override
+  String get resultDone => 'Done';
+
+  @override
   String get outcomeSkipped => 'No food detected';
 
   @override
@@ -1724,6 +1807,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String outcomeSavedOnDayMsg(String day, String summary) {
+    return 'Meal logged for $day: $summary';
+  }
+
+  @override
   String outcomeLeftoverMsg(String summary) {
     return 'Leftovers deducted: $summary';
   }
@@ -1778,6 +1866,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The provider rejected the API key. Check the key in Settings.';
 
   @override
+  String get errKeyUnsendable =>
+      'The API key in Settings has a character that can\'t be sent — copy the key again.';
+
+  @override
   String get errRateLimited =>
       'The provider is rate-limiting right now — the photo is kept and retried later.';
 
@@ -1798,6 +1890,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Doubao cannot find this model — Ark needs the exact versioned ID from its model list, and the model must be activated in the Volcengine console.';
 
   @override
+  String get errBadModelQwen =>
+      'The key is fine, but Alibaba Cloud does not let it use this model. In the Model Studio console, check that the service is activated and that this key has access to the model, or choose another model in Settings.';
+
+  @override
   String get errBadModelOpenRouter =>
       'OpenRouter cannot find this model — use the full slug from openrouter.ai/models (vendor/model) and pick a model that accepts images.';
 
@@ -1812,6 +1908,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get errBadResponse =>
       'The AI answered in a form the app could not use.';
+
+  @override
+  String get errAnswerCutOff =>
+      'The AI\'s answer was too long and was cut off. Try fewer foods at a time.';
+
+  @override
+  String get errDeclinedText =>
+      'The provider declined to answer. Try other words.';
 
   @override
   String get errBadPhoto =>
@@ -1981,6 +2085,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editorDescriptionLabel => 'What was it?';
 
   @override
+  String get mealPhotoLabel => 'Photo of this meal';
+
+  @override
+  String get mealPhotoSmallOnly =>
+      'Only the small copy saved with this meal is available.';
+
+  @override
   String get editorTotalsHeader => 'Totals';
 
   @override
@@ -2014,6 +2125,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get editorItemLabel => 'Item';
+
+  @override
+  String get editorPortionLabel => 'Portion';
 
   @override
   String editorItemShowMacros(String item) {
@@ -2092,6 +2206,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String editorItemFieldFat(int n) {
     return 'Item $n fat';
+  }
+
+  @override
+  String editorItemFieldPortion(int n) {
+    return 'Item $n portion';
   }
 
   @override
@@ -2281,6 +2400,32 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String covStoppedNoRetry(
+    String label,
+    int attempted,
+    int total,
+    String reason,
+  ) {
+    return '$label stopped after $attempted of $total ($reason). Watch Camera Roll is off, so nothing is retried automatically — run this again later.';
+  }
+
+  @override
+  String covStoppedNoRetryHttps(
+    String label,
+    int attempted,
+    int total,
+    String problem,
+  ) {
+    String _temp0 = intl.Intl.selectLogic(problem, {
+      'certificate':
+          'the server\'s https certificate could not be verified (it may have expired or not be from an authority the phone trusts, or the phone\'s date may be wrong)',
+      'other':
+          'no https answer came from the server (the address may lead to its http port, or a Wi-Fi sign-in page may be answering)',
+    });
+    return '$label stopped after $attempted of $total: $_temp0. Watch Camera Roll is off, so nothing is retried automatically — run this again once that is fixed.';
+  }
+
+  @override
   String covSummaryFailed(int scanned, int failed) {
     String _temp0 = intl.Intl.pluralLogic(
       scanned,
@@ -2399,6 +2544,20 @@ class AppLocalizationsEn extends AppLocalizations {
   String setupLinkBody(String server, String backend, String keyTail) {
     return 'Server: $server\nAI: $backend\nUpload key: ••••$keyTail\n\nYour meal photos will be sent to this server for analysis. Confirm only if it is yours.';
   }
+
+  @override
+  String setupLinkReplacesAi(String provider) {
+    return 'This replaces $provider, which you use now. Its key stays saved.';
+  }
+
+  @override
+  String setupLinkReplacesServer(String host) {
+    return 'This replaces your server, $host, and its upload key.';
+  }
+
+  @override
+  String get setupLinkAnother =>
+      'Another setup link came in. This question is about the first one. To use the other, cancel and open it again.';
 
   @override
   String get setupLinkConfirm => 'Use this server';
@@ -2520,7 +2679,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errContentBlocked =>
-      'Gemini declined to analyze this photo — you can log it manually.';
+      'The provider declined to analyze this photo — you can log it manually.';
+
+  @override
+  String get errProjectBlocked =>
+      'The key is fine, but Google does not let this project use the API. Open AI Studio to verify it or turn on billing; a new key in the same project does not help.';
 
   @override
   String reasonRegionBlocked(String provider) {
@@ -2558,6 +2721,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String autoScanPausedModelMissing(String time) {
+    return 'Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider, or a passing Test This Provider, resumes it now (next try: $time).';
+  }
+
+  @override
+  String autoScanPausedKeyUnsendable(String time) {
+    return 'Watch Camera Roll is paused: the saved key has a character that can\'t be sent, so nothing was sent with it. Photos are kept — copying the key again into AI Provider resumes it now (next try: $time).';
+  }
+
+  @override
   String autoScanPausedRegion(String provider, String time) {
     return 'Watch Camera Roll is paused: $provider is not available from this network region. Photos are kept — once it is reachable again, Test This Provider or add one photo via Log › From recent photos to resume now (next try: $time).';
   }
@@ -2565,6 +2738,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String autoScanPausedBilling(String provider, String time) {
     return 'Watch Camera Roll is paused: the $provider account is out of balance or credits. Photos are kept — after topping up, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: $time).';
+  }
+
+  @override
+  String autoScanPausedAccount(String provider, String time) {
+    return 'Watch Camera Roll is paused: the key is fine, but $provider does not let your account use the service yet. Photos are kept — once that is settled in the provider\'s console, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: $time).';
   }
 
   @override
@@ -2666,7 +2844,8 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get importClipboardEmpty => 'There is no text on the clipboard.';
+  String get importClipboardEmpty =>
+      'No text came from the clipboard. Copy the export and try again. If your phone asks, allow the paste.';
 
   @override
   String get nlSomethingWrong =>
@@ -2714,7 +2893,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String nlDeleteAsk(int count) {
-    return '🗑️ Delete $count meal(s)?';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count meals',
+      one: '1 meal',
+    );
+    return '🗑️ Delete $_temp0?';
   }
 
   @override
@@ -2722,7 +2907,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String nlDeletedMeals(int count) {
-    return '🗑️ Deleted $count meal(s):';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count meals',
+      one: '1 meal',
+    );
+    return '🗑️ Deleted $_temp0:';
   }
 
   @override
@@ -2790,7 +2981,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String nlSomeActionsFailed(int failed, int total) {
-    return '⚠️ $failed of $total requested action(s) failed — the rest were applied.';
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '$total requested actions',
+      one: '1 requested action',
+    );
+    return '⚠️ $failed of $_temp0 failed — the rest were applied.';
   }
 
   @override
@@ -3002,7 +3199,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get restaurantConsentHttps =>
-      'Chain names found from the photo\'s location go to your server only over https. With an http address, lookups use printed brands only.';
+      'Chain names found from the photo\'s location go to your server only over https.';
 
   @override
   String get restaurantConsentApply =>
@@ -3039,7 +3236,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String assistChipApplied(String brand, int count) {
-    return '$brand numbers used for $count item(s)';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count items',
+      one: '1 item',
+    );
+    return '$brand numbers used for $_temp0';
   }
 
   @override
@@ -3112,6 +3315,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'No published nutrition found — AI estimate kept';
 
   @override
+  String get assistContextFar =>
+      'Published numbers found, but too far from the AI\'s estimate to use — AI estimate kept';
+
+  @override
   String get assistPickerTitle => 'Which restaurant?';
 
   @override
@@ -3176,6 +3383,27 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get assistWhyUnits =>
       'The published serving may not match the amount in the photo.';
+
+  @override
+  String get assistWhySizeChoose =>
+      'The photo doesn\'t show which size. Choose the one you had.';
+
+  @override
+  String get assistWhyFar =>
+      'Far from the AI\'s estimate for this food. Check that it is the same dish and amount.';
+
+  @override
+  String get assistWhyForeign =>
+      'This is the chain\'s page for another country. Portions and recipes may differ.';
+
+  @override
+  String assistWhyOld(String year) {
+    return 'This page is from $year. The numbers may have changed.';
+  }
+
+  @override
+  String get assistWhyOverlap =>
+      'Part of a dish here is also listed as its own food, so it would count twice.';
 
   @override
   String get assistWhyDeclined =>
@@ -3346,6 +3574,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get usualScreenHint =>
       'Tap a food to log it now with these numbers. No photo, no AI.';
+
+  @override
+  String usualScreenHintDay(String day) {
+    return 'Tap a food to log it on $day with these numbers, at the time you last had it. No photo, no AI.';
+  }
 
   @override
   String usualLoggedSnack(String name, String kcal) {
@@ -3779,6 +4012,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bodyDeleteFailed => 'Couldn\'t delete. Try again.';
 
   @override
+  String get errStorageFull =>
+      'Your phone\'s storage is full. Free some space, then try again.';
+
+  @override
+  String get reasonStorageFull => 'your phone\'s storage is full';
+
+  @override
+  String get startStorageFull =>
+      'Your phone\'s storage is full, so Chopstats can\'t open your food log. Your meals are still on this phone. Free some space, then tap Retry.';
+
+  @override
   String get serverHttpConsentNote =>
       'This server\'s address starts with http://, so what Chopstats sends, and your upload key, cross the network unencrypted.';
 
@@ -3840,6 +4084,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get exportSaveFailed =>
       'The export could not be saved. Try Share… instead.';
+
+  @override
+  String get latePickPhoto =>
+      'Android closed Chopstats while you were choosing. Choose the photo again.';
+
+  @override
+  String get latePickFile =>
+      'Android closed Chopstats while you were choosing. Choose the file again.';
 
   @override
   String get settingsHealthReminder =>
@@ -4265,6 +4517,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String mealNoteUnnamedFood(int n) {
+    return 'Food $n';
+  }
+
+  @override
   String mealNoteMoreChanges(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -4332,7 +4589,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get aiConsentUpdateLeadMealNote =>
-      'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI. Not now sends no note.';
+      'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI or Estimate again. Not now sends no note.';
 
   @override
   String editorRemoveItemNamed(String item) {
@@ -4353,6 +4610,24 @@ class AppLocalizationsEn extends AppLocalizations {
       'other': 'fat',
     });
     return '$label, $_temp0 for $item';
+  }
+
+  @override
+  String editorOldNumbers(String name) {
+    return 'Still the numbers for $name.';
+  }
+
+  @override
+  String get editorEstimateAgain => 'Estimate again';
+
+  @override
+  String editorRenamedNote(String before, String after) {
+    return '$before was actually $after';
+  }
+
+  @override
+  String editorPortionNamed(String item) {
+    return 'Portion for $item';
   }
 
   @override
@@ -4377,7 +4652,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String autoScanPausedModel(String time) {
-    return 'Watch Camera Roll is paused: your server cannot use the selected model. Photos are kept — choosing another model in AI Provider resumes it now (next try: $time).';
+    return 'Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider resumes it now (next try: $time).';
   }
 
   @override
@@ -4408,6 +4683,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get connectCodeRejected =>
       'The code was not accepted. Tap Connect Claude to sign in again, and paste the whole code.';
+
+  @override
+  String get connectNotAnthropic =>
+      'Your server sent a sign-in address that is not Anthropic\'s, so it was not opened.';
 
   @override
   String get connectCertificateFailed =>
@@ -4579,4 +4858,96 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get restaurantConsentRelayChinaNote =>
       'Depending on the model you pick, OpenRouter may pass your lookups to a company that processes them on servers in mainland China, such as DeepSeek or Alibaba Cloud (Qwen).';
+
+  @override
+  String errServerNotReady(String gap, String setting) {
+    String _temp0 = intl.Intl.selectLogic(gap, {
+      'off': 'AI analysis is switched off on it',
+      'cli': 'it has no claude command',
+      'npx': 'it has no npx command (part of Node.js)',
+      'other': '$setting is not set on it',
+    });
+    return 'Your server cannot run its AI: $_temp0.';
+  }
+
+  @override
+  String autoScanPausedServer(String time) {
+    return 'Watch Camera Roll is paused: your server cannot run its AI. Photos are kept — once that is fixed on the server, a passing Test This Provider resumes it now (next try: $time).';
+  }
+
+  @override
+  String autoScanWaiting(String reason, String time) {
+    return 'Watch Camera Roll is waiting ($reason). Photos are kept; next try: $time.';
+  }
+
+  @override
+  String get mealCheckTitle => 'Quick check';
+
+  @override
+  String get mealCheckHint =>
+      'A photo can\'t show these. One tap fixes the numbers.';
+
+  @override
+  String get mealCheckAte => 'I ate';
+
+  @override
+  String get mealCheckAteAll => 'All';
+
+  @override
+  String mealCheckShareSpoken(String share) {
+    String _temp0 = intl.Intl.selectLogic(share, {
+      'quarter': 'a quarter',
+      'half': 'half',
+      'threeQuarters': 'three quarters',
+      'other': 'all',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get mealCheckOil => 'Oil & sauces';
+
+  @override
+  String get mealCheckOilNone => 'None';
+
+  @override
+  String get mealCheckOilLight => 'Light';
+
+  @override
+  String get mealCheckOilNormal => 'Normal';
+
+  @override
+  String get mealCheckOilHeavy => 'Heavy';
+
+  @override
+  String get mealCheckSugar => 'Sugar in the drink';
+
+  @override
+  String get mealCheckSugarNone => 'None';
+
+  @override
+  String get mealCheckSugarFull => 'Full';
+
+  @override
+  String mealCheckCounted(String grams, String kcal) {
+    return 'About $grams g counted, $kcal kcal';
+  }
+
+  @override
+  String mealCheckChipOil(String grams) {
+    return 'Check the oil & sauces (~$grams g)';
+  }
+
+  @override
+  String mealCheckChipSugar(String grams) {
+    return 'Check the sugar (~$grams g)';
+  }
+
+  @override
+  String get mealCheckChipShare => 'Shared dish? Set your share';
+
+  @override
+  String mealCardAte(String share) {
+    return 'Ate $share';
+  }
 }

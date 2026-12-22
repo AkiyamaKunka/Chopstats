@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
@@ -11,6 +12,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/silent_client.dart';
 import '../ui/fakes.dart' show FakeDao;
 
 class MemoryKeyStore implements SecureKeyStore {
@@ -222,6 +224,41 @@ void main() {
       expect(h.requests, hasLength(3));
     });
 
+    testWidgets('no answer within the deadline: the photo is sent once, its '
+        'request is closed, and the photo stays for a later scan',
+        (tester) async {
+      final s = await freshSettings();
+      final client = SilentClient();
+      final sleeps = <Duration>[];
+      final analyzer = GeminiAnalyzer(s,
+          client: client,
+          sleep: (d) async => sleeps.add(d),
+          normalizer: (b) async => b);
+      AnalysisOutcome? out;
+      unawaited(analyzer.analyzePhoto(photo).then((o) => out = o));
+      await tester.pump(const Duration(seconds: 89));
+      expect(out, isNull);
+      for (var i = 0; i < 3; i++) {
+        await tester.pump(const Duration(seconds: 91));
+      }
+      expect(client.sent, 1);
+      expect(client.closed, 1);
+      expect(sleeps, isEmpty);
+      expect(out!.retryable, isTrue);
+      expect(classifyAnalysisError(out!.error), AnalysisErrorKind.network);
+    });
+
+    test('Google itself answering 504 is still tried again', () async {
+      final s = await freshSettings();
+      final h = Harness(s, [
+        http.Response(
+            '{"error":{"code":504,"status":"DEADLINE_EXCEEDED"}}', 504),
+        ok(foodJson),
+      ]);
+      expect((await h.analyzer.analyzePhoto(photo)).isFood, isTrue);
+      expect(h.requests, hasLength(2));
+    });
+
     test('429 honors the server retryDelay hint', () async {
       final s = await freshSettings();
       final h = Harness(s, [
@@ -330,17 +367,34 @@ void main() {
   });
 
   group('daily-quota pause latch (spec §3.3)', () {
-    test('daily quota error latches ~12h pause, no retry', () async {
-      final s = await freshSettings();
-      final h = Harness(s, [http.Response(dailyQuotaBody, 429)]);
-      final before = DateTime.now();
-      final out = await h.analyzer.analyzePhoto(photo);
-      expect(out.error, contains('paused'));
-      expect(h.requests, hasLength(1)); // never retried
-      final until = s.quotaPauseUntil!;
-      expect(until.difference(before),
-          allOf(greaterThan(const Duration(hours: 11, minutes: 59)),
-              lessThan(const Duration(hours: 12, minutes: 1))));
+    for (final call in ['photo', 'leftover', 'chat']) {
+      test('$call: a daily quota error pauses until Google gives the '
+          'requests back, no retry', () async {
+        final s = await freshSettings();
+        final h = Harness(s, [http.Response(dailyQuotaBody, 429)]);
+        final before = DateTime.now();
+        switch (call) {
+          case 'photo':
+            expect((await h.analyzer.analyzePhoto(photo)).error,
+                contains('paused'));
+          case 'leftover':
+            await h.analyzer.leftoverIntent(photo, '{}');
+          default:
+            await h.analyzer.textIntentOutcome('hello');
+        }
+        final after = DateTime.now();
+        expect(h.requests, hasLength(1)); // never retried
+        final until = s.quotaPauseUntil!;
+        expect(until.isBefore(geminiQuotaPauseEnd(before)), isFalse);
+        expect(until.isAfter(geminiQuotaPauseEnd(after)), isFalse);
+      });
+    }
+
+    test('the pause ends with the reset: refused at 23:18 Central, back at '
+        '2:05 the next morning, not at 11:18', () {
+      final end = geminiQuotaPauseEnd(DateTime.utc(2026, 11, 2, 5, 18));
+      expect(end.toUtc(), DateTime.utc(2026, 11, 2, 8, 5));
+      expect(end.isUtc, isFalse, reason: 'shown as a local time');
     });
 
     test('while paused, analyzePhoto returns immediately with no HTTP call',
@@ -406,6 +460,92 @@ void main() {
       final out = await photoRun.analyzer.analyzePhoto(photo);
       expect(out.isFood, isTrue, reason: 'not skipped as paused');
       expect(prefs.getString('settings.quota_pause_until'), isNull);
+    });
+  });
+
+  // A billed project whose prepaid balance is used up, or whose monthly
+  // spending cap is reached. Google's pages have the 402; the same sentence
+  // and the caps also come as a 429 with a rate limit's status (posted in
+  // discuss.ai.google.dev, topics 185524, 169541, 146350 and 179506). Read
+  // as a rate limit, each photo went out three times at every scan, and
+  // nothing said to add credit.
+  group('an account that cannot pay', () {
+    String refused(int code, String message) => jsonEncode({
+          'error': {
+            'code': code,
+            'message': message,
+            'status': 'RESOURCE_EXHAUSTED',
+          }
+        });
+    const depleted = 'Your prepayment credits are depleted. Please go to AI '
+        'Studio at https://ai.studio/projects to manage your project and '
+        'billing. Learn more at '
+        'https://ai.google.dev/gemini-api/docs/billing#prepay. ';
+    final replies = {
+      'balance at 0, HTTP 402': (402, refused(402, depleted)),
+      'balance at 0, HTTP 429': (429, refused(429, depleted)),
+      'the account\'s cap': (
+        429,
+        refused(
+            429,
+            'Your billing account has exceeded its monthly spending cap. '
+            'Please go to AI Studio at https://ai.studio/billing to manage '
+            'your billing.')
+      ),
+      'the project\'s cap': (
+        429,
+        refused(429, 'Your project has exceeded its monthly spending cap.')
+      ),
+      // What a proxy makes of a 402 is still a 402.
+      'an HTTP 402 with no body': (402, ''),
+    };
+    const line =
+        'Provider balance or credits exhausted — check your Gemini billing.';
+
+    for (final MapEntry(key: name, value: (status, body)) in replies.entries) {
+      test('$name: one request, the photo is kept, and the line says billing',
+          () async {
+        final s = await freshSettings();
+        final h = Harness(s, [http.Response(body, status)]);
+        final out = await h.analyzer.analyzePhoto(photo);
+        expect(h.requests, hasLength(1), reason: 'no retry refills it');
+        expect(h.sleeps, isEmpty);
+        expect(out.retryable, isTrue, reason: 'a top-up fixes it');
+        expect(out.error, line);
+        expect(classifyAnalysisError(out.error), AnalysisErrorKind.billing);
+        expect(s.isQuotaPaused, isFalse,
+            reason: 'the daily pause is for the free tier');
+
+        final chat = await Harness(s, [http.Response(body, status)])
+            .analyzer
+            .textIntentOutcome('two eggs');
+        expect(chat.error, line);
+
+        // The key works: it is kept, and Test names the account.
+        expect(
+            await Harness(s, [http.Response(body, status)])
+                .analyzer
+                .validateKey('k'),
+            isNull);
+        final probe = await Harness(s, [http.Response(body, status)])
+            .analyzer
+            .probeKey('k');
+        expect(probe.result, KeyProbeResult.outOfCredit);
+        expect(probe.message, line);
+      });
+    }
+
+    test('a rate limit that passes by itself stays one', () async {
+      // Google words the 10-minute spending rate limit as any other
+      // RESOURCE_EXHAUSTED; only the balance and the caps have their own
+      // sentences.
+      final body = refused(429, 'Resource has been exhausted (e.g. check '
+          'quota).');
+      final s = await freshSettings();
+      final h = Harness(s, List.generate(3, (_) => http.Response(body, 429)));
+      final out = await h.analyzer.analyzePhoto(photo);
+      expect(h.requests, hasLength(3));
+      expect(classifyAnalysisError(out.error), AnalysisErrorKind.rateLimited);
     });
   });
 
@@ -897,6 +1037,33 @@ void main() {
         expect((await engine(keys)).isQuotaPaused, isFalse);
       });
     }
+
+    test('another model ends the pause: Google counts each model on its '
+        'own, so the next photo is sent, to the new model', () async {
+      final (fg, keys) = await app();
+      await refusing(fg, []).analyzePhoto(photo);
+      expect(fg.isQuotaPaused, isTrue);
+      await fg.setModel('gemini-3.5-flash-lite');
+      expect(fg.isQuotaPaused, isFalse);
+      expect((await engine(keys)).isQuotaPaused, isFalse,
+          reason: 'the next background run too');
+      final h = Harness(fg, [ok(foodJson)]);
+      expect((await h.analyzer.analyzePhoto(photo)).isFood, isTrue);
+      expect(h.requests.single.url.path, contains('gemini-3.5-flash-lite'));
+    });
+
+    test('a refusal of the old model, back after another was chosen, '
+        'pauses nothing', () async {
+      final (fg, keys) = await app();
+      final sent = <String>[];
+      final a = refusing(fg, sent,
+          meanwhile: () => fg.setModel('gemini-3.5-flash-lite'));
+      await a.analyzePhoto(photo);
+      expect(sent, hasLength(1), reason: 'the race itself');
+      expect(fg.isQuotaPaused, isFalse);
+      expect(await storedPause(), isFalse);
+      expect((await engine(keys)).isQuotaPaused, isFalse);
+    });
 
     test('a pause the background armed after the app loaded is lifted by '
         'a new key saved in the open app', () async {

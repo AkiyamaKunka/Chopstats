@@ -626,6 +626,55 @@ void main() {
           ?.color, AppColors.light.secondaryLabel);
     });
 
+    testWidgets('valueWraps: the plain row while one line holds both, else '
+        'the value under the title, and it reads the same', (tester) async {
+      final handle = tester.ensureSemantics();
+      Future<void> pump(String title, String value, {double width = 390}) =>
+          pumpApp(
+              tester,
+              _page([
+                GroupedSection(separatorInset: 16, children: [
+                  GroupedRow(
+                      key: const Key('plain'), title: title, value: value),
+                  GroupedRow(
+                      key: const Key('wraps'),
+                      title: title,
+                      value: value,
+                      valueWraps: true),
+                ]),
+              ]),
+              size: Size(width, 844));
+      Rect of(String row, String text) => tester.getRect(find.descendant(
+          of: find.byKey(Key(row)), matching: find.text(text)));
+
+      await pump('Scan', 'Today');
+      final plain = tester.getRect(find.byKey(const Key('plain')));
+      final wraps = tester.getRect(find.byKey(const Key('wraps')));
+      expect(wraps.size, plain.size);
+      final down = wraps.top - plain.top;
+      expect(of('wraps', 'Scan').topLeft,
+          of('plain', 'Scan').topLeft + Offset(0, down));
+      expect(of('wraps', 'Today').topRight,
+          of('plain', 'Today').topRight + Offset(0, down));
+
+      // The title keeps its line; the value has the next one.
+      const title = 'Background scan', value = 'Yesterday 10:45 PM';
+      await pump(title, value, width: 320);
+      final t = of('wraps', title), v = of('wraps', value);
+      expect(t.width, greaterThan(of('plain', title).width),
+          reason: 'the plain row cuts it here');
+      expect(v.top, closeTo(t.bottom + 2, 0.01));
+      expect(v.left, t.left);
+      expect(tester.getSize(find.byKey(const Key('wraps'))).height,
+          greaterThan(wraps.height));
+      for (final row in ['plain', 'wraps']) {
+        expect(tester.getSemantics(find.byKey(Key(row))).label,
+            '$title\n$value',
+            reason: row);
+      }
+      handle.dispose();
+    });
+
     group('row heights: the margins belong to the text (UIKit cells)', () {
     tearDown(() => debugDefaultTargetPlatformOverride = null);
 
@@ -820,6 +869,105 @@ void main() {
     }
   });
 
+  // Today's small title also says what was eaten: the ring that shows it is
+  // off the screen by the time the bar has collapsed.
+  group('appLargeTitleBar: a note follows the small title, not the large one',
+      () {
+    tearDown(() => debugDefaultTargetPlatformOverride = null);
+    for (final platform in const [TargetPlatform.iOS, TargetPlatform.android]) {
+      testWidgets(platform.name, (tester) async {
+        debugDefaultTargetPlatformOverride = platform;
+        final handle = tester.ensureSemantics();
+        await pumpApp(
+            tester,
+            Scaffold(
+              body: Builder(
+                builder: (context) => CustomScrollView(
+                  slivers: [
+                    appLargeTitleBar(context,
+                        title: 'Today', collapsedNote: '2,546 kcal'),
+                    SliverList.list(children: [
+                      for (var i = 0; i < 40; i++)
+                        SizedBox(height: 44, child: Text('row $i')),
+                    ]),
+                  ],
+                ),
+              ),
+            ),
+            padding: const EdgeInsets.only(top: 59));
+        final toolbar = find.byType(NavigationToolbar);
+        final small =
+            find.descendant(of: toolbar, matching: find.byType(Text));
+        expect(tester.widget<Text>(small).data, 'Today · 2,546 kcal');
+        expect(find.text('Today'), findsOneWidget);
+        expect(find.descendant(of: toolbar, matching: find.text('Today')),
+            findsNothing);
+        // The headings a screen reader can land on (they have a label).
+        List<String> headings() => [
+              for (final node in spokenNodes(tester))
+                if (node.getSemanticsData().label.isNotEmpty &&
+                    node.getSemanticsData().flagsCollection.isHeader)
+                  node.getSemanticsData().label,
+            ];
+        expect(headings(), ['Today'], reason: 'at rest');
+        await tester.drag(find.text('row 3'), const Offset(0, -400));
+        await tester.pumpAndSettle();
+        expect(headings(), ['Today · 2,546 kcal'], reason: 'collapsed');
+        debugDefaultTargetPlatformOverride = null;
+        handle.dispose();
+      });
+    }
+
+    // The note is as wide as the name again and more: beside a button, at
+    // the bar's largest text, it still has to fit the narrowest phone.
+    for (final (locale, title, note) in [
+      (const Locale('en'), 'Today', '12,546 kcal'),
+      (const Locale('zh'), '今天', '12,546 千卡'),
+    ]) {
+      testWidgets('$locale: whole on one line at the bar\'s largest text, '
+          'beside its button', (tester) async {
+        await loadIphoneFonts();
+        await pumpApp(
+            tester,
+            Scaffold(
+              body: Builder(
+                builder: (context) => CustomScrollView(
+                  slivers: [
+                    appLargeTitleBar(context,
+                        title: title,
+                        collapsedNote: note,
+                        actions: [
+                          IconButton(
+                              onPressed: () {},
+                              icon: const Icon(Icons.ios_share)),
+                        ]),
+                    const SliverToBoxAdapter(child: SizedBox(height: 2000)),
+                  ],
+                ),
+              ),
+            ),
+            size: const Size(320, 568),
+            locale: locale,
+            scale: 3.1);
+        await tester.drag(
+            find.byType(CustomScrollView), const Offset(0, -400));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        final text = find.descendant(
+            of: find.byType(NavigationToolbar), matching: find.byType(Text));
+        final paragraph = tester.renderObject<RenderParagraph>(
+            find.descendant(of: text, matching: find.byType(RichText)));
+        expect(paragraph.text.toPlainText(), '$title · $note');
+        expect(paragraph.didExceedMaxLines, isFalse);
+        final shown = MatrixUtils.transformRect(
+            paragraph.getTransformTo(null), Offset.zero & paragraph.size);
+        expect(shown.left, greaterThanOrEqualTo(0));
+        expect(shown.right,
+            lessThanOrEqualTo(tester.getRect(find.byType(IconButton)).left));
+      });
+    }
+  });
+
   // The expanded bar holds one title line. A wrapping title pushed its
   // first line up under the bar's clip: 'Your own server' at xxxLarge on a
   // 375-402 pt iPhone showed 'Your own' with its top half cut off.
@@ -911,6 +1059,45 @@ void main() {
     expect(sheet.color, const Color(0xFF1C1C1E));
     final title = tester.widget<Text>(find.text('Language'));
     expect(title.style?.fontSize, 22);
+  });
+
+  testWidgets("a grouped sheet's footer stays in view under its scrolling "
+      'content, below a line as wide as the sheet; without one there is no '
+      'line', (tester) async {
+    const footerKey = Key('footer');
+    Widget sheet({Widget? footer}) => Scaffold(
+          body: GroupedSheet(
+            title: 'Meal logged',
+            footer: footer,
+            children: [
+              for (var i = 0; i < 40; i++)
+                SizedBox(height: 40, child: Text('line $i')),
+            ],
+          ),
+        );
+    await pumpApp(
+        tester, sheet(footer: const SizedBox(key: footerKey, height: 60)));
+    final line = find.byType(Divider);
+    void expectInPlace() {
+      final at = tester.getRect(find.byKey(footerKey));
+      expect(at, const Rect.fromLTWH(0, 844 - 60, 390, 60));
+      final drawn = tester.getRect(line);
+      expect((drawn.left, drawn.right, drawn.bottom), (0, 390, at.top));
+      expect(drawn.height, hairlineWidth(tester.element(line)));
+      expect(tester.widget<Divider>(line).color, AppColors.light.separator);
+    }
+
+    expectInPlace();
+    expect(find.text('line 0').hitTestable(), findsOneWidget);
+    await tester.drag(find.byType(SingleChildScrollView),
+        const Offset(0, -2000));
+    await tester.pumpAndSettle();
+    expect(find.text('line 39').hitTestable(), findsOneWidget,
+        reason: 'the end of the content scrolls clear of the footer');
+    expectInPlace();
+
+    await pumpApp(tester, sheet());
+    expect(line, findsNothing);
   });
 
   group('states', () {

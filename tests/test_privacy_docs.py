@@ -140,13 +140,30 @@ def test_consent_copy_exists_in_both_languages_and_matches_the_policy():
         assert word in en["restaurantConsentSent"], word
     for word in ("拍摄位置", "城市", "街道", "距离"):
         assert word in zh["restaurantConsentSent"], word
-    # The https rule for the own server.
-    assert "https" in en["restaurantConsentHttps"]
-    assert "https" in zh["restaurantConsentHttps"]
+    # The https rule for the own server. An http:// address gets nothing at
+    # all, so the sheet promises no lookup there.
+    for arb in (en, zh):
+        assert "https" in arb["restaurantConsentHttps"]
+        assert not re.search(r"\bhttp\b", arb["restaurantConsentHttps"])
     # Claude Plan: suggestions only.
     assert "only suggests" in en["restaurantConsentSuggestOnly"]
     assert "只会建议" in zh["restaurantConsentSuggestOnly"]
     assert "only suggested" in en["restaurantSuggestOnly"]
+
+
+def test_no_guide_promises_a_lookup_over_plain_http():
+    """The app sends nothing to an http:// server address (docs/PRIVACY.md),
+    so the guides do not say that printed brands are still looked up there,
+    as an earlier app version did."""
+    server = _flat(_read("docs", "SERVER.md"))
+    assert ("the app sends nothing to a plain `http://` address, lookups "
+            "included.") in server
+    assert "over plain HTTP the app looks up" not in server
+    glasses = _flat(_read("docs", "GLASSES_ACCEPTANCE.md"))
+    assert ("Bitewise sends nothing to a server address without https, so "
+            "without it there is no lookup at all.") in glasses
+    assert "looks up **brand only**" not in glasses
+    assert "which means brand only" not in glasses
 
 
 def test_openrouter_lookups_also_name_the_maker_of_the_picked_model():
@@ -251,7 +268,9 @@ def test_the_time_zone_check_and_the_us_country_code_are_said_everywhere():
     """Review (run 6): the phone's time zone vetoes a lookup where no photo
     position may be read (the owner's region stays US in China). The
     policy, the consent and Settings say so; the consent names the country
-    code the request really carries (always US), not a region code."""
+    code the request really carries (always US), not a region code. A new
+    install's units (AppSettings.startUnits) read the same offset once, so
+    the policy says that too."""
     en, zh = _policy_halves()
     en_lookup = _lookup_section(en, "### Restaurant nutrition lookup")
     zh_lookup = _lookup_section(zh, "### 餐厅营养查询")
@@ -259,10 +278,15 @@ def test_the_time_zone_check_and_the_us_country_code_are_said_everywhere():
     assert "nothing is looked up at all, whatever else says" in en_lookup
     assert "between UTC−10, Hawaii, and UTC−4" in en_lookup
     assert "stores and sends nothing about it" in en_lookup
+    assert ("A new install also reads it once, at its first launch, to "
+            "choose between pounds and kilograms, and keeps only that "
+            "choice.") in en_lookup
     assert "只要手机当前的时区不在美国" in zh_lookup
     assert "就完全不会查询，不论其他信息如何" in zh_lookup
     assert "UTC−10（夏威夷）到 UTC−4" in zh_lookup
     assert "不会保存或发送任何与它有关的内容" in zh_lookup
+    assert ("新安装的应用第一次打开时也会读取一次，用来决定用磅还是公斤，"
+            "而且只保存选好的单位") in zh_lookup
 
     ena, zha = _arb("en"), _arb("zh")
     for k in ("restaurantConsentSent", "restaurantConsentSentAndroid"):
@@ -649,22 +673,21 @@ def test_the_policys_own_server_retention_is_the_servers_cache_ttl():
 
 
 def test_the_server_doc_says_a_photo_before_4am_carries_the_day_befores_meals():
-    """Run 7 (#22) sends the day before's meals with a photo taken before
-    4 a.m., to every backend, your own server included. docs/SERVER.md's
-    list of what the phone supplies came from main's README commit after
-    run 7 branched, so it named that day only. The README describes the App
-    Store build, so it changes when run 7's build ships, and the #22 merge
-    list in RELEASING.md says so."""
+    """A photo taken before 4 a.m. takes the day before's meals along, to
+    every backend, your own server included. docs/SERVER.md and both
+    READMEs say so."""
     server = _flat(_read("docs", "SERVER.md"))
     assert ("The phone supplies only data for it: a bounded dietary-profile "
             "appendix, that day's meal summaries, plus the day before's for "
             "a photo taken before 4 a.m., and the choice of plan, model, "
             "effort and reply language.") in server
-    releasing = _flat(_read("docs", "RELEASING.md"))
-    merging = releasing[releasing.index("When merging #22 after this PR:"):
-                        releasing.index("**After #22, one restyle commit:**")]
-    assert ("When run 7's build reaches the App Store, say the day before's "
-            "meals in `README.md` and `README.zh-CN.md` too") in merging
+    en = _flat(_read("README.md"))
+    assert ("up to five other meals from that day (for a photo taken before "
+            "4 a.m., the day before's too)") in en
+    assert ("that day's meal summaries, plus the day before's for a photo "
+            "taken before 4 a.m.") in en
+    zh = _flat(_read("README.zh-CN.md"))
+    assert zh.count("凌晨 4 点前拍的照片") >= 3, zh.count("凌晨 4 点前拍的照片")
 
 
 def test_icloud_backup_never_carries_the_lookup_files_or_the_keys():

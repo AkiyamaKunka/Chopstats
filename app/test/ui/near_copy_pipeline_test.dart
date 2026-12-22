@@ -5,6 +5,7 @@
 // on one database, and the switch that turns it all off.
 import 'dart:async';
 import 'dart:convert' show utf8;
+import 'dart:io' show Directory;
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
@@ -25,6 +26,7 @@ import 'package:calorie_tracker/ui/similar_photos.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+import '../support/meal_writes.dart';
 import '../support/near_copy_corpus.dart';
 
 /// The library's thumbnails, by asset id (the corpus's photos), as each
@@ -210,12 +212,13 @@ void main() {
       scorer: (job) async => nearCopyScores(job));
 
   /// One engine: its own DAO and pipeline over the shared database, as the
-  /// open app and a background run are. [mealThumbs]: each meal saved
-  /// keeps its thumbnail, made from the camera's photo as the app makes it.
+  /// open app and a background run are; another phone's [on] its own.
+  /// [mealThumbs]: each meal saved keeps its thumbnail, made from the
+  /// camera's photo as the app makes it.
   ({PhotoPipeline pipeline, _Analyzer analyzer, SqfliteMealsDao dao})
       engine({NearCopyStore? store, NearLooks? with_, PhotoTurnReports? reports,
-          bool guard = true, bool mealThumbs = false}) {
-    final dao = SqfliteMealsDao(db, clock: () => now);
+          bool guard = true, bool mealThumbs = false, Database? on}) {
+    final dao = SqfliteMealsDao(on ?? db, clock: () => now);
     daos.add(dao);
     final analyzer = _Analyzer();
     return (
@@ -925,6 +928,74 @@ void main() {
     await e.pipeline.process(
         shot('other', const Duration(minutes: 30), deliberate: true));
     expect(e.analyzer.candidates.last, 2);
+  });
+
+  // Two phones on one photo library, each with its own database: this one
+  // logged the first shot and set the second aside. What the other one's
+  // file adds depends on how it logged the second shot, which the pipeline
+  // writes as the meal's source.
+  group('the other phone\'s file', () {
+    late Directory tmp;
+    late Database theirs;
+    setUp(() async {
+      // A file of its own: one in-memory path is one database.
+      tmp = await Directory.systemTemp.createTemp('ct_other_phone');
+      theirs = await openAppDatabase(path: '${tmp.path}/theirs.db');
+    });
+    tearDown(() async {
+      await theirs.close();
+      await tmp.delete(recursive: true);
+    });
+
+    /// The plate's two shots through [e]'s scan, [first] first.
+    Future<PhotoOutcome> scan(
+        ({PhotoPipeline pipeline, _Analyzer analyzer, SqfliteMealsDao dao}) e,
+        {required String first, required String second}) async {
+      Duration at(String key) =>
+          key == 'plate' ? Duration.zero : const Duration(seconds: 20);
+      final logged = await e.pipeline.process(shot(first, at(first)));
+      expect(logged.kind, PhotoOutcomeKind.saved);
+      expect((await e.pipeline.process(shot(second, at(second)))).reason,
+          nearCopyReason);
+      return logged;
+    }
+
+    test('its scan logged the other shot: the plate stays one meal',
+        () async {
+      await scan(engine(), first: 'plate', second: 'plate2');
+      final other = engine(on: theirs);
+      await scan(other, first: 'plate2', second: 'plate');
+      final s = await daos.first.importJson(await other.dao.exportJson());
+      expect(s.added['meals'], 0);
+      expect(await mealCount(), 1);
+    });
+
+    test('the user logged the second shot there with Log as a separate meal: '
+        'that meal comes in, with its numbers', () async {
+      await scan(engine(), first: 'plate', second: 'plate2');
+      final other = engine(on: theirs);
+      final first = await scan(other, first: 'plate', second: 'plate2');
+      final similar = SimilarPhotos(
+          store: other.dao,
+          library: _Lib(),
+          process: other.pipeline.enqueue,
+          canAnalyze: () => true,
+          ensureConsent: (_) async => true,
+          clock: () => now);
+      final photo =
+          await similar.load((await similar.of(first.mealId!)).single);
+      final helping = await similar.process(photo!);
+      expect(helping.kind, PhotoOutcomeKind.saved);
+      await other.dao.updateMealAnalysis(
+          helping.mealId!, {..._meal, 'total_calories': 350});
+      final s = await daos.first.importJson(await other.dao.exportJson());
+      expect(s.added['meals'], 1);
+      expect([
+        for (final m
+            in await daos.first.mealsBetween('2026-11-30', '2026-11-30'))
+          m.analysis['total_calories'],
+      ], unorderedEquals([650, 350]));
+    });
   });
 
   group('the 8 neighbours nearest in time are compared, not only the '

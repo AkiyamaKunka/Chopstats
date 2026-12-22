@@ -30,6 +30,7 @@ class CalorieRing extends StatelessWidget {
     required this.typicalKcal,
     this.burnKcal = 0,
     this.size = 144,
+    this.caption,
   });
 
   final num eatenKcal;
@@ -47,6 +48,10 @@ class CalorieRing extends StatelessWidget {
   /// 34-pt hero numerals plus its caption needs a 120-pt inner circle to
   /// draw at full size; at 140 it was shrunk 3% at the default text size.
   final double size;
+
+  /// The line under the number; null for Today's own ('kcal today'). The
+  /// shared day image gives the unit alone: it is read on other days too.
+  final String? caption;
 
   /// One rounded integer per quantity: the ring, the rows and the caption
   /// must never disagree by a rounding path (review panel: a card that
@@ -70,7 +75,7 @@ class CalorieRing extends StatelessWidget {
     // still carries the progress-against-typical context.
     final l = context.l10n;
     final centerBig = formatKcal(_eaten);
-    final centerSmall = l.ringKcalToday;
+    final centerSmall = caption ?? l.ringKcalToday;
     // The spoken sentence follows the app language like the visible
     // labels do (a zh VoiceOver user heard English here), and keeps the
     // neutral 'above typical' wording — no shame state in speech either.
@@ -311,36 +316,9 @@ class ArithmeticRow extends StatelessWidget {
   double oneLineWidth(BuildContext context) =>
       _dotSize +
       AppSpace.s8 +
-      _textWidth(context, label, _labelStyle(context)) +
+      textWidth(context, label, _labelStyle(context)) +
       AppSpace.s8 +
-      _textWidth(context, value, _valueStyle(context));
-
-  /// [text]'s width on one line, styled as a [Text] with [style] resolves
-  /// it in [context].
-  static double _textWidth(
-      BuildContext context, String text, TextStyle? style) {
-    var resolved = DefaultTextStyle.of(context).style.merge(style);
-    if (MediaQuery.boldTextOf(context)) {
-      resolved = resolved.merge(const TextStyle(fontWeight: FontWeight.bold));
-    }
-    resolved = resolved.merge(TextStyle(
-      height: MediaQuery.maybeLineHeightScaleFactorOverrideOf(context),
-      letterSpacing: MediaQuery.maybeLetterSpacingOverrideOf(context),
-      wordSpacing: MediaQuery.maybeWordSpacingOverrideOf(context),
-    ));
-    final painter = TextPainter(
-      text: TextSpan(text: text, style: resolved),
-      textDirection: Directionality.maybeOf(context) ?? TextDirection.ltr,
-      locale: Localizations.maybeLocaleOf(context),
-      textScaler: MediaQuery.textScalerOf(context),
-      maxLines: 1,
-    )..layout();
-    try {
-      return painter.maxIntrinsicWidth;
-    } finally {
-      painter.dispose();
-    }
-  }
+      textWidth(context, value, _valueStyle(context));
 
   @override
   Widget build(BuildContext context) {
@@ -362,16 +340,14 @@ class ArithmeticRow extends StatelessWidget {
           style: _valueStyle(context)),
     );
     return LayoutBuilder(builder: (context, constraints) {
-      if (isLargeText(context) ||
-          oneLineWidth(context) > constraints.maxWidth) {
-        // At accessibility sizes the one-line label was cut to '已…', and
-        // with three rows (日常 / 消耗 / 已摄入) the numbers lost their
-        // meaning: the label gets the full width and wraps, the number
-        // sits under it. The same wherever the row is too narrow for
-        // both on one line (beside the ring on a 320-pt phone every
-        // label read 'Ty…' / '日…', hunt 2026-12-12): Today moves its
-        // rows under the ring first, and this keeps a label whole
-        // wherever a row still lands too narrow.
+      if (oneLineWidth(context) > constraints.maxWidth) {
+        // A row too narrow for both on one line puts the number under its
+        // label, which gets the full width and wraps: with the labels cut
+        // to 'Ty…' or '已…' the three numbers lose their meaning. Room
+        // alone decides, at every text size: a second line the row does
+        // not need only pushes the meals off the first screen. The number
+        // ends at the right edge here too, so the numbers stay in one
+        // column when only some of the rows take two lines.
         return Padding(
           padding: const EdgeInsets.symmetric(vertical: 3),
           child: Column(
@@ -384,9 +360,12 @@ class ArithmeticRow extends StatelessWidget {
                   Flexible(child: Text(label, style: labelStyle)),
                 ],
               ),
-              Padding(
-                padding: const EdgeInsets.only(left: AppSpace.s16),
-                child: valueBox,
+              Align(
+                alignment: Alignment.centerRight,
+                child: Padding(
+                  padding: const EdgeInsets.only(left: AppSpace.s16),
+                  child: valueBox,
+                ),
               ),
             ],
           ),
@@ -456,8 +435,8 @@ class MacroTrio extends StatelessWidget {
       return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('$label ${g.round()}g',
-              semanticsLabel: '$name ${g.round()} g',
+          Text('$label ${formatGrams(g)}g',
+              semanticsLabel: '$name ${formatGrams(g)} g',
               style: theme.textTheme.labelSmall
                   ?.copyWith(color: colors.secondaryLabel)),
           const SizedBox(height: AppSpace.s4),

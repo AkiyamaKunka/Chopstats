@@ -382,6 +382,11 @@ void main() {
           reason: 'more than a day in the future');
       expect(usualMarkValid(marked(at: '2026-11-07T13:00:00.000Z'), now),
           isTrue);
+      // Without a clock, only whether the numbers are the ones the user set.
+      final later = marked(at: '2026-11-08T13:40:12.345Z');
+      expect(usualMarkValid(later, null), isTrue);
+      expect(usualMarkValid({...later, 'fat_g': 0}, null), isFalse);
+      expect(usualMarkValid(marked(at: 'yesterday'), null), isFalse);
       expect(usualMarkValid({'name': 'x', 'user': 'set'}, now), isFalse);
       expect(usualMarkValid(null, now), isFalse);
     });
@@ -1424,6 +1429,34 @@ void main() {
       expect((cocoa.days30, cocoa.days90, cocoa.aroundDays), (2, 2, 1));
       expect((cocoa.lastDate, cocoa.lastTime), ('2026-11-06', '11:45 PM'));
       expect(cocoa.loggedTodayTime, isNull);
+    });
+
+    test('for another day: one list in More\'s order, whatever the clock '
+        'says now', () {
+      var id = 0;
+      List<Meal> on(String title, List<String> dates, String time) =>
+          [for (final d in dates) logged(++id, title, title, d, time)];
+      final index = buildUsualIndex([
+        ...on('Soup', ['2026-11-05', '2026-11-03'], '12:20 PM'),
+        ...on('Rice', ['2026-11-06', '2026-11-05', '2026-11-04'], '07:00 PM'),
+        ...on('Latte', ['2026-11-06', '2026-11-01'], '03:10 PM'),
+        ...on('Hidden stew', ['2026-11-06', '2026-11-05'], '12:00 PM'),
+      ], now: now);
+      List<String> titles(List<UsualMeal> rows) =>
+          [for (final r in rows) r.title];
+      final stew = usualMealList(index,
+              now: now, choices: UsualChoicesView.empty)
+          .around
+          .singleWhere((m) => m.title == 'Hidden stew');
+      final choices = UsualChoicesView(hidden: {stew.hideId});
+      final atNoon = usualMealList(index, now: now, choices: choices);
+      expect(titles(atNoon.around), ['Soup']);
+      expect(titles(atNoon.more), ['Rice', 'Latte']);
+      final otherDay =
+          usualMealList(index, now: now, choices: choices, aroundNow: false);
+      expect(otherDay.around, isEmpty);
+      expect(titles(otherDay.more), ['Rice', 'Latte', 'Soup']);
+      expect(otherDay.hiddenCount, 1);
     });
 
     test('at most 20 rows; hidden keys are left out and counted', () {

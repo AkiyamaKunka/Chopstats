@@ -1,14 +1,19 @@
 // Coverage screen flow: run check → summary; "Log all" pushes each missing
 // photo through the injected pipeline callback and re-audits.
 import 'dart:async';
+import 'dart:typed_data';
 import 'dart:ui' show Tristate;
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
+import 'package:calorie_tracker/core/server_transport.dart'
+    show serverCertificateMessage, serverNotHttpsMessage;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
+import 'package:calorie_tracker/services/analyzer/api_key_chars.dart';
 import 'package:calorie_tracker/services/photo/coverage.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/screens/coverage_screen.dart';
+import 'package:calorie_tracker/ui/screens/settings_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsAction, SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
@@ -21,6 +26,53 @@ Future<String> testHash(List<int> bytes) async => 'h${bytes.first}';
 /// The AI consent is test/ui/ai_consent_test.dart's subject; here every
 /// bulk action is allowed.
 Future<bool> _allowed(BuildContext _) async => true;
+
+/// Photo 1 is a plate; photo 2 is what was left of it, which only a request
+/// that shows the plate's meal can say.
+class _PlateAndRemains extends FakeAnalyzer {
+  /// How many meals of the day each request showed.
+  final shownMeals = <int>[];
+
+  @override
+  Future<AnalysisOutcome> analyzePhoto(Uint8List originalBytes,
+      {List<Map<String, dynamic>>? recentMeals}) async {
+    final shown = recentMeals?.length ?? 0;
+    shownMeals.add(shown);
+    final Map<String, dynamic> analysis;
+    if (originalBytes.first == 1) {
+      analysis = {
+        'is_food': true,
+        'meal_description': 'Fried rice and wings',
+        'total_calories': 1000,
+        'food_items': [
+          {'name': 'Fried rice', 'estimated_calories': 600},
+          {'name': 'Chicken wings', 'estimated_calories': 400},
+        ],
+      };
+    } else if (shown > 0) {
+      analysis = {
+        'is_food': true,
+        'leftover_of': 0,
+        'confidence': 0.9,
+        'items': [
+          {'name': 'Fried rice', 'left_fraction': 0.5},
+          {'name': 'Chicken wings', 'left_fraction': 0.0},
+        ],
+      };
+    } else {
+      analysis = {
+        'is_food': true,
+        'meal_description': 'Fried rice',
+        'total_calories': 300,
+        'food_items': [
+          {'name': 'Fried rice', 'estimated_calories': 300},
+        ],
+      };
+    }
+    return AnalysisOutcome(
+        analysis: analysis, isFood: true, wall: Duration.zero);
+  }
+}
 
 void main() {
   late FakePhotoLibrary library;
@@ -91,6 +143,82 @@ void main() {
     // Re-audit after acting: now fully covered.
     expect(find.textContaining('accounted for'), findsOneWidget);
     expect(find.byKey(const Key('logAllMissing')), findsNothing);
+  });
+
+  // The library lists its photos newest first. A photo of leftovers can
+  // only be matched to a meal that is already logged, so each bulk button
+  // works through its photos in the order they were taken, as the scans
+  // do; the list on screen stays as the library gave it.
+  for (final (button, before) in const [
+    ('logAllMissing', null),
+    ('retryAllFailed', IngestionStatus.failed),
+    ('reanalyzeAllSkipped', IngestionStatus.skipped),
+  ]) {
+    testWidgets('$button works oldest first, the list newest first',
+        (tester) async {
+      library.assets = [
+        FakeAsset('a3', 'IMG_3.jpg', DateTime(2026, 7, 26, 9), bytesOf(3)),
+        FakeAsset('a2', 'IMG_2.jpg', DateTime(2026, 7, 26, 8, 40), bytesOf(2)),
+        FakeAsset('a1', 'IMG_1.jpg', DateTime(2026, 7, 25, 19), bytesOf(1)),
+      ];
+      if (before != null) {
+        for (final h in ['h1', 'h2', 'h3']) {
+          dao.ledger[h] = before;
+        }
+      }
+      await tester.pumpWidget(host());
+      await tester.tap(find.byKey(const Key('runCoverageCheck')));
+      await tester.pumpAndSettle();
+      final rows = [
+        for (final n in ['IMG_3.jpg', 'IMG_2.jpg', 'IMG_1.jpg'])
+          tester.getTopLeft(find.text(n)).dy,
+      ];
+      expect(rows, orderedEquals([...rows]..sort()));
+
+      await tester.ensureVisible(find.byKey(Key(button)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(Key(button)));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('confirmBulkAction')));
+      await tester.pumpAndSettle();
+      expect([for (final p in processed) p.assetId], ['a1', 'a2', 'a3']);
+    });
+  }
+
+  // The same on the real pipeline: Log all over a plate and what was left
+  // of it. Checked newest first, the remains came before their meal and
+  // were logged as a meal of their own.
+  testWidgets('Log all takes leftovers off their meal', (tester) async {
+    library.assets = [
+      FakeAsset('left', 'IMG_2.jpg', DateTime(2026, 7, 26, 9, 40), bytesOf(2)),
+      FakeAsset('plate', 'IMG_1.jpg', DateTime(2026, 7, 26, 9), bytesOf(1)),
+    ];
+    final model = _PlateAndRemains();
+    final pipeline = PhotoPipeline(
+        dao: dao,
+        analyzer: model,
+        hasher: testHash,
+        thumbnailer: (_) async => null);
+    await tester.pumpWidget(MaterialApp(
+        home: CoverageScreen(
+      auditor: auditor,
+      processPhoto: pipeline.process,
+      requestPhotoPermission: () async => true,
+      initialLookbackDays: 2,
+      ensureConsent: _allowed,
+      library: library,
+    )));
+    await tester.tap(find.byKey(const Key('runCoverageCheck')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('logAllMissing')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirmBulkAction')));
+    await tester.pumpAndSettle();
+    expect(model.shownMeals, [0, 1],
+        reason: 'the plate first, then the remains with the plate\'s meal');
+    expect(dao.meals, hasLength(1));
+    expect(dao.meals.single.analysis['total_calories'], 700);
+    expect(find.textContaining('accounted for'), findsOneWidget);
   });
 
   // A photo row's second line was '2026-07-26 08:05', built by hand: raw
@@ -276,6 +404,79 @@ void main() {
     expect(find.textContaining('stopped after 1 of 2'), findsOneWidget);
   });
 
+  testWidgets('a model the provider does not have stops it after ONE photo',
+      (tester) async {
+    library.assets = [
+      FakeAsset('m1', 'M1.jpg', DateTime(2026, 7, 26, 8), bytesOf(1)),
+      FakeAsset('m2', 'M2.jpg', DateTime(2026, 7, 26, 9), bytesOf(2)),
+    ];
+    dao.ledger['h1'] = IngestionStatus.skipped;
+    dao.ledger['h2'] = IngestionStatus.skipped;
+    await tester.pumpWidget(MaterialApp(
+      home: CoverageScreen(
+        auditor: auditor,
+        processPhoto: (photo) async {
+          processed.add(photo);
+          return const PhotoOutcome(PhotoOutcomeKind.failed,
+              'Qwen model not found — check the model name in Settings.',
+              errorKind: AnalysisErrorKind.badModel);
+        },
+        requestPhotoPermission: () async => true,
+        initialLookbackDays: 2,
+        ensureConsent: _allowed,
+        library: library,
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('runCoverageCheck')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('reanalyzeAllSkipped')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirmBulkAction')));
+    await tester.pumpAndSettle();
+    expect(processed, hasLength(1));
+    expect(find.textContaining('stopped after 1 of 2'), findsOneWidget);
+  });
+
+  // A key with a character no request can carry is refused on the phone
+  // for every photo alike, and for good for a deliberate one, as a key the
+  // provider rejects is.
+  testWidgets('a key that cannot be sent stops Retry all after ONE photo, '
+      'and says what is wrong with it', (tester) async {
+    final line =
+        apiKeyUnsendableMessage('OpenAI', 'platform.openai.com/api-keys');
+    library.assets = [
+      FakeAsset('u1', 'U1.jpg', DateTime(2026, 7, 26, 8), bytesOf(1)),
+      FakeAsset('u2', 'U2.jpg', DateTime(2026, 7, 26, 9), bytesOf(2)),
+    ];
+    dao.ledger['h1'] = IngestionStatus.failed;
+    dao.ledger['h2'] = IngestionStatus.failed;
+    await tester.pumpWidget(MaterialApp(
+      home: CoverageScreen(
+        auditor: auditor,
+        processPhoto: (photo) async {
+          processed.add(photo);
+          return PhotoOutcome(PhotoOutcomeKind.failed, line,
+              errorKind: classifyAnalysisError(line), detail: line);
+        },
+        requestPhotoPermission: () async => true,
+        initialLookbackDays: 2,
+        ensureConsent: _allowed,
+        library: library,
+      ),
+    ));
+    await tester.tap(find.byKey(const Key('runCoverageCheck')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('retryAllFailed')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('confirmBulkAction')));
+    await tester.pumpAndSettle();
+    expect(processed, hasLength(1));
+    expect(find.textContaining('stopped after 1 of 2'), findsOneWidget);
+    final en = lookupAppLocalizations(const Locale('en'));
+    expect(find.textContaining(en.errKeyUnsendable), findsOneWidget);
+    expect(find.textContaining('rejected'), findsNothing);
+  });
+
   // r171 C22: a dietary profile too long for the own server is refused
   // for every photo (413 profile_too_large) until it is shortened, and is
   // permanent for a deliberate photo, as a rejected key is: Retry all
@@ -368,6 +569,158 @@ void main() {
     expect(find.textContaining(zh.errNetwork), findsOneWidget);
     expect(find.textContaining('在第 1/2 张后停止'), findsOneWidget);
     expect(find.textContaining('缺少 Key'), findsNothing);
+  });
+
+  // "The photo is kept and retried later" is Watch Camera Roll's doing: its
+  // scans offer a released photo again. With it off nothing does, not the
+  // photo that stopped the run nor the ones after it.
+  group('a stop with Watch Camera Roll off', () {
+    /// Photo Coverage opened from Settings, as the user opens it: Log all
+    /// on [photos] photos, the first ending as [outcome]. The snackbar.
+    Future<String> stopFromSettings(WidgetTester tester,
+        {required bool watching,
+        PhotoOutcome outcome = const PhotoOutcome(
+            PhotoOutcomeKind.failed, 'offline',
+            retryable: true, errorKind: AnalysisErrorKind.network),
+        int photos = 3,
+        String lang = 'en'}) async {
+      tester.view.physicalSize = const Size(800, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      library.assets = [
+        for (var i = 1; i <= photos; i++)
+          FakeAsset('w$i', 'W$i.jpg', DateTime(2026, 7, 26, 7 + i), bytesOf(i)),
+      ];
+      await tester.pumpWidget(MaterialApp(
+        key: UniqueKey(),
+        locale: Locale(lang),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: Scaffold(
+          body: SettingsScreen(
+            settings: FakeSettings(
+                apiKey: 'k',
+                watcherEnabled: watching,
+                watcherDisclosureSeen: true),
+            analyzer: FakeAnalyzer(),
+            dao: dao,
+            photoIntake: FakeIntake(),
+            requestPhotoPermission: () async => true,
+            coverage: auditor,
+            photoLibrary: library,
+            processPhoto: (photo) async {
+              processed.add(photo);
+              return outcome;
+            },
+          ),
+        ),
+      ));
+      await tester.pumpAndSettle();
+      for (final key in const [
+        Key('coverageCheckTile'),
+        Key('runCoverageCheck'),
+        Key('logAllMissing'),
+        Key('confirmBulkAction'),
+      ]) {
+        await tester.tap(find.byKey(key));
+        await tester.pumpAndSettle();
+      }
+      return tester
+          .widget<Text>(find.descendant(
+              of: find.byType(SnackBar), matching: find.byType(Text)))
+          .data!;
+    }
+
+    testWidgets('promises no retry and says to run it again', (tester) async {
+      expect(
+          await stopFromSettings(tester, watching: false),
+          'Logging stopped after 1 of 3 (network or service issue). Watch '
+          'Camera Roll is off, so nothing is retried automatically — run '
+          'this again later.');
+      expect(processed, hasLength(1));
+      // Its last photo too: it was let go, and is never scanned again.
+      expect(
+          await stopFromSettings(tester, watching: false, photos: 1),
+          'Logging stopped after 1 of 1 (network or service issue). Watch '
+          'Camera Roll is off, so nothing is retried automatically — run '
+          'this again later.');
+    });
+
+    testWidgets('says the same in Chinese', (tester) async {
+      expect(
+          await stopFromSettings(tester, watching: false, lang: 'zh'),
+          '记录在第 1/3 张后停止（网络或服务问题）。监控相册已关闭，不会自动重试 —— '
+          '稍后再运行一次。');
+    });
+
+    // The own server's failed https handshake fails the same way on every
+    // run until its cause is fixed. So the line keeps the likely causes it
+    // has with the switch on, and never says to run this again "later".
+    for (final (what, message, wordedOn, en, zh) in [
+      (
+        'a certificate that cannot be verified',
+        serverCertificateMessage('chopstats.example'),
+        (AppLocalizations l) => l.errServerCertificate,
+        "the server's https certificate could not be verified (it may have "
+            'expired or not be from an authority the phone trusts, or the '
+            "phone's date may be wrong)",
+        '服务器的 https 证书无法验证（可能已过期，或不是手机信任的机构签发的，'
+            '也可能是手机的日期不对）',
+      ),
+      (
+        'an answer that is not https',
+        serverNotHttpsMessage('chopstats.example'),
+        (AppLocalizations l) => l.errServerNotHttps,
+        'no https answer came from the server (the address may lead to its '
+            'http port, or a Wi-Fi sign-in page may be answering)',
+        '服务器没有用 https 回应（地址可能指向了它的 http 端口，'
+            '也可能是 Wi-Fi 登录页面在回应）',
+      ),
+    ]) {
+      testWidgets('$what: the likely causes stay, and it says to run this '
+          'again once that is fixed', (tester) async {
+        Future<String> stop(
+                {bool watching = false, int photos = 3, String lang = 'en'}) =>
+            stopFromSettings(tester,
+                watching: watching,
+                photos: photos,
+                lang: lang,
+                outcome: PhotoOutcome(PhotoOutcomeKind.failed, message,
+                    retryable: true,
+                    errorKind: classifyAnalysisError(message),
+                    detail: message));
+        for (final photos in [3, 1]) {
+          expect(
+              await stop(photos: photos),
+              'Logging stopped after 1 of $photos: $en. Watch Camera Roll is '
+              'off, so nothing is retried automatically — run this again '
+              'once that is fixed.');
+          expect(await stop(photos: photos, lang: 'zh'),
+              '记录在第 1/$photos 张后停止：$zh。监控相册已关闭，不会自动重试 —— 解决后再运行一次。');
+        }
+        final l = lookupAppLocalizations(const Locale('en'));
+        expect(await stop(watching: true),
+            l.covStoppedBecause(l.covProgLogging, 1, 3, wordedOn(l), 2));
+      });
+    }
+
+    testWidgets('while it is on, the promise stands', (tester) async {
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(await stopFromSettings(tester, watching: true),
+          en.covStoppedBecause(en.covProgLogging, 1, 3, en.errNetwork, 2));
+      expect(en.errNetwork, contains('kept and retried later'));
+    });
+
+    testWidgets('a reason that promises nothing keeps its own words: they '
+        'name the fix', (tester) async {
+      final en = lookupAppLocalizations(const Locale('en'));
+      expect(
+          await stopFromSettings(tester,
+              watching: false,
+              outcome: const PhotoOutcome(PhotoOutcomeKind.failed, 'no server',
+                  retryable: true, errorKind: AnalysisErrorKind.noServerKey)),
+          en.covStoppedBecause(en.covProgLogging, 1, 3, en.errNoServerKey, 2));
+    });
   });
 
   testWidgets('cancelling the bulk confirmation spends nothing', (tester) async {

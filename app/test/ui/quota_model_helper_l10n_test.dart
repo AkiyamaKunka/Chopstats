@@ -54,8 +54,8 @@ String _bannerText(WidgetTester tester) => tester
 String _enHelper(String provider) {
   final base = 'Default: ${defaultModelFor(provider)}';
   return switch (provider) {
-    'qwen' => '$base. Doubles as the cheap tier — '
-        'qwen3-vl-plus is the stronger paid model.',
+    'qwen' => '$base. It is the cheap one — '
+        'qwen3.7-plus is stronger and costs more.',
     'doubao' => '$base. Doubao needs the '
         'EXACT versioned ID from the Ark model list — undated names '
         'are rejected.',

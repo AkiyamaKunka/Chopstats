@@ -24,13 +24,18 @@ abstract final class AppFormats {
   static bool _zh(BuildContext context) =>
       Localizations.maybeLocaleOf(context)?.languageCode == 'zh';
 
+  /// Whether a time of day is 24-hour here: Chinese always, English as the
+  /// device's 24-Hour Time switch has it. The rule of [time], and of the
+  /// time picker that changes one (showAppTimePicker, widgets/pickers.dart).
+  static bool use24Hour(BuildContext context) =>
+      _zh(context) || MediaQuery.alwaysUse24HourFormatOf(context);
+
   /// A time of day the iOS way: English follows the device's 24-Hour Time
   /// switch ('9:30 PM' / '21:30'); Chinese is always 24-hour ('21:30'),
   /// like the meal times beside it.
   static String time(BuildContext context, TimeOfDay t) =>
-      MaterialLocalizations.of(context).formatTimeOfDay(t,
-          alwaysUse24HourFormat:
-              _zh(context) || MediaQuery.alwaysUse24HourFormatOf(context));
+      MaterialLocalizations.of(context)
+          .formatTimeOfDay(t, alwaysUse24HourFormat: use24Hour(context));
 
   /// [time] over a stored 'HH:mm' string (the report time); anything
   /// unparseable is shown as stored.
@@ -60,6 +65,21 @@ abstract final class AppFormats {
       // delegates): English rather than a crash.
       return (sameYear ? DateFormat.MMMd('en') : DateFormat.yMMMd('en'))
           .format(d);
+    }
+  }
+
+  /// The month an ISO date is in, with its year: 'March 2026' ('Mar 2026'
+  /// when [short]) / '2026年3月'. As [shortDate]: a value that is not a real
+  /// date is shown as stored, and English stands in for a locale without
+  /// date symbols.
+  static String month(BuildContext context, String iso, {bool short = false}) {
+    if (!isRealIsoDate(iso)) return iso;
+    final d = DateTime.parse(iso);
+    final format = short ? DateFormat.yMMM : DateFormat.yMMMM;
+    try {
+      return format(_localeName(context)).format(d);
+    } catch (_) {
+      return format('en').format(d);
     }
   }
 }

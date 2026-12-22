@@ -212,19 +212,23 @@ void main() {
   });
 
   group('one question at a time', () {
-    testWidgets('a setup link that lands meanwhile waits for the answer',
-        (tester) async {
+    testWidgets('a setup link that lands meanwhile waits for the answer, and '
+        'a second one is dropped', (tester) async {
       final settings = _oldGrant();
       final links = StreamController<Uri>.broadcast();
       await _launch(tester, settings, links: links.stream);
       expect(_update, findsOneWidget);
-      links.add(_link('doubao'));
+      links
+        ..add(_link('doubao'))
+        ..add(_link('claude'));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('setupLinkConfirm')), findsNothing,
           reason: 'not stacked over the open question');
       await tester.tap(find.byKey(const Key('aiConsentUpdateNotNow')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('setupLinkConfirm')), findsOneWidget);
+      expect(find.textContaining('Another setup link came in.'), findsOneWidget,
+          reason: 'the question is about the first of the two');
       await tester.tap(find.byKey(const Key('setupLinkConfirm')));
       await tester.pumpAndSettle();
       expect(settings.aiConsentWrites, [('server:doubao', true)]);

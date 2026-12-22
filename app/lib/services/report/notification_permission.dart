@@ -149,6 +149,22 @@ Future<bool> notificationPermissionAsked() async {
 Future<bool?> askNotificationPermissionOnce() async =>
     (await _askOnce())?.granted;
 
+/// How many screens hold the question back ([holdNotificationAsk]).
+int _holds = 0;
+
+/// Holds the question after a saved meal back until [until] completes, so
+/// that Android's dialog does not cover the result the user is waiting
+/// for. A question held back is not the one ask: the next meals-changed
+/// signal asks.
+Future<void> holdNotificationAsk({required Future<void> until}) async {
+  _holds++;
+  try {
+    await until;
+  } finally {
+    _holds--;
+  }
+}
+
 /// The first meal saved: [askNotificationPermissionOnce], while [notifies]
 /// (the daily summary or the watcher's cards would use the permission)
 /// and the app is in front. di.dart calls it on the meals-changed signal,
@@ -156,21 +172,26 @@ Future<bool?> askNotificationPermissionOnce() async =>
 /// photos, and Describe, manual entry and usual foods never asked (review
 /// 2026-11-19). The signal also comes when nothing was saved (an add
 /// screen left as it was), so nothing is asked until [hasMeal] says the
-/// store holds a meal. Returns the answer, or null when it did not ask.
-/// Never throws.
+/// store holds a meal. Not while a screen holds it back
+/// ([holdNotificationAsk]). Returns the answer, or null when it did not
+/// ask. Never throws.
 Future<bool?> askNotificationPermissionAfterMealSaved({
   required bool Function() notifies,
   required Future<bool> Function() hasMeal,
 }) async {
   bool wanted() =>
-      notificationPermissionInContext && appEngineInForeground() && notifies();
+      _holds == 0 &&
+      notificationPermissionInContext &&
+      appEngineInForeground() &&
+      notifies();
   if (!wanted() || await notificationPermissionAsked()) return null;
   try {
     if (!await hasMeal()) return null;
   } catch (_) {
     return null;
   }
-  // The app may have gone to the background meanwhile.
+  // The app may have gone to the background meanwhile, or a photo screen
+  // may have opened.
   if (!wanted()) return null;
   return askNotificationPermissionOnce();
 }

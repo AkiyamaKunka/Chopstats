@@ -58,7 +58,8 @@ const String kPicturesFolder = 'Meal Pictures';
 /// A picked or downloaded file over this is refused before it is read.
 const int kMaxImportFileBytes = 100 * 1024 * 1024;
 
-/// A thumbnail row over this, or one that is not a JPEG, is not imported.
+/// A thumbnail row over this, or one that is not a JPEG of a thumbnail's
+/// size (core/picture_header.dart isThumbJpeg), is not imported.
 const int kMaxThumbBytes = 64 * 1024;
 
 /// `Meal Pictures/2026-10.json`.

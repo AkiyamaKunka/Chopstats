@@ -1,6 +1,6 @@
 # Chopstats · 筷拍 — Privacy Policy
 
-Effective date: 2026-11-30
+Effective date: 2026-12-21
 
 [English](#english) · [中文](#中文)
 
@@ -34,7 +34,9 @@ children.
 - Settings live in the app's own preferences on your phone.
 - API keys (and the key for your own server, if you use one) are kept in
   the iOS Keychain, or on Android in encrypted storage protected by the
-  Android Keystore.
+  Android Keystore. On iPhone, your phone's own backups include these keys
+  too, encrypted: a computer backup with a password can bring them to a new
+  iPhone, an iCloud one only back to the same iPhone.
 - Notifications (meal cards, daily summary) are generated on the phone.
 - A short record of the last 20 Meta glasses photos (how each was
   recognized, the camera model, whether it carries a location — never the
@@ -63,6 +65,11 @@ children.
   which is not in your phone's backups. This record is part of the app's
   database, so your phone's backups carry it; exports and iCloud Backup
   files do not.
+- For each photo of your library that the app has read to check it: its
+  id in your library, its md5 code, and when it was taken and last
+  changed, so that the same photo is not read again. At most 2,000
+  photos, for up to 31 days, in a file that is not in your phone's
+  backups. It holds no picture and nothing that shows what is in one.
 - Only if you turn on **Restaurant nutrition** lookup: the restaurants you
   confirmed or marked as wrong and the spots you marked as "Not from a
   restaurant" (each kept as an area of roughly 100 m, for up to 180 days;
@@ -95,6 +102,13 @@ children.
   meal's next note (see "What is sent, and to whom"), and included in your
   exports and your phone's backups (and in iCloud Backup on iPhone), until
   you remove them in Edit meal or delete the meal.
+- Words you typed in **Describe a meal** and have not saved are kept for up
+  to a day while you are in another app, so that they are still there if
+  the phone closes Chopstats meanwhile. They are deleted when you save the
+  meal or leave that screen. After a day, or once you have logged another
+  meal, they are not put back, and the app deletes them the next time it
+  starts. They are kept outside your phone's backups and are never
+  exported.
 
 The app contains no analytics, no crash reporting, no advertising and no
 tracking SDK, and it does not use your data to track you across apps or
@@ -192,7 +206,9 @@ HTTPS connection.
   and that one meal's description and foods with their calorie, protein,
   carbohydrate and fat estimates, as the editor shows them. No photo, no
   date or time, and no other meal is sent. The answer fills the editor;
-  nothing is saved until you tap **Save**.
+  nothing is saved until you tap **Save**. **Estimate again**, under a food
+  you gave another name, sends the same, with a note the app writes from
+  the food's old and new names.
 
 The connection check in Settings contacts only the selected service (or
 your server) and sends a fixed test message and a built-in test image, plus
@@ -223,12 +239,14 @@ service or server.
   else says: phones set their time zone from the network by default, so
   abroad it changes even when the region setting does not. The app reads
   only that offset, on the phone, when it decides a lookup, and stores and
-  sends nothing about it. On iPhone with "Use photo location" on, the app
-  checks on the phone whether a restaurant or takeout photo was taken in
-  the US, against a built-in outline of the US (a photo taken close to a
-  border counts as outside); the check sends nothing. Otherwise it goes by
-  your phone's region setting. A meal from outside the US, or one the app
-  cannot place, is not looked up at all.
+  sends nothing about it. (A new install also reads it once, at its first
+  launch, to choose between pounds and kilograms, and keeps only that
+  choice.) On iPhone with "Use photo location" on, the app checks on the
+  phone whether a restaurant or takeout photo was taken in the US, against
+  a built-in outline of the US (a photo taken close to a border counts as
+  outside); the check sends nothing. Otherwise it goes by your phone's
+  region setting. A meal from outside the US, or one the app cannot place,
+  is not looked up at all.
 - **Photo location (iPhone only, with "Use photo location" on):** for a
   meal the AI marks as eaten at a restaurant or as takeout, the app reads
   where the photo was taken from your photo library, to check that it was
@@ -458,14 +476,16 @@ date. Questions: see *Who we are* above, or open an issue at
 
 - 你的饮食记录、每餐的小缩略图、体重、身体围度、运动记录、活动和健身档案，以及哪些照片已经处理过的记录，都保存在手机上应用内部的数据库里。在 iPhone 上，「**iCloud 备份**」还会在你自己的 iCloud 云盘里保存一份副本（见下文「**iCloud 备份**」）。
 - 设置保存在手机上应用自己的偏好设置中。
-- API Key（以及你自己服务器的密钥，如果你使用的话）保存在 iOS 钥匙串中；在 Android 上保存在由 Android Keystore 保护的加密存储中。
+- API Key（以及你自己服务器的密钥，如果你使用的话）保存在 iOS 钥匙串中；在 Android 上保存在由 Android Keystore 保护的加密存储中。在 iPhone 上，手机自身的备份也会包含这些密钥（已加密）：设有密码的电脑备份可以把它们恢复到新的 iPhone，iCloud 里的备份只能恢复到原来的 iPhone。
 - 通知（餐食卡片、每日总结）在手机上生成。
 - 最近 20 张 Meta 眼镜照片的简短记录（每张是怎样识别出来的、相机型号、是否带有位置——绝不记录位置本身——在手机上算出的食物分，以及处理结果），显示在诊断页面上。这份记录不会进入手机的备份。
 - 每一条用照片记录的餐食都会保存一条照片如何拍摄的简短说明：是否来自 Meta 眼镜、是怎样识别出来的，照片是否带有位置、位置的精度，以及定位时间与拍摄时间相差多久——绝不记录位置本身——还有一个由拍摄时间和相机生成的简短代码，用来识别同一次拍摄的两份副本。与上面的 Meta 眼镜记录不同，这条说明是餐食的一部分：会包含在导出文件和手机的备份中。
 - 你相册里发送或即将发送给 AI 的每张照片，以及作为其近似副本没有发送的照片（见「哪些照片会被发送」）：它在相册里的编号、md5 码、拍摄时间、即将发送或跳过的时间，对近似副本还有它所对应那张照片的 md5 码（即将发送的照片即使最后没有发送，这些也会保留）。这些从拍摄时间起保留 45 天，用来识别几分钟后拍下的近似副本。这份记录不包含任何图片，也不包含任何能看出图片内容的东西。两张照片是用当场从相册读取的小缩略图比较的；已经记录为一餐的照片，还会用应用随这一餐保存的小缩略图比较。在 Android 上，相册的图片加载组件可能会在应用的缓存里留下它读过的缩略图的小副本，Android 可以清除这些缓存，它们也不在手机的备份里。这份记录是应用数据库的一部分，所以会包含在手机的备份中；导出文件和「iCloud 备份」的文件里没有。
+- 应用为了检查而读取过的每张相册照片：它在相册里的编号、md5 码、拍摄时间和最后修改时间，这样同一张照片就不用再读一遍。最多 2,000 张，最长保存 31 天，存在一个不会进入手机备份的文件里。其中不包含任何图片，也不包含任何能看出图片内容的东西。
 - 仅当你开启「**餐厅营养**」查询时：你确认过或标记为不对的餐厅，以及你用「不是餐厅的」标记过的地点（每个都按约 100 米的范围保存，最长 180 天；只在会使用照片位置的 iPhone 上才有）、还在等待结果的查询、保存的查询结果（找到连锁店公布数值的最长保存一年，其他的最长 30 天；每条都记录最后一次使用的时间，空间不够时先删除最久没用的；你拒绝过的会被标记，之后只作为建议）、哪些被更新的餐你还没有打开过，以及最近 20 次查询决定的记录（只有结果代码和热量数字）。这些不会进入手机的备份，也不会被导出。设置中的「**清除已记住的地点**」会删除这些地点、保存的查询结果和还在等待的查询。在不保存地点的 Android 上，「**清除保存的查询结果**」会删除保存的查询结果和还在等待的查询。
 - 「**我常吃的**」和「**你平时的数值**」都是在手机上根据你最近 90 天记录的餐食算出来的：哪些食物你常吃，以及你自己为某种食物设定的数值（在编辑页里，或点按「**采用**」）。这一餐会在该食物上保存一个小标记，说明数值是你设定的，以及你改过名的食物最初由 AI 给出的名称。算出这些内容不会发送任何东西：不调用 AI，也不查询。用它们记录或修改的餐食之后和其他餐食一样：当天你再记录照片时（第二天凌晨 4 点前拍的照片也一样），它的简短摘要会一起发送，见「发送了什么、发给谁」。你在「我常吃的」里隐藏了哪些食物、拒绝过哪些建议，会以简短代码（不是食物名称）和设置一起保存。
 - 你在「**编辑这一餐**」里用说明修正过的餐食（「**用一句话修正**」），会保存你为它发送过的说明，以及每条的发送时间。这些说明是餐食的一部分：会显示在编辑页里，在这一餐下一次发送说明时一起发送（见「发送了什么、发给谁」），并包含在导出文件和手机的备份中（iPhone 上也包括「iCloud 备份」），直到你在编辑页里删除它们，或删除这一餐。
+- 你在「**文字描述一餐**」里输入、还没有保存的文字：你切换到其他应用时，会在手机上保留最长一天，这样即使手机在此期间关闭了应用，这些文字也还在。你保存这一餐或离开那个页面时，它们会被删除。超过一天，或者你又记录了别的餐食之后，它们不会再放回输入框，应用会在下次启动时删除它们。这些文字不会进入手机的备份，也不会被导出。
 
 应用不包含任何统计分析、崩溃上报、广告或追踪 SDK，也不会利用你的数据在其他应用或网站之间追踪你。
 
@@ -495,7 +515,7 @@ date. Questions: see *Who we are* above, or open an issue at
 
 - *文字描述一餐*（例如「我吃了一碗面」）：你输入的文字和今天的日期，不发送其他餐食。
 - *修改或删除某餐*（例如「那碗面其实是烧鸭饭」、「删掉午饭」、「我体重 72 公斤」或「跑 5 公里消耗了 450 千卡」；后两句会记录一次体重或一项活动）：你输入的文字、今天的日期，以及最近 7 天餐食的描述、食物、日期、时间和热量估算，便于 AI 找到你指的那一餐。
-- *在「编辑这一餐」里用一句话修正*（例如「米饭只吃了一半」或「加一个煎蛋」）：你写的说明、你以前为这一餐发送过的说明（标明已经应用，不会再次应用），以及编辑页上显示的这一餐的描述、食物和各自的热量、蛋白质、碳水、脂肪估算。不发送照片、日期或时间，也不发送其他餐食。AI 的结果会填进编辑页，你点「**保存**」之前不会保存。
+- *在「编辑这一餐」里用一句话修正*（例如「米饭只吃了一半」或「加一个煎蛋」）：你写的说明、你以前为这一餐发送过的说明（标明已经应用，不会再次应用），以及编辑页上显示的这一餐的描述、食物和各自的热量、蛋白质、碳水、脂肪估算。不发送照片、日期或时间，也不发送其他餐食。AI 的结果会填进编辑页，你点「**保存**」之前不会保存。给一种食物改名后，点它下面的「**重新估算**」会发送同样的内容，其中的说明由应用根据新旧两个名称写成。
 
 设置中的连接检测只会访问所选服务（或你的服务器），发送一条固定的测试消息和一张内置的测试图片；如果你填写了饮食档案，它会随测试图片一起发送。不会发送你的任何照片或餐食。
 
@@ -504,7 +524,7 @@ date. Questions: see *Who we are* above, or open an issue at
 当一张餐食照片看起来来自连锁餐厅时，应用可以查一下这家连锁店是否公布了该食物的营养信息。此功能默认关闭。开启时会显示一份说明，写明查询会发送给谁；当你换用其他 AI 服务或服务器时，应用会再次询问，在你同意之前不会发送任何查询。
 
 - **哪些餐会被查询：** AI 标记为在餐厅吃的或外卖的照片餐食。「不确定时」模式下，只有当 AI 表示自己的估算没有把握，或者 AI 比较有把握、但照片里的杯子、袋子、盒子或小票上印有连锁品牌时，才会查询这样的餐。「总是」模式下不看这两个条件：这样的餐都可能被查询，其他照片餐食只要自己的杯子、袋子或盒子上印有连锁品牌，也可能被查询。你也可以自己手动查询任意一餐。被标记为家里做的、包装食品或无法判断的餐，绝不会读取其位置。
-- **只查询在美国吃的餐：** 内置列表里是美国的连锁店，它们公布的数值针对其美国餐厅，所以只有在美国吃的餐才会被查询。只要手机当前的时区不在美国（与 UTC 的时差不在 UTC−10（夏威夷）到 UTC−4（波多黎各及美国东部夏令时）之间），就完全不会查询，不论其他信息如何：手机默认按网络自动设置时区，所以在国外时区会变，即使地区设置没有变。应用只在决定是否查询时在手机上读取这个时差，不会保存或发送任何与它有关的内容。在 iPhone 上开启「使用照片位置」时，应用会在手机上把餐厅餐或外卖照片的拍摄位置与内置的美国轮廓比对，判断照片是否在美国拍摄（靠近国境线拍摄的照片按不在美国处理）；这一判断不会发送任何内容。否则以你手机的地区设置为准。不在美国吃的餐，或应用无法判断在哪里吃的餐，完全不会被查询。
+- **只查询在美国吃的餐：** 内置列表里是美国的连锁店，它们公布的数值针对其美国餐厅，所以只有在美国吃的餐才会被查询。只要手机当前的时区不在美国（与 UTC 的时差不在 UTC−10（夏威夷）到 UTC−4（波多黎各及美国东部夏令时）之间），就完全不会查询，不论其他信息如何：手机默认按网络自动设置时区，所以在国外时区会变，即使地区设置没有变。应用决定是否查询时，只在手机上读取这个时差，不会保存或发送任何与它有关的内容。（新安装的应用第一次打开时也会读取一次，用来决定用磅还是公斤，而且只保存选好的单位。）在 iPhone 上开启「使用照片位置」时，应用会在手机上把餐厅餐或外卖照片的拍摄位置与内置的美国轮廓比对，判断照片是否在美国拍摄（靠近国境线拍摄的照片按不在美国处理）；这一判断不会发送任何内容。否则以你手机的地区设置为准。不在美国吃的餐，或应用无法判断在哪里吃的餐，完全不会被查询。
 - **照片位置（仅限 iPhone，且开启了「使用照片位置」）：** 对 AI 标记为在餐厅吃的或外卖的餐，应用会从照片库读取这张照片的拍摄位置，用于判断是否在美国拍摄（见上文）；对在美国拍摄的餐厅餐，还会在手机上向 Apple 地图查询附近的餐饮场所。Apple 会收到该位置（与使用地图时相同），并按 Apple 自己的隐私政策处理。Apple 地图返回的任何内容都不会被保存、显示或发送到任何地方：应用只是把这些场所与它内置的美国连锁餐厅列表比对（并看 Apple 是否把它们归在美国），然后丢弃。该位置只在这一次判断和查询期间存在于手机内存中。当你在编辑页回应查询结果（「**没错**」、「**采用公布数值**」、「**不是这家**」或「**不是餐厅的**」）时，应用会再读取一次这张照片的拍摄位置，仅用于在手机上按约 100 米的范围记住你的回答（见上文）；按印出的品牌得到的数值不会让它记住任何地点。在 Android 上，应用绝不读取照片的拍摄位置，只按印出的品牌查询；在 iPhone 上选择「**仅按品牌**」也是如此，查询和你的回答都一样。
 - **查询会发送的内容：** 最多三个来自这份内置列表的连锁店名称（在照片拍摄地点附近找到的连锁店，或照片里杯子、袋子、小票上印的品牌），食物名称及其份量和单位，国家代码（总是 US：不在美国吃的餐不会被查询）以及回复所用的语言。在附近找到的连锁店会显示你当时在它附近。
 - **查询绝不会发送的内容：** 照片本身、拍摄位置、城市、街道、与任何场所的距离、Apple 地图返回的任何内容、这一餐的时间或描述、你的饮食档案或饮食记录。

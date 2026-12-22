@@ -1,4 +1,7 @@
+import functools
+import logging
 import math
+import os
 import sqlite3
 import json
 import re
@@ -7,6 +10,9 @@ import time
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import List, Dict, Optional
+from zoneinfo import ZoneInfo
+
+log = logging.getLogger("database")
 
 DB_PATH = Path.home() / "CalorieTracker" / "meals.db"
 PHOTO_RESERVATION_STALE_SECONDS = 6 * 3600
@@ -602,8 +608,26 @@ def delete_meal(meal_id: int, chat_id: int):
             """, (datetime.now().isoformat(), chat_id, image_hash))
         conn.commit()
 
-# Ensure tables are created when imported
-init_db()
+# Why the database cannot be opened, or None. It is kept for the program that
+# starts: the phone API never uses this database, and a bot that ended while
+# it imports this module could not tell anyone why.
+init_error: Optional[Exception] = None
+
+
+def open_or_keep_error() -> None:
+    """Open the database and create its missing tables. init_error is what
+    went wrong, or None."""
+    global init_error
+    try:
+        init_db()
+    except (sqlite3.Error, OSError) as e:
+        init_error = e
+    else:
+        init_error = None
+
+
+# Ensure tables are created when imported.
+open_or_keep_error()
 
 def update_android_heartbeat(device_name: str = "android_watcher", timezone: Optional[str] = None):
     """Record that the device is online and optionally save its timezone.
@@ -661,15 +685,34 @@ def clear_android_timezone_cache():
         _tz_cache_gen.clear()
 
 
-def get_android_timezone(device_name: str = "android_watcher") -> str:
-    """Get the last reported timezone for a specific device. Defaults to +0800.
+@functools.lru_cache(maxsize=None)
+def _zone(name: str) -> Optional[ZoneInfo]:
+    """The time zone of that name; None, with one warning, when there is none."""
+    try:
+        return ZoneInfo(name)
+    except (KeyError, ValueError, OSError):
+        log.warning(f"USER_TIMEZONE={name!r} is not the name of a time zone "
+                    "(one is America/Chicago); it is ignored.")
+        return None
 
-    Served from a 30s in-process cache; see _TZ_CACHE_TTL_SECONDS above.
+
+def get_android_timezone(device_name: str = "android_watcher") -> str:
+    """The user's present UTC offset, such as -0600: that of USER_TIMEZONE;
+    without the setting, the last one the device reported; else +0800.
+
+    The setting comes first because a report never expires: that of a phone
+    no longer in use would override it.
+
+    A report is served from a 30s in-process cache; see _TZ_CACHE_TTL_SECONDS above.
     The generation check closes the stale-refill race: a reader that
     fetched the pre-write row must not cache it AFTER a concurrent
     heartbeat's invalidation, or the old offset would be served for a
     full TTL despite the eager pop.
     """
+    name = os.environ.get("USER_TIMEZONE", "").strip()
+    zone = _zone(name) if name else None
+    if zone:
+        return datetime.now(zone).strftime("%z")
     now = time.monotonic()
     with _tz_cache_lock:
         cached = _tz_cache.get(device_name)
@@ -704,7 +747,7 @@ def parse_timezone_offset(tz_str: str) -> Optional[timedelta]:
 
 
 def user_local_now(device_name: str = "android_watcher") -> datetime:
-    """Current naive datetime in the user's timezone (last device-reported offset).
+    """Current naive datetime in the user's timezone (get_android_timezone).
 
     The server may run in a different timezone (e.g. a UTC GCP VM), so meal
     dates and "today" windows must use this clock, not the host clock. Falls

@@ -24,7 +24,8 @@ import '../core/contracts.dart';
 import '../services/settings/app_language_sync.dart' show PhoneSettings;
 import 'meal_edit_logic.dart' show isRealIsoDate;
 
-export '../core/coerce.dart' show isFoodTruthy, isoDate;
+export '../core/coerce.dart'
+    show isFoodTruthy, isoDate, kStoredMealPlaceholder;
 
 final NumberFormat _thousands = NumberFormat('#,##0');
 
@@ -36,9 +37,11 @@ String formatKcal(num v) =>
     _thousands.format(v is double && !v.isFinite ? 0 : v.round());
 
 /// Whole numbers bare, anything else to one decimal (12.0 → '12', 12.34 →
-/// '12.3'): grams on the macro legend, usual foods and the restaurant
-/// card, and the Body screen's values. Finite input only (`round()` throws
-/// on Infinity).
+/// '12.3'): the Body screen's values, and the grams set beside other
+/// numbers they must be told apart from (a restaurant's published ones, the
+/// "Your usual numbers" offer, what a note changed in Edit meal). What a
+/// meal or a day holds prints through [formatGrams]. Finite input only
+/// (`round()` throws on Infinity).
 ///
 /// A whole number that binary arithmetic left a hair off (within 1e-9 of
 /// it, relative past 1) is whole: 150 lb stored as kg reads back as
@@ -54,27 +57,27 @@ String formatOneDecimal(num v) {
   return v.toStringAsFixed(1);
 }
 
+/// The grams a screen shows for what was eaten (the meal cards, Today's
+/// macro row, a day's page, the shared day image, My usual foods): whole
+/// from 10 g up, at most one decimal under 10 g, never '.0' (48.1 → '48',
+/// 9.4 → '9.4', 9.04 → '9', 9.96 → '10'). They are estimates: 48.1 g reads
+/// as if it had been measured. Only what is drawn is rounded, never what is
+/// stored, and Edit meal, the exports and the chat print the stored number.
+/// Finite input only, as [formatOneDecimal].
+String formatGrams(num v) => v.abs() >= 9.95
+    ? '${v.round()}'
+    : formatOneDecimal((v * 10).round() / 10);
+
 bool isFoodMeal(Meal m) => isFoodTruthy(m.analysis['is_food']);
 
-/// Meal description with a plain fallback (renderers never assume a string).
+/// Meal description with a plain fallback (renderers never assume a string):
+/// [storedMealName], or [fallback] for a meal without one.
 /// Screens pass `fallback: l.nlUnnamedMeal` so an analysis without a
 /// description reads 未命名的一餐 in the Chinese UI; the default 'Meal'
 /// stays for the pipeline's English prose ([PhotoOutcome.message]).
 String mealDescription(Map<String, dynamic> analysis,
-    {String fallback = 'Meal'}) {
-  final d = analysis['meal_description'];
-  // 'Meal' is the placeholder the editor (meal_edit_logic) and the leftover
-  // rewrite (leftover_logic) store for a meal with no name; show it as the
-  // caller's localized "unnamed" text like a missing name. The stored value
-  // stays as is (leftover prompts and Python parity read it).
-  if (d is String && d.trim().isNotEmpty && d.trim() != kStoredMealPlaceholder) {
-    return d.trim();
-  }
-  return fallback;
-}
-
-/// The literal name stored for a meal that has none (see [mealDescription]).
-const kStoredMealPlaceholder = 'Meal';
+        {String fallback = 'Meal'}) =>
+    storedMealName(analysis) ?? fallback;
 
 /// Card total calories: the raw stringified value, '?' only when there IS no
 /// value (spec §3.5 display fallbacks: null, absent, '', false and empty
@@ -97,18 +100,13 @@ String displayTotalCalories(Map<String, dynamic> analysis) {
   return isFoodTruthy(v) ? '$v' : '?';
 }
 
-/// Card macro grams: raw value `or 0` (spec §3.5 display fallbacks).
-///
-/// A whole double prints without its ".0" (12.0 → "12"): a lookup that was
-/// applied, or a model reply, can store one, and the card would otherwise
-/// show "12.0g" beside "9g".
+/// Card macro grams: the value `or 0` (spec §3.5 display fallbacks), a
+/// finite number through [formatGrams]; strings and non-finite values still
+/// render raw.
 String displayMacro(Map<String, dynamic> analysis, String key) {
   final v = analysis[key];
   if (!isFoodTruthy(v)) return '0';
-  if (v is double && v.isFinite && v == v.roundToDouble()) {
-    return '${v.round()}';
-  }
-  return '$v';
+  return v is num && v.isFinite ? formatGrams(v) : '$v';
 }
 
 /// Meals in the order the user experienced them: by the DISPLAY clock, not
@@ -142,11 +140,14 @@ num safeMacro(Map<String, dynamic> analysis, String key) {
   return v < 0 ? 0 : v;
 }
 
-/// Item calories: safeNumber when numeric, raw string otherwise
-/// (spec §3.5 / §5.4 item display fallback).
+/// A food's calories (spec §3.5 / §5.4 item display fallback), printed the
+/// way its meal's total is ([displayTotalCalories]): a number through
+/// [formatKcal] ('1,200', not '1200' or '1200.4'), '?' when there is none,
+/// other text as it is stored. A number no food can have is 0, as in every
+/// sum ([safeNumber]).
 String displayItemCalories(dynamic v) {
-  if (v is num && v is! bool) return '${safeNumber(v)}';
-  return v == null ? '?' : '$v';
+  if (v is num) return formatKcal(safeNumber(v));
+  return isFoodTruthy(v) ? '$v' : '?';
 }
 
 /// Today-header totals: Σ safeNumber over food meals, NO negative clamp on
@@ -189,18 +190,20 @@ int? typicalDayKcal(Map<String, num> perDay) {
 }
 
 /// History day label: [todayLabel] for today, else [pattern] via intl —
-/// defaults reproduce the original English `%A, %b %d` e.g.
-/// 'Tuesday, Jul 15' (spec §5.3). UI callers go through
-/// `context.friendlyDay`, which feeds the locale's pattern and 今天/Today.
+/// the default is the English one, 'Friday, Dec 4': the weekday, then the
+/// month and day as AppFormats.shortDate writes them, with no zero before
+/// a one-digit day (the server's `%b %d` has one: spec §5.3). UI callers go
+/// through `context.friendlyDay`, which feeds the locale's pattern and
+/// 今天/Today.
 String friendlyHistoryDay(String date,
     {DateTime? now,
     String? localeName,
-    String pattern = 'EEEE, MMM dd',
+    String pattern = 'EEEE, MMM d',
     String todayLabel = 'Today'}) {
   final today = isoDate(now ?? DateTime.now());
   if (date == today) return todayLabel;
   // isRealIsoDate: DateTime.tryParse ROLLS OVER impossible components
-  // ('2026-02-30' → Mar 02), which would label the day with a confident
+  // ('2026-02-30' → Mar 2), which would label the day with a confident
   // WRONG date. Degrading to the raw string matches the Python reference
   // (strict fromisoformat + fallback) and the module contract.
   if (!isRealIsoDate(date)) return date;

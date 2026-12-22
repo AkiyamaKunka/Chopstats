@@ -657,13 +657,13 @@ void main() {
       }
 
       // An item is one line, its name and kcal; open, it shows its
-      // protein, carbs and fat too. Both ways, with one row open over a
-      // closed one in between.
+      // portion, protein, carbs and fat too. Both ways, with one row open
+      // over a closed one in between.
       expectClear(9, 'description, totals and two closed item rows');
       await openItemRow(tester, 0);
-      expectClear(12, 'the first item row open');
+      expectClear(13, 'the first item row open');
       await openItemRow(tester, 1);
-      expectClear(15, 'description, totals and two open item rows');
+      expectClear(17, 'description, totals and two open item rows');
     });
   }
 

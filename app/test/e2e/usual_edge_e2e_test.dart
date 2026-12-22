@@ -29,6 +29,7 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/meal_writes.dart';
 import 'harness.dart';
 
 Finder _card(int id) => find.byKey(ValueKey('meal$id'));

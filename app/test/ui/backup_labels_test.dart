@@ -71,7 +71,7 @@ void main() {
   });
 
   testWidgets('backupDateLabel: the day of exported_at, as shortDate shows '
-      'it; else the raw last day', (tester) async {
+      'it; else the last day, the same way', (tester) async {
     final ctx = await _pumpContext(tester);
     // A one-digit month and day (unpadded, shortDate hands the raw string
     // back). No offset: a local time, so the same day in every zone.
@@ -80,12 +80,14 @@ void main() {
     expect(
         backupDateLabel(ctx, _header(exportedAt: '2026-03-05T12:00:00.000')),
         march5);
-    expect(backupDateLabel(ctx, _header(lastDate: '2026-10-30')),
-        '2026-10-30');
+    final oct30 = AppFormats.shortDate(ctx, '2026-10-30');
+    expect(oct30, startsWith('Oct 30'));
+    expect(backupDateLabel(ctx, _header(lastDate: '2026-10-30')), oct30);
     expect(
         backupDateLabel(
             ctx, _header(exportedAt: 'not a time', lastDate: '2026-10-30')),
-        '2026-10-30');
+        oct30);
+    expect(backupDateLabel(ctx, _header(lastDate: 'no day')), 'no day');
     expect(backupDateLabel(ctx, _header()), '');
   });
 

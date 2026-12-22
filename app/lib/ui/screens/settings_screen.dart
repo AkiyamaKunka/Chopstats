@@ -16,6 +16,7 @@ import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../../core/app_channel.dart' show photoLibraryInBuild;
 import '../../core/cjk_spacing.dart';
+import '../../core/coerce.dart' show isoDate;
 import '../../core/contracts.dart';
 import '../../core/server_transport.dart'
     show serverAddressRefused, serverAddressUnusable;
@@ -29,8 +30,10 @@ import '../../services/photo/coverage.dart';
 import '../../services/photo/photo_library.dart';
 import '../../services/report/notification_permission.dart';
 import '../ai_consent.dart';
+import '../ai_setup.dart' show aiKeyMissing;
 import '../photo_pipeline.dart';
-import '../outcome_text.dart' show autoScanPausedLine, dayTimeLabel;
+import '../outcome_text.dart'
+    show autoScanPausedLine, dayTimeLabel, retryReason;
 import '../refresh_signal.dart' show signalMealsChanged;
 import '../restaurant_assist_controls.dart';
 import '../widgets/restaurant_consent_sheet.dart'
@@ -268,24 +271,56 @@ class _SettingsScreenState extends State<SettingsScreen>
     DateTime? when;
     bool? refresh;
     var stuck = false;
-    BackgroundSchedule? schedule;
     try {
       when = await probe?.call();
       refresh = await refreshProbe?.call();
       stuck = await widget.backgroundScanStuck?.call() ?? false;
-      schedule = await widget.backgroundSchedule?.call();
     } catch (_) {
       return;
     }
     if (!mounted) return;
     setState(() {
+      // Switched on since the last look: what iOS refused while it was off
+      // says nothing any more, and its new answer comes below.
+      if (_backgroundRefreshOff && refresh != false) _backgroundSchedule = null;
       _lastBackgroundScan = when;
       _lastBackgroundProbed = true;
       _backgroundRefreshOff = refresh == false;
       _backgroundStuck = stuck;
-      _backgroundSchedule = schedule;
     });
+    // Behind the rest, which must not wait with it: at the app's start this
+    // answer comes once iOS has been asked (di.dart).
+    BackgroundSchedule? schedule;
+    try {
+      schedule = await widget.backgroundSchedule?.call();
+    } catch (_) {
+      return;
+    }
+    if (mounted) setState(() => _backgroundSchedule = schedule);
   }
+
+  /// Android: when the last background scan started, if that was more than
+  /// a day ago; null otherwise. The job is due every 30 minutes, so the
+  /// phone is likely holding it back: a maker's own launch switch, or
+  /// Android's limits on an app that is seldom opened. Neither can be
+  /// asked for. No scan at all is not counted: it may just have been
+  /// switched on.
+  DateTime? get _backgroundHeldSince {
+    final last = _lastBackgroundScan;
+    return defaultTargetPlatform == TargetPlatform.android &&
+            _watcherEnabled &&
+            !_backgroundRefreshOff &&
+            last != null &&
+            DateTime.now().difference(last) > const Duration(days: 1)
+        ? last
+        : null;
+  }
+
+  /// Whether the background scan row leads to the phone's settings, where
+  /// what stops the scan is changed (Android: App info).
+  bool get _backgroundFixInSettings =>
+      widget.openSystemSettings != null &&
+      (_backgroundRefreshOff || _backgroundHeldSince != null);
 
   /// "Next summary: today 21:30" — or "not scheduled", which is the whole
   /// point: on iOS the card is armed ahead of time, and a phone that shows
@@ -320,7 +355,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           ? context.l10n.backgroundScanRestricted
           : context.l10n.backgroundScanDisabled;
 
-  /// "Today 21:30" / "Tomorrow 07:00" / "Yesterday 14:02" / "09-28 14:02",
+  /// "Today 21:30" / "Tomorrow 07:00" / "Yesterday 14:02" / "Sep 28 14:02",
   /// redrawn when the phone's 12/24-hour switch changes.
   String _dayTime(DateTime when) => dayTimeLabel(context.l10n, when,
       use24h: phoneUses24HourClockIn(context));
@@ -494,8 +529,10 @@ class _SettingsScreenState extends State<SettingsScreen>
       // Only when analyses can actually succeed (key present, no quota
       // pause, no rejected-key/region latch) — otherwise the sweep reads
       // bytes for nothing.
-      // A photo of it that pauses the scan ends it too.
+      // A photo of it that pauses the scan ends it too. A scan that rests
+      // because the AI service could not answer starts over: the user asks.
       final settings = widget.settings;
+      await settings.endAutoScanRest();
       if (settings.canAutoAnalyze) {
         unawaited(widget.photoIntake
             ?.backfillScan(shouldContinue: () => settings.canAutoAnalyze)
@@ -507,6 +544,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (!mounted) return;
     setState(() => _watcherEnabled = enable);
     await widget.settings.update(watcherEnabled: enable);
+    // The time of the last scan from before it was off is gone now.
+    if (enable) await _probeBackgroundScan();
   }
 
   /// Android: partial photo access is fixed in place, with Android 14+'s
@@ -812,8 +851,10 @@ class _SettingsScreenState extends State<SettingsScreen>
               icon: Icons.auto_awesome,
               iconColor: theme.colorScheme.primary,
               title: context.l10n.settingsRowAiProvider,
-              value: providerDisplayLabel(context.l10n,
-                  widget.settings.provider, widget.settings.serverBackend),
+              value: aiKeyMissing(widget.settings)
+                  ? context.l10n.profileNotSet
+                  : providerDisplayLabel(context.l10n,
+                      widget.settings.provider, widget.settings.serverBackend),
               onTap: _openProviderPage,
             ),
             // Only while the current recipient is allowed: withdrawing a
@@ -856,7 +897,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     // A rejected key / blocked region latched the automatic scan (perhaps
     // in a background run, which has no snackbar): without this line the
     // scan just stops, silently, for up to a day.
-    final paused = _watcherEnabled ? _autoScanPausedText() : null;
+    final paused = _watcherEnabled
+        ? _autoScanPausedText() ?? _autoScanRestingText()
+        : null;
     // The runs keep starting but log nothing (backgroundScanLooksStuck):
     // the launch time alone looked healthy through the Oct 11 and Oct 15
     // stalls. Not over the Off remedy, which says what to do already.
@@ -873,6 +916,13 @@ class _SettingsScreenState extends State<SettingsScreen>
     final notScheduled = _showBackgroundScanRow && _backgroundNotScheduled
         ? backgroundNotScheduledLine(l10n, _backgroundSchedule?.refusal)
         : null;
+    // Android: no scan has started for a day. In place of the line above,
+    // which only says to open the app.
+    final heldSince = _backgroundHeldSince;
+    final scan = heldSince == null
+        ? stuck
+        : l10n.backgroundScanHeldBack(
+            AppFormats.shortDate(context, isoDate(heldSince)));
     // Not full access: the switch is on, but photos taken from now on are
     // outside what the app may read, so they are never logged.
     // Android: the link under the footer fixes it in place, so the line
@@ -887,7 +937,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     final glasses = defaultTargetPlatform == TargetPlatform.android
         ? l10n.watchGlassesAndroidNote
         : null;
-    return [?limited, ?paused, ?notScheduled, ?stuck, footer, ?glasses]
+    return [?limited, ?paused, ?notScheduled, ?scan, footer, ?glasses]
         .join('\n');
   }
 
@@ -932,6 +982,22 @@ class _SettingsScreenState extends State<SettingsScreen>
         until: until,
         provider: s.provider,
         serverBackend: s.serverBackend);
+  }
+
+  /// The AI service could not answer about a few photos in a row, and the
+  /// scan rests (services/photo/scan_wait.dart): why, and when it looks
+  /// again.
+  String? _autoScanRestingText() {
+    final kind = widget.settings.autoScanRestKind;
+    final until = widget.settings.autoScanRestUntil;
+    if (kind == null || until == null) return null;
+    final l10n = context.l10n;
+    final reason = retryReason(
+        l10n,
+        PhotoOutcome(PhotoOutcomeKind.failed, '',
+            retryable: true, errorKind: kind));
+    return l10n.autoScanWaiting(
+        reason ?? l10n.reasonServerFailed, dayTimeLabel(l10n, until));
   }
 
   /// Camera-roll watching, coverage audit, backfill window. The Google Play
@@ -1019,6 +1085,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 // Stuck only while the watcher is on, like its footer line.
                 iconColor: _backgroundRefreshOff ||
                         _backgroundNotScheduled ||
+                        _backgroundHeldSince != null ||
                         (_watcherEnabled && _backgroundStuck)
                     ? theme.colorScheme.error
                     : theme.colorScheme.secondary,
@@ -1043,11 +1110,11 @@ class _SettingsScreenState extends State<SettingsScreen>
                         : _lastBackgroundProbed
                             ? _lastBackgroundLabel(_lastBackgroundScan)
                             : '…',
-                onTap: _backgroundRefreshOff && widget.openSystemSettings != null
+                valueWraps: true,
+                onTap: _backgroundFixInSettings
                     ? () => widget.openSystemSettings!()
                     : null,
-                showChevron: _backgroundRefreshOff &&
-                    widget.openSystemSettings != null,
+                showChevron: _backgroundFixInSettings,
               ),
             if (widget.coverage != null && widget.processPhoto != null)
               GroupedRow(
@@ -1064,6 +1131,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     // A closure, not a snapshot: the quota latch can arm
                     // while the coverage screen's bulk run is mid-batch.
                     canAnalyze: () => widget.settings.canAnalyze,
+                    watcherOn: () => widget.settings.watcherEnabled,
                     ensureConsent: (ctx) =>
                         ensureAiConsent(ctx, widget.settings),
                     library: widget.photoLibrary,
@@ -1218,6 +1286,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   title: context.l10n.settingsRowNextSummary,
                   value:
                       _nextSummaryProbed ? _nextSummaryLabel(_nextSummary) : '…',
+                  valueWraps: true,
                   showChevron: false,
                 ),
             ],

@@ -18,6 +18,7 @@ import 'background_time.dart' show appEngineInForeground;
 import 'filename_dates.dart';
 import 'glasses.dart';
 import 'photo_changes.dart';
+import 'photo_hash_memory.dart';
 import 'photo_library.dart';
 import 'scan_status.dart';
 
@@ -62,7 +63,7 @@ DateTime lookbackCutoff(DateTime now, int lookbackDays) {
 /// settings module's [AppSettings]. The lookback window is read through a
 /// closure so later settings edits apply to the next scan without rewiring.
 /// [onBackfillListed], [passOver], [loggedAssetIds], [scanSkipsLogged],
-/// [onScanSkippedLogged]: see
+/// [onScanSkippedLogged], [photoHashes], [ledgerStatus]: see
 /// [LibraryPhotoIntake]. On iOS the intake also reads the library's change
 /// history for late imports (design G1b), its cursor in the backup-excluded
 /// local store, and asks the same channel which photos sit in a Meta
@@ -87,6 +88,8 @@ PhotoIntake createPhotoIntake(AppSettings settings,
     Future<Set<String>> Function(List<String> assetIds)? loggedAssetIds,
     bool scanSkipsLogged = false,
     FutureOr<void> Function(int count)? onScanSkippedLogged,
+    PhotoHashMemory? photoHashes,
+    Future<IngestionStatus?> Function(String hash)? ledgerStatus,
     bool Function()? liveHeld,
     PhotoScanStatus? scanStatus,
     FutureOr<DateTime?> Function()? checkedThrough,
@@ -106,6 +109,8 @@ PhotoIntake createPhotoIntake(AppSettings settings,
       loggedAssetIds: loggedAssetIds,
       scanSkipsLogged: scanSkipsLogged,
       onScanSkippedLogged: onScanSkippedLogged,
+      photoHashes: photoHashes,
+      ledgerStatus: ledgerStatus,
       onLateImportPass: changes == null ? null : recordLateImportPass,
       // The background engine's intake is never started, so it has no
       // live pass; its own passes take the run's budget.
@@ -167,8 +172,9 @@ const Duration addedDateLookupTimeout = Duration(seconds: 2);
 
 /// How long one scan waits to hear which of its photos a meal already names
 /// ([LibraryPhotoIntake.scanSkipsLogged]) before it reads them all as it
-/// always did. One read of the meals table; this only bounds a database the
-/// other engine is holding.
+/// always did, and how long it waits for one photo's verdict
+/// ([LibraryPhotoIntake.photoHashes]) before it reads that photo. One read
+/// of the database each; this only bounds one the other engine is holding.
 const Duration loggedLookupTimeout = Duration(seconds: 2);
 
 /// The hour before which a photo's leftover check also looks at the day
@@ -217,6 +223,8 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       this.liveLateShouldContinue,
       this.liveScanShouldContinue,
       this.liveHeld,
+      this.photoHashes,
+      this.ledgerStatus,
       this.scanStatus,
       this.checkedThrough,
       this.metaAlbumIds,
@@ -287,11 +295,12 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
   /// an edited copy whose meal the user has moved further away than that
   /// would be analyzed as a new photo, and here it is left as the one meal.
   /// The app's own catch-up still reads every photo of the look-back
-  /// window, so it has the last word on both.
+  /// window whose bytes are not known as they are now ([photoHashes]), an
+  /// edited one among them, so it has the last word on both.
   ///
   /// Only a meal names an asset. The ledger's other verdicts (not food,
   /// failed, deleted, leftovers) are kept by the bytes' hash alone, so
-  /// those photos are still read to be recognized.
+  /// those photos are recognized by their remembered hash, or read.
   ///
   /// Not on Android: asset ids there are small integers that a restored
   /// backup or an import from another phone can repeat for a different
@@ -301,13 +310,14 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
   /// they were.
   final bool scanSkipsLogged;
 
-  /// Told of each photo a [backfillScan] counts covered because a meal
-  /// names it ([scanSkipsLogged]), as it is skipped and before the next
-  /// photo is read: the background run's diagnostics record. One call per
-  /// photo ([count] is 1), not one at the scan's end: a run whose deadline
-  /// cuts off the next photo never reaches that end, and its record then
-  /// said nothing of what it had skipped (review, 2026-11-28). A throwing
-  /// hook changes nothing.
+  /// Told of each photo a [backfillScan] counts covered without reading it,
+  /// because a meal names it ([scanSkipsLogged]) or because it was read
+  /// before and has its verdict ([photoHashes]), as it is skipped and before
+  /// the next photo is read: the background run's diagnostics record. One
+  /// call per photo ([count] is 1), not one at the scan's end: a run whose
+  /// deadline cuts off the next photo never reaches that end, and its record
+  /// then said nothing of what it had skipped (review, 2026-11-28). A
+  /// throwing hook changes nothing.
   final FutureOr<void> Function(int count)? onScanSkippedLogged;
 
   /// [loggedLookupTimeout]; shorter in tests.
@@ -354,6 +364,29 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
   /// hold, or the next change, offers it. A probe that throws holds
   /// nothing. Null: never held.
   final bool Function()? liveHeld;
+
+  /// The md5 of the photos read before, by this start of the app or an
+  /// earlier one, or by the other engine (photo_hash_memory.dart). A photo
+  /// whose md5 is known here, and settled in the ledger ([ledgerStatus]:
+  /// saved, not food, failed or deleted), is handled and covered WITHOUT
+  /// reading it, in every kind of scan: read, it would only be "already
+  /// tracked", with nothing sent and nothing written. Without this a cold
+  /// start reads the original of every photo of the look-back window to
+  /// find that out, one after the other, before it gets to the new ones.
+  ///
+  /// The ledger is asked about each photo as its turn comes, not once for
+  /// the scan: a verdict can be taken back while the scan is on its way
+  /// ("Analyze again"), and the photo must then be read. A photo that is
+  /// not known, that was edited since, or that has no settled row is read
+  /// as if nothing were remembered. Written once at the end of a scan.
+  /// Null (tests): nothing is remembered.
+  final PhotoHashMemory? photoHashes;
+
+  /// What the ledger says of a photo's md5 (MealsDao.photoStatus), for
+  /// [photoHashes]; null: no row. A lookup that fails or outlasts
+  /// [loggedTimeout] knows nothing, and the photo is read. Null: nothing
+  /// is known.
+  final Future<IngestionStatus?> Function(String hash)? ledgerStatus;
 
   /// Hears what each scan is about to read and is done with: Today's
   /// "Checking photos" row (scan_status.dart). The app's own engine only.
@@ -467,11 +500,20 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
   @override
   Future<void> start() async {
     if (_started) return;
+    // A stop() while one of the calls below is on its way (the app is on
+    // screen while Photos' question waits, and the user switches the
+    // watcher off) is the last word: nothing is started behind it.
+    final generation = _generation;
     // §6 permission flow: denial is not an error — share/picker intake still
     // works; the watcher just stays silent.
     if (!await _library.requestPermission()) return;
+    if (_generation != generation) return;
     _incrementalCutoff = _clock();
     await _library.startChangeNotify(_onLibraryChange);
+    if (_generation != generation) {
+      await _library.stopChangeNotify();
+      return;
+    }
     _started = true;
     _everStarted = true;
   }
@@ -541,6 +583,7 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
             glassesQuota: GlassesQuota(limit: glassesPerScan));
       } finally {
         scan?.end();
+        await photoHashes?.save();
       }
       // Advance ONLY over the contiguous run of successfully-covered
       // photos (oldest-first), and never past the wall clock: a transient
@@ -663,6 +706,8 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
     } catch (_) {
       // Never past here: the next pass, or the app's catch-up over the
       // whole window, finds what this one could not.
+    } finally {
+      await photoHashes?.save();
     }
   }
 
@@ -741,7 +786,8 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
     // were unchecked in the same visit: the leftovers photo is then checked
     // first, and logged as a meal of its own. The Leftovers flow repairs
     // that by hand; a screenshot checked by an earlier scan is found as
-    // before.
+    // before. The same goes for a meal photo the AI service refused for now
+    // when it answers for the leftovers photo later in the same scan.
     //
     // Only where the library says which photos are screenshots
     // (photo_library.dart isScreenshotAsset: iOS's own mark, Android's
@@ -810,6 +856,7 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
     // Photos a first pass left unread: the last pass does not ask the
     // budget about them again (RecentFirst).
     final unreadOnce = recentFirst == null ? null : <String>{};
+    photoHashes?.reload(); // the other engine may have read photos since
     try {
       if (recentFirst != null) {
         for (final pass in recent) {
@@ -858,6 +905,7 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
           unreadOnce: unreadOnce);
     } finally {
       scan?.end();
+      await photoHashes?.save();
     }
     // Signal AFTER emitting: the caller processes what was seen, but a
     // watermark must not advance over the unseen tail.
@@ -1069,7 +1117,8 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
   /// same scan does not read it again.
   /// A [backfillScan]'s passes (the ones that hand in a [tally]) count a
   /// photo a meal already names covered without reading it, where
-  /// [scanSkipsLogged] says so.
+  /// [scanSkipsLogged] says so. Every pass does for a photo that was read
+  /// before and has its verdict ([photoHashes]).
   /// [unreadOnce]: a [RecentFirst] scan's photos left unread by its budget,
   /// shared by its passes: a photo one pass left unread is left unread by
   /// the next without asking [shouldContinue] again, and this pass adds
@@ -1170,6 +1219,15 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       return f != null && f.isAtSameMomentAs(at) ? beforeSecond : f;
     }
 
+    // stop() (or a closed stream) since this scan began: [asset] was never
+    // considered, so its second is not covered, and the pass ends here.
+    bool stoppedBefore(LibraryAsset asset) {
+      if (!_controller.isClosed && _generation == generation) return false;
+      tally?.stopped = true;
+      halt(asset);
+      return true;
+    }
+
     Future<void> reportSettled(
         Future<void> Function(String assetId, {required bool delivered})
             hook) async {
@@ -1193,11 +1251,7 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       if (behind != null) status?.passed(behind);
       behind = asset.id;
       if (onSettled != null) await reportSettled(onSettled);
-      if (_controller.isClosed || _generation != generation) {
-        tally?.stopped = true; // stop(): quiesce mid-batch
-        halt(asset); // never considered: its second is not covered
-        break;
-      }
+      if (stoppedBefore(asset)) break; // quiesce mid-batch
       if (released != null && released.contains(asset.id)) {
         halt(asset); // tried once this scan; the next scan retries
         tally?.released++;
@@ -1224,13 +1278,24 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
         // there, and before the budget is asked: it costs none.
         cover(asset);
         if (tally != null && tally.skippedLogged.add(asset.id)) {
-          // Said now: the scan may never get past the photo after this
-          // one ([onScanSkippedLogged]).
-          try {
-            await onScanSkippedLogged?.call(1);
-          } catch (_) {}
+          await _saySkipped();
         }
         continue;
+      }
+      if (!_seenAssetIds.contains(asset.id)) {
+        final settled = await _settledBefore(asset);
+        // Watch Camera Roll may have been switched off during that wait.
+        if (stoppedBefore(asset)) break;
+        if (settled) {
+          // Handled and covered as the reservation's "already tracked"
+          // would have it, without the read, and before the budget is
+          // asked: it costs none.
+          _seenAssetIds.add(asset.id);
+          status?.settled(asset.id);
+          cover(asset);
+          if (tally != null) await _saySkipped();
+          continue;
+        }
       }
       // The caller's time budget, asked BEFORE the original is read: past
       // it, each remaining photo used to be read in full (multi-MB, an
@@ -1269,6 +1334,7 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
       try {
         final Uint8List? bytes;
         final String name;
+        final readFrom = _clock();
         try {
           bytes = await asset.originBytes(); // ORIGINAL bytes (§6.2)
           if (bytes == null || bytes.isEmpty) {
@@ -1326,6 +1392,8 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
             deliberate: false,
             capture: capture,
             glassesQuota: glassesQuota,
+            onHashed: (hash) =>
+                photoHashes?.remember(asset, hash, readFrom: readFrom),
             screenshot: isScreenshotAsset(asset));
         final sink = _sink;
         if (sink != null) {
@@ -1368,6 +1436,43 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
     if (behind != null) status?.passed(behind);
     if (onSettled != null) await reportSettled(onSettled);
     return frontier;
+  }
+
+  /// Whether [asset] has its verdict: its md5 is remembered from the last
+  /// time it was read, and the ledger holds a settled row for that md5
+  /// ([photoHashes]). Everything short of that is no: a photo not known, no
+  /// row, a row another run is still working on, a lookup that fails or
+  /// takes longer than [loggedTimeout]. Never throws.
+  Future<bool> _settledBefore(LibraryAsset asset) async {
+    final hashes = photoHashes, lookup = ledgerStatus;
+    if (hashes == null || lookup == null) return false;
+    Future<IngestionStatus?> verdict() async {
+      final hash = await hashes.hashOf(asset);
+      return hash == null ? null : await lookup(hash);
+    }
+
+    try {
+      return switch (
+          await verdict().timeout(loggedTimeout, onTimeout: () => null)) {
+        IngestionStatus.saved ||
+        IngestionStatus.skipped ||
+        IngestionStatus.failed ||
+        IngestionStatus.deleted =>
+          true,
+        IngestionStatus.processing || null => false,
+      };
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// A [backfillScan] counted a photo covered without reading it: said at
+  /// once, since the scan may never get past the photo after it
+  /// ([onScanSkippedLogged]).
+  Future<void> _saySkipped() async {
+    try {
+      await onScanSkippedLogged?.call(1);
+    } catch (_) {}
   }
 
   /// Those of [assets] a meal already names, for a [backfillScan] that

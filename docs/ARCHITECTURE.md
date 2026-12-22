@@ -44,8 +44,8 @@ Dart app, with no shared runtime code.
    [shared/](../shared/) holds 22 behavior constants (normalization size,
    dedup windows, validation bounds and more) and the prompts verbatim.
    `scripts/sync_shared.py --check` is a drift gate run in CI.
-3. **379 golden vectors, replayed by both suites.** Python is the oracle. Its
-   real functions generate the 8 files in [shared/vectors/](../shared/vectors/)
+3. **469 golden vectors, replayed by both suites.** Python is the oracle. Its
+   real functions generate the 9 files in [shared/vectors/](../shared/vectors/)
    (coercion of hostile model output, capture-time dating, NL normalization,
    report formulas and more), and the Dart suite must match byte for byte,
    including NaN, Infinity and expected-throw cases. Cross-language drift is a
@@ -56,7 +56,7 @@ flowchart TB
     Spec["docs/APP_PORT_SPEC.md<br/>every rule cites file:line · §9 lists deliberate divergences"]
     Shared["shared/<br/>22 constants · prompts verbatim"]
     Oracle["Python reference implementation"]
-    Vectors["shared/vectors/: 379 golden cases<br/>generated FROM the real Python functions"]
+    Vectors["shared/vectors/: 469 golden cases<br/>generated FROM the real Python functions"]
     GenPy["shared_generated.py"]
     GenDart["shared_generated.dart"]
     PyTests["pytest suite<br/>replays vectors + rebuilds them to diff"]
@@ -82,7 +82,9 @@ so a wrong assumption can be seen and fixed.
 The ladder is an instruction to the model, not a guarantee, and the app does
 not show which step the model used. A developer can change it by editing that
 file and running `python3 scripts/sync_shared.py`, which regenerates the
-bindings for both the app and the server.
+bindings for both the app and the server. [ACCURACY.md](ACCURACY.md)
+describes a tool that compares two versions of the prompt on photos of
+weighed food.
 
 ### A provider conformance matrix
 
@@ -90,7 +92,7 @@ bindings for both the app and the server.
 tests ten analyzers (the nine key providers and the self-hosted server)
 against a shared vocabulary of eight failure classes: auth, rate limit,
 billing, model not found, overloaded, content filter, junk reply and daily
-quota. It holds 57 fixtures, with bodies taken verbatim from provider docs or
+quota. It holds 60 fixtures, with bodies taken verbatim from provider docs or
 live probes.
 
 "Out of money" alone arrives in seven shapes: OpenAI `429 insufficient_quota`,
@@ -112,6 +114,13 @@ The md5 of a photo's original bytes drives a five-state reservation ledger:
   reclaims a failed row. A person who adds the photo again may.
 - All intake is serialized through one FIFO tail, so one photo's bytes are in
   memory at a time and the app does not rate-limit itself.
+- A photo is read once to learn its md5. The phone remembers it with the
+  photo's library id and the two dates the library gives (creation and last
+  change, both must match), in a file that no backup carries
+  (`app/lib/services/photo/photo_hash_memory.dart`). The next scan, or Photo
+  Coverage, then asks the ledger by that md5 and does not read a photo that
+  has its verdict. The ledger is asked each time, never remembered, so a
+  verdict taken back counts at once. Whatever is not certain is read.
 
 Identity is byte-exact. The same picture saved again or re-compressed by
 another app has different bytes and counts as a new photo. Two shots of
@@ -244,7 +253,8 @@ full photo access), analyzed again from Photo Coverage, or sent with Log
 as a separate meal. A shared photo, or one chosen in Android's system
 picker (the only way in without full photo access, and a row beside the
 grid with it), has no library id: it gets no row, and a camera-roll
-near-copy of it is sent as before the rule. Screenshots the automatic
+near-copy of it is sent as before the rule (not the same photo in another
+file: *One photo in two files*, below). Screenshots the automatic
 scans find are left out: never compared and given no row, so a screenshot
 is never held back as a near-copy of a camera photo, two order
 confirmations of one app (which look alike whatever they say) are both
@@ -265,6 +275,29 @@ Analyze again for the second shot of a logged meal or of leftovers
 already deducted. The Leftovers flow treats a near-copy as the photo it
 copies too: when the scan logged the first shot of the leftovers as a meal
 of its own, picking either shot removes that meal with the deduction.
+
+**Importing the other phone's shot.** Two phones that share a photo
+library can each log a different shot of one plate and set the other shot
+aside. The other phone's file (an export, an iCloud restore, or Combine the
+Two Copies) then holds a meal whose photo is a near-copy here. When the
+photo it copies has a meal on this phone, the import leaves the file's meal
+out and counts it with the rows already here; Edit meal still offers Log as
+a separate meal for the photo.
+
+A second helping logged on the other phone comes in. The file then has more
+than one meal of the plate, and one of them is the meal here. Another is a
+meal of its own when the user logged it there: picked by hand, with Log as
+a separate meal, or with Photo Coverage's Log all (any `source` but the
+scan's, `app_watch`). One that the other phone's own scan logged (the rule
+off there, or a version before it) is the plate again and is left out.
+
+The import goes by the meals that were here before it. When the photo a
+shot copies had none (its meal was deleted here, or it was not food), the
+plate is not logged here and this rule leaves nothing out, whatever the
+file's order. No picture is compared, only the `near_copy_photos` rows are
+read, so the other phone's shot still comes in as a second meal when this
+phone has not set it aside: the photo is not in its library, no scan has
+checked it yet, or it was taken more than 45 days ago and its row is gone.
 
 **Its limits.**
 
@@ -312,17 +345,70 @@ of its own, picking either shot removes that meal with the deduction.
 - Only the app's automatic intake follows the rule. The server's own paths
   (the Telegram bot, the phone upload scripts) are unchanged.
 
+### One photo in two files
+
+An iPhone keeps a photo as a HEIC. When the photo is shared, the app can be
+handed a JPEG copy instead. The copy has bytes, so an md5, of its own, and no
+library id, so nothing above joins the two files: a photo that was shared and
+then found by Watch Camera Roll was logged twice, and the day counted the meal
+double. What the files do share is the shutter press their EXIF names (the
+time, the fraction of a second, the camera), which every meal logged from a
+photo with EXIF keeps as a hash (`capture.shutter_key`).
+
+`app/lib/services/photo/same_photo.dart` takes a file for a logged meal's
+photo when all of this holds:
+
+- its EXIF names the press to a fraction of a second, and that fraction is
+  not 0: a camera that keeps none gives every shot of one second one key;
+- the meal has the same key and is dated within 2 days of the photo;
+- one of the two files came with no library id (shared, or chosen in
+  Android's system picker). Two photos of the library are two photos, and the
+  near-copy rule compares those;
+- the pictures look the same: a thumbnail made from the file and the one the
+  app keeps with the meal, compared as two near-copies are.
+
+The photo is then not sent. Its ledger row says `saved` and names the meal, as
+an edited copy's does, so Photo Coverage counts it as logged and deleting the
+meal settles both files. A meal deleted while the two were being compared
+leaves the row `deleted`. A share is told that the photo was already logged.
+
+The tags alone are not enough: one dish cropped out of a photo, a collage, and
+the photos of a camera whose clock stands still carry the tags of another
+meal's photo, and a photo wrongly taken for a logged one is a meal lost.
+Whatever cannot be told (no kept thumbnail, a picture that cannot be read or
+laid over the other, a store that fails) is logged. The rule never applies to
+a photo logged as a separate meal, or picked from the library inside the app
+before a scan has settled it.
+
+The user has the last word. A photo picked inside the app whose row names the
+meal of another file (this rule's, or an edited copy's) is answered *Already
+logged*, with **Log as a separate meal** beside OK. That sends the photo as a
+meal of its own and frees its row in the reservation's own transaction. A
+photo that has a meal of its own gets no such button: one file is one meal.
+
+Photo Coverage asks the rule about every photo no meal came of: one with no
+row, one that failed and one found to be no food. For the last two it reads a
+photo again only while a meal of a shared photo is dated within those 2 days.
+
+Known limits: a copy that lost its EXIF on the way (most chat apps remove it),
+one cropped, or edited until it looks different, is still a second meal. So is
+a photo whose two files the app and an iPhone background run analyze at the
+same moment, and one whose meal was deleted before the scan first met the
+other file.
+
 ### Capture dating with a trust boundary
 
 A meal lands on the day its photo was taken. The app tries, in order: the
-filename timestamp, the library asset date, the EXIF `DateTimeOriginal`, and
-last the intake time. Every candidate passes the same validation window. A
-time more than 1 hour in the future or more than 45 days old is rejected,
-because EXIF is untrusted input until it passes.
+filename timestamp, the library asset date, the EXIF `DateTimeOriginal` (of a
+JPEG or a HEIC), and last the intake time. Every candidate passes the same
+validation window. A time more than 1 hour in the future or more than 45 days
+old is rejected, because EXIF is untrusted input until it passes.
 
 This is what puts a 23:50 dinner that was shared after midnight on yesterday's
 total. Meta glasses photos have an extra dating guard in
-`app/lib/services/photo/capture_dating.dart`.
+`app/lib/services/photo/capture_dating.dart`. A photo picked on the page of a
+past day in the app may be older than the window if it was taken on that very
+day, which the user has named; one with no date goes on that day as well.
 
 ### Leftover arithmetic stays in code
 
@@ -348,7 +434,9 @@ other photos, so a short visit reaches a photographed meal sooner. And an
 iPhone background run first takes the photos of the last 15 minutes: with
 them, that day's camera photos not checked yet, in the order they were taken,
 then the recent screenshots, so a meal photo taken earlier that day still goes
-before its leftovers photo. Two kinds of meal are therefore checked after
+before its leftovers photo. Photo Coverage's Log all, Analyze again and Retry
+all also take their photos in the order they were taken, though the list on
+screen starts with the newest. Two kinds of meal are therefore checked after
 leftovers photographed later, which are then logged as a meal of their own
 and repaired with the Leftovers flow: a meal that exists only as a screenshot
 (an order confirmation), when both are checked in the same visit, and a meal
@@ -377,11 +465,19 @@ as before.
 ### Today and History
 
 Today compares the running total with a typical day, which is the median of
-the previous 7 days, so under-logged days do not drag it down. History covers
-30 days, and a day with nothing logged is shown dimmed as "no meals logged"
-and does not vanish, so a broken watcher looks broken. The meal screen draws
-protein, carbs and fat as shares of energy (4, 4 and 9 kcal per gram) and
-updates as you edit.
+the previous 7 days, so under-logged days do not drag it down. History opens
+on 30 days and also shows 7, 90 or all of them. Its average is over the days
+with meals, without today, which would pull it down until dinner. A long log
+is drawn in weeks or months, by the same average, and a tap on one opens its
+days. A day with nothing logged is shown dimmed as "no meals logged" and does
+not vanish, so a broken watcher looks broken. The + on a day's page opens the
+Log sheet for that day: a usual food, a description and typed numbers go on
+it, and a photo goes on the day it was taken. The search button in History's
+title bar finds a meal in the whole log by its name, a food in it or its
+restaurant. It reads the names of every meal once, in pages, and compares them
+in memory, so a letter typed reads nothing, and what is typed stays on that
+page. The meal screen draws protein, carbs and fat as shares of energy (4, 4
+and 9 kcal per gram) and updates as you edit.
 
 A photo becomes a meal only when its analysis answers, one photo at a time, so
 a day's backlog used to read as an empty day while the catch-up worked through
@@ -393,13 +489,42 @@ checked yet and why, with Retry, which starts the catch-up again. A photo that
 is not food is a photo checked and says nothing. The row is fed by
 `app/lib/services/photo/scan_status.dart`.
 
+When the AI service cannot answer one photo it will hardly answer the next,
+and each costs its own upload, up to three times. So three automatic photos in
+a row that end in "not now" (service busy, over its limit, failing or out of
+reach) end the round, or two when the service names a time of a minute or more
+for both with a `Retry-After` header (`app/lib/services/photo/scan_wait.dart`).
+The others stay unread and unmarked, and the next round takes them in the same
+order.
+
+- With the app open, the app looks again by itself: after 1 minute, then 5, 10,
+  20 and at most 30 while nothing is answered, but not before the time the
+  service named (30 minutes at most).
+- Opening the app, a return to it and a background run always start a round.
+  The connection may be back, and the next visit or run can be hours away. Only
+  a time the service named holds them too, 30 minutes at most.
+- An answer about any photo, Retry on Today and switching Watch Camera Roll on
+  end the wait. A change of the AI settings ends it too, and the look that was
+  planned comes a minute after the last edit. Photos added by hand, shared or
+  sent from Photo Coverage never ask for it.
+- Photos that the service can never answer for do not block the ones behind
+  them. The last try of a round goes to the oldest photo not refused in two
+  rounds yet, the tries before it to the oldest ones; once it is answered, the
+  scan goes on. So the order can change only when the oldest photos are refused
+  and a later one is answered in the same round. Leftovers checked before their
+  meal are then logged as a meal of their own.
+
+Today counts the photos that wait, and Settings says why and until when. Both
+engines read the same record.
+
 ### Tests and CI
 
-Both suites run in CI on every push: more than 3,500 Dart tests and more than
-2,300 Python tests on 2026-11-10. CI runs the Python suite on 3.9 and 3.10
-with `ruff` and a coverage floor, the Flutter suite, the parity drift gate and
-the public-safety gate. The suites are reviewed for their capacity to fail.
-Several were rewritten after being caught passing while broken.
+Both suites run in CI on every pull request and on every push to `main`: more
+than 3,500 Dart tests and more than 2,300 Python tests on 2026-11-10. CI runs
+the Python suite on 3.9 and 3.10 with `ruff` and a coverage floor, the Flutter
+suite, the parity drift gate and the public-safety gate. The suites are
+reviewed for their capacity to fail. Several were rewritten after being caught
+passing while broken.
 
 ## 1. System overview
 
@@ -418,7 +543,7 @@ core.
                                         ▼                     ▼
                                   Claude Code CLI   ──►  SQLite (meals.db)
                                   (opt-in, tried 1st)        │
-                                   └► Gemini 2.5 Flash       │
+                                   └► Google Gemini          │
                                       (fallback/default;     │
                                        vision + intents)     │
                                         ▲                     ▼
@@ -514,10 +639,11 @@ degrades without losing data.
   successful heartbeat. Permanently-rejected photos (app-origin 400/413/415)
   are quarantined in `~/.offline_queue/rejected/` instead of wedging the
   queue.
-- **Gemini quota circuit breaker:** a daily free-tier quota error pauses all
-  analysis for `GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS` (12h), persisted to
-  `service_health.json`; quota-paused photos are kept with keep/discard
-  buttons rather than dropped.
+- **Gemini quota circuit breaker:** a daily free-tier quota error pauses
+  Gemini until Google's daily count starts again (midnight Pacific time), at
+  most `GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS` (12h), persisted to
+  `service_health.json` until the next start of the bot; quota-paused photos
+  are kept with keep/discard buttons rather than dropped.
 - **Stale-heartbeat warning:** if the phone stops pinging for
   `HEARTBEAT_STALE_WARNING_HOURS` (2h), the bot warns you in Telegram — so a
   dead watcher surfaces instead of photos silently piling up. The cooldown
@@ -556,12 +682,8 @@ documented in [SERVER.md](SERVER.md#android), under Mobile Uploads.
 
 ## 5. Ops runbook
 
-**Deploy the server (GCP VM).**
-1. `git pull` the branch on the VM.
-2. Restart the service: `sudo systemctl restart caloriebot.service`
-   (unit name overridable via `CALORIE_BOT_SERVICE_NAME`).
-3. Confirm: `sudo systemctl status caloriebot.service`, then `/status` in
-   Telegram.
+**Deploy the server.** [SERVER_DEPLOY.md](SERVER_DEPLOY.md) has the steps
+and the checks.
 
 **Update the phone (Android).**
 1. `adb push android/upload_photo.py android/android_watcher.sh android/install_and_start.sh /sdcard/Download/`
@@ -577,8 +699,6 @@ documented in [SERVER.md](SERVER.md#android), under Mobile Uploads.
 **Rotate the Telegram bot token.**
 1. `/revoke` then `/token` with @BotFather to mint a new token.
 2. Update `TELEGRAM_BOT_TOKEN` in the VM's `.env` and restart the service.
-3. The old token exists in early git history — rotation is required before any
-   public publish (see [SECURITY.md](../SECURITY.md)).
 
 **Check health.**
 - `/status` — heartbeat age, Gemini state, upload queue depth, last report.
@@ -593,6 +713,6 @@ documented in [SERVER.md](SERVER.md#android), under Mobile Uploads.
 | No daily report | Machine asleep at 23:30 (catches up next run), or `TELEGRAM_CHAT_ID` non-numeric. Check `/report_status`. |
 | Photos not arriving | Watcher dead or phone offline — the bot warns after 2h; check `~/watcher.log` and `/android`. |
 | Photos taken during a watcher outage | Recovered automatically: the watcher runs a catch-up `--sync` 30s after every start (with Termux:Boot, right after reboot) plus the nightly 23:00 sync. The window is `SYNC_LOOKBACK_DAYS` (default 2, up to 30 for long outages). |
-| "Gemini paused" replies | Daily free-tier quota hit; 12h circuit breaker. Kept photos recover via `/retry_failed` after it clears. |
+| "Gemini paused" replies | Daily free-tier quota hit; paused until midnight Pacific time, at most 12h. Kept photos recover via `/retry_failed` after it clears; a restart clears it. |
 | Uploads rejected on cellular | Carrier blocks port 5000 — clients try port 80 first (needs the VM's 80→5000 redirect, not in the repo). |
 | Duplicate meals | Should not happen via one path; if seen, check `photo_ingestions` for a missing/`deleted` row and the reconcile suppression.

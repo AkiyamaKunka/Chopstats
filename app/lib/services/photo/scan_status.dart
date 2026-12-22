@@ -29,12 +29,13 @@
 /// as each scan begins (h1212 race-3).
 ///
 /// The count is honest rather than exact. Which photos have no verdict is
-/// only known for sure once each is read and looked up in the ledger, so
-/// the watcher's list is an estimate (LibraryPhotoIntake.checkedThrough)
-/// and the row waits for the pipeline to find the first one: a scan that
-/// only walks photos already logged shows nothing, as before. A photo the
-/// estimate missed joins the count when its analysis starts, and one it
-/// counted for nothing leaves it when the scan has passed it.
+/// only known for sure as the scan gets to each one and looks it up in the
+/// ledger, so the watcher's list is an estimate
+/// (LibraryPhotoIntake.checkedThrough) and the row waits for the pipeline
+/// to find the first one: a scan that only walks photos already logged
+/// shows nothing, as before. A photo the estimate missed joins the count
+/// when its analysis starts, and one it counted for nothing leaves it when
+/// the scan has passed it.
 library;
 
 import 'dart:async' show unawaited;
@@ -115,9 +116,14 @@ class _Waiting {
 class PhotoScanStatus extends ChangeNotifier {
   /// [ledgerStatus]: the status of the ledger row of a photo hash (null:
   /// no row), read by [recheckWaiting]. Null: nothing is looked up.
-  PhotoScanStatus({this.ledgerStatus});
+  ///
+  /// [resting]: why the scan rests now, while it does (scan_wait.dart: the
+  /// AI service could not answer). The photos it leaves unread wait like
+  /// the ones that were refused.
+  PhotoScanStatus({this.ledgerStatus, this.resting});
 
   final Future<IngestionStatus?> Function(String hash)? ledgerStatus;
+  final AnalysisErrorKind? Function()? resting;
 
   /// Scans running now. They nest: the catch-up holds one around the
   /// window scan and the late-import pass, and a scan the live watcher
@@ -269,9 +275,17 @@ class PhotoScanStatus extends ChangeNotifier {
   }
 
   /// A scan is done with [id] without a verdict of its own: read before,
-  /// left unread (the app went to the background), unreadable, too big.
+  /// left unread (the app went to the background, or the scan rests),
+  /// unreadable, too big. While it rests ([resting]) the photo waits with
+  /// those that were sent and refused; the estimate alone, after a launch
+  /// say, brings no row up here either.
   void passed(String id) {
     if (!_expected.contains(id)) return;
+    final kind = resting?.call();
+    if (kind != null && (_found || _waiting.isNotEmpty)) {
+      finished(id, ScanVerdict.waiting, kind: kind);
+      return;
+    }
     _update(() => _expected.remove(id));
   }
 

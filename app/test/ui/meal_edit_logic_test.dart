@@ -119,6 +119,35 @@ void main() {
       }
     });
 
+    // Where a point groups thousands, 1.200 is 1,200. Read as 1.2 kcal, it
+    // scales the rest of the meal down to nothing, and Save takes it.
+    test('calories with a point and exactly three digits are no number '
+        'either; grams keep their thousandths', () {
+      FieldParse kcal(String s) => parseNumberField(s,
+          label: 'Calories', max: maxMealCalories, calories: true);
+      for (final s in [
+        '1.200', ' 1.200 ', '12.000', '482.125', '1．200', '١.٢٠٠', '١٫٢٠٠', //
+      ]) {
+        expect(kcal(s).error, 'Calories must be a number.', reason: s);
+      }
+      for (final (s, value) in [
+        ('1200', 1200),
+        ('1.2', 1.2),
+        ('1.20', 1.2),
+        ('1,2', 1.2),
+        ('1.2005', 1.2005),
+        ('0.200', 0.2),
+        ('1200.000', 1200),
+      ]) {
+        expect(kcal(s).value, value, reason: s);
+      }
+      expect(kcal('').ok, isTrue);
+      expect(
+          parseNumberField('1.200', label: 'Protein', max: maxMacroGrams)
+              .value,
+          1.2);
+    });
+
     // Only a comma followed by exactly three digits may be a thousands
     // separator (bug hunt 2026-12-12, mut-8).
     test('a comma followed by four or more digits is a decimal comma', () {
@@ -142,6 +171,47 @@ void main() {
       final a = d.toAnalysis(now: DateTime.utc(2026, 7, 24));
       expect(a['total_protein_g'], 12.5);
       expect(((a['food_items'] as List)[0] as Map)['protein_g'], 2.5);
+    });
+
+    test('Save names calories typed as 1.200, the total and an item\'s', () {
+      final d = MealDraft.fromMeal(mealWith({
+        'meal_description': 'Lunch',
+        'total_calories': 800,
+        'food_items': [
+          {'name': 'Rice', 'estimated_calories': 800},
+        ],
+      }))
+        ..calories = '1.200'
+        ..protein = '1.200';
+      d.items[0]
+        ..calories = '1.200'
+        ..fat = '1.200';
+      expect(d.validate(), [
+        'Calories must be a number.',
+        'Item 1 calories must be a number.',
+      ]);
+      expect(d.itemTotals().calories, 0,
+          reason: 'a text that is no number adds nothing');
+    });
+
+    test('calories stored with three decimals open as a number and are saved '
+        'as they were', () {
+      final d = MealDraft.fromMeal(mealWith({
+        'meal_description': 'Soup',
+        'total_calories': 482.125,
+        'food_items': [
+          {'name': 'Broth', 'estimated_calories': 482.125, 'protein_g': 1.125},
+        ],
+      }));
+      expect(d.validate(), isEmpty);
+      expect(num.parse(d.calories), 482.125);
+      expect(d.items[0].protein, '1.125');
+      final a = d.toAnalysis(now: DateTime.utc(2026, 7, 24));
+      expect(a['total_calories'], 482.125);
+      final item = (a['food_items'] as List)[0] as Map;
+      expect(item['estimated_calories'], 482.125);
+      expect(item['protein_g'], 1.125);
+      expect(item.containsKey('user'), isFalse, reason: 'nothing was typed');
     });
 
     test('rejects NaN/Infinity spellings', () {
@@ -322,6 +392,38 @@ void main() {
         true, true, true, true, true, true, // protein, carbs or fat
         false, // a space is blank: the row is blank
       ]);
+    });
+
+    // The amount itself lives in the row's name. What the Portion field
+    // still holds when it is no amount is named, like any other field, and
+    // the closed row opens to show it.
+    test('a text left in the Portion field is named after the kcal of its row',
+        () {
+      List<String> errors(String portion, {String name = 'Rice'}) => (good()
+            ..items = [
+              MealItemDraft(),
+              MealItemDraft(name: name, calories: 'abc', fat: '-1')
+                ..portion = portion,
+            ])
+          .validate();
+      expect(errors('5..5'), [
+        'Item 2 calories must be a number.',
+        'Item 2 portion must be a number.',
+        'Item 2 fat cannot be negative.',
+      ]);
+      expect(errors('-2')[1], 'Item 2 portion cannot be negative.');
+      expect(errors('10001')[1],
+          'Item 2 portion looks too large (max 10000).');
+      for (final fine in ['', ' ', '0', '200', '12,5', '10000']) {
+        expect(errors(fine), hasLength(2), reason: '"$fine"');
+      }
+
+      bool opens(String portion) =>
+          (MealItemDraft(name: 'Rice')..portion = portion).hasMacroError;
+      expect(opens('5..5'), isTrue);
+      expect(opens('99999'), isTrue);
+      expect(opens(''), isFalse);
+      expect(opens('200'), isFalse);
     });
   });
 
@@ -1132,6 +1234,58 @@ void main() {
       final row = (after.toAnalysis(now: at)['food_items'] as List).single;
       expect((row as Map).containsKey('user'), isFalse);
       expect(row['estimated_calories'], 300);
+    });
+
+    // An answer gives only the numbers the note changes; the others stay
+    // the meal's own. Calories stored with exactly three decimals must come
+    // out of it as a number the form takes, or Save names a text nobody
+    // typed.
+    group('an answer that leaves out calories stored with three decimals',
+        () {
+      MealDraft corrected(
+          Map<String, dynamic> analysis, Map<String, dynamic> answer) {
+        final d = MealDraft.fromMeal(mealWith(analysis));
+        final reply = parseMealCorrectionReply(answer, d.correctionInput());
+        return d.withCorrection((reply as MealCorrected).proposal, step: 1);
+      }
+
+      test('can be saved, a food\'s number as it was', () {
+        final d = corrected({
+          'is_food': true,
+          'meal_description': 'Soup',
+          'total_calories': 482.125,
+          'food_items': [
+            {'name': 'Broth', 'estimated_calories': 482.125, 'fat_g': 20},
+          ],
+        }, {
+          'status': 'corrected',
+          'changed': [
+            {'id': 0, 'fat_g': 12},
+          ],
+        });
+        expect(d.validate(), isEmpty);
+        final item =
+            (d.toAnalysis(now: at)['food_items'] as List).single as Map;
+        expect(item['estimated_calories'], 482.125);
+        expect(item['fat_g'], 12);
+        expect(item.containsKey('user'), isFalse, reason: 'nothing was typed');
+      });
+
+      test('can be saved, the total of a meal without foods as it was', () {
+        final d = corrected({
+          'is_food': true,
+          'meal_description': 'Soup',
+          'total_calories': 482.125,
+          'total_fat_g': 20,
+        }, {
+          'status': 'corrected',
+          'totals': {'total_fat_g': 12},
+        });
+        expect(d.validate(), isEmpty);
+        final saved = d.toAnalysis(now: at);
+        expect(saved['total_calories'], 482.125);
+        expect(saved['total_fat_g'], 12);
+      });
     });
 
     test('copy is apart, and a copied untouched row is still untouched', () {

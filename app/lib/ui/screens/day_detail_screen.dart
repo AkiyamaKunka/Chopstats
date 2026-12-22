@@ -1,6 +1,7 @@
 /// One day of history: totals with a macro breakdown, every meal on the day
 /// (tap to edit, long-press-free — editing is an explicit screen), and a FAB
-/// to add a meal by hand to THIS date.
+/// with the ways to log a meal on THIS date
+/// ([DayDetailScreen.onAddMeal]).
 library;
 
 import 'dart:typed_data';
@@ -12,11 +13,13 @@ import '../format.dart';
 import '../l10n.dart';
 import '../unit_text.dart';
 import '../large_text.dart';
+import '../meal_edit_logic.dart' show isRealIsoDate;
 import '../meal_in_use.dart';
 import '../meal_thumbs.dart';
 import '../refresh_signal.dart';
 import '../restaurant_assist_controls.dart';
 import '../services.dart' show SettingsStore;
+import '../widgets/day_report.dart' show reportDateLabel;
 import '../widgets/macro_chart.dart';
 import '../widgets/meal_thumb.dart';
 import 'meal_editor_screen.dart';
@@ -26,6 +29,20 @@ import '../widgets/meal_parts.dart';
 import '../widgets/reveal_highlight.dart';
 import '../widgets/states.dart';
 import '../similar_photos.dart' show SimilarPhotos;
+
+/// The title of [date]'s page: the day as its row in History names it. A
+/// day of another year has the year too, as on the shared day image ('Sat,
+/// Dec 20, 2025'): any day ever logged opens there, and nothing else on
+/// the page says which year. What logs on that day names it the same way.
+String dayTitle(BuildContext context, String date, DateTime now) =>
+    DateTime.tryParse(date)?.year == now.year
+        ? context.friendlyDay(date, now: now)
+        : reportDateLabel(date,
+            localeName: Localizations.maybeLocaleOf(context)?.toString());
+
+/// Opens the ways to log a meal on [day] ('YYYY-MM-DD') over the page of
+/// [context], and returns once what it opened has closed.
+typedef AddMealToDay = Future<void> Function(BuildContext context, String day);
 
 class DayDetailScreen extends StatefulWidget {
   const DayDetailScreen({
@@ -40,6 +57,7 @@ class DayDetailScreen extends StatefulWidget {
     this.noteCorrector,
     this.revealMealId,
     this.similarPhotos,
+    this.onAddMeal,
   });
 
   /// Handed to the editor: the meal's near-copies (similar_photos.dart);
@@ -70,6 +88,10 @@ class DayDetailScreen extends StatefulWidget {
   /// day is loaded. Null: none.
   final int? revealMealId;
 
+  /// What the + opens (the Log sheet for this day). Null: the blank editor
+  /// on it.
+  final AddMealToDay? onAddMeal;
+
   @override
   State<DayDetailScreen> createState() => _DayDetailScreenState();
 }
@@ -90,20 +112,46 @@ class _DayDetailScreenState extends State<DayDetailScreen>
   @override
   void initState() {
     super.initState();
-    _load().then((_) {
-      final id = widget.revealMealId;
-      if (id == null || !mounted || _error != null) return;
-      revealCard(id, [for (final m in _meals) m.id]);
-    });
+    // A meal of the day can be written while the page is open and nothing
+    // over it says so: the Undo of a usual food tapped once the user is
+    // back, a photo that was still being analyzed when they left it.
+    mealsChangedSignal.addListener(_load);
+    _load().then((_) => _ring(widget.revealMealId));
   }
 
-  Future<void> _load() async {
+  @override
+  void dispose() {
+    mealsChangedSignal.removeListener(_load);
+    super.dispose();
+  }
+
+  /// Brings the row of meal [id] on screen and rings it, once the day is
+  /// read. Nothing when there is none.
+  void _ring(int? id) {
+    if (id == null || !mounted || _error != null) return;
+    revealCard(id, [for (final m in _meals) m.id]);
+  }
+
+  /// The last read started, and its run. Reads overlap (a save's
+  /// meals-changed signal, Back from the Log sheet): one that ends after a
+  /// newer one started shows nothing, and its caller waits for the newer
+  /// one, as on Today and in History.
+  int _loadGen = 0;
+  Future<void>? _lastLoad;
+
+  Future<void> _load() => _lastLoad = _read(++_loadGen);
+
+  Future<void> _read(int gen) async {
     try {
       // Ordered by the meal's own clock: the DAO sorts by ingestion
       // timestamp, which puts a hand-added or re-dated meal last.
       final meals =
           byMealClock(await widget.dao.mealsBetween(widget.date, widget.date));
       if (!mounted) return;
+      if (gen != _loadGen) {
+        await _lastLoad;
+        return;
+      }
       keepCardKeys(meals.map((m) => m.id));
       setState(() {
         _meals = meals;
@@ -117,11 +165,37 @@ class _DayDetailScreenState extends State<DayDetailScreen>
       // arguments.
       debugPrint('Day: load failed: $e');
       if (!mounted) return;
+      if (gen != _loadGen) {
+        await _lastLoad;
+        return;
+      }
       setState(() {
         _loading = false;
         _error = context.l10n.dayLoadFailed;
       });
     }
+  }
+
+  /// The + of the page. Back from it, the meal it added is ringed: the
+  /// last one, when it added several.
+  Future<void> _add() async {
+    final onAddMeal = widget.onAddMeal;
+    // An import can bring a day that is no date, which no meal can be
+    // logged on: the editor asks for a real one.
+    if (onAddMeal == null || !isRealIsoDate(widget.date)) return _openEditor();
+    // Not known before the day is read: then nothing can be told to be new.
+    final before = _loading || _error != null
+        ? null
+        : {for (final m in _meals) m.id};
+    await onAddMeal(context, widget.date);
+    if (!mounted) return;
+    await _load();
+    if (before == null) return;
+    int? added;
+    for (final m in _meals) {
+      if (!before.contains(m.id) && m.id > (added ?? 0)) added = m.id;
+    }
+    _ring(added);
   }
 
   Future<void> _openEditor({Meal? meal}) async {
@@ -137,17 +211,21 @@ class _DayDetailScreenState extends State<DayDetailScreen>
         noteCorrector: widget.noteCorrector,
         mealsChanged: mealsChangedSignal,
         similarPhotos: widget.similarPhotos,
+        thumbs: widget.thumbs,
       ),
     ));
-    if (saved == true) {
-      // The editor may have deleted the meal (SQLite can reuse a rowid
-      // later) or re-dated it; drop any cached thumb for this id.
-      if (meal != null) widget.thumbs?.evict(meal.id);
-      await _load();
-    } else if (meal != null && mounted) {
-      // The source card's answers (design R7b) write without a Save.
-      await _load();
-    }
+    // The form of a new meal, closed without a save, changed nothing.
+    if (meal == null && saved != true) return;
+    // The editor may have deleted the meal (SQLite can reuse a rowid
+    // later) or re-dated it; drop any cached thumb for this id.
+    if (saved == true && meal != null) widget.thumbs?.evict(meal.id);
+    // With or without a Save, as on Today: the source card's answers
+    // (design R7b) write at once, and a restaurant lookup may still be
+    // running on the server. The assist's sweep passes over a meal that is
+    // open in the editor; this signal has it look again, so the answer is
+    // collected while the user stays on this page.
+    signalMealsChanged();
+    if (mounted) await _load();
   }
 
   @override
@@ -161,8 +239,8 @@ class _DayDetailScreenState extends State<DayDetailScreen>
       onPopInvokedWithResult: (didPop, _) {},
       child: Scaffold(
         appBar: AppBar(
-          title: Text(context.friendlyDay(widget.date,
-              now: (widget.now ?? DateTime.now)())),
+          title: Text(dayTitle(
+              context, widget.date, (widget.now ?? DateTime.now)())),
         ),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
@@ -261,7 +339,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
           // tooltip names it (and shows on long-press). Stays the round
           // FAB: the list's bottom padding is sized for it.
           tooltip: context.l10n.dayAddMealTooltip,
-          onPressed: () => _openEditor(),
+          onPressed: _add,
           child: const Icon(Icons.add),
         ),
       ),

@@ -4,9 +4,14 @@
 // unrecognised falls back to the raw line rather than a wrong guess.
 import 'dart:io' show HandshakeException, OSError;
 
+import 'package:calorie_tracker/core/cjk_spacing.dart' show joinCjkSpaces;
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/core/server_transport.dart'
-    show kServerKeyOtherHostMessage, kServerNeedsHttpsMessage;
+    show
+        kServerKeyOtherHostMessage,
+        kServerNeedsHttpsMessage,
+        serverCertificateMessage,
+        serverNotHttpsMessage;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
@@ -15,6 +20,7 @@ import 'package:calorie_tracker/services/server_http_client.dart'
 import 'package:calorie_tracker/ui/outcome_text.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart' show initializeDateFormatting;
 
 void main() {
   final en = AppLocalizationsEn();
@@ -58,10 +64,15 @@ void main() {
       if (kind == AnalysisErrorKind.none || kind == AnalysisErrorKind.unknown) continue;
       // A terminal server refusal repeats the server's reason — realistic
       // here, since an arbitrary English reason is passed through verbatim.
-      final line = kind == AnalysisErrorKind.serverError
-          ? 'The server cannot analyze right now: the analysis ran but '
-              'produced no usable result.'
-          : 'raw english line';
+      final line = switch (kind) {
+        AnalysisErrorKind.serverError =>
+          'The server cannot analyze right now: the analysis ran but '
+              'produced no usable result.',
+        AnalysisErrorKind.serverNotReady =>
+          'The server cannot run its AI, so it cannot analyze right now: '
+              'off.',
+        _ => 'raw english line',
+      };
       final o = PhotoOutcome(PhotoOutcomeKind.failed, line,
           errorKind: kind, detail: line);
       var body = outcomeBody(zh, o);
@@ -72,9 +83,11 @@ void main() {
         expect(body, startsWith('你的服务器无法使用所选模型：raw english line'));
         body = body.replaceAll('raw english line', '');
       }
-      // A provider's NAME is not English leaking (Gemini's region and
-      // withheld-answer lines are about Gemini specifically).
-      expect(RegExp(r'[a-z]{4,}').hasMatch(body.replaceAll('Gemini', '')),
+      // A provider's NAME is not English leaking (Gemini's region line and
+      // the one about its project are about Google's service specifically).
+      expect(
+          RegExp(r'[a-z]{4,}').hasMatch(
+              body.replaceAll(RegExp('Gemini|Google|AI Studio'), '')),
           isFalse,
           reason: '$kind -> $body');
     }
@@ -87,6 +100,92 @@ void main() {
     expect(outcomeBody(en, o), o.message);
   });
 
+  // A leftover photo is not a meal photo: nothing keeps it or sends it again,
+  // and Photo Coverage does not list it.
+  group('why Leftovers has no estimate', () {
+    String pickAgain(AppLocalizations l, String reason) =>
+        l.outcomePickRetryMsg(reason);
+    final lines = <(String?, String Function(AppLocalizations))>[
+      (null, (l) => l.leftoverFailed),
+      ('The AI returned an unusable analysis.', (l) => l.leftoverFailed),
+      (
+        'Gemini daily free-tier quota exhausted — analysis paused until '
+            '2026-12-22T02:05:00.000 (~5h 54m left). Photos are kept as '
+            'failed and can be retried later.',
+        (l) => l.leftoverQuotaPaused
+      ),
+      ('Gemini rate limit hit — please try again shortly.',
+          (l) => pickAgain(l, l.reasonRateLimited)),
+      ('Provider rate/spend limit hit — will retry later.',
+          (l) => pickAgain(l, l.reasonRateLimited)),
+      (
+        'Provider balance or credits exhausted — check your OpenAI billing.',
+        (l) => pickAgain(l, l.reasonBilling)
+      ),
+      ('Error contacting the provider (network or service issue).',
+          (l) => pickAgain(l, l.reasonNetwork)),
+      (
+        serverCertificateMessage('chop.example'),
+        (l) => pickAgain(l, l.reasonServerCertificate)
+      ),
+      (serverNotHttpsMessage('chop.example'),
+          (l) => pickAgain(l, l.reasonServerNotHttps)),
+      (
+        'The server cannot analyze right now: the analyzer is busy with '
+            'another photo.',
+        (l) => pickAgain(l, l.reasonServerBusy)
+      ),
+      (
+        'The server cannot analyze right now: You have hit your usage limit.',
+        (l) => pickAgain(l, l.reasonServerFailed)
+      ),
+      ('No OpenAI API key — add one in Settings.', (l) => l.errNoApiKey),
+      ('No server address or upload key is set — add them in Settings.',
+          (l) => l.errNoServerKey),
+      (kServerNeedsHttpsMessage, (l) => l.errServerNeedsHttps),
+      (kServerKeyOtherHostMessage, (l) => l.errServerKeyOtherHost),
+      ('The provider rejected the API key. Check Settings.',
+          (l) => l.errRejectedKey),
+      (
+        'OpenAI is not available from your current network region (check the '
+            'VPN).',
+        (l) => joinCjkSpaces(l.errRegionBlocked('OpenAI'))
+      ),
+      ('OpenRouter declined to analyze this photo.',
+          (l) => l.errContentBlocked),
+      (
+        'Gemini does not let this project use the API: verify it or turn on '
+            'billing in Google AI Studio. A new key in the same project does '
+            'not help.',
+        (l) => l.errProjectBlocked
+      ),
+      ('Gemini model error — check the model name in Settings.',
+          (l) => l.errBadModel),
+      ('Gemini could not process this photo.', (l) => l.errBadPhoto),
+      ('The server rejected this request (bad_model).',
+          (l) => l.errServerRejectedPlay('bad_model')),
+      ('Provider request failed: HTTP 418',
+          (l) => 'Provider request failed: HTTP 418'),
+    ];
+
+    for (final (error, line) in lines) {
+      test(error ?? '(no reason)', () {
+        for (final l in <AppLocalizations>[en, zh]) {
+          final said = leftoverFailureText(l, error);
+          expect(said, line(l));
+          expect(
+              said,
+              isNot(anyOf(
+                  contains('kept'),
+                  contains('Photo Coverage'),
+                  contains('已保留'),
+                  contains('自动重试'),
+                  contains('照片覆盖检查'))));
+        }
+      });
+    }
+  });
+
   test('a saved outcome without detail (older callers) keeps its message', () {
     const o = PhotoOutcome(PhotoOutcomeKind.saved, 'Meal logged: ok');
     expect(outcomeBody(zh, o), 'Meal logged: ok');
@@ -97,6 +196,75 @@ void main() {
         errorKind: AnalysisErrorKind.noServerKey, detail: 'x');
     expect(outcomeBody(zh, o), contains('服务器'));
     expect(outcomeBody(en, o), contains('server'));
+  });
+
+  // A photo's meal goes to the day the photo was taken: last night's
+  // dinner, logged this morning, is not on Today, and "Meal logged" alone
+  // sent the user looking for it there.
+  group('a meal logged for another day', () {
+    final now = DateTime(2026, 12, 21, 8, 30);
+    PhotoOutcome logged(String? date,
+            {bool shared = false, bool named = true}) =>
+        PhotoOutcome(PhotoOutcomeKind.saved, 'Meal logged: Ramen — ~600 kcal',
+            detail: 'Ramen — ~600 kcal',
+            mealName: named ? 'Ramen' : null,
+            kcal: named ? '600' : null,
+            mealId: 4,
+            mealDate: date,
+            shared: shared);
+    String said(AppLocalizations l, PhotoOutcome o) =>
+        outcomeSnackbar(l, o, now: now);
+
+    // First here: the day names are loaded with the app's first frame, for
+    // the rest of the process.
+    test('before the app has drawn a frame no day names are loaded: the line '
+        'is said without the day', () async {
+      expect(said(zh, logged('2026-12-20')), '已记录：Ramen —— 约 600 千卡');
+      expect(said(en, logged('2026-12-20')), 'Meal logged: Ramen — ~600 kcal');
+      await initializeDateFormatting('zh');
+      expect(said(zh, logged('2026-12-20')),
+          '已记到12月20日 星期日：Ramen —— 约 600 千卡');
+    });
+
+    test('names the day, as History writes it', () async {
+      await initializeDateFormatting('zh');
+      expect(said(en, logged('2026-12-20')),
+          'Meal logged for Sunday, Dec 20: Ramen — ~600 kcal');
+      expect(said(en, logged('2026-11-25', shared: true)),
+          'Meal logged for Wednesday, Nov 25: Ramen — ~600 kcal');
+      expect(said(zh, logged('2026-11-25')),
+          '已记到11月25日 星期三：Ramen —— 约 600 千卡');
+      // A reply with only the ready-made summary.
+      expect(said(en, logged('2026-12-20', named: false)),
+          'Meal logged for Sunday, Dec 20: Ramen — ~600 kcal');
+    });
+
+    test('one of today, or of a day nobody gave: the line it was', () {
+      for (final date in ['2026-12-21', null]) {
+        expect(said(en, logged(date)), 'Meal logged: Ramen — ~600 kcal');
+        expect(said(zh, logged(date)), '已记录：Ramen —— 约 600 千卡');
+      }
+      // Today is the phone's day, whatever the hour.
+      expect(
+          outcomeSnackbar(en, logged('2026-12-21'),
+              now: DateTime(2026, 12, 21, 23, 59)),
+          'Meal logged: Ramen — ~600 kcal');
+      expect(
+          outcomeSnackbar(en, logged('2026-12-21'),
+              now: DateTime(2026, 12, 22, 0, 1)),
+          'Meal logged for Monday, Dec 21: Ramen — ~600 kcal');
+    });
+
+    test('other verdicts, and the words of the notification card, name no '
+        'day', () async {
+      await initializeDateFormatting('zh');
+      expect(outcomeBody(en, logged('2026-12-20')),
+          'Meal logged: Ramen — ~600 kcal');
+      const cut = PhotoOutcome(PhotoOutcomeKind.leftoverApplied,
+          'Leftovers deducted: Ramen — −180 kcal, now ~420 kcal',
+          detail: 'Ramen — −180 kcal, now ~420 kcal', mealDate: '2026-12-20');
+      expect(said(en, cut), cut.message);
+    });
   });
 
   group('outcomeSnackbar (the pipeline notify in di.dart)', () {
@@ -359,7 +527,43 @@ void main() {
       const withheld = PhotoOutcome(PhotoOutcomeKind.failed, 'x',
           errorKind: AnalysisErrorKind.contentBlocked, detail: 'x');
       expect(outcomeBody(zh, withheld, deliberate: true),
-          'Gemini 拒绝分析这张照片 —— 可以手动记录。');
+          '服务拒绝分析这张照片 —— 可以手动记录。');
+    });
+
+    test('an account or project the provider keeps out: the line says the '
+        'key is fine and where to go, for a photo, a share and the chat',
+        () {
+      const gemini = 'Gemini does not let this project use the API: verify '
+          'it or turn on billing in Google AI Studio. A new key in the same '
+          'project does not help.';
+      const doubao = 'Doubao does not let this account use the model yet: '
+          "activate it in the provider's console.";
+      const qwen = 'Qwen does not let this account use the model yet: '
+          "activate it in the provider's console.";
+      for (final l in [en, zh]) {
+        PhotoOutcome failed(String line, {bool shared = false}) =>
+            PhotoOutcome(PhotoOutcomeKind.failed, line,
+                errorKind: AnalysisErrorKind.accountBlocked,
+                detail: line,
+                shared: shared);
+        expect(outcomeBody(l, failed(gemini)), l.errProjectBlocked);
+        expect(outcomeBody(l, failed(gemini), deliberate: true),
+            l.errProjectBlocked);
+        expect(outcomeSnackbar(l, failed(gemini, shared: true)),
+            l.outcomeFailedKeptMsg(l.errProjectBlocked));
+        expect(outcomeBody(l, failed(doubao)), l.errBadModelDoubao);
+        expect(outcomeBody(l, failed(qwen)), l.errBadModelQwen);
+        // Never the words for a bad key.
+        expect(l.errProjectBlocked, isNot(contains(l.errRejectedKey)));
+      }
+      for (final text in [en.errProjectBlocked, en.errBadModelQwen]) {
+        expect(text, startsWith('The key is fine'));
+      }
+      for (final text in [zh.errProjectBlocked, zh.errBadModelQwen]) {
+        expect(text, startsWith('Key 有效'));
+      }
+      expect(en.errBadModelQwen, contains('Model Studio console'));
+      expect(zh.errBadModelQwen, contains('百炼控制台'));
     });
 
     test('a region refusal names the provider that refused, not always '
@@ -519,6 +723,53 @@ void main() {
               shared: true),
           isNull);
     });
+
+    // The add flow hands its photo in with callerAnnounces, so process()
+    // says none of its verdicts: once the screen is gone, each kind is the
+    // add flow's to say, the three the filter above drops included.
+    test('the add flow, once closed, says every kind of verdict', () {
+      for (final kind in PhotoOutcomeKind.values) {
+        final o = PhotoOutcome(kind, 'x');
+        expect(pickedOutcomeToSay(o), same(o), reason: kind.name);
+      }
+      final flagged = pickedOutcomeToSay(
+          const PhotoOutcome(PhotoOutcomeKind.failed, 'x', retryable: true));
+      expect((flagged.picked, flagged.shared), (true, false),
+          reason: 'released: it asks for a re-pick');
+    });
+  });
+
+  // Photo Coverage words a stop differently with Watch Camera Roll off,
+  // when nothing retries a photo (coverage_screen.dart), so promisesRetry
+  // has to know every line that says "retried later".
+  test('promisesRetry is true of exactly the lines that say so', () {
+    const host = 'my.server.example';
+    final outcomes = [
+      for (final kind in AnalysisErrorKind.values)
+        PhotoOutcome(PhotoOutcomeKind.failed, 'x',
+            retryable: true, errorKind: kind),
+      // The own server's failed handshakes, each with words of its own.
+      for (final line in [
+        serverCertificateMessage(host),
+        serverNotHttpsMessage(host),
+      ])
+        PhotoOutcome(PhotoOutcomeKind.failed, line,
+            retryable: true, errorKind: classifyAnalysisError(line)),
+      // Its final refusal, which no scan offers again.
+      const PhotoOutcome(PhotoOutcomeKind.failed, 'x',
+          errorKind: AnalysisErrorKind.serverError),
+      const PhotoOutcome(PhotoOutcomeKind.saved, 'ok'),
+    ];
+    for (final o in outcomes) {
+      final promises = promisesRetry(o);
+      final why = '${o.errorKind} retryable ${o.retryable}: ${o.message}';
+      expect(outcomeBody(en, o).contains('retried later'), promises,
+          reason: why);
+      expect(outcomeBody(zh, o).contains('自动重试'), promises, reason: why);
+      // The short reason the other wording needs.
+      if (promises) expect(retryReason(en, o), isNotNull, reason: why);
+    }
+    expect(outcomes.where(promisesRetry), hasLength(7));
   });
 
   test('a server rejection shows the CODE in both languages', () {
@@ -790,7 +1041,7 @@ void main() {
       expect(label24(en, DateTime(2027, 3, 14, 14, 2), now: DateTime(2027, 3, 15, 10)),
           en.timeYesterday('14:02'));
       expect(label24(en, DateTime(2027, 3, 15, 1), now: DateTime(2027, 3, 13, 23)),
-          '03-15 01:00');
+          'Mar 15 01:00');
       expect(label24(en, DateTime(2027, 3, 14, 9, 5), now: DateTime(2027, 3, 14, 23)),
           en.timeToday('09:05'));
     });
@@ -810,8 +1061,8 @@ void main() {
     expect(label24(en, DateTime(2026, 7, 16, 14, 2), now: now),
         'Yesterday 14:02');
     expect(label24(en, DateTime(2026, 7, 15, 14, 2), now: now),
-        '07-15 14:02');
-    expect(label24(en, DateTime(2026, 7, 19, 7), now: now), '07-19 07:00');
+        'Jul 15 14:02');
+    expect(label24(en, DateTime(2026, 7, 19, 7), now: now), 'Jul 19 07:00');
     expect(label24(zh, DateTime(2026, 7, 18, 7), now: now), '明天 07:00');
     // 23:59 to 00:01 is tomorrow, two minutes away.
     expect(

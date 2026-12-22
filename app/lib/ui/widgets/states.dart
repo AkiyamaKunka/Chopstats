@@ -8,6 +8,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../l10n.dart';
+import '../large_text.dart';
 import '../theme/tokens.dart';
 import 'nav_bar_dimming.dart';
 
@@ -23,6 +24,7 @@ class EmptyState extends StatelessWidget {
     this.message,
     this.actionLabel,
     this.onAction,
+    this.live = false,
   }) : _sliver = false;
 
   const EmptyState.sliver({
@@ -32,6 +34,7 @@ class EmptyState extends StatelessWidget {
     this.message,
     this.actionLabel,
     this.onAction,
+    this.live = false,
   }) : _sliver = true;
 
   final IconData icon;
@@ -42,6 +45,10 @@ class EmptyState extends StatelessWidget {
   /// button (both, or no button).
   final String? actionLabel;
   final VoidCallback? onAction;
+
+  /// Whether a screen reader says [title] when it comes or changes while the
+  /// reader is elsewhere, in a field the title answers.
+  final bool live;
   final bool _sliver;
 
   @override
@@ -80,7 +87,10 @@ class EmptyState extends StatelessWidget {
     final colors = AppColors.of(context);
     final type = AppTypography.of(context);
     final button = actionLabel != null && onAction != null
-        ? FilledButton.tonal(onPressed: onAction, child: Text(actionLabel!))
+        ? FilledButton.tonal(
+            onPressed: onAction,
+            // Two lines at the largest text sizes.
+            child: Text(actionLabel!, textAlign: TextAlign.center))
         : null;
     return Padding(
       padding: const EdgeInsets.all(AppSpace.s32),
@@ -93,6 +103,7 @@ class EmptyState extends StatelessWidget {
           const SizedBox(height: AppSpace.s12),
           Semantics(
             header: true,
+            liveRegion: live ? true : null,
             child: Text(title,
                 textAlign: TextAlign.center,
                 style: type.title3.copyWith(color: colors.label)),
@@ -181,18 +192,30 @@ class LoadingState extends StatelessWidget {
 
 /// The scrim + capsule shown over a screen while a photo is analysed.
 /// The label is a live region: a slow round trip is otherwise silent to a
-/// screen reader until the outcome dialog. While it is up, Android 15's
+/// screen reader until the result. While it is up, Android 15's
 /// 3-button bar dims with it (NavBarDimming): the bar's scrim is drawn
 /// above the app, out of this scrim's reach.
+///
+/// With a [picture] or a [note] the capsule is a card: the photo being
+/// analysed, the label, then the note.
 class AnalyzingOverlay extends StatefulWidget {
   const AnalyzingOverlay({
     super.key,
     required this.label,
     this.labelKey,
     this.spinnerKey,
+    this.picture,
+    this.note,
   });
 
   final String label;
+
+  /// The photo being analysed. Left out at accessibility text sizes and in
+  /// a short window: the words come first.
+  final Widget? picture;
+
+  /// What the user can do meanwhile, under the label.
+  final String? note;
 
   /// On the label Text (callers keep Key('photoAnalyzingText')).
   final Key? labelKey;
@@ -208,6 +231,11 @@ class _AnalyzingOverlayState extends State<AnalyzingOverlay> {
   /// Lets go of the shell's bar dimming; null without the shell (an
   /// iPhone, a test).
   VoidCallback? _release;
+
+  /// The card's width, and the height it needs with the picture, the label
+  /// and three lines of note at the standard text sizes.
+  static const double _cardWidth = 280;
+  static const double _pictureNeeds = 420;
 
   @override
   void didChangeDependencies() {
@@ -228,41 +256,76 @@ class _AnalyzingOverlayState extends State<AnalyzingOverlay> {
     final labelKey = widget.labelKey;
     final spinnerKey = widget.spinnerKey;
     final label = widget.label;
+    final picture = widget.picture;
+    final note = widget.note;
+    final status = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        SizedBox.square(
+          dimension: 20,
+          child: CircularProgressIndicator.adaptive(
+              key: spinnerKey, strokeWidth: 2.5),
+        ),
+        const SizedBox(width: AppSpace.s12),
+        Flexible(
+          child: Semantics(
+            liveRegion: true,
+            child: Text(label,
+                key: labelKey,
+                style: theme.textTheme.bodyMedium
+                    ?.copyWith(color: colors.label)),
+          ),
+        ),
+      ],
+    );
+    Widget surface(Widget child) => DecoratedBox(
+          decoration: BoxDecoration(
+            color: colors.elevated,
+            borderRadius: BorderRadius.circular(AppRadius.snack),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(
+                horizontal: AppSpace.s16, vertical: AppSpace.s12),
+            child: child,
+          ),
+        );
     return ColoredBox(
       color: colors.scrim,
       child: Center(
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: AppSpace.s32),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              color: colors.elevated,
-              borderRadius: BorderRadius.circular(AppRadius.snack),
-            ),
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                  horizontal: AppSpace.s16, vertical: AppSpace.s12),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  SizedBox.square(
-                    dimension: 20,
-                    child: CircularProgressIndicator.adaptive(
-                        key: spinnerKey, strokeWidth: 2.5),
+          child: picture == null && note == null
+              ? surface(status)
+              : LayoutBuilder(
+                  builder: (context, box) => SingleChildScrollView(
+                    padding:
+                        const EdgeInsets.symmetric(vertical: AppSpace.s12),
+                    child: surface(ConstrainedBox(
+                      constraints:
+                          const BoxConstraints(maxWidth: _cardWidth),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (picture != null &&
+                              !isLargeText(context) &&
+                              box.maxHeight >= _pictureNeeds) ...[
+                            picture,
+                            const SizedBox(height: AppSpace.s12),
+                          ],
+                          status,
+                          if (note != null) ...[
+                            const SizedBox(height: AppSpace.s4),
+                            Text(note,
+                                key: const Key('photoAnalyzingNote'),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colors.secondaryLabel)),
+                          ],
+                        ],
+                      ),
+                    )),
                   ),
-                  const SizedBox(width: AppSpace.s12),
-                  Flexible(
-                    child: Semantics(
-                      liveRegion: true,
-                      child: Text(label,
-                          key: labelKey,
-                          style: theme.textTheme.bodyMedium
-                              ?.copyWith(color: colors.label)),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
+                ),
         ),
       ),
     );

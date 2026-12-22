@@ -26,8 +26,9 @@
 //     Settings lays its cells out at accessibility sizes.
 //   - Today ring legend (2026-10-12): each ArithmeticRow kept a one-line
 //     label beside its number, so in zh '已摄入' read '已…' and with prior
-//     days the three rows (日常 / 消耗 / 已摄入) lost their meaning. Above
-//     1.5x the label wraps on its own line and the number sits under it.
+//     days the three rows (日常 / 消耗 / 已摄入) lost their meaning. Where
+//     the two do not fit on one line, the label wraps on its own line and
+//     the number sits under it.
 //   - Today ring centre (2026-10-12): the two-line centre could use the
 //     ring's full square height, so '千卡' ran over the stroke; it now
 //     shrinks until its box fits inside the ring's inner circle.
@@ -726,7 +727,7 @@ void main() {
         }
 
         testWidgets('$lang: Today ring legend labels read in full, number '
-            'under the label', (tester) async {
+            'under the label unless both fit on one line', (tester) async {
           await pumpAt(tester, lang, todayWithTypical());
           expect(tester.takeException(), isNull);
           final rows = find.byType(ArithmeticRow);
@@ -741,11 +742,20 @@ void main() {
             final value = tester.getRect(
               find.descendant(of: f, matching: find.text(w.value)),
             );
-            expect(
-              value.top,
-              greaterThanOrEqualTo(label.bottom - 0.5),
-              reason: '"${w.label}": the number sits under the label',
-            );
+            if (w.oneLineWidth(row) <= tester.getRect(f).width) {
+              expect(
+                value.top,
+                lessThan(label.bottom),
+                reason: '"${w.label}": the number has room beside the label',
+              );
+              expect(value.left, greaterThanOrEqualTo(label.right));
+            } else {
+              expect(
+                value.top,
+                greaterThanOrEqualTo(label.bottom - 0.5),
+                reason: '"${w.label}": the number sits under the label',
+              );
+            }
           }
           expect(
             find.text(lang == 'zh' ? '已摄入' : 'Eaten'),

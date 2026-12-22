@@ -104,12 +104,12 @@ void main() {
 
     testWidgets('zh: no ASCII colon after the labels', (tester) async {
       await pump(tester, const Locale('zh'));
-      expect(find.text('150 千卡 · 蛋 8.5g · 碳 12.3g · 脂 4g'), findsOneWidget);
+      expect(find.text('150 千卡 · 蛋 8.5g · 碳 12g · 脂 4g'), findsOneWidget);
     });
 
     testWidgets('en: unchanged', (tester) async {
       await pump(tester, const Locale('en'));
-      expect(find.text('150 kcal · P: 8.5g · C: 12.3g · F: 4g'), findsOneWidget);
+      expect(find.text('150 kcal · P: 8.5g · C: 12g · F: 4g'), findsOneWidget);
     });
   });
 }

@@ -134,8 +134,11 @@ void main() {
 
     final added = await exec.executeParsed([
       {'intent': 'new_meal', 'analysis': {'is_food': true, 'total_calories': 300}},
-    ], '我吃了点东西', const []);
-    expect(added.single.text, startsWith('✅ 已添加手动记录的一餐：\n\n🍽️ 未命名的一餐\n'));
+    ], '我吃了点东西', const [], now: DateTime(2026, 7, 17, 19));
+    expect(
+        added.single.text,
+        startsWith('✅ 已添加手动记录的一餐：\n📅 2026-07-17 19:00\n\n'
+            '🍽️ 未命名的一餐\n'));
     expect(added.single.text, isNot(contains('Unknown')));
   });
 
@@ -145,18 +148,20 @@ void main() {
   // (format.mealDescription). The chat read the placeholder as a name:
   // 'Meal' in the delete modal, its snackbar, the correction line and the
   // added-meal card — English inside the Chinese UI.
-  for (final (l10n, unnamed, lunchLabel, dinnerLabel) in [
+  for (final (l10n, unnamed, lunchLabel, dinnerLabel, addedAt) in [
     (
       AppLocalizationsZh(),
       '未命名的一餐',
       '未命名的一餐（2026-07-17 12:30，~400 千卡）',
       '未命名的一餐（2026-07-17 18:00，~250 千卡）',
+      '✅ 已添加手动记录的一餐：\n📅 2026-07-17 19:00',
     ),
     (
       AppLocalizationsEn(),
       'Unnamed meal',
       'Unnamed meal (2026-07-17 12:30 PM, ~400 kcal)',
       'Unnamed meal (2026-07-17 6:00 PM, ~250 kcal)',
+      '✅ Added new manual meal:\n📅 2026-07-17 7:00 PM',
     ),
   ]) {
     test('${l10n.localeName}: a meal stored as "Meal" is $unnamed, not "Meal"',
@@ -207,19 +212,19 @@ void main() {
           'intent': 'new_meal',
           'analysis': {'is_food': true, 'total_calories': 300, 'meal_description': 'Meal'},
         },
-      ], 'x', const []))
+      ], 'x', const [], now: DateTime(2026, 7, 17, 19)))
           .single
           .text;
-      expect(added, startsWith('${l10n.nlAddedManualMeal}\n\n🍽️ $unnamed\n'));
+      expect(added, startsWith('$addedAt\n\n🍽️ $unnamed\n'));
       final blank = (await e.executeParsed([
         {
           'intent': 'new_meal',
           'analysis': {'is_food': true, 'total_calories': 300, 'meal_description': '  '},
         },
-      ], 'x', const []))
+      ], 'x', const [], now: DateTime(2026, 7, 17, 19)))
           .single
           .text;
-      expect(blank, startsWith('${l10n.nlAddedManualMeal}\n\n🍽️ $unnamed\n'),
+      expect(blank, startsWith('$addedAt\n\n🍽️ $unnamed\n'),
           reason: 'a blank name is no name, as in the delete line');
 
       for (final text in [renamed, kept, done, added]) {
@@ -354,10 +359,11 @@ void main() {
           'intent': 'new_meal',
           'analysis': {'is_food': true, 'total_calories': 300, 'meal_description': 42},
         },
-      ], 'x', const []))
+        // At 7:00 PM: the reply shows the clock, and 42 is looked for below.
+      ], 'x', const [], now: DateTime(2026, 7, 17, 19)))
           .single
           .text;
-      expect(added, startsWith('${l10n.nlAddedManualMeal}\n\n🍽️ $unnamed\n'));
+      expect(added, startsWith('$addedAt\n\n🍽️ $unnamed\n'));
 
       for (final text in [renamed, ...unnamedNow, staged.text, done, added]) {
         expect(text, isNot(contains('42')));
