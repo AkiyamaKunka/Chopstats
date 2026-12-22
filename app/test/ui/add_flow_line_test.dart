@@ -45,6 +45,9 @@ PhotoOutcome _saved(int meal, String name, String kcal) =>
         mealName: name, kcal: kcal, mealId: meal, mealDate: _today);
 final _ramen = _saved(11, 'Ramen', '600');
 final _toast = _saved(12, 'Toast', '250');
+PhotoOutcome _loggedOn(String day, int meal,
+        {PhotoOutcomeKind kind = PhotoOutcomeKind.saved}) =>
+    PhotoOutcome(kind, 'logged', mealId: meal, mealDate: day);
 const _notFood = PhotoOutcome(PhotoOutcomeKind.skipped, 'not food');
 const _offline = PhotoOutcome(PhotoOutcomeKind.failed, 'network or service',
     retryable: true, errorKind: AnalysisErrorKind.network);
@@ -180,24 +183,28 @@ Future<void> _open(WidgetTester tester, _World w,
     Brightness brightness = Brightness.light,
     EdgeInsets padding = EdgeInsets.zero,
     SystemPhotoPicker? system,
-    String? day}) async {
+    String? day,
+    ValueChanged<int>? onLogged}) async {
   await pumpApp(tester, const Scaffold(body: Center(child: Text('home'))),
       size: size,
       locale: locale,
       scale: scale,
       brightness: brightness,
       padding: padding);
-  await _push(tester, w, system: system, day: day);
+  await _push(tester, w, system: system, day: day, onLogged: onLogged);
 }
 
 Future<void> _push(WidgetTester tester, _World w,
-    {SystemPhotoPicker? system, String? day}) async {
+    {SystemPhotoPicker? system,
+    String? day,
+    ValueChanged<int>? onLogged}) async {
   unawaited(tester.state<NavigatorState>(find.byType(Navigator).first).push(
       MaterialPageRoute<void>(
           builder: (_) => AddPhotoScreen(
               services: w.services,
               systemPicker: system,
               day: day,
+              onLogged: onLogged,
               clock: () => DateTime(2026, 8, 1, 9)))));
   await _frames(tester);
 }
@@ -1275,6 +1282,29 @@ void main() {
         expect(w.reveals.waiting, goesTo);
       });
     }
+
+    testWidgets('as the answers come, the page hears of the meals of its day, '
+        'to ring the last one, and of no other', (tester) async {
+      final heard = <int>[];
+      final w = _World();
+      await _open(tester, w, day: '2026-07-20', onLogged: heard.add);
+      for (final i in [0, 1, 2, 3]) {
+        await _tap(tester, _tile(i));
+      }
+      await w.answer(tester, 0, _loggedOn('2026-07-20', 11));
+      expect(heard, [11]);
+      await w.answer(tester, 1, _loggedOn('2026-07-19', 12));
+      await w.answer(tester, 2, _notFood);
+      expect(heard, [11]);
+      await w.answer(
+          tester,
+          3,
+          _loggedOn('2026-07-20', 12, kind: PhotoOutcomeKind.leftoverApplied));
+      expect(heard, [11, 12]);
+      // Going back tells it nothing twice.
+      await _tap(tester, find.byType(BackButton));
+      expect(heard, [11, 12]);
+    });
   });
 
   group('the bar', () {

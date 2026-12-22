@@ -355,7 +355,7 @@ flutter pub get
 flutter run
 ```
 
-You need Flutter with Dart SDK 3.12.2 or later. Then add a key in the app, as in [Get started](#get-started).
+You need Flutter 3.47.8 or later. An Android app built with an older version accepts some forged https certificates ([advisory](https://github.com/dart-lang/sdk/security/advisories/GHSA-frr6-h895-5pxp)). Then add a key in the app, as in [Get started](#get-started).
 
 - **A real iPhone.** Open `app/ios/Runner.xcworkspace` in Xcode and set your signing team. Change the two bundle identifiers, the app group and the iCloud container to your own, because the ones in the project belong to the App Store app.
 - **An Android APK.** Run `bash scripts/build_share_apk.sh` from the repository root. It writes an arm64 APK to `~/Desktop/Chopstats-share/`. Android builds need JDK 17. On Linux, set `JAVA_HOME` first.
