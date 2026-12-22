@@ -161,6 +161,7 @@ import '../widgets/reply_note.dart';
 import '../widgets/save_room.dart';
 import 'package:flutter/services.dart'
     show FilteringTextInputFormatter, LengthLimitingTextInputFormatter;
+import '../write_failure_text.dart';
 
 class MealEditorScreen extends StatefulWidget {
   const MealEditorScreen({
@@ -1327,15 +1328,16 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     if (edit == null || edit.row != null || !edit.overItems) return;
     final typed = _totalField(edit.field);
     final was = edit.texts[edit.field];
-    final max =
-        edit.field == LinkField.calories ? maxMealCalories : maxMacroGrams;
-    final now = parseNumberField(typed.text, label: '', max: max);
+    final kcal = edit.field == LinkField.calories;
+    final max = kcal ? maxMealCalories : maxMacroGrams;
+    final now =
+        parseNumberField(typed.text, label: '', max: max, calories: kcal);
     if (!now.ok) return;
     if (now.value == null) {
       if (was.trim().isNotEmpty) typed.text = was;
       return;
     }
-    final before = parseNumberField(was, label: '', max: max);
+    final before = parseNumberField(was, label: '', max: max, calories: kcal);
     if (before.ok && before.value == now.value) return;
     _recomputeTotalsFromItems();
   }
@@ -1560,7 +1562,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       debugPrint('Meal editor: save failed (${e.runtimeType})');
       if (!mounted) return;
       setState(() => _saving = false);
-      await _sayErrors([context.l10n.editorSaveFailed]);
+      final l = context.l10n;
+      await _sayErrors([writeFailedText(l, e, l.editorSaveFailed)]);
     }
   }
 
@@ -3180,7 +3183,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       debugPrint('Meal editor: delete failed (${e.runtimeType})');
       if (!mounted) return;
       setState(() => _saving = false);
-      await _sayErrors([context.l10n.editorDeleteFailed]);
+      final l = context.l10n;
+      await _sayErrors([writeFailedText(l, e, l.editorDeleteFailed)]);
     }
   }
 
@@ -3544,10 +3548,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final kcalNow =
-        parseNumberField(_cal.text, label: 'Calories', max: maxMealCalories)
-                .value ??
-            0;
+    final kcalNow = parseNumberField(_cal.text,
+                label: 'Calories', max: maxMealCalories, calories: true)
+            .value ??
+        0;
     final assistCard = _assistSection();
     _shownDirty = _dirty;
     _shownUnsaved = _unsaved;

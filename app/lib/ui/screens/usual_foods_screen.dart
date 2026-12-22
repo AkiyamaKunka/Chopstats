@@ -35,6 +35,7 @@ import '../widgets/usual_offer_card.dart'
         showUsualSnack,
         usualMacrosSpoken,
         usualUndoPersists;
+import '../write_failure_text.dart';
 
 /// The Log sheet's row for this screen (in the first section, right after
 /// Add from photos); the sheet pops 'usual'. Its badge is the neutral grey
@@ -155,12 +156,12 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
       final UsualLogResult? done;
       try {
         done = await usual.logAgain(m);
-      } catch (_) {
+      } catch (e) {
         showUsualSnack(
             messenger,
             SnackBar(
                 key: const Key('usualLogFailed'),
-                content: Text(l.usualLogFailed)));
+                content: Text(writeFailedText(l, e, l.usualLogFailed))));
         return;
       }
       if (done == null) return; // another log was still running

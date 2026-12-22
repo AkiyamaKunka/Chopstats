@@ -931,7 +931,11 @@ def _extract_retry_delay_seconds(error: Exception) -> int:
 
 def _is_retryable_gemini_error(error: Exception) -> bool:
     """Return True for transient Gemini rate-limit/quota/service errors."""
-    if _is_daily_free_tier_quota_error(error):
+    if (
+        _is_daily_free_tier_quota_error(error)
+        or _is_gemini_billing_stop(error)
+        or _is_gemini_project_blocked(error)
+    ):
         return False
 
     error_text = str(error).upper()
@@ -948,6 +952,10 @@ def _classify_gemini_error(error: Exception) -> str:
     if isinstance(error, json.JSONDecodeError):
         return "parse_error"
 
+    if _is_gemini_billing_stop(error):
+        return "billing"
+    if _is_gemini_project_blocked(error):
+        return "project_blocked"
     if _is_daily_free_tier_quota_error(error):
         return "daily_quota_exhausted"
 
@@ -961,6 +969,41 @@ def _classify_gemini_error(error: Exception) -> str:
     if any(token in error_text for token in ("INVALID_ARGUMENT", "MODEL_NOT_FOUND", "NOT_FOUND")):
         return "model_error"
     return "unknown"
+
+
+def _is_gemini_billing_stop(error: Exception) -> bool:
+    """Return True when Gemini refuses because the account cannot pay.
+
+    An HTTP 402 (a prepaid balance at 0, as Google's billing and error pages
+    have it), or one of two sentences that also come with a 429
+    RESOURCE_EXHAUSTED, the status of a short rate limit. Google's pages do
+    not quote them, only the replies people post in its developer forum do,
+    so nothing wider is matched: the 10-minute spending rate limit is a 429
+    too, and passes by itself. The app's twin is isGeminiBillingStop;
+    shared/vectors/gemini_errors.json holds the replies for both."""
+    error_text = str(error).upper()
+    return (
+        re.match(r"402\b", error_text) is not None
+        or "PREPAYMENT CREDITS ARE DEPLETED" in error_text
+        or "EXCEEDED ITS MONTHLY SPENDING CAP" in error_text
+    )
+
+
+def _is_gemini_project_blocked(error: Exception) -> bool:
+    """Return True when Gemini refuses the key's project, not the key.
+
+    Google wants the project verified, does not offer it the free tier, or
+    denied it access: the code and the sentence of its troubleshooting page,
+    and a sentence users post in its developer forum. A new key in the same
+    project is refused the same way. The app's twin is
+    isGeminiProjectBlocked; shared/vectors/gemini_errors.json holds the
+    replies for both."""
+    error_text = str(error).upper()
+    return (
+        "FREE_TIER_VERIFICATION_REQUIRED" in error_text
+        or "PROJECT HAS BEEN DENIED ACCESS" in error_text
+        or "FREE TIER IS NOT AVAILABLE FOR THIS PROJECT" in error_text
+    )
 
 
 def _is_daily_free_tier_quota_error(error: Exception) -> bool:
@@ -1049,8 +1092,43 @@ def _update_service_health(mutate) -> Dict:
     return service_health.update(mutate, SERVICE_HEALTH_PATH, warn=log.warning)
 
 
+def _pacific_midnight(day: date) -> datetime:
+    """Midnight Pacific time on a UTC day: 07:00 UTC under daylight saving
+    time (after the second Sunday of March, up to the first Sunday of
+    November), else 08:00. Computed, because a host may have no time-zone
+    data."""
+    def sunday(month: int, nth: int) -> date:
+        first = date(day.year, month, 1)
+        return first + timedelta(days=(6 - first.weekday()) % 7 + 7 * (nth - 1))
+
+    daylight = sunday(3, 2) < day <= sunday(11, 1)
+    return datetime(day.year, day.month, day.day, 7 if daylight else 8,
+                    tzinfo=timezone.utc)
+
+
+def _gemini_quota_pause_end(now: datetime, longest: timedelta) -> datetime:
+    """When the requests of a used-up daily free limit are back, for a refusal
+    at `now` (UTC). Google counts from midnight to midnight Pacific time
+    (aistudio.google.com/docs/rate-limits); five minutes are left for its
+    clock. The new count was once seen to start about an hour late
+    (discuss.ai.google.dev, topic 197849), so a refusal in the first two
+    hours of the day is tried again after one. Never further away than
+    `longest`. The app's twin is geminiQuotaPauseEnd
+    (shared/vectors/gemini_errors.json)."""
+    reset = _pacific_midnight(now.date())
+    if now - reset >= timedelta(hours=2):
+        reset = _pacific_midnight(now.date() + timedelta(days=1))
+    end = (reset + timedelta(minutes=5) if reset > now
+           else now + timedelta(hours=1))
+    return min(end, now + longest)
+
+
 def _set_gemini_daily_quota_pause(error: Exception) -> str:
-    pause_until = datetime.now() + timedelta(seconds=GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS)
+    # Stored as local time without a zone, as every time in the health file.
+    pause_until = _gemini_quota_pause_end(
+        datetime.now(timezone.utc),
+        timedelta(seconds=GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS),
+    ).astimezone().replace(tzinfo=None)
 
     def mutate(data):
         gemini = data.setdefault("gemini", {})

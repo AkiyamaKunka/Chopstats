@@ -109,6 +109,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get historyAverageWithoutToday => 'Doesn\'t include today yet.';
+
+  @override
   String get historyNoMeals => 'no meals logged';
 
   @override
@@ -157,6 +160,32 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bodyNoChange => 'no change';
+
+  @override
+  String bodyAverage(String average) {
+    return '7-day average: $average';
+  }
+
+  @override
+  String bodyAverageChange(String direction, String change) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': 'up $change from the 7 days before',
+      'down': 'down $change from the 7 days before',
+      'other': 'the same as the 7 days before',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bodyRangeFew(int count, int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Only one weight logged in the past $days days.',
+      zero: 'No weight logged in the past $days days.',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get bodyWaist => 'Waist';
@@ -1307,6 +1336,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get diagFixRecopyKey =>
       'Re-copy the key from the provider console, and check that it belongs to this provider (keys are not interchangeable).';
+
+  @override
+  String get diagKeyCheckUnclear =>
+      'The provider answered the key check with an error that is not about the key. The checks below show what works.';
 
   @override
   String diagModelNotFound(String model) {
@@ -2626,6 +2659,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The provider declined to analyze this photo — you can log it manually.';
 
   @override
+  String get errProjectBlocked =>
+      'The key is fine, but Google does not let this project use the API. Open AI Studio to verify it or turn on billing; a new key in the same project does not help.';
+
+  @override
   String reasonRegionBlocked(String provider) {
     return '$provider is not available from this network region';
   }
@@ -2673,6 +2710,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String autoScanPausedBilling(String provider, String time) {
     return 'Watch Camera Roll is paused: the $provider account is out of balance or credits. Photos are kept — after topping up, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: $time).';
+  }
+
+  @override
+  String autoScanPausedAccount(String provider, String time) {
+    return 'Watch Camera Roll is paused: the key is fine, but $provider does not let your account use the service yet. Photos are kept — once that is settled in the provider\'s console, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: $time).';
   }
 
   @override
@@ -3935,6 +3977,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bodyDeleteFailed => 'Couldn\'t delete. Try again.';
+
+  @override
+  String get errStorageFull =>
+      'Your phone\'s storage is full. Free some space, then try again.';
+
+  @override
+  String get reasonStorageFull => 'your phone\'s storage is full';
+
+  @override
+  String get startStorageFull =>
+      'Your phone\'s storage is full, so Chopstats can\'t open your food log. Your meals are still on this phone. Free some space, then tap Retry.';
 
   @override
   String get serverHttpConsentNote =>

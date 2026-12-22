@@ -7,7 +7,6 @@ library;
 import 'dart:async' show Completer, unawaited;
 import 'dart:io' show Platform;
 import 'dart:typed_data';
-import 'dart:ui' show PlatformDispatcher;
 
 import 'package:app_links/app_links.dart';
 import 'package:flutter/foundation.dart'
@@ -77,6 +76,7 @@ import 'os_summary.dart';
 import 'meal_in_use.dart';
 import 'meal_reveal.dart';
 import 'meal_thumbs.dart';
+import 'phone_region.dart';
 import 'photo_pipeline.dart';
 import 'play_channel.dart';
 import 'refresh_signal.dart';
@@ -138,10 +138,9 @@ class AppServices {
     // Android: an install from before in-context asking counts as asked —
     // read before anything this launch writes (notification_permission).
     await settleNotificationAskAtLaunch();
-    final MealsDao dao = await createMealsDao();
-    // Any 'processing' ledger row at launch is a crashed run — reclaim it
-    // before services start (spec §2.3 single-process simplification).
-    await dao.reclaimStaleProcessing();
+    // Opened and swept. If that fails, main.dart may run all of the above
+    // again; a step that must run once goes below.
+    final MealsDao dao = await openFoodLog();
     // The Google Play build (core/app_channel.dart) has no Watch Camera
     // Roll: one a GitHub install left on is turned off here, before
     // anything below reads it, and the shell owes the user one notice
@@ -159,6 +158,10 @@ class AppServices {
     // so the app opens in the one picked in either place. It writes
     // preferences, so it comes after the notification ask's settling.
     if (Platform.isAndroid) await AppLanguageSync.startForApp(settings);
+    // A new install starts in pounds and inches on an American phone. It
+    // asks for the app's language and the phone's region, which the step
+    // above settles on Android, and it writes a preference too.
+    await settings.startUnits(phoneRegionNow());
     if (Platform.isAndroid) {
       // Android 10: the same copies of originals as on the iPhone below.
       unawaited(pruneAndroidOriginCacheAtLaunch(settings.lookbackDays));
@@ -505,14 +508,7 @@ class AppServices {
       mealsChanged: mealsChangedSignal,
       onMealsChanged: signalMealsChanged,
       inForeground: appEngineInForeground,
-      // The phone's own languages on Android 13 and later, which a
-      // language picked for the app never changes (app_language_sync.dart).
-      country: () => phoneRegion(
-            phoneLocales: PhoneSettings.locales,
-            localeName: Platform.localeName,
-            countryCodes:
-                PlatformDispatcher.instance.locales.map((l) => l.countryCode),
-          ),
+      country: phoneRegionNow,
       repliesInChinese: () => settings.repliesInChinese,
       // The location path (design R6c), iOS only: the photo's position
       // from the library's record of the asset, Apple Maps' food places

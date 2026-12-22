@@ -19,6 +19,8 @@ import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../phone_region.dart';
+
 /// The largest text scale inside a picker dialog: the time picker's
 /// everywhere, the date picker's on a screen 375 dp or wider.
 const double kPickerMaxTextScale = 1.6;
@@ -149,8 +151,46 @@ Widget _clamped(BuildContext context, Widget? child, TransitionBuilder? builder,
           : Builder(builder: (context) => builder(context, child)),
     );
 
+/// The regions that write a date in English with the day first and whose
+/// form Flutter reads as its own hint asks (dd/mm/yyyy). Not Canada or
+/// South Africa: a date typed there as the hint says is refused.
+const Set<String> _kDayFirstRegions = {'AU', 'GB', 'IE', 'IN', 'NZ', 'SG'};
+
+/// The English of the phone's region for the date dialog, or null where
+/// the app's own stays. The app's English is American: it reads the
+/// 03/12/2026 a British user types for 3 December as 12 March.
+Locale? _dateDialogLocale(BuildContext context) {
+  if (Localizations.maybeLocaleOf(context)?.languageCode != 'en') return null;
+  final region = phoneRegionNow();
+  return _kDayFirstRegions.contains(region) ? Locale('en', region) : null;
+}
+
+/// What goes around the date dialog: the clamp, a caller's [builder], which
+/// sees the dialog as before, and the headline that fits the header
+/// ([fittedDatePickerHeadline]). With [regional], also the date form of
+/// the phone's region as the dialog opens ([_dateDialogLocale]). It is
+/// here, above the headline, which measures the dates it shows:
+/// showDatePicker puts its own locale below this.
+TransitionBuilder _aroundDateDialog(
+    BuildContext context, TransitionBuilder? builder,
+    {required bool regional}) {
+  final form = regional ? _dateDialogLocale(context) : null;
+  return (context, child) {
+    final dialog = _DateHeaderFit(child: child!);
+    return _clamped(
+        context,
+        form == null
+            ? dialog
+            : Localizations.override(
+                context: context, locale: form, child: dialog),
+        builder,
+        maxScale: datePickerMaxTextScale(MediaQuery.sizeOf(context).width));
+  };
+}
+
 /// [showDatePicker] with the dialog's text scale clamped at
-/// [datePickerMaxTextScale] for the screen's width. A caller's [builder]
+/// [datePickerMaxTextScale] for the screen's width, and, when no [locale]
+/// is given, in the date form of the phone's region. A caller's [builder]
 /// still runs, inside the clamp.
 Future<DateTime?> showAppDatePicker({
   required BuildContext context,
@@ -200,11 +240,7 @@ Future<DateTime?> showAppDatePicker({
       useRootNavigator: useRootNavigator,
       routeSettings: routeSettings,
       textDirection: textDirection,
-      // The headline fits the header ([fittedDatePickerHeadline]), under
-      // the clamp and a caller's builder, which see the dialog as before.
-      builder: (context, child) => _clamped(
-          context, _DateHeaderFit(child: child!), builder,
-          maxScale: datePickerMaxTextScale(MediaQuery.sizeOf(context).width)),
+      builder: _aroundDateDialog(context, builder, regional: locale == null),
       initialDatePickerMode: initialDatePickerMode,
       errorFormatText: errorFormatText,
       errorInvalidText: errorInvalidText,

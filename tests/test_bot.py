@@ -2,7 +2,7 @@ import io
 import pytest
 import json
 import logging
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
 import requests
@@ -345,13 +345,73 @@ def test_daily_quota_error_stops_retry_and_sets_pause(monkeypatch, tmp_path):
     monkeypatch.setattr(telegram_bot, "_prepare_image_for_gemini", lambda image_bytes: object())
     monkeypatch.setattr(telegram_bot.time, "sleep", lambda seconds: pytest.fail("daily quota should not retry"))
 
+    before = datetime.now(timezone.utc)
     result = telegram_bot.analyze_food_photo_with_retries(client, b"fake_image_bytes")
+    after = datetime.now(timezone.utc)
     health = json.loads((tmp_path / "service_health.json").read_text())
 
     assert result is None
     assert client.models.calls == 1
     assert health["gemini"]["last_error_type"] == "daily_quota_exhausted"
-    assert health["gemini"]["quota_pause_until"]
+    # Until Google gives the requests back, stored as local time (whole
+    # seconds) without a zone.
+    stored = datetime.fromisoformat(health["gemini"]["quota_pause_until"])
+    assert stored.tzinfo is None
+    longest = timedelta(seconds=telegram_bot.GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS)
+    assert (telegram_bot._gemini_quota_pause_end(before, longest)
+            - timedelta(seconds=1)
+            <= stored.astimezone(timezone.utc)
+            <= telegram_bot._gemini_quota_pause_end(after, longest))
+
+
+def test_an_operators_short_cooldown_still_ends_the_quota_pause():
+    """GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS stays the longest a pause runs,
+    in the hours after Google's reset too."""
+    ten_minutes = timedelta(minutes=10)
+    for hour in (5, 8, 9, 20):
+        now = datetime(2026, 12, 21, hour, 30, tzinfo=timezone.utc)
+        assert telegram_bot._gemini_quota_pause_end(now, ten_minutes) == now + ten_minutes
+
+@pytest.mark.parametrize("status, message", [
+    (402, "Your prepayment credits are depleted. Please go to AI Studio at "
+          "https://ai.studio/projects to manage your project and billing."),
+    (429, "Your prepayment credits are depleted. Please go to AI Studio at "
+          "https://ai.studio/projects to manage your project and billing."),
+    (429, "Your project has exceeded its monthly spending cap."),
+])
+def test_gemini_account_that_cannot_pay_is_asked_once(
+        monkeypatch, tmp_path, status, message):
+    """A used-up prepaid balance and a spending cap come with the status word
+    of a rate limit, but no retry gets past them: one request per photo, no
+    waits, "billing" in the health record, and no daily-quota pause."""
+    from google.genai import errors as genai_errors
+
+    refused = requests.Response()
+    refused.status_code = status
+    refused._content = json.dumps({"error": {
+        "code": status, "message": message, "status": "RESOURCE_EXHAUSTED",
+    }}).encode()
+    calls = []
+
+    class MockModels:
+        def generate_content(self, **kwargs):
+            calls.append(kwargs)
+            raise genai_errors.ClientError(status, refused)
+
+    class MockClient:
+        models = MockModels()
+
+    monkeypatch.setattr(telegram_bot, "SERVICE_HEALTH_PATH", tmp_path / "service_health.json")
+    monkeypatch.setattr(telegram_bot, "_prepare_image_for_gemini", lambda image_bytes: object())
+    monkeypatch.setattr(telegram_bot.time, "sleep", lambda seconds: pytest.fail("a balance should not be retried"))
+
+    result = telegram_bot.analyze_food_photo_with_retries(MockClient(), b"fake_image_bytes")
+    gemini = json.loads((tmp_path / "service_health.json").read_text())["gemini"]
+
+    assert result is None
+    assert len(calls) == 1
+    assert gemini["last_error_type"] == "billing"
+    assert "quota_pause_until" not in gemini
 
 def test_active_quota_pause_gates_pure_gemini_analysis(monkeypatch, tmp_path):
     """An active quota_pause_until in the health ledger makes the plain Gemini

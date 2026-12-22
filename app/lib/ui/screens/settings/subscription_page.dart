@@ -16,7 +16,8 @@
 /// pasted: core/server_transport.dart serverAddressFieldRefuses) is not
 /// saved either, under its own line, and one saved before shows that line.
 /// Another path (a path-prefixed proxy) and user:password@ are saved as
-/// before.
+/// before. Typed last before Back, an address it does not save keeps the
+/// page open once, with the reason; the next Back leaves without it.
 ///
 /// The upload key is sent only to the host it was saved for
 /// (services/server_http_client.dart). The key field shows the saved key
@@ -126,6 +127,15 @@ class _SubscriptionProviderPageState
   /// request can be built on (a query, a fragment, or one that does not
   /// parse), or whose path names the API (serverAddressFieldRefuses).
   bool _unusableEdit = false;
+
+  /// The address field holds an edit it refuses, and has not said so.
+  /// Leaving now would drop it without a word ([dispose] saves no such
+  /// address), so Back is held until it has.
+  bool get _refusalUnsaid {
+    if (!_serverUrlEdited || _refusedEdit || _unusableEdit) return false;
+    final url = serverAddressFromField(_serverUrlController.text);
+    return serverAddressRefused(url) || serverAddressFieldRefuses(url);
+  }
 
   /// The key field holds an edit of the user's (typed, pasted, deleted)
   /// since the page last filled it ([_fillKeyField]). Done and a tap
@@ -294,6 +304,7 @@ class _SubscriptionProviderPageState
   ///
   /// False when the edit was refused ([_saveServerUrl]): the action stops
   /// rather than go on with the old address while the field shows another.
+  /// A Back held for such an edit ([_refusalUnsaid]) says so here too.
   bool _saveServerUrlEdit() {
     if (!_serverUrlEdited || _saveServerUrl()) return true;
     if (mounted) {
@@ -633,7 +644,7 @@ class _SubscriptionProviderPageState
     // the field; the row below makes it the address's, on the tap alone.
     final keyHostUnknown = settings.serverKeyHostUnknown;
     final addressHost = serverKeyHostOf(settings.serverBaseUrl);
-    return GroupedPage(
+    final page = GroupedPage(
       title: context.l10n.subPageTitle,
       children: [
         GroupedSection(
@@ -683,14 +694,13 @@ class _SubscriptionProviderPageState
                     errorBorder: InputBorder.none,
                     focusedErrorBorder: InputBorder.none),
                 // Saved when the edit is over ([_saveServerUrl]), not as
-                // typed.
-                onChanged: (_) {
-                  final wasShown = _showNeedsHttps || _showUnusable;
+                // typed. The page is rebuilt at each keystroke: the text
+                // decides whether Back is held ([_refusalUnsaid]).
+                onChanged: (_) => setState(() {
                   _serverUrlEdited = true;
                   _refusedEdit = false;
                   _unusableEdit = false;
-                  if (wasShown) setState(() {});
-                },
+                }),
                 onSubmitted: (_) => _saveServerUrl(),
                 // A pointer going down outside leaves the edit going, as
                 // before (the field keeps its focus, the keyboard stays
@@ -847,6 +857,20 @@ class _SubscriptionProviderPageState
             children: const [],
           ),
       ],
+    );
+    final unsaid = _refusalUnsaid;
+    return PopScope<Object?>(
+      canPop: !unsaid,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop) _saveServerUrlEdit();
+      },
+      // While a page holds its pop, the iPhone's edge swipe is off and the
+      // page hears nothing of it: a swipe is answered like Back here.
+      child: GestureDetector(
+        excludeFromSemantics: true,
+        onHorizontalDragEnd: unsaid ? (_) => _saveServerUrlEdit() : null,
+        child: page,
+      ),
     );
   }
 }

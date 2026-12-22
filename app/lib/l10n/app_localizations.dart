@@ -246,6 +246,12 @@ abstract class AppLocalizations {
   /// **'Average: ~{kcal} kcal / day'**
   String historyAverage(String kcal);
 
+  /// History: under historyAverage at the top of the card, while today has meals that are left out of that average because the day is not over. Also on the page of this week or month.
+  ///
+  /// In en, this message translates to:
+  /// **'Doesn\'t include today yet.'**
+  String get historyAverageWithoutToday;
+
   /// No description provided for @historyNoMeals.
   ///
   /// In en, this message translates to:
@@ -258,13 +264,13 @@ abstract class AppLocalizations {
   /// **'No meals logged in the past {days} days.'**
   String historyEmpty(int days);
 
-  /// History: the last of the four ranges above the card (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays.
+  /// History, and Body's weight chart: the last of the four ranges above it (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays.
   ///
   /// In en, this message translates to:
   /// **'All'**
   String get historyRangeAll;
 
-  /// History: under the calorie chart when a bar stands for a week: the average of that week's days with meals.
+  /// History: under the calorie chart when a bar stands for a week: the average of that week's days with meals, without today while it is not over.
   ///
   /// In en, this message translates to:
   /// **'Each bar is one week\'s daily average.'**
@@ -329,6 +335,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'no change'**
   String get bodyNoChange;
+
+  /// Body: on the weight card, under the latest weight. The average of the last 7 days up to today; shown with three or more weights in them.
+  ///
+  /// In en, this message translates to:
+  /// **'7-day average: {average}'**
+  String bodyAverage(String average);
+
+  /// Body: right after bodyAverage or on the line under it, the change from the average of the 7 days before; shown when they have three weights too. It is a plain fact: neither direction is praised.
+  ///
+  /// In en, this message translates to:
+  /// **'{direction, select, up{up {change} from the 7 days before} down{down {change} from the 7 days before} other{the same as the 7 days before}}'**
+  String bodyAverageChange(String direction, String change);
+
+  /// Body: in place of the weight chart when the range chosen above it (7, 30 or 90 days) holds no weight, or one, which is not enough for a line. count is 0 or 1.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{No weight logged in the past {days} days.} other{Only one weight logged in the past {days} days.}}'**
+  String bodyRangeFew(int count, int days);
 
   /// No description provided for @bodyWaist.
   ///
@@ -2141,6 +2165,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Re-copy the key from the provider console, and check that it belongs to this provider (keys are not interchangeable).'**
   String get diagFixRecopyKey;
+
+  /// The key row of Test AI provider when the provider refused the short check request for a reason that says nothing about the key; what it answered is the line under this one. The text and photo checks follow.
+  ///
+  /// In en, this message translates to:
+  /// **'The provider answered the key check with an error that is not about the key. The checks below show what works.'**
+  String get diagKeyCheckUnclear;
 
   /// No description provided for @diagModelNotFound.
   ///
@@ -3982,6 +4012,12 @@ abstract class AppLocalizations {
   /// **'The provider declined to analyze this photo — you can log it manually.'**
   String get errContentBlocked;
 
+  /// The failure line for a photo or a chat message that Gemini refused because of the Google Cloud project the key belongs to, and the key row of Test AI provider for the same: Google wants the project verified, does not offer it the free tier, or denied it access. Never says the key was rejected: re-copying or replacing it changes nothing.
+  ///
+  /// In en, this message translates to:
+  /// **'The key is fine, but Google does not let this project use the API. Open AI Studio to verify it or turn on billing; a new key in the same project does not help.'**
+  String get errProjectBlocked;
+
   /// No description provided for @reasonRegionBlocked.
   ///
   /// In en, this message translates to:
@@ -4047,6 +4083,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Watch Camera Roll is paused: the {provider} account is out of balance or credits. Photos are kept — after topping up, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).'**
   String autoScanPausedBilling(String provider, String time);
+
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because the provider refuses the key's account or project (errProjectBlocked says it for one photo): a Google project to verify or bill, a Volcengine model that is not activated. Test This Provider names the reason.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is paused: the key is fine, but {provider} does not let your account use the service yet. Photos are kept — once that is settled in the provider\'s console, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).'**
+  String autoScanPausedAccount(String provider, String time);
 
   /// No description provided for @autoScanPausedTitle.
   ///
@@ -5816,6 +5858,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Couldn\'t delete. Try again.'**
   String get bodyDeleteFailed;
+
+  /// In the place of a failed write's own sentence (editorSaveFailed, editorDeleteFailed, bodySaveFailed, bodyDeleteFailed, leftoverSaveFailed, usualLogFailed, importFailed, errPhotoNotSaved) when the phone's storage is full: until there is room, trying again ends the same way. Also after outcomeFailedKeptMsg and inside covStoppedBecause and covStoppedLast.
+  ///
+  /// In en, this message translates to:
+  /// **'Your phone\'s storage is full. Free some space, then try again.'**
+  String get errStorageFull;
+
+  /// The short why of errStorageFull, inside the parentheses of outcomeRetryLaterMsg, outcomeShareRetryMsg and outcomePickRetryMsg, as reasonPhotoNotSaved is for any other failure on the phone. Lower case, no full stop.
+  ///
+  /// In en, this message translates to:
+  /// **'your phone\'s storage is full'**
+  String get reasonStorageFull;
+
+  /// The startup error screen, under its headline and in the place of the raw error, when the food log cannot be opened because the phone's storage is full. The screen has a Retry button and also tries again when the user comes back to the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Your phone\'s storage is full, so Chopstats can\'t open your food log. Your meals are still on this phone. Free some space, then tap Retry.'**
+  String get startStorageFull;
 
   /// AI consent dialog, own server only, added after the consent text when the https switch is OFF (core/server_transport.dart kRequireHttpsServer = false) and the saved server address starts with http://. Not shown while the switch is on.
   ///

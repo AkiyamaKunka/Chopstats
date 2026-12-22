@@ -51,11 +51,13 @@ import '../l10n.dart';
 import '../unit_text.dart';
 import '../large_text.dart';
 import '../meal_in_use.dart';
+import '../outcome_text.dart' show leftoverFailureText;
 import '../services.dart';
 import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart';
 import '../widgets/states.dart';
+import '../write_failure_text.dart';
 
 class LeftoverScreen extends StatefulWidget {
   const LeftoverScreen(
@@ -311,23 +313,24 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       // Android: the estimate keeps the app running until it answers,
       // should the user leave meanwhile (owner decision 9).
       final bytes = photo.bytes;
-      Future<Map<String, dynamic>?> estimate() =>
-          services.analyzer.leftoverIntent(bytes, compact);
+      Future<LeftoverOutcome> estimate() =>
+          askLeftover(services.analyzer, bytes, compact);
       final keepAlive = services.analysisKeepAlive;
-      final reply = keepAlive == null
+      final outcome = keepAlive == null
           ? await estimate()
           : await keepAlive.guard(estimate);
+      final reply = outcome.json;
       // Back stays live under the overlay: an answer for a screen the user
       // has left is dropped, also one still mounted for its exit
       // transition, whose dialogs came up over Today (h1212 race-2).
       if (!mounted || _popped) return;
       if (reply == null) {
-        // leftoverIntent gives no reason, but a call that used up the daily
-        // quota armed the pause (Gemini): say that, not "from that photo",
-        // which sent the user trying other photos (review 171).
+        // "Couldn't estimate from that photo" only when it is about the
+        // photo: said for a missing network or a refused key, it sent the
+        // user trying other photos.
         _snack(services.settings.isQuotaPaused
             ? l.leftoverQuotaPaused
-            : l.leftoverFailed);
+            : leftoverFailureText(l, outcome.error));
         return;
       }
       final hash = await _hashOf(bytes);
@@ -371,7 +374,7 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       // log gets the error's type only: sqflite's text carries the
       // statement's arguments, here the meal's analysis.
       debugPrint('Leftovers: deduction failed (${e.runtimeType})');
-      _snack(l.leftoverSaveFailed);
+      _snack(writeFailedText(l, e, l.leftoverSaveFailed));
     } finally {
       _busy = false;
       if (mounted) setState(() => _analyzing = false);
