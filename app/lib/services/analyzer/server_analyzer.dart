@@ -352,7 +352,8 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
 
   @override
   Future<LeftoverOutcome> leftoverOutcome(
-      Uint8List originalBytes, String originalCompact) async {
+      Uint8List originalBytes, String originalCompact,
+      {bool Function()? stillWanted}) async {
     // Server path: ship the COMPACT ORIGINAL ANALYSIS, never a prompt —
     // the server re-sanitizes it and composes the leftover prompt from
     // its own shared/ copy (same posture as analyze_photo).
@@ -364,6 +365,7 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
     final key = (apiKey ?? '').trim();
     // The plan as the call starts, before the decode ([_callPlan]).
     final sentBackend = settings.serverBackend;
+    final consent = ConsentWatch(settings);
     final sendBytes = await _normalize(originalBytes) ??
         unprocessedFallback(originalBytes,
             maxBytes: _HttpVisionAnalyzer.maxOriginalFallbackBytes);
@@ -377,6 +379,10 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
       'backend': sentBackend,
       ..._planChoice(sentBackend),
     });
+    // Left, or stopped in Settings, while the photo was decoded.
+    if (stillWanted?.call() == false || !await consent.stillGiven()) {
+      return const LeftoverOutcome(null);
+    }
     try {
       http.Response resp;
       for (var attempt = 1;; attempt++) {
@@ -399,7 +405,9 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
             unavailableRetry(resp.body) == true &&
             attempt < _HttpVisionAnalyzer.textBusyAttempts) {
           await _sleep(Duration(seconds: 5 * attempt));
-          continue;
+          if (stillWanted?.call() != false && await consent.stillGiven()) {
+            continue;
+          }
         }
         break;
       }

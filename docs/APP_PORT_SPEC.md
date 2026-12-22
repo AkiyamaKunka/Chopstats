@@ -519,9 +519,10 @@ Port `analyze_food_photo_with_retries` (`telegram_bot.py:1286-1380`) in simplifi
   - HTTP 402, or a text with "prepayment credits are depleted" or "exceeded its monthly spending
     cap" at any status (`_is_gemini_billing_stop`) → `billing`: the account cannot pay, and no
     retry gets past it.
-  - `FREE_TIER_VERIFICATION_REQUIRED`, "project has been denied access" or "free tier is not
-    available for this project" (`_is_gemini_project_blocked`) → `project_blocked`: Google refuses
-    the key's project, so a new key in it does not help.
+  - `FREE_TIER_VERIFICATION_REQUIRED`, "project has been denied access", "free tier is not
+    available for this project" or `SERVICE_DISABLED` (the Gemini API is not turned on for the
+    project) (`_is_gemini_project_blocked`) → `project_blocked`: Google refuses the key's project,
+    so a new key in it does not help.
   - daily free-tier quota (`_is_daily_free_tier_quota_error`, `telegram_bot.py:906-915`: text
     contains `GENERATEREQUESTSPERDAYPERPROJECTPERMODEL-FREETIER`, or
     `GENERATE_CONTENT_FREE_TIER_REQUESTS` together with `PERDAY`/`PER DAY`/`LIMIT: 20`) →

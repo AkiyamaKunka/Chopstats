@@ -1325,7 +1325,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get diagFixTopUp =>
-      'Add credit or turn on billing at the provider. On a free tier, wait for the daily limit to reset.';
+      'Add credit, turn on billing or raise the spending limit at the provider. On a free tier, wait for the daily limit to reset.';
 
   @override
   String get diagRateLimited =>
@@ -1885,11 +1885,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errBilling =>
-      'The provider account is out of balance or credits — top it up in the provider\'s console. After topping up you can analyze this photo again.';
+      'The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider\'s console, then you can analyze this photo again.';
 
   @override
   String get errBillingText =>
-      'The provider account is out of balance or credits — top it up in the provider\'s console.';
+      'The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider\'s console.';
 
   @override
   String get errBadResponse =>
@@ -2629,7 +2629,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get reasonBilling =>
-      'the provider account is out of balance — top it up first';
+      'the provider account needs credit or a higher spending limit';
 
   @override
   String get reasonNetwork => 'network or service issue';
@@ -2669,7 +2669,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errProjectBlocked =>
-      'The key is fine, but Google does not let this project use the API. Open AI Studio to verify it or turn on billing; a new key in the same project does not help.';
+      'The key is fine, but Google does not let this project use the API. Verify it or turn on billing in AI Studio, or enable the API in Google Cloud; a new key in the same project does not help.';
 
   @override
   String reasonRegionBlocked(String provider) {
@@ -2718,7 +2718,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String autoScanPausedBilling(String provider, String time) {
-    return 'Watch Camera Roll is paused: the $provider account is out of balance or credits. Photos are kept — after topping up, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: $time).';
+    return 'Watch Camera Roll is paused: the $provider account is out of credit or at a spending limit. Photos are kept — once you add credit or raise the limit, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: $time).';
   }
 
   @override

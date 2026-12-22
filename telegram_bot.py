@@ -996,13 +996,15 @@ def _is_gemini_project_blocked(error: Exception) -> bool:
 
     Google wants the project verified, does not offer it the free tier, or
     denied it access: the code and the sentence of its troubleshooting page,
-    and a sentence users post in its developer forum. A new key in the same
-    project is refused the same way. The app's twin is
+    and a sentence users post in its developer forum. Or the Gemini API is
+    not turned on for the project: the reason every Google API gives for it.
+    A new key in the same project is refused the same way. The app's twin is
     isGeminiProjectBlocked; shared/vectors/gemini_errors.json holds the
     replies for both."""
     error_text = str(error).upper()
     return (
-        "FREE_TIER_VERIFICATION_REQUIRED" in error_text
+        "SERVICE_DISABLED" in error_text
+        or "FREE_TIER_VERIFICATION_REQUIRED" in error_text
         or "PROJECT HAS BEEN DENIED ACCESS" in error_text
         or "FREE TIER IS NOT AVAILABLE FOR THIS PROJECT" in error_text
     )

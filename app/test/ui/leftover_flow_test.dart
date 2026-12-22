@@ -499,6 +499,72 @@ void main() {
     });
   }
 
+  // A busy service is asked again after a wait. Back leaves the screen, and
+  // Today shows no sign of an estimate that goes on: the photo went out
+  // twice more, for no one.
+  testWidgets('Back while it waits for a busy service: the photo is not sent '
+      'again', (tester) async {
+    tester.view.physicalSize = const Size(800, 2400);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    SharedPreferences.setMockInitialValues({});
+    final store = await AppSettings.load(
+        prefs: await SharedPreferences.getInstance(), keyStore: _MemoryKeys());
+    await store.setGeminiApiKey('test-key');
+    var sent = 0;
+    final waits = <Completer<void>>[];
+    final gemini = GeminiAnalyzer(store,
+        client: MockClient((_) async {
+          sent++;
+          return http.Response(
+              '{"error":{"code":503,"message":"The model is overloaded.",'
+              '"status":"UNAVAILABLE"}}',
+              503);
+        }),
+        sleep: (_) {
+          waits.add(Completer<void>());
+          return waits.last.future;
+        },
+        normalizer: (b) async => b);
+    dao.put(_meal(1, '13:34', 965));
+    final navigator = GlobalKey<NavigatorState>();
+    await tester.pumpWidget(MaterialApp(
+        navigatorKey: navigator,
+        home: const Scaffold(body: Text('Today'))));
+    navigator.currentState!.push(MaterialPageRoute<void>(
+        builder: (_) => LeftoverScreen(
+            services: UiServices(
+                dao: dao,
+                analyzer: gemini,
+                executor: FakeExecutor(),
+                settings: _PauseFromStore(store),
+                picker: picker,
+                requestPhotoPermission: () async => true))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('leftoverMeal-1')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('leftoverPhoto-lp1')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(sent, 1);
+    expect(waits, hasLength(1), reason: 'premise: it waits to ask again');
+
+    // Still on the screen: asked again, and it waits once more.
+    waits.last.complete();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 100));
+    expect(sent, 2);
+    expect(waits, hasLength(2));
+
+    await tester.tap(find.byType(BackButton));
+    await tester.pump();
+    waits.last.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('Today'), findsOneWidget);
+    expect(sent, 2, reason: 'nothing for a screen the user has left');
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
   // The photo is hashed once the answer is here: md5 of up to 25 MB, which
   // held the UI isolate for several frames.
   group('the photo is hashed off the UI isolate', () {
