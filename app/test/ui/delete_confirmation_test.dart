@@ -89,6 +89,19 @@ void main() {
     expect(executor.confirmedDeletes, isEmpty);
   });
 
+  testWidgets('a reply stays up for as long as it takes to read',
+      (tester) async {
+    const reply = '✏️ 已修正这一餐！\n📅 12 月 21 日 12:42\n\n'
+        '食堂午餐：红烧肉、清炒时蔬、米饭 → 烧鸭饭\n约 965 千卡 → 约 780 千卡';
+    final executor = FakeExecutor()
+      ..nextReplies = [const NlReply(reply, applied: true)];
+
+    await _pumpTodayAndSend(tester, executor, '中午吃的是烧鸭饭');
+
+    expect(tester.widget<SnackBar>(find.byType(SnackBar)).duration,
+        greaterThan(const Duration(seconds: 8)));
+  });
+
   // "Applied this session" (本次已应用) used to list EVERY request, written
   // before the replies were read — a cancelled delete or a refusal showed
   // as applied while the meal was still on Today (loop find 2026-10-07).

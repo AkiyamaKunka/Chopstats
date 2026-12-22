@@ -42,6 +42,7 @@ import '../theme/tokens.dart';
 import '../widgets/discard_guard.dart';
 import '../widgets/grouped.dart';
 import '../widgets/meal_result_sheet.dart';
+import '../widgets/message_bar.dart';
 import '../widgets/picked_photo_view.dart';
 import '../widgets/reply_note.dart';
 import '../widgets/states.dart';
@@ -475,7 +476,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     } catch (_) {} // unreadable, and the overlay must not stay up
     if (deliberate == null) {
       if (mounted) setState(() => _analyzing = false);
-      messenger.showSnackBar(SnackBar(content: Text(unreadable)));
+      messenger.showSnackBar(messageBar(unreadable));
       return;
     }
     await _analyze(deliberate);
@@ -512,8 +513,8 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         // Over the grid the page note is not on screen: a snackbar says it.
         setState(() => _pickerUnavailable = true);
         if (_pickerRow) {
-          ScaffoldMessenger.of(context).showSnackBar(
-              SnackBar(content: Text(context.l10n.addPickerUnavailable)));
+          ScaffoldMessenger.of(context)
+              .showSnackBar(messageBar(context.l10n.addPickerUnavailable));
         }
         return;
       case SystemPickStatus.busy:
@@ -526,8 +527,8 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     }
     if (pick.photos.isEmpty) {
       if (pick.tooBig + pick.failed > 0) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(context.l10n.addPhotoUnreadable)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(messageBar(context.l10n.addPhotoUnreadable));
       } else if (leaveOnCancel) {
         _leave(); // nothing chosen: a cancel
       }
@@ -862,8 +863,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         _LeftoverUndo.updateUndone => l.outcomeUndoLeftoverUpdateDone,
         _LeftoverUndo.leftAlone => l.outcomeUndoLeftoverStale,
       };
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(said)));
+      ScaffoldMessenger.of(context).showSnackBar(messageBar(said));
       // The photo goes to the AI once more, as a meal of its own: with no
       // earlier meal shown, it cannot be taken for that meal's leftovers
       // again. The consent first, as for Retry above; without it nothing
@@ -1391,8 +1391,7 @@ class _AddTextScreenState extends State<AddTextScreen>
     }
     final warning = outcome.warning;
     if (warning != null) {
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text(warning)));
+      ScaffoldMessenger.of(context).showSnackBar(messageBar(warning));
     }
     final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
       builder: (_) => MealEditorScreen(
