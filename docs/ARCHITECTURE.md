@@ -82,7 +82,9 @@ so a wrong assumption can be seen and fixed.
 The ladder is an instruction to the model, not a guarantee, and the app does
 not show which step the model used. A developer can change it by editing that
 file and running `python3 scripts/sync_shared.py`, which regenerates the
-bindings for both the app and the server.
+bindings for both the app and the server. [ACCURACY.md](ACCURACY.md)
+describes a tool that compares two versions of the prompt on photos of
+weighed food.
 
 ### A provider conformance matrix
 
