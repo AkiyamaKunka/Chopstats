@@ -554,7 +554,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     _answering = true;
     final _Next next;
     try {
-      next = await _showLogged(asset, mark!);
+      next = await _showMealOf(asset, mark!);
     } finally {
       _answering = false;
     }
@@ -571,7 +571,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
 
   /// The meal a photo already is, or looks the same as ([mark]). The user
   /// stays among the photos.
-  Future<_Next> _showLogged(RecentAsset asset, PhotoMark mark) async {
+  Future<_Next> _showMealOf(RecentAsset asset, PhotoMark mark) async {
     final stored = await _mealOf(mark);
     if (!mounted || _popped) return _Next.stay;
     if (stored == null) {
