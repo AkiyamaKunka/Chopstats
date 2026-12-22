@@ -28,13 +28,14 @@ import 'package:calorie_tracker/ui/services.dart'
     show RecentAsset, UiServices;
 import 'package:calorie_tracker/ui/theme/app_theme.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show SemanticsAction;
+import 'package:flutter/rendering.dart' show RenderParagraph, SemanticsAction;
 import 'package:flutter/services.dart' show MethodChannel;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/app_theme_harness.dart';
 import 'add_flow_system_picker_test.dart' show FakeSystemPicker;
 import 'fakes.dart';
 
@@ -181,6 +182,8 @@ Meal _meal(int id, String time, num kcal,
     );
 
 void main() {
+  setUpAll(loadIphoneFonts);
+
   late FakeDao dao;
   late FakeAnalyzer analyzer;
   late FakePicker picker;
@@ -257,6 +260,7 @@ void main() {
       final meal = find.byKey(const Key('leftoverMeal-1'));
       await tester.scrollUntilVisible(meal, 120,
           scrollable: find.byType(Scrollable).first);
+      await tester.pump(); // the row is where the scroll put it
       await tester.tap(meal);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
@@ -269,6 +273,42 @@ void main() {
       expect(analyzer.lastLeftoverCompact, isNotNull,
           reason: 'the picked photo went on to the leftover check');
     });
+  }
+
+  for (final width in const [320.0, 390.0]) {
+    for (final lang in const ['en', 'zh']) {
+      testWidgets(
+          '$lang: at the largest text size on ${width.toInt()} pt the meals to '
+          'choose from are named in full, with their calories',
+          (tester) async {
+        final desc = lang == 'zh'
+            ? '食堂午餐：红烧肉、清炒时蔬、米饭和一碗紫菜蛋花汤'
+            : 'Cafeteria tray with braised pork, stir-fried greens and rice';
+        dao
+          ..put(_meal(1, '12:42 PM', 1420, desc: desc))
+          ..put(_meal(2, '06:10 PM', 420, desc: 'Ramen'));
+        // Tall enough to lay every row out.
+        await pumpApp(
+            tester,
+            LeftoverScreen(
+                services: makeServices(
+                    dao: dao, analyzer: analyzer, picker: picker)),
+            size: Size(width, 6000),
+            locale: Locale(lang),
+            scale: 53 / 17);
+        expect(tester.takeException(), isNull);
+        for (final id in const [1, 2]) {
+          final row = find.byKey(Key('leftoverMeal-$id'));
+          final texts = tester.renderObjectList<RenderParagraph>(
+              find.descendant(of: row, matching: find.byType(RichText)));
+          expect(texts, hasLength(2));
+          for (final p in texts) {
+            expect(p.didExceedMaxLines, isFalse,
+                reason: '"${p.text.toPlainText()}" is cut');
+          }
+        }
+      });
+    }
   }
 
   testWidgets('deducts the uneaten rice and marks the photo ledger',
@@ -2341,6 +2381,7 @@ void main() {
       final meal = find.byKey(const Key('leftoverMeal-1'));
       await tester.scrollUntilVisible(meal, 120,
           scrollable: find.byType(Scrollable).first);
+      await tester.pump(); // the row is where the scroll put it
       await tester.tap(meal);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

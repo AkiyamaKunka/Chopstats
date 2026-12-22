@@ -1246,6 +1246,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     ];
   }
 
+  /// Animations run on the selected tab only. IndexedStack keeps those of
+  /// the hidden ones going: a photo being checked turns a spinner on Today,
+  /// and a frame was drawn for it at every screen refresh behind whichever
+  /// tab was open.
+  List<Widget> _onlySelectedAnimates(List<Widget> tabs) => [
+        for (final (i, tab) in tabs.indexed)
+          TickerMode(enabled: i == _index, child: tab),
+      ];
+
   @override
   Widget build(BuildContext context) {
     final s = widget.services;
@@ -1256,7 +1265,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       body: ContentWidthCap(
         child: IndexedStack(
           index: _index,
-          children: _onlySelectedRebuilds([
+          children: _onlySelectedAnimates(_onlySelectedRebuilds([
             TodayScreen(
                 key: _todayKey,
                 dao: s.dao,
@@ -1314,7 +1323,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 signalMealsChanged();
               },
             ),
-          ]),
+          ])),
         ),
       ),
       // The + 记录 button is a REAL Scaffold FAB (Today tab only — Body has
