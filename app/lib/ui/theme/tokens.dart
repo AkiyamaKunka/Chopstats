@@ -17,6 +17,7 @@
 /// (no extension) get the light/dark defaults by the theme's brightness.
 library;
 
+import 'dart:math' show max;
 import 'dart:ui' show FontFeature, lerpDouble;
 
 import 'package:flutter/material.dart';
@@ -699,6 +700,13 @@ abstract final class AppSpace {
   /// The least height of an extended floating button (+ Log, Save); a
   /// larger text size makes it as tall as its label.
   static const double fabMinHeight = 50;
+
+  /// The height of an extended floating button at the user's text size.
+  static double fabHeightOf(BuildContext context) {
+    final label = Theme.of(context).floatingActionButtonTheme.extendedTextStyle;
+    final size = MediaQuery.textScalerOf(context).scale(label?.fontSize ?? 0);
+    return max(fabMinHeight, size * (label?.height ?? 1));
+  }
 
   /// [fabClearance] over the system's bottom inset, for a list under a
   /// floating button on a page with no tab bar (a day's page, and Edit meal

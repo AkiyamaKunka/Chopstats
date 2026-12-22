@@ -824,7 +824,7 @@ class World {
     usual.invalidate(); // as the screen does when it opens
     current = true;
     final list = await usual.frequentMeals();
-    screen = [...list.around, ...list.more];
+    screen = [...list.around, ...list.recent, ...list.more];
   }
 
   /// The day a re-log is for: none or today, which is now; one of the 40
@@ -982,7 +982,11 @@ class World {
     await usual.hide(m);
     final list = await usual.frequentMeals();
     expect(
-      [...list.around, ...list.more].any((x) => x.key == m.key),
+      [
+        ...list.around,
+        ...list.recent,
+        ...list.more,
+      ].any((x) => x.key == m.key),
       isFalse,
       reason: 'a meal just hidden is listed',
     );
@@ -1006,7 +1010,9 @@ class World {
     final list = await usual.frequentMeals();
     final listed = [...list.around, ...list.more];
     expect(
-      listed.length == 20 || listed.any((x) => x.key == m.key),
+      listed.length == 20 ||
+          list.recent.length == 5 ||
+          [...listed, ...list.recent].any((x) => x.key == m.key),
       isTrue,
       reason: 'a meal shown again is not listed',
     );
@@ -1131,14 +1137,19 @@ class World {
     }
 
     // My usual foods: at most 20 rows, none twice, none hidden, each on
-    // 2+ days; the hidden count is the hidden sheet's length.
+    // 2+ days, and at most 5 more since yesterday; the hidden count is the
+    // hidden sheet's length.
     final list = await usual.frequentMeals();
     final hidden = await usual.hiddenMeals();
     final listed = [...list.around, ...list.more];
     final view = choices.view();
     expect(listed.length, lessThanOrEqualTo(20));
-    expect({for (final m in listed) m.key}.length, listed.length);
+    final onScreen = [...listed, ...list.recent];
+    expect({for (final m in onScreen) m.key}.length, onScreen.length);
     expect(list.hiddenCount, hidden.length);
+    for (final m in list.recent) {
+      expect(m.hiddenIn(view), isFalse, reason: 'a hidden meal is listed');
+    }
     for (final m in listed) {
       expect(m.hiddenIn(view), isFalse, reason: 'a hidden meal is listed');
       expect(m.days90, greaterThanOrEqualTo(2));
@@ -1168,9 +1179,19 @@ class World {
         {for (final m in hidden) m.key},
         {
           for (final g in groups.values)
-            if (g.listable && g.hidden) g.key,
+            if (g.offered && g.hidden) g.key,
         },
         reason: 'the hidden meals',
+      );
+      expect(
+        [for (final m in list.recent) m.title],
+        [
+          for (final g in oRecent(groups, {
+            for (final m in listed) m.key,
+          }).take(5))
+            g.title,
+        ],
+        reason: 'since yesterday',
       );
       seen.listsChecked++;
     }

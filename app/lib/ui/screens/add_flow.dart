@@ -32,6 +32,7 @@ import '../ai_consent.dart';
 import '../ai_setup.dart';
 import '../outcome_text.dart';
 import '../overflow_scroll_physics.dart';
+import '../own_route.dart';
 import '../photo_pipeline.dart';
 import '../l10n.dart';
 import '../unit_text.dart';
@@ -46,6 +47,7 @@ import '../widgets/photo_access.dart';
 import '../widgets/picked_photo_view.dart';
 import '../widgets/reply_note.dart';
 import '../widgets/states.dart';
+import '../widgets/usual_now_rows.dart';
 import 'day_detail_screen.dart' show dayTitle;
 import 'fix_meal_screen.dart';
 import 'leftover_flow.dart';
@@ -64,12 +66,19 @@ import '../widgets/small_spinner.dart';
 /// come has no photo row), and Leftovers and Fix are left out: they act on
 /// the recent meals, whatever the day. [now] is the clock that says which
 /// day is today; null is the device's (tests inject).
-Future<void> openAddFlow(BuildContext context, UiServices services,
+///
+/// Returns the ids of the meals logged from here, or cut by leftovers, in
+/// order: the page of [day] rings the last one it has. Without a photo's
+/// meal of another day, which the app goes to by itself.
+Future<List<int>> openAddFlow(BuildContext context, UiServices services,
     {String? day,
     DateTime Function()? now,
     Future<void> Function()? onChanged}) async {
   final at = (now ?? DateTime.now)();
   final other = otherDay(day, at);
+  // The meals logged from here, in order; a photo that was analyzed goes to
+  // its meal by itself (AddPhotoScreen).
+  final logged = <int>[];
   // Native-ized in loop cycle 2 (interaction lens #1): drag handle, a
   // title, and the same grouped-row language as Settings — the sheet is
   // the app's single logging entry point and looked stock-Material.
@@ -85,9 +94,13 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
         : context.l10n.addSheetDayTitle(dayTitle(context, other, at)),
     // Scrolls inside the sheet since the 5th tile (leftovers, 2026-08-05):
     // on a short viewport the fixed Column overflowed instead of scrolling.
-    builder: (ctx) => Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+    builder: (ctx) => UsualNowRows(
+      // They log now, so not in the sheet of another day.
+      usual: other == null ? services.usualFoods : null,
+      onLogged: (id) {
+        logged.add(id);
+        Navigator.of(ctx).pop('logged');
+      },
       children: [
         GroupedSection(
           children: [
@@ -150,10 +163,8 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
       ],
     ),
   );
-  if (!context.mounted) return;
-  // The meals logged from here, in order; a photo that was analyzed goes to
-  // its meal by itself (AddPhotoScreen).
-  final logged = <int>[];
+  if (!context.mounted) return logged;
+  final taken = services.mealReveals?.taken;
   // Completes once the editor opened from here has left the screen.
   Future<void>? editorGone;
   if (choice == 'photos') {
@@ -186,7 +197,8 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
             dao: services.dao,
             settings: services.settings,
             draft: services.describeDraft,
-            initialDate: day)));
+            initialDate: day,
+            now: now)));
   } else if (choice == 'usual') {
     // Logged again with saved numbers: no model, so no AI consent.
     await Navigator.of(context).push(MaterialPageRoute<void>(
@@ -214,18 +226,20 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
             inUse: services.mealInUse,
             // A fix sent and left with Back lands after the reload below.
             onChangedAfterClose: onChanged)));
-  } else {
-    return;
+  } else if (choice != 'logged') {
+    return logged; // closed; 'logged' is a usual food the sheet logged itself
   }
-  await _showLogged(services, logged, editorGone, day);
+  await _showLogged(services, logged, editorGone, day, taken);
   await onChanged?.call();
+  return logged;
 }
 
 /// The app goes to the last of [logged] that is still in the log (Undo
 /// takes a usual food out again), as it does for a tap on a meal's
-/// notification. A card the user tapped meanwhile wins: the shell takes
-/// that request with the next frame, so it is looked for before anything
-/// is awaited.
+/// notification. A card the user tapped meanwhile wins: its request still
+/// waits, or the shell has taken it (it had taken [taken] when the way to
+/// log was opened) and closed that way for it, as it does with My usual
+/// foods left open.
 ///
 /// The day of a meal of another day opens as a page of its own, so that
 /// waits for [editorGone]. As the editor closes, its Save button flies back
@@ -235,16 +249,18 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
 /// Nothing for a meal of [day], the page the sheet was opened from: that
 /// page is what is on the screen again, and it rings the meal itself.
 Future<void> _showLogged(UiServices services, List<int> logged,
-    Future<void>? editorGone, String? day) async {
+    Future<void>? editorGone, String? day, int? taken) async {
   final reveals = services.mealReveals;
-  if (reveals == null || reveals.waiting != null) return;
+  if (reveals == null) return;
+  bool cardTapped() => reveals.waiting != null || reveals.taken != taken;
+  if (cardTapped()) return;
   try {
     for (final id in logged.reversed) {
       final meal = (await services.dao.mealSnapshot(id))?.meal;
       if (meal == null) continue;
       if (meal.date == day) return;
       if (meal.date != isoDate(DateTime.now())) await editorGone;
-      if (reveals.waiting == null) reveals.request(MealReveal(id));
+      if (!cardTapped()) reveals.request(MealReveal(id));
       return;
     }
   } catch (e) {
@@ -274,7 +290,8 @@ class AddPhotoScreen extends StatefulWidget {
   /// shown. Null: nothing to tell.
   final Future<void> Function()? onChangedAfterClose;
 
-  /// Told the id of a meal logged by hand for a photo.
+  /// Told the id of a meal logged by hand for a photo, and of a meal of
+  /// [day] that a photo was logged as or took leftovers off.
   final void Function(int mealId)? onLogged;
 
   /// The day of the History page this was opened from ('YYYY-MM-DD'); null
@@ -294,7 +311,8 @@ class AddPhotoScreen extends StatefulWidget {
   State<AddPhotoScreen> createState() => _AddPhotoScreenState();
 }
 
-class _AddPhotoScreenState extends State<AddPhotoScreen> {
+class _AddPhotoScreenState extends State<AddPhotoScreen>
+    with IgnoresOpeningTap {
   late Future<List<RecentAsset>> _assets;
   bool _analyzing = false;
 
@@ -419,7 +437,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     // BUILD, so two taps in the same frame both pass that check and run
     // two analyses — two model calls, two ledger reservations, for one
     // meal (review 2026-07-31).
-    if (_busy) return;
+    if (_busy || opening) return;
     // App Store 5.1.2(i): permission for this AI recipient before the
     // photo's bytes are even read. Without the spinner: an animating
     // overlay behind a dialog never settles.
@@ -866,7 +884,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     if (outcome.kind == PhotoOutcomeKind.leftoverApplied &&
         choice != 'undoLeftover') {
       final cut = revealForMeal(outcome);
-      if (cut != null) _leaveFor(cut);
+      if (cut != null) _leaveWith(cut, outcome.mealDate);
     }
   }
 
@@ -901,9 +919,16 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         meal = (await widget.services.dao.mealSnapshot(meal.id))?.meal ?? meal;
       } catch (_) {} // the day it was logged on, then
     }
-    // The page this was opened from is the meal's own day: it shows the
-    // meal itself, and Back from it leads where it did.
-    _leaveFor(meal.date == widget.day ? null : MealReveal(meal.id));
+    _leaveWith(MealReveal(meal.id), meal.date);
+  }
+
+  /// [_leaveFor] a meal of [date]. When the page this was opened from is
+  /// that day's, it shows the meal itself, and Back from it leads where it
+  /// did: it is only told which meal, to ring it.
+  void _leaveWith(MealReveal meal, String? date) {
+    final here = widget.day != null && date == widget.day;
+    if (here && mounted && !_popped) widget.onLogged?.call(meal.mealId!);
+    _leaveFor(here ? null : meal);
   }
 
   /// Closes this screen, and the app goes to [meal]'s card, as it does for
@@ -922,19 +947,10 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     _closeThis();
   }
 
-  /// Closes this screen, unless it has closed already, and nothing over it.
-  /// A question can come up here while the photo is analyzed (a setup link
-  /// opened in another app), and the photo's answer then covers it: a pop
-  /// would close that question, unanswered, in this screen's place.
+  /// Closes this screen, unless it has closed already, and nothing over it
+  /// ([closeOwnRoute]).
   void _closeThis() {
-    if (!mounted || _popped) return;
-    final navigator = Navigator.of(context);
-    final route = ModalRoute.of(context);
-    if (route == null || route.isCurrent) {
-      navigator.pop();
-    } else {
-      navigator.removeRoute(route);
-    }
+    if (mounted) closeOwnRoute(context);
   }
 
   /// A photo taken before the dating window (spec §8, 45 days) is logged
@@ -1211,9 +1227,14 @@ class AddTextScreen extends StatefulWidget {
   /// FakeSettings, which allows every recipient.
   final SettingsStore settings;
 
-  /// The day the preview opens on ('YYYY-MM-DD'); null is today. It is not
-  /// part of what is sent.
+  /// The day of the page this was opened from ('YYYY-MM-DD'), which the
+  /// preview opens on; null from Today's button: today, or the day of the
+  /// words put back. It is not part of what is sent.
   final String? initialDate;
+
+  /// The clock that says which day is today; null is the device's (tests
+  /// inject).
+  final DateTime Function()? now;
 
   /// Keeps what is typed while the user is in another app, where the phone
   /// may close this one. Null keeps nothing (tests about something else).
@@ -1225,6 +1246,7 @@ class AddTextScreen extends StatefulWidget {
       required this.dao,
       required this.settings,
       this.initialDate,
+      this.now,
       this.draft});
 
   @override
@@ -1246,23 +1268,57 @@ class _AddTextScreenState extends State<AddTextScreen>
   bool get _typed => !_sending && _controller.text.trim().isNotEmpty;
   bool _shownTyped = false;
 
+  /// The day of the words in the field, from when the user first left the
+  /// app over them: last night's are still last night's in the morning.
+  /// Null for words typed since.
+  String? _wordsDay;
+
+  /// The field before its last change.
+  TextEditingValue _before = TextEditingValue.empty;
+
+  /// Words of another day are kept, which this page does not show: they
+  /// stay for that day's page and for Today's button.
+  bool _othersKept = false;
+
   @override
   void initState() {
     super.initState();
     _controller.addListener(() {
+      _letGoOfDay();
       if (mounted && _typed != _shownTyped) setState(() {});
     });
     WidgetsBinding.instance.addObserver(this);
     unawaited(_putBack());
   }
 
+  /// Words that were all deleted, or typed over in one go, take their day
+  /// with them: what is typed instead is another meal.
+  void _letGoOfDay() {
+    final before = _before;
+    final now = _before = _controller.value;
+    if (now.text.trim().isEmpty ||
+        (now.text != before.text &&
+            before.selection.isValid &&
+            before.selection.textInside(before.text) == before.text)) {
+      _wordsDay = null;
+    }
+  }
+
   /// The words kept when the phone closed the app, unless the user has
-  /// typed something since.
+  /// typed something since, or this is the page of another day.
   Future<void> _putBack() async {
-    final text = await widget.draft?.read();
-    if (text == null || !mounted || _controller.text.isNotEmpty) return;
+    final kept = await widget.draft?.words();
+    if (kept == null || !mounted) return;
+    final page = widget.initialDate;
+    if (page != null && kept.day != null && kept.day != page) {
+      _othersKept = true;
+      return;
+    }
+    if (_controller.text.isNotEmpty) return;
     _controller.value = TextEditingValue(
-        text: text, selection: TextSelection.collapsed(offset: text.length));
+        text: kept.text,
+        selection: TextSelection.collapsed(offset: kept.text.length));
+    _wordsDay = kept.day;
   }
 
   /// Out of view, the app can be closed at any moment. Both phones report
@@ -1271,14 +1327,23 @@ class _AddTextScreenState extends State<AddTextScreen>
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state != AppLifecycleState.hidden) return;
     // Popped: the meal is saved, or the words were discarded.
-    if (!_popped) unawaited(widget.draft?.keep(_controller.text));
+    if (_popped) return;
+    final text = _controller.text;
+    if (text.trim().isNotEmpty) {
+      _othersKept = false; // these take their place
+      _wordsDay ??=
+          widget.initialDate ?? isoDate((widget.now ?? DateTime.now)());
+    } else if (_othersKept) {
+      return;
+    }
+    unawaited(widget.draft?.keep(text, day: _wordsDay));
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     // The user has left: saved, discarded or empty, nothing to put back.
-    unawaited(widget.draft?.delete());
+    if (!_othersKept) unawaited(widget.draft?.delete());
     _controller.dispose();
     super.dispose();
   }
@@ -1343,12 +1408,13 @@ class _AddTextScreenState extends State<AddTextScreen>
       builder: (_) => MealEditorScreen(
         dao: widget.dao,
         initialAnalysis: outcome.analysis,
-        initialDate: widget.initialDate,
+        initialDate: widget.initialDate ?? _wordsDay,
+        now: widget.now,
         newMealSource: MealSource.manualText, // spec §4.6 parity
         onLogged: widget.onLogged,
       ),
     ));
-    if (saved == true && mounted) Navigator.of(context).pop();
+    if (saved == true && mounted) closeOwnRoute(context);
   }
 
   @override
