@@ -247,6 +247,7 @@ void main() {
     final busy = ServerAnalyzer(
       s,
       normalizer: (b) async => b,
+      sleep: (_) async {}, // the real pauses took 15 s of every run
       client: MockClient((_) async =>
           http.Response('{"error": "claude_unavailable"}', 503)),
     );
