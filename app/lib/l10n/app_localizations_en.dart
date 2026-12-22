@@ -192,6 +192,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String bodyChartSemantics(
+    String from,
+    String to,
+    String highest,
+    String lowest,
+  ) {
+    return 'Weight chart from $from to $to: highest $highest, lowest $lowest';
+  }
+
+  @override
   String get bodyWaist => 'Waist';
 
   @override
@@ -1889,6 +1899,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Doubao cannot find this model — Ark needs the exact versioned ID from its model list, and the model must be activated in the Volcengine console.';
 
   @override
+  String get errBadModelQwen =>
+      'The key is fine, but Alibaba Cloud does not let it use this model. In the Model Studio console, check that the service is activated and that this key has access to the model, or choose another model in Settings.';
+
+  @override
   String get errBadModelOpenRouter =>
       'OpenRouter cannot find this model — use the full slug from openrouter.ai/models (vendor/model) and pick a model that accepts images.';
 
@@ -2711,6 +2725,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String autoScanPausedKey(String time) {
     return 'Watch Camera Roll is paused: the AI service rejected the API key. Photos are kept — changing the key in AI Provider, or a passing Test This Provider, resumes it now (next try: $time).';
+  }
+
+  @override
+  String autoScanPausedModelMissing(String time) {
+    return 'Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider, or a passing Test This Provider, resumes it now (next try: $time).';
   }
 
   @override

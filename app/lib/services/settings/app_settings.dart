@@ -18,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/ai_consent.dart';
 import '../../core/app_locales.dart' show systemAppLanguage;
+import '../../core/meal_country.dart' show utcOffsetInUs;
 import '../../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../../core/server_transport.dart'
     show
@@ -1657,16 +1658,24 @@ class AppSettings extends ChangeNotifier {
   }
 
   /// The units a new install starts in, at its first launch: pounds and
-  /// inches on a phone set to the US ([region], the phone's) with the app
-  /// in English, metric on every other. An American who types 165 at the
-  /// first weigh-in means pounds, and nothing on the way there asks.
+  /// inches on an American phone with the app in English, metric on every
+  /// other. An American who types 165 at the first weigh-in means pounds,
+  /// and nothing on the way there asks.
+  ///
+  /// American is the phone's [region] and its time zone ([utcOffset], the
+  /// clock's offset from UTC). The region alone says too little: on Android
+  /// it is that of the language picked, and English (United States) is
+  /// picked in Shanghai and Berlin too, where a typed 75 is kilograms.
+  /// Phones take their time zone from the network by default
+  /// ([utcOffsetInUs]).
   ///
   /// It does nothing at any later launch, so an install updated to this
   /// version keeps what it shows. It is a step of its own because [load]
   /// writes no preference at a first launch
   /// (settleNotificationAskAtLaunch).
-  Future<void> startUnits(String? region) async {
-    if (!_firstLaunch || region != 'US' || repliesInChinese) return;
+  Future<void> startUnits(String? region, Duration utcOffset) async {
+    if (!_firstLaunch || repliesInChinese) return;
+    if (region != 'US' || !utcOffsetInUs(utcOffset)) return;
     await setUnits('imperial');
   }
 
@@ -2492,13 +2501,18 @@ class AppSettings extends ChangeNotifier {
 
   /// The photos it was refused for since the last answer.
   List<String> get autoScanRefused =>
-      autoScanRests ? _wait.asked : const <String>[];
+      autoScanRests ? [..._wait.tries.keys] : const <String>[];
 
   /// When the open app looks for photos again by itself (LookAgainTimer).
   DateTime? get autoScanLookAt => _wait.nextAt;
 
-  /// Why the photo [assetId] leaves its turn to one the AI service was not
-  /// asked about yet ([ScanWait.passesOver]); null: it takes its turn.
+  /// Whether the user asked for the look that is under way
+  /// ([endScanWait]), and none of its photos was answered or refused yet.
+  bool get autoScanAsked => _wait.asked;
+
+  /// Why the photo [assetId] leaves its turn to one the AI service was
+  /// asked about less often ([ScanWait.passesOver]); null: it takes its
+  /// turn.
   AnalysisErrorKind? autoScanPassesOver(String assetId) =>
       _wait.passesOver(assetId, scanWaitClock()) ? _wait.kind : null;
 
@@ -2518,13 +2532,14 @@ class AppSettings extends ChangeNotifier {
     await _moveScanWait((wait) => wait.answered(scanWaitClock()));
   }
 
-  /// The user opened the app, or a [background] run starts
-  /// ([ScanWait.forVisit]).
-  Future<void> startScanVisit({bool background = false}) => _moveScanWait(
-      (wait) => wait.forVisit(scanWaitClock(), background: background));
+  /// The user opened the app or came back to it, or a background run
+  /// starts ([ScanWait.forVisit]).
+  Future<void> startScanVisit() =>
+      _moveScanWait((wait) => wait.forVisit(scanWaitClock()));
 
   /// The user asked for the photos to be looked at now.
-  Future<void> endScanWait() => _moveScanWait((_) => ScanWait.none);
+  Future<void> endScanWait() => _moveScanWait(
+      (_) => ScanWait.askedFor(revision: _newestCredentialRevision));
 
   /// [change] on top of what the other engine noted last. Never throws: a
   /// store that cannot be read or written costs an upload too many, never
@@ -2537,15 +2552,17 @@ class AppSettings extends ChangeNotifier {
     final now = _wait, next = change(now);
     if (identical(next, now)) return;
     _scanWait = next;
-    final text = next.encode();
     try {
-      if (text == null) {
-        await _prefs.remove(_kScanWait);
-      } else {
-        await _prefs.setString(_kScanWait, text);
-      }
+      await _storeScanWait();
     } catch (_) {}
     notifyListeners();
+  }
+
+  Future<void> _storeScanWait() {
+    final text = _scanWait.encode();
+    return text == null
+        ? _prefs.remove(_kScanWait)
+        : _prefs.setString(_kScanWait, text);
   }
 
   /// Every edit that can change whether a photo is accepted — a key, the
@@ -2563,13 +2580,21 @@ class AppSettings extends ChangeNotifier {
   /// launch or run (review of r4prefs-2). Lifted at any edit: which
   /// credentials it was armed for is not known here, and if they are still
   /// the ones in use their next refusal arms it again.
+  ///
+  /// The scan's rest ends too: a look for photos that was planned comes a
+  /// minute after the last edit ([ScanWait.edited]).
   Future<void> _credentialsEdited() async {
     final next = _newestCredentialRevision + 1;
+    final look = _wait.edited(scanWaitClock(), revision: next);
     _credentialRevision = next;
+    _scanWait = look;
     await _prefs.setInt(_kCredentialRevision, next);
     await _removeAnalysisBlock();
-    _scanWait = ScanWait.none;
-    await _prefs.remove(_kScanWait);
+    // Not over the look that a later edit planned meanwhile.
+    if (_credentialRevision == next) {
+      _scanWait = look;
+      await _storeScanWait();
+    }
     if (_quotaPauseUntil == null) await _prefs.remove(_kQuotaPauseUntil);
   }
 }

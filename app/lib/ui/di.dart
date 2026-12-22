@@ -163,7 +163,7 @@ class AppServices {
     // A new install starts in pounds and inches on an American phone. It
     // asks for the app's language and the phone's region, which the step
     // above settles on Android, and it writes a preference too.
-    await settings.startUnits(phoneRegionNow());
+    await settings.startUnits(phoneRegionNow(), DateTime.now().timeZoneOffset);
     if (Platform.isAndroid) {
       // Android 10: the same copies of originals as on the iPhone below.
       unawaited(pruneAndroidOriginCacheAtLaunch(settings.lookbackDays));
@@ -638,10 +638,12 @@ class AppServices {
     }
 
     // The scan rests because the AI service could not answer: when that is
-    // over, the open app looks for the waiting photos by itself.
+    // over, the open app looks for the waiting photos by itself, as if the
+    // user had just come back to it.
     final lookAgain = LookAgainTimer(
         at: () => settings.autoScanLookAt,
         look: () async {
+          await settings.startScanVisit();
           if (await cloudBackup?.holdsCatchUp() ?? false) return;
           await catchUpAfterHold();
         });
@@ -817,8 +819,8 @@ class AppServices {
     // could not see, then the assist's look.
     Future<void> watchPhotos() async {
       var catchingUp = false;
-      // Opening the app is a new visit for a scan that rests; what is left of
-      // the rest is waited out here.
+      // Opening the app ends the scan's rest, unless the AI service named a
+      // time to come back: that is waited out here.
       await settings.startScanVisit();
       lookAgain.sync();
       if (settings.watcherEnabled) {

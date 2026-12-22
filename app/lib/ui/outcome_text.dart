@@ -632,12 +632,15 @@ String badModelText(AppLocalizations l, String? message) {
 }
 
 /// The line for a key whose account or project may not use the service
-/// ([AnalysisErrorKind.accountBlocked]): Google's project, or a Doubao model
-/// that is not activated, which its bad-model line explains.
-String accountBlockedText(AppLocalizations l, String? message) =>
-    (message ?? '').startsWith('Doubao')
-        ? l.errBadModelDoubao
-        : l.errProjectBlocked;
+/// ([AnalysisErrorKind.accountBlocked]): Google's project, a Doubao model
+/// that is not activated, which its bad-model line explains, or a Qwen model
+/// that is not open to the key.
+String accountBlockedText(AppLocalizations l, String? message) {
+  final m = message ?? '';
+  if (m.startsWith('Doubao')) return l.errBadModelDoubao;
+  if (m.startsWith('Qwen')) return l.errBadModelQwen;
+  return l.errProjectBlocked;
+}
 
 /// Calendar days from [from]'s date to [to]'s date (1 = the next day): the
 /// core's [calendarDaysBetween], under the name run 7's callers and tests
@@ -706,9 +709,11 @@ String? autoScanPausedLine(AppLocalizations l,
       // A dietary profile too long for the own server (r171 C22).
       'profileTooLong' =>
         l.autoScanPausedProfile(dayTimeLabel(l, until, now: now)),
-      // A model the provider does not have, or one the own server's plan
-      // refuses for good (r4contract-1).
-      'badModel' ||
+      // A model the provider does not have. Test This Provider asks the
+      // model, so passing it resumes the scan, as another model does.
+      'badModel' =>
+        l.autoScanPausedModelMissing(dayTimeLabel(l, until, now: now)),
+      // One the own server's plan refuses for good (r4contract-1).
       'modelRefused' =>
         l.autoScanPausedModel(dayTimeLabel(l, until, now: now)),
       // The own server's AI is off, or something it needs is missing there.

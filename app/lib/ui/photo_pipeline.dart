@@ -479,13 +479,13 @@ class AutoScanLatch {
 
   /// The AI service could not answer about an automatic photo
   /// ([couldNotBeHad]), sent with the credentials revision given; the time
-  /// is how long it asked to wait, when it did. Two in a row and the scan
-  /// rests: [blockedKind] says why, and the rest stay unread.
+  /// is how long it asked to wait, when it did. After a few in a row the
+  /// scan rests: [blockedKind] says why, and the others stay unread.
   final Future<void> Function(String assetId, AnalysisErrorKind kind,
       int revision, Duration? retryAfter)? notNow;
 
-  /// Why an automatic photo leaves its turn to one the service was not
-  /// asked about yet; null: it takes its turn.
+  /// Why an automatic photo leaves its turn to one the service was asked
+  /// about less often; null: it takes its turn.
   final AnalysisErrorKind? Function(String assetId)? passesOver;
 }
 
@@ -1337,13 +1337,14 @@ class PhotoPipeline {
       _foodChecked = null;
       _hashed = null;
       final time = backgroundTime;
+      Future<PhotoOutcome> run() => time == null
+          ? _process(photo)
+          : time.guard('photo', () => _process(photo));
       final outcome = !photo.deliberate && _inBackground()
           ? _waitsForForeground
           : !photo.deliberate && _intakeIsHeld()
               ? _heldForBackup
-              : await (time == null
-                  ? _process(photo)
-                  : time.guard('photo', () => _process(photo)));
+              : await (photo.deliberate ? run() : forScanPhoto(run));
       // Settled or released by now: no reservation is held past process().
       _held = null;
       final checked = _foodChecked;

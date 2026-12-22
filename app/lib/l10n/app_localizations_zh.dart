@@ -184,6 +184,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String bodyChartSemantics(
+    String from,
+    String to,
+    String highest,
+    String lowest,
+  ) {
+    return '$from到$to的体重走势图：最高 $highest，最低 $lowest';
+  }
+
+  @override
   String get bodyWaist => '腰围';
 
   @override
@@ -912,7 +922,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String bodySince(String date) {
-    return '自 $date';
+    return '较 $date';
   }
 
   @override
@@ -1763,6 +1773,10 @@ class AppLocalizationsZh extends AppLocalizations {
       '豆包找不到这个模型 —— 方舟需要模型列表里带版本号的完整 ID，并要先在火山引擎控制台的「开通管理」里开通。';
 
   @override
+  String get errBadModelQwen =>
+      'Key 有效，但阿里云不允许它使用这个模型。请到百炼控制台确认服务已开通，并且这个 Key 有权使用该模型；也可以在设置里换一个模型。';
+
+  @override
   String get errBadModelOpenRouter =>
       'OpenRouter 找不到这个模型 —— 请用 openrouter.ai/models 上的完整模型 ID（厂商/模型），并选择支持图片的模型。';
 
@@ -2478,6 +2492,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String autoScanPausedKey(String time) {
     return '监控相册已暂停：服务拒绝了 API Key。照片都会保留 —— 在 AI 服务里更换 Key、或「测试当前服务」通过后立即恢复（$time 自动再试）。';
+  }
+
+  @override
+  String autoScanPausedModelMissing(String time) {
+    return '监控相册已暂停：所选模型无法使用。照片都会保留 —— 在 AI 服务里换一个模型、或「测试当前服务」通过后立即恢复（$time 自动再试）。';
   }
 
   @override

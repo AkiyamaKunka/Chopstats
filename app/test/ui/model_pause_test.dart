@@ -354,16 +354,21 @@ void main() {
   group('a model the provider does not have', () {
     const served = 'qwen3.7-plus';
 
-    /// [cfg]'s provider, which has only the model [served]; asked for
-    /// another, it answers [status] with [code] and [message].
+    /// [cfg]'s provider, which has only the model [served], and any other
+    /// once [opened] says so; asked for one it does not have, it answers
+    /// [status] with [code] and [message]. [onRequest] runs while a request
+    /// is with the provider, before it answers.
     (OpenAiCompatAnalyzer, List<String>) provider(
         OpenAiCompatAnalyzer cfg, AppSettings s, int status, String code,
-        [String message = 'refused']) {
+        {String message = 'refused',
+        bool Function()? opened,
+        Future<void> Function()? onRequest}) {
       final uploads = <String>[];
       final client = MockClient((r) async {
         final model = '${(jsonDecode(r.body) as Map)['model']}';
         uploads.add(model);
-        if (model != served) {
+        await onRequest?.call();
+        if (model != served && !(opened?.call() ?? false)) {
           return http.Response(
               jsonEncode({
                 'error': {'code': code, 'type': code, 'message': message}
@@ -412,17 +417,16 @@ void main() {
 
     for (final (status, code, message) in [
       (404, 'model_not_found', 'The model `gone` does not exist.'),
-      // Alibaba's 403s for a model it switched off, or one that is not open
-      // to the key's workspace.
+      // Alibaba's 403s for a model it switched off.
       (403, 'access_denied', 'Access denied.'),
       (403, 'Endpoint.AccessDenied', 'Workspace endpoint access denied.'),
-      (403, 'Model.AccessDenied', 'Model access denied.'),
     ]) {
       test('$status $code: one upload and one notice across scans; photos '
           'kept; another model lifts the pause', () async {
         final s = await onQwen('gone');
-        final (analyzer, uploads) =
-            provider(createQwenAnalyzer(s), s, status, code, message);
+        final (analyzer, uploads) = provider(
+            createQwenAnalyzer(s), s, status, code,
+            message: message);
         final notes = <PhotoOutcome>[];
         final dao = FakeDao();
         final pipeline = PhotoPipeline(
@@ -445,13 +449,16 @@ void main() {
         expect(outcomeSnackbar(en, notes.single), contains(en.errBadModel));
         expect(s.analysisBlockedKind, 'badModel');
         final until = s.analysisBlockedUntil!;
-        expect(
-            autoScanPausedLine(en,
-                kind: s.analysisBlockedKind,
-                until: until,
-                provider: 'qwen',
-                serverBackend: 'claude'),
-            en.autoScanPausedModel(dayTimeLabel(en, until)));
+        final line = autoScanPausedLine(en,
+            kind: s.analysisBlockedKind,
+            until: until,
+            provider: 'qwen',
+            serverBackend: 'claude')!;
+        expect(line, en.autoScanPausedModelMissing(dayTimeLabel(en, until)));
+        // Both ways out: another model, or a passing key check once the
+        // provider offers this one to the account.
+        expect(line, contains('choosing another model'));
+        expect(line, contains(en.testProvider));
 
         await s.setQwenModel(served);
         expect(s.analysisBlockedKind, isNull);
@@ -468,6 +475,85 @@ void main() {
       expect(s.analysisBlockedKind, 'badModel');
       await s.credentialsProven(reachedGeneration: false);
       expect(s.analysisBlockedKind, isNull);
+    });
+
+    test('a photo with the provider when another model is chosen is kept, '
+        'and the next upload asks the new model', () async {
+      final s = await onQwen('gone');
+      final (analyzer, uploads) = provider(
+          createQwenAnalyzer(s), s, 404, 'model_not_found',
+          onRequest: () => s.setQwenModel(served));
+      final notes = <PhotoOutcome>[];
+      final dao = FakeDao();
+      final pipeline = PhotoPipeline(
+          dao: dao,
+          analyzer: analyzer,
+          notify: notes.add,
+          latch: autoScanLatchFor(s));
+      final out = await pipeline.process(_auto(1));
+      expect((out.kind, out.retryable, out.errorKind),
+          (PhotoOutcomeKind.failed, true, AnalysisErrorKind.badModel));
+      expect(dao.ledger, isEmpty, reason: 'released, not marked failed');
+      expect(notes, isEmpty,
+          reason: 'the refusal is of the old model, and nothing is paused');
+      expect(s.analysisBlockedKind, isNull);
+      final again = await pipeline.process(_auto(1));
+      expect(again.kind, PhotoOutcomeKind.saved);
+      expect(uploads, ['gone', served]);
+    });
+
+    // Ark's 404 for a model that exists: the fix is in its console, so the
+    // scan waits 2 hours and not a day, and the key check resumes it.
+    test('Doubao, a model the account has not activated: one upload, one '
+        'notice, a 2-hour pause, and a passing check resumes', () async {
+      final s = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(), keyStore: _MemKeys());
+      await s.setProvider(AiProvider.doubao);
+      await s.setDoubaoApiKey('k');
+      await s.setDoubaoModel('doubao-new');
+      var activated = false;
+      final (analyzer, uploads) = provider(
+          createDoubaoAnalyzer(s), s, 404, 'ModelNotOpen',
+          message: 'Your account 2100000000 has not activated the model '
+              'doubao-new.',
+          opened: () => activated);
+      final notes = <PhotoOutcome>[];
+      final dao = FakeDao();
+      final pipeline = PhotoPipeline(
+          dao: dao,
+          analyzer: analyzer,
+          notify: notes.add,
+          latch: autoScanLatchFor(s));
+      for (var n = 1; n <= 3; n++) {
+        final out = await pipeline.process(_auto(n));
+        expect((out.kind, out.retryable, out.errorKind),
+            (PhotoOutcomeKind.failed, true, AnalysisErrorKind.accountBlocked),
+            reason: 'photo $n');
+      }
+      expect(uploads, hasLength(1));
+      expect(dao.ledger, isEmpty, reason: 'released, not marked failed');
+      expect(notes, hasLength(1));
+      expect(s.analysisBlockedKind, 'accountBlocked');
+      final until = s.analysisBlockedUntil!;
+      expect(until.difference(DateTime.now()).inMinutes,
+          inInclusiveRange(115, 120));
+      for (final l in [AppLocalizationsEn(), AppLocalizationsZh()]) {
+        expect(outcomeSnackbar(l, notes.single),
+            contains(l.errBadModelDoubao));
+        expect(
+            autoScanPausedLine(l,
+                kind: s.analysisBlockedKind,
+                until: until,
+                provider: 'doubao',
+                serverBackend: 'claude'),
+            contains(l.testProvider));
+      }
+
+      activated = true; // in the Volcengine console
+      expect((await analyzer.probeKey('k')).result, KeyProbeResult.ok);
+      await s.credentialsProven(reachedGeneration: true);
+      expect(s.analysisBlockedKind, isNull);
+      expect((await pipeline.process(_auto(1))).kind, PhotoOutcomeKind.saved);
     });
 
     test('a photo the user picks gets its own verdict and pauses nothing',
@@ -507,10 +593,10 @@ void main() {
       final s = await onQwen('gone');
       for (final (cfg, code, result) in [
         (createQwenAnalyzer(s), 'access_denied', KeyProbeResult.modelNotFound),
-        (createQwenAnalyzer(s), 'AccessDenied.Unpurchased',
-            KeyProbeResult.rejected),
         (createQwenAnalyzer(s), 'forbidden', KeyProbeResult.rejected),
         (createDoubaoAnalyzer(s), 'AccessDenied', KeyProbeResult.rejected),
+        (createDoubaoAnalyzer(s), 'Model.AccessDenied',
+            KeyProbeResult.rejected),
         (createDeepseekAnalyzer(s), 'access_denied', KeyProbeResult.rejected),
       ]) {
         final (analyzer, _) = provider(cfg, s, 403, code);
@@ -534,5 +620,19 @@ void main() {
     expect(line, contains('照片都会保留'));
     expect(line, contains('AI 服务'));
     expect(line, endsWith('（${dayTimeLabel(zh, until, now: now)} 自动再试）。'));
+  });
+
+  test('only a missing model offers the check that asks the model', () {
+    final until = DateTime(2026, 12, 14, 9, 30);
+    for (final l in [AppLocalizationsEn(), AppLocalizationsZh()]) {
+      String line(String kind) => autoScanPausedLine(l,
+          kind: kind,
+          until: until,
+          provider: 'qwen',
+          serverBackend: 'claude')!;
+      expect(line('badModel'), contains(l.testProvider));
+      expect(line('modelRefused'), isNot(contains(l.testProvider)),
+          reason: "the own server's key check never runs the model");
+    }
   });
 }

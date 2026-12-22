@@ -500,18 +500,21 @@ Response contract worth knowing:
   every automatic photo taken during such an outage failed. Only the
   app's GLM requests are affected; Telegram photos run on the Claude
   plan and are never held back.
-- A closed usage window of the Claude plan is remembered. The first
-  photo that meets it answers `retry: "later"` in the CLI's own words,
-  and the app's next photos on the same model get that answer at once,
-  with no CLI run, until the time the CLI named, or for 10 minutes when
-  it named none. One photo makes a real attempt at least every
-  30 minutes, in case the window opened early. The reply carries a
+- A closed usage window of the Claude plan is remembered for the phone's
+  automatic scan. The first photo that meets it answers `retry: "later"`
+  in the CLI's own words, and the next photos on the same model that the
+  app marks `automatic: true` get that answer at once, with no CLI run,
+  until the time the CLI named, 10 minutes at most: then one of them makes
+  a real attempt, in case the window opened early. The reply carries a
   `Retry-After` header with the seconds that are left; its JSON body is
-  the usual one. The app's automatic scan stops at the second photo
-  refused in a row and waits that long, 30 minutes at most, before it
-  sends the next. Any answered run on that model ends it, and so does
-  connecting Claude again. Leftover estimates and typed text always make
-  their run, and Telegram photos are never held back.
+  the usual one. The automatic scan stops at the second photo refused in a
+  row and waits at least that long before it sends the next. Any answered
+  run on that model ends it, and so does connecting Claude again. What the
+  user starts always makes its run: a photo added by hand, the first photo
+  after Retry on Today, a leftover estimate, typed text. Telegram photos
+  are never held back. A 429 that says nothing about the plan's window
+  (the service limits requests for a moment) is not remembered and names
+  no time.
 - Before it answers "busy", the server makes the request wait for the
   CLI: up to `CLAUDE_API_BUSY_WAIT_SECONDS` (the default wait is 20 s),
   and at most 2 requests wait at a time, one more is answered at once.

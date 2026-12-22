@@ -1,7 +1,8 @@
-// Refusals that come with a rejected key's status, or with the words of an
-// empty balance, and mean something else: the account, the Google project,
-// or this one photo. Read as a bad key, each sent the user to make new keys
-// that could not help and stopped the automatic scan for a day.
+// Refusals that come with the status of a rejected key or of a missing
+// model, or with the words of an empty balance, and mean something else: the
+// account, the Google project, or this one photo. Read as a bad key or a
+// wrong model name, each sent the user to change what was right and stopped
+// the automatic scan for a day.
 //
 // Every body is a provider's own: from the documentation page named beside
 // it, or, where it says so, from a topic of Google's developer forum
@@ -70,6 +71,10 @@ const _Verdict _rateLimit =
     (AnalysisErrorKind.rateLimited, true, KeyProbeResult.rateLimited);
 const _Verdict _account =
     (AnalysisErrorKind.accountBlocked, false, KeyProbeResult.accountBlocked);
+const _Verdict _modelMissing =
+    (AnalysisErrorKind.badModel, false, KeyProbeResult.modelNotFound);
+const _Verdict _declined =
+    (AnalysisErrorKind.contentBlocked, false, KeyProbeResult.unclear);
 
 void main() {
   final photo = Uint8List.fromList(List.filled(64, 7));
@@ -151,6 +156,98 @@ void main() {
       _compatError('insufficient_quota', 'Free allocated quota exceeded.'),
       _billing
     ),
+    // The code access_denied has a reason in its message only. The page sends
+    // one about a debt to Arrearage, whose sentence this is.
+    (
+      'an unpaid bill',
+      AiProvider.qwen,
+      403,
+      _compatError('access_denied',
+          'Access denied, please make sure your account is in good standing.'),
+      _billing
+    ),
+    (
+      'a key limited to other models',
+      AiProvider.qwen,
+      403,
+      _compatError('access_denied', 'Access denied by API-Key restrictions.'),
+      _account
+    ),
+    (
+      'a workspace without permission for the model',
+      AiProvider.qwen,
+      403,
+      _compatError('Model.AccessDenied', 'Model access denied.'),
+      _account
+    ),
+    (
+      'a workspace without permission',
+      AiProvider.qwen,
+      403,
+      _compatError('Workspace.AccessDenied', 'Workspace access denied.'),
+      _account
+    ),
+    (
+      'an account that has not activated the service',
+      AiProvider.qwen,
+      403,
+      _compatError('AccessDenied.Unpurchased',
+          'Access to model denied. Please make sure you are eligible for '
+          'using the model.'),
+      _account
+    ),
+    (
+      'a model it switched off',
+      AiProvider.qwen,
+      403,
+      _compatError('access_denied', 'Access denied.'),
+      _modelMissing
+    ),
+    (
+      'content it declined',
+      AiProvider.qwen,
+      400,
+      _compatError('data_inspection_failed',
+          'Input data may contain inappropriate content.'),
+      _declined
+    ),
+    // docs.bigmodel.cn/cn/faq/api-code
+    (
+      'content it declined',
+      AiProvider.glm,
+      400,
+      _compatError('1301', '系统检测到输入或生成内容可能包含不安全或敏感内容，'
+          '请您避免输入易产生敏感内容的提示语，感谢您的配合'),
+      _declined
+    ),
+    // docs.volcengine.com/docs/82379/1299023
+    (
+      'a model the account has not activated, as a 404',
+      AiProvider.doubao,
+      404,
+      _compatError('ModelNotOpen',
+          'Your account 2100000000 has not activated the model '
+          'doubao-seed-2-0-lite-260215.'),
+      _account
+    ),
+    (
+      'a model it does not have',
+      AiProvider.doubao,
+      404,
+      _compatError('InvalidEndpointOrModel.NotFound',
+          'The model or endpoint doubao-seed-x does not exist or you do not '
+          'have access to it.'),
+      _modelMissing
+    ),
+    (
+      'content it declined',
+      AiProvider.doubao,
+      400,
+      _compatError('InputImageSensitiveContentDetected',
+          'The request failed because the input image may contain sensitive '
+          'information.'),
+      _declined
+    ),
     // docs.volcengine.com/docs/ark/error-codes
     (
       'a model that is not activated',
@@ -189,7 +286,8 @@ void main() {
       var calls = 0;
       final analyzer = await _analyzer(provider, () {
         calls++;
-        return http.Response(body, status);
+        return http.Response(body, status,
+            headers: {'content-type': 'application/json; charset=utf-8'});
       });
       final out = await analyzer.analyzePhoto(photo);
       expect(classifyAnalysisError(out.error), kind, reason: '${out.error}');
@@ -254,6 +352,9 @@ Future<AnalyzerService> _analyzer(
     case AiProvider.doubao:
       await s.setDoubaoApiKey('k');
       return compat(createDoubaoAnalyzer(s));
+    case AiProvider.glm:
+      await s.setGlmApiKey('k');
+      return compat(createGlmAnalyzer(s));
     default:
       throw UnimplementedError(provider.name);
   }

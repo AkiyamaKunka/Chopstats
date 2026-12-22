@@ -984,7 +984,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         serverBackend: s.serverBackend);
   }
 
-  /// The AI service could not answer about two photos in a row, and the
+  /// The AI service could not answer about a few photos in a row, and the
   /// scan rests (services/photo/scan_wait.dart): why, and when it looks
   /// again.
   String? _autoScanRestingText() {

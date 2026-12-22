@@ -330,7 +330,7 @@ void main() {
   // card, and a screen reader reads a node's own label before its
   // children: "Weight, ▼ 0.8 kg, on Aug 2", and only then "81.6 kg" — the
   // change and the date before the weight they describe (C34). One stop,
-  // in the order drawn, at every text size.
+  // in the order drawn, at every text size; the chart's comes after it.
   for (final scale in const [1.0, 2.0]) {
     testWidgets('VoiceOver reads the weight card in the order drawn, the '
         'weight first (C34, text ${scale}x)', (tester) async {
@@ -348,11 +348,13 @@ void main() {
         ];
         expect(
             card,
-            [
-              weights.length == 1
-                  ? 'Weight | 81.6 | kg | on Aug 2'
-                  : 'Weight | 81.6 | kg | on Aug 2 | ▼ 0.8 kg | since Jul 28',
-            ],
+            weights.length == 1
+                ? ['Weight | 81.6 | kg | on Aug 2']
+                : [
+                    'Weight | 81.6 | kg | on Aug 2 | ▼ 0.8 kg | since Jul 28',
+                    'Weight chart from Jul 28 to Aug 2: '
+                        'highest 82.4 kg, lowest 81.6 kg',
+                  ],
             reason: '${weights.length} weigh-in(s)');
         expect(spokenLabels(tester), isNot(contains('81.6 | kg')),
             reason: 'not a stop of its own after the date');

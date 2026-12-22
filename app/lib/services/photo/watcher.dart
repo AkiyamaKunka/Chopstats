@@ -786,7 +786,8 @@ class LibraryPhotoIntake implements PhotoIntake, ReportsPhotoScans {
     // were unchecked in the same visit: the leftovers photo is then checked
     // first, and logged as a meal of its own. The Leftovers flow repairs
     // that by hand; a screenshot checked by an earlier scan is found as
-    // before.
+    // before. The same goes for a meal photo the AI service refused for now
+    // when it answers for the leftovers photo later in the same scan.
     //
     // Only where the library says which photos are screenshots
     // (photo_library.dart isScreenshotAsset: iOS's own mark, Android's
