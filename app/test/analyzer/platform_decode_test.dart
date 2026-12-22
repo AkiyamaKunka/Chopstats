@@ -242,6 +242,24 @@ void main() {
         expect(refused(12000, 12000), isTrue);
         expect(refused(0xffffffff, 0xffffffff), isTrue);
       });
+
+      // Android decodes the whole of a HEIC as soon as the codec has the
+      // file, before anyone can ask the codec for the size.
+      test('a HEIC over its limit is never handed to the codec', () async {
+        Future<int> timesOpened(Uint8List photo) async {
+          var opened = 0;
+          await decodeViaPlatform(photo,
+              longSidePx: kAnalysisLongSidePx,
+              jpegQuality: kAnalysisJpegQuality, open: (_) {
+            opened++;
+            throw StateError('this is as far as the test goes');
+          });
+          return opened;
+        }
+
+        expect(await timesOpened(declaredHeic(12000, 9000)), 1);
+        expect(await timesOpened(declaredHeic(12000, 12000)), 0);
+      });
     });
   });
 

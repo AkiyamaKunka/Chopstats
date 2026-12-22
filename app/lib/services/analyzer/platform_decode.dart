@@ -501,7 +501,8 @@ Future<Uint8List?> downscaleViaImageIO(Uint8List original,
 /// pure Dart's encoder and ImageIO lay it.
 ///
 /// A picture too large for a phone's memory is refused from its header,
-/// before a pixel is decoded ([tooLargeForCodec]).
+/// before a pixel is decoded ([tooLargeForCodec]). [open] hands the file to
+/// the codec; a seam, for a HEIC must be refused before that.
 ///
 /// The codec is never asked for less than [kEngineMinDecodeLongSidePx]:
 /// below it (the history thumbnail) the pixels are box-averaged down to
@@ -512,7 +513,10 @@ Future<Uint8List?> downscaleViaImageIO(Uint8List original,
 /// engine; see the library docs) — callers go through [decodeForUpload],
 /// which never calls it there and bounds it everywhere else.
 Future<Uint8List?> decodeViaPlatform(Uint8List original,
-    {required int longSidePx, required int jpegQuality}) async {
+    {required int longSidePx,
+    required int jpegQuality,
+    Future<ui.ImmutableBuffer> Function(Uint8List) open =
+        ui.ImmutableBuffer.fromUint8List}) async {
   ui.ImmutableBuffer? buffer;
   ui.ImageDescriptor? descriptor;
   ui.Codec? codec;
@@ -524,7 +528,7 @@ Future<Uint8List?> decodeViaPlatform(Uint8List original,
     if (heif != null && tooLargeForCodec(original, heif.$1, heif.$2)) {
       return null;
     }
-    buffer = await ui.ImmutableBuffer.fromUint8List(original);
+    buffer = await open(original);
     descriptor = await ui.ImageDescriptor.encoded(buffer);
     final w = descriptor.width, h = descriptor.height;
     if (w <= 0 || h <= 0 || tooLargeForCodec(original, w, h)) return null;
