@@ -170,6 +170,7 @@ void main() {
         ],
       requestPhotoPermission: () async => true,
       photoIntake: FakeIntake(),
+      hashPhoto: hashPhotoHere,
     );
     await tester.pumpWidget(MaterialApp(
         key: UniqueKey(),
