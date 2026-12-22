@@ -264,6 +264,23 @@ class _DayDetailScreenState extends State<DayDetailScreen>
     if (mounted) await _load();
   }
 
+  /// The day's total. In type this big, large text can leave a line no room
+  /// for the number and its unit: the unit then goes under the number, as in
+  /// History's rows (kcalValue). Held together, as [unitText] draws them in
+  /// Chinese, they were cut inside the unit ('~2,170 千' / '卡').
+  Widget _total(BuildContext context, num kcal) {
+    final l = context.l10n;
+    final said = '~${l.kcalAmount(formatKcal(kcal))}';
+    return Text.rich(
+        TextSpan(
+            text: drawnUnits(l, said).replaceAll(noBreakSpace, ' '),
+            semanticsLabel: said),
+        key: const Key('dayTotalKcal'),
+        style: AppNumerals.of(context)
+            .large
+            .copyWith(color: AppColors.of(context).label));
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -316,12 +333,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              unitText(
-                                  context.l10n,
-                                  '~${context.l10n.kcalAmount(formatKcal(totals.cal))}',
-                                  key: const Key('dayTotalKcal'),
-                                  style: AppNumerals.of(context).large.copyWith(
-                                      color: AppColors.of(context).label)),
+                              _total(context, totals.cal),
                               Text(context.l10n.reportMeals(totals.meals),
                                   style: theme.textTheme.bodyMedium?.copyWith(
                                       color: AppColors.of(context)
