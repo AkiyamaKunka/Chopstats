@@ -36,15 +36,12 @@ Lines tied to a release. Re-read them when a new App Store version ships:
    because the policy on main may already describe the next version.
 5. "Android" names the newest Android version's GitHub release, its APK
    file and its size. Update them with each release (docs/RELEASING.md
-   § 6.6, step 5). Today that is v1.9.0 (2026-12-06, build 218): the tag
-   that built the iPhone 1.9.0 built Android 1.9.0 with it, and no
-   Android-only release of 1.9.0 went first. Its Meta glasses sentence is
-   true from 1.7.1, the first version in which the switch starts off on
-   Android. It also says how that release compares with the App Store
-   version: the same version since iPhone 1.9.0 went live (2026-12-07).
-   When an Android version is out before the App Store has it, say it is
-   newer and name what it adds, as on 2026-12-06. Its list of differences
-   names iCloud Backup, which Android lacks.
+   § 6.6, step 5). Its Meta glasses sentence is true from 1.7.1, the first
+   version in which the switch starts off on Android. It also says how
+   that release compares with the App Store version: the same version, or,
+   when an Android version is out before the App Store has it, newer, with
+   what it adds. Its list of differences names iCloud Backup, which
+   Android lacks.
 6. "For developers" names the tag the App Store version was built from. Its
    two test counts are dated lower bounds.
 7. "What it costs": the sentence about Gemini's free tier and what Google may
