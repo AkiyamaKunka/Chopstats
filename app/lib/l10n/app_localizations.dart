@@ -2951,11 +2951,17 @@ abstract class AppLocalizations {
   /// **'e.g. \"two eggs and toast with butter\"\nor \"a bowl of beef noodle soup with an egg\"'**
   String get describeHint;
 
-  /// No description provided for @describeHelp.
+  /// On the Describe page, for a meal of today. The words may name another day ('last night: dumplings'), which the app does not read: the meal is logged on today.
   ///
   /// In en, this message translates to:
-  /// **'Any language works. You don\'t have to wait: the meal appears in your list once it is estimated, and you can change it there.'**
+  /// **'Any language works. The meal appears in today\'s list by itself once it is estimated. You can change it there, its day too.'**
   String get describeHelp;
+
+  /// In place of describeHelp when the meal goes on another day than today; describeOnDay under it names the day.
+  ///
+  /// In en, this message translates to:
+  /// **'Any language works. The meal appears in the list by itself once it is estimated. You can change it there.'**
+  String get describeHelpOtherDay;
 
   /// No description provided for @describeEstimating.
   ///
@@ -2974,6 +2980,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Will be logged on {day}.'**
   String describeOnDay(String day);
+
+  /// In place of describeOnDay on the row of a description that could not be estimated: nothing is logged of it until the user sends it again.
+  ///
+  /// In en, this message translates to:
+  /// **'For {day}'**
+  String describedForDay(String day);
 
   /// Row of a description that could not be estimated, when the app has no reason to show for it.
   ///

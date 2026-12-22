@@ -1742,7 +1742,12 @@ class AppLocalizationsZh extends AppLocalizations {
       '例如：「一碗牛肉面加一个鸡蛋」\n或「two eggs and toast with butter」';
 
   @override
-  String get describeHelp => '任何语言都可以。提交后不用等：估算完成后，这一餐会自动出现在列表里，之后可以随时修改。';
+  String get describeHelp =>
+      '任何语言都可以。提交后不用等：估算完成后，这一餐会自动出现在今天的列表里，之后可以修改，日期也可以改。';
+
+  @override
+  String get describeHelpOtherDay =>
+      '任何语言都可以。提交后不用等：估算完成后，这一餐会自动出现在列表里，之后可以随时修改。';
 
   @override
   String get describeEstimating => '估算中…';
@@ -1753,6 +1758,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String describeOnDay(String day) {
     return '会记在$day。';
+  }
+
+  @override
+  String describedForDay(String day) {
+    return '$day的一餐';
   }
 
   @override

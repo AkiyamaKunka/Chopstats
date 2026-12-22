@@ -182,6 +182,12 @@ abstract class MealsDao {
   Future<MealSaveResult> saveMealWithOutcome(Meal meal,
       {IngestionStatus? markStatus, String? ownerStamp});
 
+  /// Logs [meals], which belong together (one description can be several),
+  /// in one transaction: all of them or, when it throws, none. Their ids, in
+  /// the same order. For meals without a photo: no photo ledger is read or
+  /// written.
+  Future<List<int>> saveMeals(List<Meal> meals);
+
   /// The meal [mealId] as stored ([MealSnapshot]), or null when no such
   /// meal exists. Read-only.
   Future<MealSnapshot?> mealSnapshot(int mealId);
@@ -801,9 +807,10 @@ class DescribeOutcome {
 
   final String? error;
 
-  /// The same text sent again may be answered: the network, a busy service,
-  /// an answer that could not be read. False for a refusal that would come
-  /// again (a wrong key, the day's quota, no food in the text).
+  /// The same text sent again may be answered: the AI could not be reached,
+  /// or was busy. False for a refusal that would come again (a wrong key,
+  /// the day's quota), and for every answer the AI did give: the same words
+  /// would be paid for again and most likely answered the same.
   final bool passing;
 
   bool get ok => analysis != null;

@@ -1837,7 +1837,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get describeHelp =>
-      'Any language works. You don\'t have to wait: the meal appears in your list once it is estimated, and you can change it there.';
+      'Any language works. The meal appears in today\'s list by itself once it is estimated. You can change it there, its day too.';
+
+  @override
+  String get describeHelpOtherDay =>
+      'Any language works. The meal appears in the list by itself once it is estimated. You can change it there.';
 
   @override
   String get describeEstimating => 'Estimating…';
@@ -1848,6 +1852,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String describeOnDay(String day) {
     return 'Will be logged on $day.';
+  }
+
+  @override
+  String describedForDay(String day) {
+    return 'For $day';
   }
 
   @override

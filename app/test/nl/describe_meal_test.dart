@@ -1,9 +1,11 @@
-// describeMeal (spec §9 app-only): free text → a NEW-meal analysis for
-// PREVIEW. The guarantees that matter:
+// describeMeal (spec §9 app-only): free text → the analyses of NEW meals.
+// The guarantees that matter:
 //   * the prompt carries an EMPTY meals list, so the shared prompt's own
 //     rule makes the intent deterministic — a description can never be
 //     applied as a correction to an existing meal;
-//   * nothing is saved (the editor does that after the user looks);
+//   * nothing is saved (ui/described_meals.dart does that);
+//   * nobody looks at the answer before it is logged, so a meal of it is
+//     never left out without a word;
 //   * every hostile reply shape degrades to a message, never a throw.
 import 'package:calorie_tracker/services/nl/executor.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,7 +41,7 @@ void main() {
     final out = await executor.describeMeal('beef noodle soup and two eggs');
     expect(out.ok, isTrue);
     expect(out.analysis!['total_calories'], 650);
-    expect(dao.savedMeals, isEmpty, reason: 'preview must not persist');
+    expect(dao.savedMeals, isEmpty);
     expect(dao.meals, isEmpty);
   });
 
@@ -65,7 +67,7 @@ void main() {
     expect(out.analysis!['total_calories'], 480);
   });
 
-  test('food_items are sanitized before preview (§3.5)', () async {
+  test('food_items are sanitized (§3.5)', () async {
     analyzer.next = {
       'intent': 'new_meal',
       'analysis': {
@@ -128,6 +130,56 @@ void main() {
         'eggs for breakfast, then a salad for lunch');
     expect([for (final m in out.meals) m['total_calories']], [400, 250],
         reason: 'dropping one silently under-counts the day');
+  });
+
+  group('no meal of the answer is left out without a word', () {
+    Map<String, dynamic> meals(int n) => {
+          'intent': 'multi',
+          'actions': <Map<String, dynamic>>[
+            for (var i = 1; i <= n; i++)
+              {'intent': 'new_meal', 'analysis': foodAnalysis(cal: 100 + i)},
+          ],
+        };
+
+    test('six are six (Fix meals takes five changes at once)', () async {
+      analyzer.next = meals(6);
+      final out = await executor.describeMeal('what I ate on the trip');
+      expect(out.meals, hasLength(6));
+    });
+
+    test('one that cannot be read makes the answer unusable', () async {
+      for (final broken in <Object?>[
+        null,
+        'eggs, about 200 kcal',
+        {'meal_description': 'Eggs', 'total_calories': 200},
+      ]) {
+        final reply = meals(1);
+        (reply['actions'] as List)
+            .add({'intent': 'new_meal', 'analysis': broken});
+        analyzer.next = reply;
+        final out = await executor.describeMeal('a soup, then eggs');
+        expect(out.ok, isFalse, reason: '$broken');
+        expect(out.error, contains('could not be used'), reason: '$broken');
+        expect(out.passing, isFalse, reason: 'paid for once');
+      }
+    });
+
+    test('what is no food is none', () async {
+      final reply = meals(1);
+      (reply['actions'] as List).add({
+        'intent': 'new_meal',
+        'analysis': {'is_food': false},
+      });
+      analyzer.next = reply;
+      final out = await executor.describeMeal('a soup and a rock');
+      expect(out.meals, hasLength(1));
+    });
+
+    test('an answer that ran away is none', () async {
+      analyzer.next = meals(40);
+      expect((await executor.describeMeal('eggs')).error,
+          contains('could not be used'));
+    });
   });
 
   test('a single meal comes alone', () async {

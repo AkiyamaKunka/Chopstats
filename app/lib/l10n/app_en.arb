@@ -1525,12 +1525,28 @@
   "describeTitle": "Describe a meal",
   "describeLabel": "What did you eat?",
   "describeHint": "e.g. \"two eggs and toast with butter\"\nor \"a bowl of beef noodle soup with an egg\"",
-  "describeHelp": "Any language works. You don't have to wait: the meal appears in your list once it is estimated, and you can change it there.",
+  "describeHelp": "Any language works. The meal appears in today's list by itself once it is estimated. You can change it there, its day too.",
+  "@describeHelp": {
+    "description": "On the Describe page, for a meal of today. The words may name another day ('last night: dumplings'), which the app does not read: the meal is logged on today."
+  },
+  "describeHelpOtherDay": "Any language works. The meal appears in the list by itself once it is estimated. You can change it there.",
+  "@describeHelpOtherDay": {
+    "description": "In place of describeHelp when the meal goes on another day than today; describeOnDay under it names the day."
+  },
   "describeEstimating": "Estimating…",
   "describeEstimate": "Estimate and log",
   "describeOnDay": "Will be logged on {day}.",
   "@describeOnDay": {
     "description": "On the Describe page, and on the row of a description that is still being estimated, when its meal goes on another day than today.",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
+  "describedForDay": "For {day}",
+  "@describedForDay": {
+    "description": "In place of describeOnDay on the row of a description that could not be estimated: nothing is logged of it until the user sends it again.",
     "placeholders": {
       "day": {
         "type": "String"

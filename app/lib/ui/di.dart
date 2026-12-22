@@ -642,6 +642,9 @@ class AppServices {
         guard: (run) => keepAlive == null
             ? const BackgroundTime().guard<void>('describe', run)
             : keepAlive.guard<void>(run),
+        // The shell arms it too, at every meal logged, but nothing waits for
+        // that: the phone stops the app once the line's own time is over.
+        afterLog: osSchedulesSummary ? armOsSummary : null,
         announce: notify == null
             ? null
             : describedAnnouncer(
@@ -650,12 +653,13 @@ class AppServices {
                 reveals: mealReveals,
                 notifyView: notifyView));
     // The words typed in Describe while the user is in another app
-    // (describe_draft.dart). The look deletes those of an earlier day. A
-    // description in line counts as the meal it will be: once logged, it is
-    // no newer meal than the words typed after it.
+    // (describe_draft.dart). The look deletes those of an earlier day. No
+    // count with a description in line: its meals, one or several, are no
+    // newer than the words typed after it.
     final describeDraft = DescribeDraft(LocalNoBackupStore.platform(),
-        meals: () async =>
-            await dao.mealsLoggedByUser() + describedMeals.waiting);
+        meals: () async => describedMeals.waiting == 0
+            ? await dao.mealsLoggedByUser()
+            : null);
     unawaited(describeDraft.read());
     // The Play build reads no photo library (core/app_channel.dart): a meal
     // logged without a thumbnail keeps its placeholder there.
@@ -1026,10 +1030,17 @@ void Function(PhotoOutcome o) outcomeAnnouncer({
       notify(line);
     };
 
+/// Descriptions that fail within this time are said once: as long as the
+/// message about the first one is up (main.dart kAppActionSnackDuration).
+@visibleForTesting
+const Duration describedFailuresTogether = Duration(seconds: 8);
+
 /// What became of a meal described in words ([DescribedMeals.announce]), in
 /// the app language of the moment ([l10n]), with a View that goes to the
 /// meal, or to the row that says why there is none. The View is offered as
-/// that of [outcomeAnnouncer].
+/// that of [outcomeAnnouncer]; one to a row also goes with the row's reason,
+/// once the description is sent again or taken out. Descriptions that fail
+/// together (no network) are said once.
 @visibleForTesting
 void Function(DescribedMeals line, DescribedMeal entry) describedAnnouncer({
   required AppLocalizations Function() l10n,
@@ -1038,20 +1049,38 @@ void Function(DescribedMeals line, DescribedMeal entry) describedAnnouncer({
   void Function(String message, String action, void Function() onAction,
           bool Function() available, Listenable changes)?
       notifyView,
-}) =>
-    (line, entry) {
-      final l = l10n();
-      final logged = entry.state == DescribedState.logged;
-      final said =
-          logged ? describedLoggedLine(l, entry) : l.describedNotEstimated;
+  DateTime Function() clock = DateTime.now,
+}) {
+  DateTime? failureSaid;
+  return (line, entry) {
+    final l = l10n();
+    if (entry.state == DescribedState.logged) {
+      final said = describedLoggedLine(l, entry);
       if (notifyView == null) return notify(said);
-      notifyView(said, l.mealViewAction, () {
-        reveals.request(logged
-            ? MealReveal(entry.meals.first.id)
-            : MealReveal.day(entry.day));
-        if (!logged) line.look(entry);
-      }, () => reveals.canShowNow, reveals.availability);
-    };
+      return notifyView(
+          said,
+          l.mealViewAction,
+          () => reveals.request(MealReveal(entry.meals.first.id)),
+          () => reveals.canShowNow,
+          reveals.availability);
+    }
+    final now = clock(), last = failureSaid;
+    if (last != null && now.difference(last).abs() < describedFailuresTogether) {
+      return;
+    }
+    failureSaid = now;
+    if (notifyView == null) return notify(l.describedNotEstimated);
+    notifyView(l.describedNotEstimated, l.mealViewAction, () {
+      reveals.request(MealReveal.day(entry.day));
+      line.look(entry);
+    },
+        () =>
+            reveals.canShowNow &&
+            entry.state == DescribedState.failed &&
+            line.entries.contains(entry),
+        Listenable.merge([reveals.availability, line]));
+  };
+}
 
 /// The shell's look at what a background run did while the app is open
 /// ([UiServices.mealsChangedElsewhere]): at each return to the app and

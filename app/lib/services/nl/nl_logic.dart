@@ -67,8 +67,9 @@ int? coerceMealIndex(dynamic value) {
 /// _normalize_nl_actions (spec §4.1, telegram_bot.py:4184-4237): coerce any
 /// parsed model response — single object, {"intent":"multi","actions":[...]},
 /// or the bare JSON ARRAY that crash-looped production on 2026-07-16 — into
-/// an ordered list of action maps. Unusable input yields [], never a throw.
-List<Map> normalizeActions(dynamic result) {
+/// an ordered list of action maps, [max] at most. Unusable input yields [],
+/// never a throw.
+List<Map> normalizeActions(dynamic result, {int max = nlMaxActions}) {
   List<dynamic> items;
   if (result is Map) {
     final actions = result['actions'];
@@ -91,7 +92,7 @@ List<Map> normalizeActions(dynamic result) {
 
   // Rule 3: drop non-map items. Rule 4: cap at NL_MAX_ACTIONS, keep first 5.
   var usable = items.whereType<Map>().toList();
-  if (usable.length > nlMaxActions) usable = usable.sublist(0, nlMaxActions);
+  if (usable.length > max) usable = usable.sublist(0, max);
 
   // Rule 5: duplicate-delete merging — there is ONE pending delete-
   // confirmation slot, so all list-typed meal_indices concatenate into the

@@ -15,6 +15,9 @@
 /// said when it does. The words are not part of it.
 library;
 
+import 'dart:async' show Timer;
+
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show OrdinalSortKey;
 
@@ -22,6 +25,7 @@ import '../ai_consent.dart' show ensureAiConsent;
 import '../described_meals.dart';
 import '../in_view.dart';
 import '../l10n.dart';
+import '../large_text.dart' show isLargeText;
 import '../screens/add_flow.dart' show editDescription;
 import '../screens/day_detail_screen.dart' show dayTitle;
 import '../../core/coerce.dart' show otherDay;
@@ -33,7 +37,7 @@ import 'small_spinner.dart';
 import 'usual_offer_card.dart'
     show kUsualUndoSnackDuration, showUsualSnack, usualUndoPersists;
 
-class DescribedMealsRows extends StatelessWidget {
+class DescribedMealsRows extends StatefulWidget {
   const DescribedMealsRows({
     super.key,
     required this.line,
@@ -59,23 +63,49 @@ class DescribedMealsRows extends StatelessWidget {
   final DateTime Function()? now;
 
   @override
+  State<DescribedMealsRows> createState() => _DescribedMealsRowsState();
+}
+
+class _DescribedMealsRowsState extends State<DescribedMealsRows> {
+  /// While it runs, a row has just been taken out, and the next one stands
+  /// under the finger: the second tap of a double tap is not meant for it.
+  Timer? _removed;
+
+  void _onRemoved() {
+    _removed?.cancel();
+    setState(() => _removed =
+        Timer(kDoubleTapTimeout, () => setState(() => _removed = null)));
+  }
+
+  @override
+  void dispose() {
+    _removed?.cancel();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) => ListenableBuilder(
-        listenable: line,
+        listenable: widget.line,
         builder: (context, _) {
-          final rows = Column(
-            children: [
-              for (final entry in line.entries)
-                if (day == null || entry.day == day)
-                  _DescribedRow(
-                    key: ObjectKey(entry),
-                    line: line,
-                    entry: entry,
-                    onShow: onShow,
-                    namesDay: day == null,
-                    margin: margin,
-                    now: now ?? DateTime.now,
-                  ),
-            ],
+          final day = widget.day;
+          final rows = IgnorePointer(
+            ignoring: _removed != null,
+            child: Column(
+              children: [
+                for (final entry in widget.line.entries)
+                  if (day == null || entry.day == day)
+                    _DescribedRow(
+                      key: ObjectKey(entry),
+                      line: widget.line,
+                      entry: entry,
+                      onShow: widget.onShow,
+                      onRemoved: _onRemoved,
+                      namesDay: day == null,
+                      margin: widget.margin,
+                      now: widget.now ?? DateTime.now,
+                    ),
+              ],
+            ),
           );
           // As Today's row for the photo scan opens and closes: the meals
           // under it slide instead of jumping. (An AnimatedSize of zero
@@ -98,6 +128,7 @@ class _DescribedRow extends StatefulWidget {
     required this.line,
     required this.entry,
     required this.onShow,
+    required this.onRemoved,
     required this.namesDay,
     required this.margin,
     required this.now,
@@ -106,6 +137,7 @@ class _DescribedRow extends StatefulWidget {
   final DescribedMeals line;
   final DescribedMeal entry;
   final void Function(DescribedMeal entry) onShow;
+  final VoidCallback onRemoved;
   final bool namesDay;
   final EdgeInsets margin;
   final DateTime Function() now;
@@ -115,31 +147,56 @@ class _DescribedRow extends StatefulWidget {
 }
 
 class _DescribedRowState extends State<_DescribedRow> {
-  /// On the sign the row starts with: with it in view, so is what the row
-  /// says, whatever the text size.
-  final GlobalKey _lead = GlobalKey();
+  /// On the line that says what became of it: what the row is there for.
+  final GlobalKey _status = GlobalKey();
   bool _askingConsent = false;
+  Timer? _looking;
 
   @override
   void initState() {
     super.initState();
     widget.line.enter(widget.entry, _inView);
+    widget.line.looks.addListener(_look);
+    _look();
   }
 
   @override
   void dispose() {
+    _looking?.cancel();
+    widget.line.looks.removeListener(_look);
     widget.line.leave(widget.entry, _inView);
     super.dispose();
   }
 
+  /// On the page the user sees: not one under another page or a dialog, nor
+  /// a tab behind the one that is open (app.dart).
+  bool get _pageInFront =>
+      (ModalRoute.of(context)?.isCurrent ?? true) &&
+      TickerMode.valuesOf(context).enabled;
+
   bool _inView() {
     if (!mounted) return false;
-    final lead = _lead.currentContext;
-    return lead != null &&
-        (ModalRoute.of(context)?.isCurrent ?? true) &&
-        // Off for the tabs behind the one that is open (app.dart).
-        TickerMode.valuesOf(context).enabled &&
-        wholeInView(lead);
+    final status = _status.currentContext;
+    return status != null && _pageInFront && wholeInView(status);
+  }
+
+  /// The user has just put this one in line, or asks to see it. The page is
+  /// at its top by now, which in large text can end above the row.
+  void _look() {
+    if (!identical(widget.line.looked, widget.entry)) return;
+    _looking?.cancel();
+    // Once the rows have opened: the end of a page without meals, where the
+    // row stands, moves down with them.
+    _looking = Timer(AppMotion.standard * 1.5, () {
+      final status = _status.currentContext;
+      if (status == null || !_pageInFront) return;
+      widget.line.sawLooked(widget.entry);
+      if (_inView()) return;
+      Scrollable.ensureVisible(status,
+          alignment: 0.5,
+          duration: AppMotion.of(context, AppMotion.standard),
+          curve: AppMotion.curve);
+    });
   }
 
   /// The AI may be another one than the user allowed when they described the
@@ -155,6 +212,7 @@ class _DescribedRowState extends State<_DescribedRow> {
   void _remove() {
     final line = widget.line, entry = widget.entry;
     if (!line.remove(entry)) return;
+    widget.onRemoved();
     final l = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
     showUsualSnack(
@@ -188,7 +246,6 @@ class _DescribedRowState extends State<_DescribedRow> {
       children: [
         ExcludeSemantics(
           child: SizedBox(
-            key: _lead,
             width: 22,
             height: 22,
             child: Center(
@@ -211,7 +268,7 @@ class _DescribedRowState extends State<_DescribedRow> {
               if (!logged)
                 Text(entry.text,
                     key: const Key('describedWords'),
-                    maxLines: 2,
+                    maxLines: isLargeText(context) ? 4 : 2,
                     overflow: TextOverflow.ellipsis,
                     style: main),
               // One node through every state (its key), so that a change is
@@ -221,6 +278,7 @@ class _DescribedRowState extends State<_DescribedRow> {
                 container: !logged,
                 liveRegion: true,
                 child: Padding(
+                  key: _status,
                   padding: EdgeInsets.only(top: logged ? 0 : 2),
                   child: unitText(
                     l,
@@ -238,8 +296,13 @@ class _DescribedRowState extends State<_DescribedRow> {
               if (day != null)
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
-                  child: Text(l.describeOnDay(dayTitle(context, day, now)),
-                      key: const Key('describedDay'), style: small),
+                  child: unitText(
+                      l,
+                      failed
+                          ? l.describedForDay(dayTitle(context, day, now))
+                          : l.describeOnDay(dayTitle(context, day, now)),
+                      key: const Key('describedDay'),
+                      style: small),
                 ),
               if (failed) ...[
                 const SizedBox(height: AppSpace.s12),

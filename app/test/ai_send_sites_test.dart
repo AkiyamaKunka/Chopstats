@@ -220,8 +220,9 @@ void main() {
     expect(
         squeezed(line.substring(start, send)),
         endsWith('if (aiConsentNeeded(settings)) { '
-            '_fail(entry, _l.aiConsentDeclined); return null; } '
-            'final outcome = await'));
+            '_fail(entry, entry._sent ? null : _l.aiConsentDeclined); '
+            'return null; } '
+            'entry._sent = true; outcome = await'));
   });
 
   test('Settings › Test builds the diagnostics only after the consent '

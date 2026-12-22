@@ -1824,6 +1824,8 @@ class _AddTextScreenState extends State<AddTextScreen>
     // Popped: the words are in line, or were discarded.
     if (_popped) return;
     final text = _controller.text;
+    final edit = widget.edit;
+    if (edit != null) return widget.line.keepEdit(edit, text);
     if (text.trim().isNotEmpty) {
       _othersKept = false; // these take their place
       final now = _now();
@@ -1839,6 +1841,7 @@ class _AddTextScreenState extends State<AddTextScreen>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     // The user has left: sent, discarded or empty, nothing to put back.
+    if (widget.edit case final edit?) widget.line.keepEdit(edit, null);
     if (!_othersKept) unawaited(widget.draft?.delete());
     _controller.dispose();
     super.dispose();
@@ -1942,10 +1945,16 @@ class _AddTextScreenState extends State<AddTextScreen>
               ),
             ),
             const SizedBox(height: AppSpace.s8),
-            Text(context.l10n.describeHelp, style: small),
+            Text(
+                day == null
+                    ? context.l10n.describeHelp
+                    : context.l10n.describeHelpOtherDay,
+                key: const Key('addTextHelp'),
+                style: small),
             if (day != null) ...[
               const SizedBox(height: AppSpace.s8),
-              Text(
+              unitText(
+                  context.l10n,
                   context.l10n
                       .describeOnDay(dayTitle(context, day, _now())),
                   key: const Key('addTextDay'),

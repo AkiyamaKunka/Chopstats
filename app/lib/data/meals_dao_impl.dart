@@ -96,21 +96,7 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
           return (id: existingId, inserted: false);
         }
       }
-      final id = await txn.insert('meals', {
-        'chat_id': meal.chatId,
-        'date': meal.date,
-        'time': meal.time,
-        'timestamp': meal.timestamp,
-        'source': meal.source,
-        'image_hash': hash,
-        'file_id': meal.fileId,
-        // Spec §2.2: analysis is stored as JSON text (json.dumps parity).
-        // finiteAnalysis: jsonEncode throws on NaN/Infinity (Python's
-        // json.dumps doesn't) — a model reply carrying 1e400 must save
-        // with the safeNumber fallback, not silently drop the meal.
-        'analysis': jsonEncode(finiteAnalysis(meal.analysis)),
-        'corrected': meal.corrected ? 1 : 0,
-      });
+      final id = await txn.insert('meals', _newRow(meal, hash));
       // Spec §2.2: empty-after-normalization hash → ledger writes skipped.
       if (markStatus != null && hash.isNotEmpty) {
         await _upsertLedger(
@@ -125,6 +111,31 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
       return (id: id, inserted: true);
     });
   }
+
+  @override
+  Future<List<int>> saveMeals(List<Meal> meals) =>
+      _db.transaction((txn) async => [
+            for (final meal in meals)
+              await txn.insert(
+                  'meals', _newRow(meal, normalizeImageHash(meal.imageHash))),
+          ]);
+
+  /// [meal] as a new row; [hash] is its normalized image hash.
+  static Map<String, Object?> _newRow(Meal meal, String hash) => {
+        'chat_id': meal.chatId,
+        'date': meal.date,
+        'time': meal.time,
+        'timestamp': meal.timestamp,
+        'source': meal.source,
+        'image_hash': hash,
+        'file_id': meal.fileId,
+        // Spec §2.2: analysis is stored as JSON text (json.dumps parity).
+        // finiteAnalysis: jsonEncode throws on NaN/Infinity (Python's
+        // json.dumps doesn't) — a model reply carrying 1e400 must save
+        // with the safeNumber fallback, not silently drop the meal.
+        'analysis': jsonEncode(finiteAnalysis(meal.analysis)),
+        'corrected': meal.corrected ? 1 : 0,
+      };
 
   // ------------------------------------------------- compare-and-set (R6a)
 

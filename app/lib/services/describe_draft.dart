@@ -17,12 +17,13 @@ import 'local_store.dart';
 
 class DescribeDraft {
   /// [meals] says how many meals the user has logged
-  /// (MealsDao.mealsLoggedByUser).
+  /// (MealsDao.mealsLoggedByUser); null when that says nothing of these
+  /// words now.
   DescribeDraft(this._store,
       {required this._meals, this._clock = DateTime.now});
 
   final LocalNoBackupStore _store;
-  final Future<int> Function() _meals;
+  final Future<int?> Function() _meals;
   final DateTime Function() _clock;
 
   /// The document: `{text, at: <UTC time>, meals: <how many there were>}`,

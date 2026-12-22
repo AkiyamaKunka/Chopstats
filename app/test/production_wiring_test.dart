@@ -1177,6 +1177,8 @@ void main() {
         r'guard: \(run\) => keepAlive == null '
             r"\? const BackgroundTime\(\)\.guard<void>\('describe', run\) "
             r': keepAlive\.guard<void>\(run\),',
+        // The summary the phone holds, before it stops the app.
+        r'afterLog: osSchedulesSummary \? armOsSummary : null,',
         r'announce: notify == null \? null : describedAnnouncer\(',
         r'l10n: \(\) => localizationsFor\(settings\.appLanguage\),',
         r'reveals: mealReveals,',

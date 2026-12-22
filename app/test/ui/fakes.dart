@@ -29,6 +29,8 @@ import 'package:calorie_tracker/services/backup/file_pick_channel.dart'
 import 'package:calorie_tracker/services/backup/save_file_channel.dart'
     show SaveFileStatus;
 import 'package:calorie_tracker/services/describe_draft.dart';
+import 'package:calorie_tracker/services/local_store.dart'
+    show LocalNoBackupStore;
 import 'package:calorie_tracker/services/meal_checks_done.dart'
     show MealChecksDone;
 import 'package:calorie_tracker/services/photo/photo_library.dart';
@@ -176,6 +178,42 @@ class FakeExecutor implements NlExecutor, MealNoteCorrector {
     await onDescribe?.call();
     return outcome;
   }
+}
+
+/// The phone's store, in memory: it outlives what writes to it, as a file
+/// outlives the app.
+class FakeLocalStore implements LocalNoBackupStore {
+  final Map<String, Map<String, Object?>> documents = {};
+
+  /// Holds a read until it completes.
+  Completer<void>? slowRead;
+
+  /// Without room: nothing is written over a document that is there, as the
+  /// new one is written beside it first.
+  bool full = false;
+
+  @override
+  Future<Map<String, Object?>> read(String name, {int? version}) async {
+    await slowRead?.future;
+    return documents[name] ?? {};
+  }
+
+  @override
+  Future<bool> write(String name, Map<String, Object?> document,
+      {required int version}) async {
+    if (full && documents.containsKey(name)) return false;
+    documents[name] = document;
+    return true;
+  }
+
+  @override
+  Future<bool> delete(String name) async {
+    documents.remove(name);
+    return true;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class FakeSettings with ChangeNotifier implements SettingsStore {

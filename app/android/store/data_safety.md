@@ -138,7 +138,9 @@ country from Android first. That is a code change, not a form choice.
   their own API key** (or their own server), right after a **specific
   user action**: picking or sharing a photo, tapping Describe, Fix,
   Leftovers or Test This Provider, or Correct with AI or Estimate again in
-  *Edit meal*.
+  *Edit meal*. A meal the user described and submitted goes out when its
+  turn comes, and again by itself while the AI cannot be reached, also at
+  the next start of the app; only while the consent stands.
 - Before the first send to a recipient the app shows a **consent
   dialog** that names the company, lists what is sent, and offers
   **Allow** / **Not now**; *Stop Sharing with …* in Settings withdraws

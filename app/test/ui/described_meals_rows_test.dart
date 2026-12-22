@@ -8,10 +8,15 @@ import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/main.dart'
-    show messengerKey, showAppSnackbar, showAppSnackbarWithView;
+    show
+        kAppActionSnackDuration,
+        messengerKey,
+        showAppSnackbar,
+        showAppSnackbarWithView;
 import 'package:calorie_tracker/ui/app.dart';
 import 'package:calorie_tracker/ui/described_meals.dart';
-import 'package:calorie_tracker/ui/di.dart' show describedAnnouncer;
+import 'package:calorie_tracker/ui/di.dart'
+    show describedAnnouncer, describedFailuresTogether;
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/meal_reveal.dart';
 import 'package:calorie_tracker/ui/screens/add_flow.dart';
@@ -76,7 +81,18 @@ void main() {
   });
 
   /// The app over the fakes, as di.dart wires the line.
-  Future<void> pumpTheApp(WidgetTester tester) async {
+  Future<void> pumpTheApp(WidgetTester tester,
+      {Size? size, double? scale}) async {
+    if (size != null) {
+      tester.view
+        ..physicalSize = size
+        ..devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+    }
+    if (scale != null) {
+      tester.platformDispatcher.textScaleFactorTestValue = scale;
+      addTearDown(tester.platformDispatcher.clearTextScaleFactorTestValue);
+    }
     final reveals = MealReveals();
     line = DescribedMeals(
         executor: executor,
@@ -86,7 +102,8 @@ void main() {
             l10n: AppLocalizationsEn.new,
             notify: showAppSnackbar,
             reveals: reveals,
-            notifyView: showAppSnackbarWithView));
+            notifyView: showAppSnackbarWithView,
+            clock: tester.binding.clock.now));
     await tester.pumpWidget(CalorieTrackerApp(
         services: makeServices(
             dao: dao,
@@ -102,9 +119,13 @@ void main() {
   Future<void> describe(WidgetTester tester, String words) async {
     await tester.tap(find.byType(FloatingActionButton));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(_key('addFromText'));
     await tester.tap(_key('addFromText'));
     await tester.pumpAndSettle();
     await tester.enterText(_key('addTextField'), words);
+    await tester.pumpAndSettle(); // the page scrolls to the words first
+    await tester.ensureVisible(_key('addTextSend'));
+    await tester.pumpAndSettle();
     await tester.tap(_key('addTextSend'));
     await _frames(tester);
     expect(find.byType(AddTextScreen), findsNothing);
@@ -236,6 +257,26 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    testWidgets('a double tap on the x takes out one, not the next as well',
+        (tester) async {
+      await pumpTheApp(tester);
+      await describe(tester, 'eggs');
+      line.add('salad');
+      await _frames(tester);
+      expect(_row, findsNWidgets(2));
+      final x = tester.getCenter(_key('describedRemove').first);
+      await tester.tapAt(x);
+      await tester.pump(const Duration(milliseconds: 120));
+      await tester.tapAt(x);
+      await _frames(tester);
+      expect([for (final e in line.entries) e.text], ['salad']);
+      await tester.tapAt(tester.getCenter(_key('describedRemove')));
+      await tester.pump();
+      expect(line.entries, isEmpty);
+      answer().complete();
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('taken out and left there, no meal comes of it',
         (tester) async {
       await pumpTheApp(tester);
@@ -265,6 +306,46 @@ void main() {
       expect(executor.describedTexts, hasLength(1));
       expect(line.entries.single.state, DescribedState.failed);
     });
+  });
+
+  // The totals alone fill the screen then, and more: the page at its top
+  // does not show the row.
+  testWidgets('at the largest text on a small phone the row comes into view, '
+      'after the page and after View', (tester) async {
+    seedMany();
+    executor.nextDescribe = _noFood;
+    await pumpTheApp(tester, size: const Size(375, 667), scale: 53 / 17);
+    final list = tester
+        .state<ScrollableState>(find.descendant(
+            of: find.byType(TodayScreen), matching: find.byType(Scrollable)))
+        .position;
+    await describe(tester, 'a rock');
+    expect(_key('describedStatus').hitTestable(), findsOneWidget);
+    expect(list.pixels, greaterThan(0), reason: 'premise: not at the top');
+
+    list.jumpTo(list.maxScrollExtent);
+    await tester.pump();
+    answer().complete();
+    await _frames(tester);
+    expect(_key('describedStatus').hitTestable(), findsNothing);
+    await tester.tap(find.text('View'));
+    await _frames(tester);
+    expect(_key('describedStatus').hitTestable(), findsOneWidget);
+    // Seen, it moves the page no more.
+    list.jumpTo(0);
+    await tester.pump();
+    line.retry(line.entries.single);
+    await _frames(tester);
+    expect(list.pixels, 0);
+  });
+
+  testWidgets('and on a day without meals, whose end moves down with it',
+      (tester) async {
+    await pumpTheApp(tester, size: const Size(375, 667), scale: 53 / 17);
+    await describe(tester, 'eggs');
+    expect(_key('describedStatus').hitTestable(), findsOneWidget);
+    answer().complete();
+    await tester.pumpAndSettle();
   });
 
   group('while the user is elsewhere', () {
@@ -307,6 +388,47 @@ void main() {
       expect(line.entries.single.state, DescribedState.failed);
       await tester.pumpAndSettle();
     });
+  });
+
+  test('as long as the message about the first one is up', () {
+    expect(describedFailuresTogether, kAppActionSnackDuration);
+  });
+
+  // No network: what is in line fails together.
+  testWidgets('several that fail together are said once; View goes with the '
+      'reason', (tester) async {
+    executor.nextDescribe = _noFood;
+    await pumpTheApp(tester);
+    await describe(tester, 'a rock');
+    line
+      ..add('a stone')
+      ..add('a brick');
+    await tester.tap(find.descendant(
+        of: find.byType(NavigationBar), matching: find.text('Body')));
+    await _frames(tester);
+    answer().complete();
+    await _frames(tester);
+    expect([for (final e in line.entries) e.state],
+        everyElement(DescribedState.failed));
+    const said = "The meal you described wasn't estimated.";
+    expect(find.text(said), findsOneWidget);
+    expect(find.text('View'), findsOneWidget);
+
+    // Sent again meanwhile: there is no reason to go to any more.
+    held = null;
+    line.retry(line.entries.first);
+    await _frames(tester);
+    expect(find.text('View'), findsNothing);
+    await tester.pump(const Duration(seconds: 10));
+    await _frames(tester);
+    expect(find.text(said), findsNothing, reason: 'nor the other two');
+
+    // One that fails later is said.
+    answer().complete();
+    await _frames(tester);
+    expect(line.entries.first.state, DescribedState.failed);
+    expect(find.text(said), findsOneWidget);
+    await tester.pumpAndSettle();
   });
 
   group('a meal of another day', () {
@@ -430,7 +552,7 @@ void main() {
       expect(
           inOrder(tester
               .binding.renderViews.single.owner!.semanticsOwner!.rootSemanticsNode!),
-          ['half', 'I', 'Will', 'Retry', 'Edit', 'Remove']);
+          ['half', 'I', 'For', 'Retry', 'Edit', 'Remove']);
       executor.nextDescribe = FakeExecutor().nextDescribe;
       line.retry(line.entries.single);
       await _frames(tester);

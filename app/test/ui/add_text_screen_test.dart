@@ -52,6 +52,7 @@ void main() {
   late FakeDao dao;
   late FakeExecutor executor;
   late DescribedMeals line;
+  late FakeLocalStore store;
   late DateTime now;
 
   setUpAll(() => initializeDateFormatting());
@@ -59,6 +60,7 @@ void main() {
   setUp(() {
     dao = FakeDao();
     executor = FakeExecutor();
+    store = FakeLocalStore();
     now = DateTime(2026, 12, 22, 19, 5);
   });
 
@@ -73,6 +75,7 @@ void main() {
           executor: executor,
           dao: dao,
           settings: FakeSettings(),
+          store: store,
           clock: () => now);
     }
     await tester
@@ -188,19 +191,48 @@ void main() {
 
   testWidgets('a meal of another day: the page names the day, today it does '
       'not', (tester) async {
+    String help() =>
+        tester.widget<Text>(find.byKey(const Key('addTextHelp'))).data!;
     await open(tester, day: '2026-12-20');
     expect(find.text('Will be logged on Sunday, Dec 20.'), findsOneWidget);
+    expect(help(), isNot(contains('today')));
     await tester.enterText(_field, 'eggs');
     await tester.tap(_send);
     await tester.pumpAndSettle();
     expect((dao.saved.single.date, dao.saved.single.time),
         ('2026-12-20', '07:05 PM'));
 
-    await open(tester, day: '2026-12-22');
-    expect(find.byKey(const Key('addTextDay')), findsNothing);
-    await open(tester);
-    expect(find.byKey(const Key('addTextDay')), findsNothing);
+    // Words that name another day ("last night: dumplings") are not read
+    // for it: that it goes on today is said, and that its day can be changed.
+    for (final day in ['2026-12-22', null]) {
+      await open(tester, day: day);
+      expect(find.byKey(const Key('addTextDay')), findsNothing);
+      expect(help(), allOf(contains("today's list"), contains('its day')));
+    }
   });
+
+  /// To another app and back, as Flutter reports it.
+  Future<void> away(WidgetTester tester) async {
+    for (final state in const [
+      AppLifecycleState.inactive,
+      AppLifecycleState.hidden,
+      AppLifecycleState.paused,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pump();
+  }
+
+  Future<void> back(WidgetTester tester) async {
+    for (final state in const [
+      AppLifecycleState.hidden,
+      AppLifecycleState.inactive,
+      AppLifecycleState.resumed,
+    ]) {
+      tester.binding.handleAppLifecycleStateChanged(state);
+    }
+    await tester.pumpAndSettle();
+  }
 
   group('the words of one that failed', () {
     Future<DescribedMeal> failed(WidgetTester tester) async {
@@ -251,34 +283,33 @@ void main() {
       expect(line.entries.single.text, 'a rock');
       expect(executor.describedTexts, ['a rock']);
     });
+
+    testWidgets('changed while the phone closes the app: the new ones are '
+        'there at the next start', (tester) async {
+      String kept() => ((store.documents[DescribedMeals.document]!['meals']!
+          as List).single as Map)['text'] as String;
+      final entry = await failed(tester);
+      await open(tester, edit: entry);
+      await tester.enterText(_field, 'a rock cake');
+      await tester.pump();
+      expect(kept(), 'a rock', reason: 'the app is still there');
+      await away(tester);
+      expect(kept(), 'a rock cake');
+
+      // It did not: Discard means what it says.
+      await back(tester);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('discardChangesDiscard')));
+      await tester.pumpAndSettle();
+      expect(kept(), 'a rock');
+      expect(entry.text, 'a rock');
+    });
   });
 
   // The phone may close the app while the user is in another one, to read
   // a menu, say. The words typed here were gone then.
   group('the typed words outlive the app', () {
-    /// To another app and back, as Flutter reports it.
-    Future<void> away(WidgetTester tester) async {
-      for (final state in const [
-        AppLifecycleState.inactive,
-        AppLifecycleState.hidden,
-        AppLifecycleState.paused,
-      ]) {
-        tester.binding.handleAppLifecycleStateChanged(state);
-      }
-      await tester.pump();
-    }
-
-    Future<void> back(WidgetTester tester) async {
-      for (final state in const [
-        AppLifecycleState.hidden,
-        AppLifecycleState.inactive,
-        AppLifecycleState.resumed,
-      ]) {
-        tester.binding.handleAppLifecycleStateChanged(state);
-      }
-      await tester.pumpAndSettle();
-    }
-
     testWidgets('kept as the user leaves the app, and as they stand then',
         (tester) async {
       final draft = _Draft();

@@ -344,19 +344,25 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     }
     final result = reply.json;
     if (result == null) {
-      final line = _textFailure(reply.error);
       return DescribeOutcome(
-          error: line, passing: line == _l.nlErrorContactingAi);
+          error: _textFailure(reply.error), passing: _mayPass(reply));
     }
     // Reuse the hardened normalization: bare arrays, {actions:[...]},
     // single objects and junk all collapse to a list of actions (§4.1).
     // A compound description ("eggs for breakfast, then a salad for lunch")
     // legitimately yields SEVERAL new_meals, and each is a meal of its own.
+    // Every one of them, not the chat's first five; and one that cannot be
+    // read makes the answer unusable: nobody looks at it before it is
+    // logged, so a meal left out would be missing without a word.
+    final unusable = DescribeOutcome(error: _l.describedUnusable);
+    final actions = normalizeActions(result, max: _maxDescribed + 1);
+    if (actions.length > _maxDescribed) return unusable;
     final meals = <Map<String, dynamic>>[];
-    for (final action in normalizeActions(result)) {
+    for (final action in actions) {
       if (action['intent'] != 'new_meal') continue;
       final dynamic analysis = action['analysis'];
-      if (analysis is! Map || !isTruthy(analysis['is_food'])) continue;
+      if (analysis is! Map || analysis['is_food'] == null) return unusable;
+      if (!isTruthy(analysis['is_food'])) continue;
       final sanitized = <String, dynamic>{
         for (final e in analysis.entries) '${e.key}': e.value,
       };
@@ -370,6 +376,21 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     }
     return DescribeOutcome(analysis: meals.first, more: meals.sublist(1));
   }
+
+  /// More meals than one description holds: an answer that ran away.
+  static const _maxDescribed = 20;
+
+  /// Whether the same words sent again may be answered: the request did not
+  /// get through, or the AI was busy. Not what it did answer, whatever that
+  /// was, nor the own server's "later" and "retry": false.
+  static bool _mayPass(TextIntentOutcome reply) =>
+      !reply.notJson &&
+      const {
+        AnalysisErrorKind.none,
+        AnalysisErrorKind.network,
+        AnalysisErrorKind.rateLimited,
+        AnalysisErrorKind.serverBusy,
+      }.contains(classifyAnalysisError(reply.error));
 
   /// The full TEXT_HANDLER_PROMPT with the five placeholders (spec §1.2).
   /// Note the dietary profile is deliberately NOT appended here — spec §1.3
