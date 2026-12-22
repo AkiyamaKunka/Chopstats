@@ -12,10 +12,9 @@ library;
 import '../core/coerce.dart' show cleanShortText, nfkcLite;
 import '../core/meal_correction.dart';
 import '../core/name_portion.dart';
-import '../core/restaurant_assist_logic.dart'
-    show assistMeasureRe, assistSingular;
-import '../core/usual_foods_logic.dart'
-    show UsualPortionKind, usualNameTokens, usualPortion;
+import '../core/restaurant_assist_logic.dart' show assistMeasureRe;
+import '../core/usual_foods_logic.dart' show usualNameTokens;
+import 'item_portion.dart' show portionTimes;
 import 'meal_edit_logic.dart' show MealDraft, MealItemDraft;
 import 'meal_link_logic.dart' show RowTexts;
 
@@ -138,7 +137,7 @@ bool _typoApart(List<String> a, List<String> b) {
 /// asks the AI for its own.
 class RenamedFood {
   RenamedFood._(this._form, this._at, this._old)
-      : _typed = _form.items[_at].name.trim();
+      : _typed = _eaten(_form.items[_at]);
 
   /// The food in row [at] of [form]; null when it shows no other food's
   /// numbers ([oldFoodOf]).
@@ -158,15 +157,22 @@ class RenamedFood {
   final MealDraft _form;
   final int _at;
 
-  /// The name its numbers are for ([oldFoodOf]), and the one typed over it.
+  /// The name its numbers are for ([oldFoodOf]), and the one typed over it,
+  /// at the amount that was eaten ([MealItemDraft.eatenName]). One that
+  /// states no amount is the old food's.
   final String _old;
   final String _typed;
+
+  static String _eaten(MealItemDraft item) {
+    final name = item.name.trim();
+    return readNamePortion(name).implied ? name : item.eatenName(name);
+  }
 
   /// The note's two names. The old one goes without its portion, which the
   /// request states, unless another food of the meal, or this one by its new
   /// name, is called the same.
-  String get before =>
-      _inNote(shortFoodName(_old, [for (final i in _form.items) i.name]));
+  String get before => _inNote(shortFoodName(_form.items[_at].eatenName(_old),
+      [for (final i in _form.items) i.name]));
 
   String get after => _inNote(_typed);
 
@@ -240,19 +246,7 @@ class RenamedFood {
 
   /// How many times the portion [answered] states the one typed is: 1 when
   /// either states none, or the two cannot be compared ("2 slices", "60 g").
-  double _timesOf(String answered) {
-    final given = readNamePortion(answered);
-    final typed = readNamePortion(_typed);
-    if (given.implied || typed.implied) return 1;
-    if (_unit(given) == _unit(typed)) return typed.value / given.value;
-    // Grams and ounces, millilitres and litres.
-    final from = usualPortion('${given.value} ${given.unit}');
-    final to = usualPortion('${typed.value} ${typed.unit}');
-    if (from == null || to == null || from.kind != to.kind) return 1;
-    return from.kind == UsualPortionKind.count ? 1 : to.value / from.value;
-  }
-
-  static String _unit(NamePortion p) => assistSingular(p.unit.toLowerCase());
+  double _timesOf(String answered) => portionTimes(answered, _typed) ?? 1;
 
   /// The name typed, with the portion [answered] states in brackets.
   String _withPortionOf(String answered) {

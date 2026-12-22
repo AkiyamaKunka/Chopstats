@@ -60,6 +60,8 @@ import '../core/contracts.dart';
 import '../core/leftover_logic.dart';
 import '../core/meal_check_logic.dart' show withPortions;
 import '../core/meal_correction.dart';
+import '../core/name_portion.dart';
+import '../core/restaurant_assist_logic.dart' show appliedSizes;
 import '../core/usual_foods_logic.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/app_localizations_en.dart';
@@ -105,7 +107,7 @@ class FieldParse {
 /// [calories]: the field holds calories, where "1.200" is no number, as
 /// "1,200" is none in any field: a point groups thousands in much of the
 /// world, and 1.2 kcal would scale the whole meal down to nothing. Grams
-/// keep their thousandths.
+/// keep their thousandths, but for those a food weighs ([portionInGrams]).
 FieldParse parseNumberField(String raw,
     {required String label,
     required num max,
@@ -128,6 +130,15 @@ FieldParse parseNumberField(String raw,
 
 /// 1.200 and 12.000, where a point may group thousands; not 0.125.
 final RegExp _pointedThousands = RegExp(r'^[1-9]\d{0,2}\.\d{3}$');
+
+/// Whether the food [name] is counted in grams or millilitres. Its Portion
+/// field then reads a number as a field of calories does: 1.200 g is no more
+/// likely than 1.200 kcal. Kilos, litres, cups and pieces are.
+bool portionInGrams(String name) =>
+    _gramsOrMl.hasMatch(readNamePortion(name).unit);
+
+final RegExp _gramsOrMl =
+    RegExp(r'^(?:g|gr|grams?|克|ml|毫升)$', caseSensitive: false);
 
 /// The zero of each run of ten decimal digits a phone's numbering system
 /// may type (Arabic-Indic, Extended Arabic-Indic, the Indic scripts, Thai,
@@ -225,6 +236,7 @@ class MealItemDraft {
         _loaded = o._loaded,
         _macroScale = o._macroScale,
         noteBefore = o.noteBefore,
+        publishedSize = o.publishedSize,
         fromAddItem = o.fromAddItem,
         eaten = o.eaten,
         shared = o.shared,
@@ -284,6 +296,11 @@ class MealItemDraft {
   /// saved there; this is only for [MealDraft.validate] to name a text that
   /// is no amount.
   String portion = '';
+
+  /// What states the amount of the published size the row came with the
+  /// numbers of ([appliedSizes]). Empty for every other row: the name states
+  /// the amount its numbers are for.
+  List<String> publishedSize = const [];
 
   /// The name of the food the row's numbers were made for: as the meal was
   /// loaded, or as a note's answer gave it. Null for a row Add item made,
@@ -409,6 +426,17 @@ class MealItemDraft {
       carbs.trim().isEmpty &&
       fat.trim().isEmpty;
 
+  /// [name], which states what was served, at the amount that was eaten of
+  /// it ([eaten]): "(~140 g)" for "(~280 g)" with half of it left. That is
+  /// the amount the row's numbers are for, so the two go to the AI together.
+  String eatenName(String name) {
+    final part = eaten;
+    if (part == null) return name;
+    final amount = readNamePortion(name).value * part.share;
+    return rewriteNamePortion(
+        name, amount < 10 ? (amount * 100).round() / 100 : amount.round());
+  }
+
   /// Whether [MealDraft.validate] rejects this row's protein, carbs or fat,
   /// or what is left in its Portion field (never a blank row's: it skips
   /// those). The editor shows an item as one line, its name and kcal; a row
@@ -416,7 +444,9 @@ class MealItemDraft {
   /// names is on screen.
   bool get hasMacroError =>
       !isBlank &&
-      (!parseNumberField(portion, label: '', max: maxPortion).ok ||
+      (!parseNumberField(portion,
+                  label: '', max: maxPortion, calories: portionInGrams(name))
+              .ok ||
           [protein, carbs, fat].any((raw) =>
               !parseNumberField(raw, label: '', max: maxMacroGrams).ok));
 
@@ -765,7 +795,11 @@ class MealDraft {
                 !meal.corrected &&
                 meal.analysis['leftover'] is! Map
             ? DateTime.tryParse(meal.timestamp)
-            : null;
+            : null
+        .._takePublishedSizes();
+
+  void _takePublishedSizes() => appliedSizes(base)
+      .forEach((at, size) => items[at].publishedSize = size);
 
   static MealDraft blank(DateTime now) => MealDraft(
         description: '',
@@ -834,6 +868,8 @@ class MealDraft {
   /// shows), the four totals — and [earlierNotes]. A total the rows lack
   /// goes as the rows' shares of it ([_filledWithShares]), as the answer
   /// keeps it ([withCorrection]): the foods sent add up to the totals sent.
+  /// Each food is named at the amount that was eaten
+  /// ([MealItemDraft.eatenName]).
   /// Nothing else of the stored analysis is read: a whitelist by
   /// construction. The form is not changed. Call only when [validate] is
   /// empty.
@@ -846,7 +882,7 @@ class MealDraft {
       items: [
         for (final it in _filledWithShares())
           MealCorrectionItem(
-            name: it.name.trim(),
+            name: it.eatenName(it.name.trim()),
             calories: field(it.calories, maxMealCalories),
             protein: field(it.protein, maxMacroGrams),
             carbs: field(it.carbs, maxMacroGrams),
@@ -1072,7 +1108,12 @@ class MealDraft {
       final n = i + 1;
       for (final f in [
         (it.calories, msg.editorItemFieldCalories(n), maxMealCalories, true),
-        (it.portion, msg.editorItemFieldPortion(n), maxPortion, false),
+        (
+          it.portion,
+          msg.editorItemFieldPortion(n),
+          maxPortion,
+          portionInGrams(it.name)
+        ),
         (it.protein, msg.editorItemFieldProtein(n), maxMacroGrams, false),
         (it.carbs, msg.editorItemFieldCarbs(n), maxMacroGrams, false),
         (it.fat, msg.editorItemFieldFat(n), maxMacroGrams, false),
