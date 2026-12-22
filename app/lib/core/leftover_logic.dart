@@ -863,6 +863,21 @@ EatenPart? eatenPartOf(Map<String, dynamic> meal, Map<String, dynamic> food) {
   );
 }
 
+/// Whether [analysis] counts less than the whole meal: a leftovers photo cut
+/// it, or the user ate a part of it. A block that says all of it was eaten
+/// is there only for the photo it names, and the meal is whole.
+bool eatenInPart(Map analysis) {
+  final block = analysis['leftover'];
+  return block is Map && safeNumberOr(block[kEatenShareKey], null) != 1;
+}
+
+/// Whether that part is the user's own share ("I ate ½"), also with a
+/// leftovers photo named on its block: with all of it, the meal is whole
+/// again.
+bool cutByEatenShare(Map analysis) =>
+    eatenInPart(analysis) &&
+    (analysis['leftover'] as Map).containsKey(kEatenShareKey);
+
 /// The name of the leftovers photo on [analysis]'s block; '' for none.
 String leftoverPhotoOf(Map analysis) {
   final block = analysis['leftover'];

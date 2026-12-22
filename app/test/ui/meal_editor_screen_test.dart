@@ -5,7 +5,8 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
-import 'package:calorie_tracker/core/leftover_logic.dart' show applyLeftover;
+import 'package:calorie_tracker/core/leftover_logic.dart'
+    show applyFoundLeftover, applyLeftover, leftoverPhotoOf;
 import 'package:calorie_tracker/core/meal_check_logic.dart'
     show withMealCheck;
 import 'package:calorie_tracker/core/usual_foods_logic.dart'
@@ -2623,6 +2624,49 @@ void main() {
       await ate('½');
       expect(total(), 295);
       expect(assist.lookups, isEmpty);
+    });
+
+    testWidgets('a leftovers photo found on a share does not keep the whole '
+        'meal from its published numbers', (tester) async {
+      /// ½ said, and the photo's name on the share's block.
+      Map<String, dynamic> found(Map<String, dynamic> meal) =>
+          applyFoundLeftover(
+                  withMealCheck(meal, share: 0.5, now: assistFixtureNow)!,
+                  {'leftover_fraction': 0.4},
+                  leftoverPhotoMd5: '0123456789abcdef0123456789abcdef',
+                  appliedAtIso: '2026-10-24T13:30:00.000')!
+              .adjusted;
+      Future<void> all() async {
+        await tester.tap(find.descendant(
+            of: find.byKey(const Key('mealCheck_share')),
+            matching: find.text('All')));
+        await tester.pumpAndSettle();
+      }
+
+      final lookUp = find.byKey(const Key('assistLookUp'));
+      var (dao, assist) = await open(tester, found(bigMacAnalysis()));
+      await tester.tap(lookUp);
+      await tester.pumpAndSettle();
+      expect(find.text(_ateShareWhy), findsOneWidget);
+      expect(assist.lookups, isEmpty);
+      ScaffoldMessenger.of(tester.element(lookUp)).removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+      await all();
+      expect(dao.meals.first.analysis['total_calories'], 540);
+      expect(leftoverPhotoOf(dao.meals.first.analysis), isNotEmpty);
+      await tester.tap(lookUp);
+      await tester.pumpAndSettle();
+      expect(assist.lookups, hasLength(1));
+
+      (dao, assist) = await open(tester, found(suggestedBigMac()));
+      final use = find.byKey(const Key('assistUsePublished'));
+      expect(use, findsNothing);
+      expect(find.text(_ateShareWhy), findsOneWidget);
+      await all();
+      expect(find.text(_ateShareWhy), findsNothing);
+      await tester.tap(use);
+      await tester.pumpAndSettle();
+      expect(dao.meals.first.analysis['total_calories'], 590);
     });
 
     testWidgets('Look up on a meal eaten in part: why, before any question, '

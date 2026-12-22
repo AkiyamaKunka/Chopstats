@@ -5,6 +5,8 @@
 library;
 
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/leftover_logic.dart'
+    show applyFoundLeftover;
 import 'package:calorie_tracker/core/meal_check_logic.dart'
     show withMealCheck;
 import 'package:calorie_tracker/core/restaurant_assist_logic.dart';
@@ -1769,21 +1771,24 @@ void main() {
       expect(whole.whyLines(_en), isEmpty);
     });
 
-    test('with a leftovers photo on its block too, All is not promised to '
-        'bring the number back', () {
-      final whole = suggestedBigMac();
-      final v = AssistView.of({
-        ...whole,
-        'leftover': {
-          'leftover_photo_md5': 'a' * 32,
-          'eaten_fraction': 1,
-          'user_share': 1,
-          'original': whole,
-        },
-      });
-      expect(v.kind, AssistViewKind.suggested);
-      expect(v.canAccept, isFalse);
-      expect(v.whyLines(_en), [_en.assistWhyLeftover]);
+    test('with a leftovers photo on its block too: the same reason, and All '
+        'has the suggestion back', () {
+      final found = applyFoundLeftover(
+              ate(suggestedBigMac(), 0.5), {'leftover_fraction': 0.4},
+              leftoverPhotoMd5: 'a' * 32,
+              appliedAtIso: '2026-10-24T13:10:00.000')!
+          .adjusted;
+      final part = AssistView.of(found);
+      expect(part.kind, AssistViewKind.suggested);
+      expect(part.canAccept, isFalse);
+      expect(part.whyLines(_en), [shareEn]);
+      final all = ate(found, 1);
+      expect((all['leftover'] as Map)['leftover_photo_md5'], 'a' * 32);
+      final whole = AssistView.of(all);
+      expect(whole.kind, AssistViewKind.suggested);
+      expect(whole.canAccept, isTrue);
+      expect(whole.showsChip, isTrue);
+      expect(whole.whyLines(_en), isEmpty);
     });
 
     test('a suggestion that no longer fits the whole meal is stale', () {

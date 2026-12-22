@@ -17,7 +17,8 @@ library;
 import '../core/chain_match.dart' show chainByKey, isChainHost;
 import '../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../core/coerce.dart' show coerceQty;
-import '../core/leftover_logic.dart' show leftoverBase;
+import '../core/leftover_logic.dart'
+    show cutByEatenShare, eatenInPart, leftoverBase;
 import '../core/restaurant_assist_logic.dart';
 import '../core/restaurant_lookup_contract.dart' show kLookupMaxItems;
 import '../l10n/app_localizations.dart';
@@ -206,26 +207,18 @@ final class AssistView {
   /// can; elsewhere the button would do nothing.
   final bool canAccept;
 
-  /// A leftover deduction stands on the meal (its 'leftover' map): it
-  /// counts what was eaten, which published whole-serving numbers would
-  /// wipe. A suggestion there stays one (Wrong restaurant and Not from a
-  /// restaurant still answer it) with nothing to accept, no chip, and a
-  /// line saying why ([whyLines]). Not stale: the stale card offers Look up,
-  /// whose answer on such a meal can only be has_leftover (review of hunt
-  /// r2assist-1).
+  /// The meal counts less than all of it ([eatenInPart]): published
+  /// whole-serving numbers would wipe that. A suggestion there stays one
+  /// (Wrong restaurant and Not from a restaurant still answer it) with
+  /// nothing to accept, no chip, and a line saying why ([whyLines]). Not
+  /// stale: the stale card offers Look up, whose answer on such a meal can
+  /// only be has_leftover.
   final bool hasLeftover;
 
-  /// That deduction is [cutByShareAlone]: [whyLines] says so, and the
-  /// suggestion can be used again once the share is back to All.
+  /// That is the user's own share ("I ate ½", Quick check:
+  /// [cutByEatenShare]): [whyLines] says so, and the suggestion can be used
+  /// again once the share is back to All.
   final bool ateShare;
-
-  /// Whether the user's own share ("I ate ½", Quick check) is all that cut
-  /// [analysis]: with All it is a whole meal again. Not once a photo of
-  /// leftovers is named on its block, which then stays there at All too.
-  static bool cutByShareAlone(Map analysis) {
-    final block = analysis['leftover'];
-    return block is Map && '${block['leftover_photo_md5'] ?? ''}'.isEmpty;
-  }
 
   /// The place step named the chain at the photo's spot (evidence location
   /// or location_confirmed): only then can 'Correct' teach the spot.
@@ -268,7 +261,7 @@ final class AssistView {
     if (analysis is! Map) return none;
     final block = analysis['assist'];
     if (block is! Map || block['v'] != kAssistVersion) return none;
-    final ateShare = cutByShareAlone(analysis);
+    final ateShare = cutByEatenShare(analysis);
     final status = block['status'];
     final kind = switch (status) {
       AssistStatus.applied =>
@@ -405,7 +398,7 @@ final class AssistView {
       sourceYear: year,
       canAccept:
           kind == AssistViewKind.suggested && assistSuggestionUsable(analysis),
-      hasLeftover: analysis['leftover'] is Map,
+      hasLeftover: eatenInPart(analysis),
       ateShare: ateShare,
     );
   }

@@ -63,6 +63,7 @@ library;
 import 'chain_match.dart';
 import 'coerce.dart';
 import 'contracts.dart';
+import 'leftover_logic.dart' show eatenInPart;
 import 'meal_correction.dart' show kUserNotesKey;
 import 'restaurant_lookup_contract.dart'
     show
@@ -2192,7 +2193,7 @@ AssistDecision decideAssist(Meal meal, AssistLookup lookup, AssistContext ctx) {
   // A leftover deduction counts what was EATEN; published numbers are one
   // whole serving, and writing them would wipe the deduction. Not even a
   // one-tap suggestion.
-  if (base['leftover'] is Map) {
+  if (eatenInPart(base)) {
     return _terminal(
       AssistOutcome.contextOnly,
       AssistStatus.contextOnly,
@@ -2943,7 +2944,7 @@ Map<String, dynamic>? applyAssist(
   final base = assistBase(analysis);
   // A leftover deduction landed (before or after the decision): published
   // whole-serving numbers would wipe it.
-  if (base['leftover'] is Map) return null;
+  if (eatenInPart(base)) return null;
   final raw = base['food_items'];
   if (raw is! List) return null;
   final seen = <int>{};
@@ -3176,7 +3177,7 @@ bool assistSuggestionUsable(dynamic analysis) {
   }
   final key = block['chain_key'];
   if (key is! String || chainByKey(key) == null) return false;
-  if ((analysis as Map)['leftover'] is Map) return false;
+  if (eatenInPart(analysis as Map)) return false;
   // assistStampValid read every match as a map.
   return (block['matches'] as List).any((m) {
     final pub = (m as Map)['published'];
