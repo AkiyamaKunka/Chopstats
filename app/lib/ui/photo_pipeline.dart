@@ -130,7 +130,8 @@ class PhotoOutcome {
   /// the model, machine-readable ([duplicateCaptureReason],
   /// [glassesPreviewReason]); null for every other verdict. Never shown:
   /// those guards act on automatic photos only, whose skips and releases
-  /// nobody announces.
+  /// nobody announces. [otherFileReason] is the one for the add flow: it
+  /// adds a button to its dialog.
   final String? reason;
 
   /// [PhotoOutcomeKind.refusedFiles]: the files and why each gave no
@@ -225,6 +226,12 @@ const String nearCopyWaitReason = 'near_copy_wait';
 /// that lost its row ([PhotoOutcomeKind.inFlight]: the next scan finds the
 /// photo settled), but nothing is left to wait for.
 const String settledElsewhereReason = 'settled_elsewhere';
+
+/// [PhotoOutcome.reason] of a photo that is "already logged" by the meal of
+/// another file: a copy of the photo that was shared (same_photo.dart), or
+/// the photo as it was before an edit in Photos. This file has no meal of
+/// its own, so the add flow offers to log it as one.
+const String otherFileReason = 'other_file';
 
 /// [PhotoOutcome.reason] of a photo whose intake threw on this phone: the
 /// meal's write, the reservation or the duplicate check (a full disk, a
@@ -434,11 +441,11 @@ bool endsPhotoRun(PhotoOutcome o) =>
 /// A photo picked on Recent photos through [process], the app's pipeline.
 ///
 /// One sent as a meal of its own ([IntakePhoto.separateMeal]) and let go by a
-/// try that failed: its ledger row goes back to 'skipped', as the verdict the
-/// user did not accept had left it. With no row, the scan of the library
-/// would send it with the day's meals, and the same wrong leftover verdict
-/// would cut the meal again with nobody there to undo it. Retry, another pick
-/// and Log manually still take it.
+/// try that failed: its ledger row says 'failed', so that the grid does too.
+/// With no row, the scan of the library would send it with the day's meals,
+/// and the wrong leftover verdict the user did not accept would cut the meal
+/// again with nobody there to undo it. Retry, another pick and Log manually
+/// still take it.
 Future<PhotoOutcome> processPicked(IntakePhoto photo,
     {required Future<PhotoOutcome> Function(IntakePhoto photo) process,
     required MealsDao dao,
@@ -448,7 +455,7 @@ Future<PhotoOutcome> processPicked(IntakePhoto photo,
     try {
       final hash = await hashPhoto(photo.bytes);
       if (await dao.photoStatus(hash) == null) {
-        await dao.markPhotoHash(hash, IngestionStatus.skipped);
+        await dao.markPhotoHash(hash, IngestionStatus.failed);
       }
     } catch (_) {}
   }
@@ -469,6 +476,8 @@ class AutoScanLatch {
       required this.clear,
       this.refresh,
       this.said,
+      this.notNow,
+      this.passesOver,
       this.changedSince});
 
   /// Whether credentials newer than the [revision] given were saved, read
@@ -494,7 +503,8 @@ class AutoScanLatch {
   /// [AnalysisErrorKind.unsendableKey], [AnalysisErrorKind.regionBlocked],
   /// [AnalysisErrorKind.billing], [AnalysisErrorKind.accountBlocked], or
   /// [AnalysisErrorKind.profileTooLong] or
-  /// [AnalysisErrorKind.modelRefused] once the store knows it); null
+  /// [AnalysisErrorKind.modelRefused] once the store knows it), or why
+  /// the scan rests after [notNow] (services/photo/scan_wait.dart); null
   /// while automatic analysis may run. Read right after [block] to learn
   /// whether the arm held.
   final AnalysisErrorKind? Function() blockedKind;
@@ -512,6 +522,17 @@ class AutoScanLatch {
   /// background run's card does not say that pause again (h4 r4scan-3).
   /// Null (the background run's own latch, tests): nothing is recorded.
   final Future<void> Function()? said;
+
+  /// The AI service could not answer about an automatic photo
+  /// ([couldNotBeHad]), sent with the credentials revision given; the time
+  /// is how long it asked to wait, when it did. After a few in a row the
+  /// scan rests: [blockedKind] says why, and the others stay unread.
+  final Future<void> Function(String assetId, AnalysisErrorKind kind,
+      int revision, Duration? retryAfter)? notNow;
+
+  /// Why an automatic photo leaves its turn to one the service was asked
+  /// about less often; null: it takes its turn.
+  final AnalysisErrorKind? Function(String assetId)? passesOver;
 }
 
 /// The AI consent (App Store 5.1.2(i)) as the pipeline reads it AT THE
@@ -859,7 +880,8 @@ class PhotoPipeline {
   /// key with a character no request can carry, which the app itself
   /// refuses: nothing is sent for any photo until the key is changed. And an
   /// account or project the provider does not let use the API or the model:
-  /// all are refused until that is settled in its console.
+  /// all are refused until that is settled in its console. And an own server
+  /// that cannot run its AI at all, until it is fixed there.
   static bool _refusesEveryPhoto(AnalysisErrorKind k) =>
       k == AnalysisErrorKind.rejectedKey ||
       k == AnalysisErrorKind.unsendableKey ||
@@ -867,7 +889,8 @@ class PhotoPipeline {
       k == AnalysisErrorKind.billing ||
       k == AnalysisErrorKind.accountBlocked ||
       k == AnalysisErrorKind.profileTooLong ||
-      k == AnalysisErrorKind.modelRefused;
+      k == AnalysisErrorKind.modelRefused ||
+      k == AnalysisErrorKind.serverNotReady;
 
   /// Wire the watcher intake with BACKPRESSURE: the intake awaits each
   /// photo's turn through the same global FIFO the share stream uses, so
@@ -1360,13 +1383,14 @@ class PhotoPipeline {
       _foodChecked = null;
       _hashed = null;
       final time = backgroundTime;
+      Future<PhotoOutcome> run() => time == null
+          ? _process(photo)
+          : time.guard('photo', () => _process(photo));
       final outcome = !photo.deliberate && _inBackground()
           ? _waitsForForeground
           : !photo.deliberate && _intakeIsHeld()
               ? _heldForBackup
-              : await (time == null
-                  ? _process(photo)
-                  : time.guard('photo', () => _process(photo)));
+              : await (photo.deliberate ? run() : forScanPhoto(run));
       // Settled or released by now: no reservation is held past process().
       _held = null;
       final checked = _foodChecked;
@@ -1437,7 +1461,8 @@ class PhotoPipeline {
           // Unreadable store: fall back to this engine's own copy.
         }
       }
-      final latched = gate?.blockedKind();
+      final latched =
+          gate?.blockedKind() ?? gate?.passesOver?.call(photo.assetId);
       if (latched != null) {
         _heldByPause = true;
         return PhotoOutcome(PhotoOutcomeKind.failed, _latchedMessage,
@@ -1499,11 +1524,16 @@ class PhotoPipeline {
       final reservation = await dao.reservePhotoHash(hash,
           source: source,
           reclaimDeliberate: photo.deliberate,
+          separateMeal: photo.separateMeal,
           assetId: photo.deliberate ? '' : photo.assetId,
           capturedAt: photo.deliberate ? null : photo.capturedAt);
       switch (reservation.kind) {
         case PhotoReservation.claimed:
-          return _alreadyTracked;
+          return photo.deliberate &&
+                  !photo.separateMeal &&
+                  await _isOtherFiles(hash)
+              ? _trackedByOtherFile
+              : _alreadyTracked;
         case PhotoReservation.inFlight:
           // Not ours and not a verdict: another run is mid-analysis, or
           // iOS killed one mid-analysis and its row has not gone stale yet
@@ -1593,7 +1623,7 @@ class PhotoPipeline {
         await dao.markPhotoHash(hash, IngestionStatus.saved,
             mealId: sameAs, ownerStamp: stamp);
         _held = null;
-        return _alreadyTracked;
+        return _trackedByOtherFile;
       }
       // AUTOMATIC leftover check (2026-08-05): the meals of the day the
       // photo was TAKEN ride along as compacts; the model may answer
@@ -1929,6 +1959,14 @@ class PhotoPipeline {
       // photo. Burning it to 'failed' would drop it forever on the
       // automated path (watch intake never reclaims, spec §2.3).
       await dao.releasePhotoHash(hash, ownerStamp: stamp);
+      if (!photo.deliberate && revision != null && couldNotBeHad(errorKind)) {
+        try {
+          await latch?.notNow?.call(
+              photo.assetId, errorKind, revision, outcome.retryAfter);
+        } catch (_) {
+          // Not noted: the next photo is asked about, as ever.
+        }
+      }
       return PhotoOutcome(PhotoOutcomeKind.failed, why,
           retryable: true, errorKind: errorKind, detail: why);
     }
@@ -2197,6 +2235,25 @@ class PhotoPipeline {
 
   static const _alreadyTracked = PhotoOutcome(
       PhotoOutcomeKind.alreadyTracked, 'This photo was already logged.');
+
+  /// [_alreadyTracked] by the meal of another file ([otherFileReason]).
+  static const _trackedByOtherFile = PhotoOutcome(
+      PhotoOutcomeKind.alreadyTracked, 'This photo was already logged.',
+      reason: otherFileReason);
+
+  /// Whether the ledger counts the photo [hash] as the meal of another
+  /// file. A lookup that fails says no: "already logged", and no more.
+  Future<bool> _isOtherFiles(String hash) async {
+    try {
+      final row = await dao.photoStatus(hash);
+      final mealId = row?.mealId;
+      if (row?.status != IngestionStatus.saved || mealId == null) return false;
+      final meal = (await dao.mealSnapshot(mealId))?.meal;
+      return meal?.imageHash != hash;
+    } catch (_) {
+      return false;
+    }
+  }
 
   static const _notFood =
       PhotoOutcome(PhotoOutcomeKind.skipped, 'No food detected in this photo.');

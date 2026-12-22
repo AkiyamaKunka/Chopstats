@@ -7,7 +7,9 @@ enum PhotoMarkKind {
   logged,
 
   /// Not logged itself: it looks the same as a photo that is a meal in the
-  /// log (core/near_copy.dart).
+  /// log (core/near_copy.dart), or the log counts it as the meal of another
+  /// file, a shared copy of it or the photo as it was before an edit. It can
+  /// be logged as a meal of its own.
   nearCopy,
 
   /// Leftovers, taken off the meal they were left from.

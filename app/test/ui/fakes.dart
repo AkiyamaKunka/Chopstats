@@ -14,6 +14,7 @@ import 'package:calorie_tracker/core/ai_consent.dart'
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/meal_correction.dart'
     show MealCorrectionInput, MealNoChange;
+import 'package:calorie_tracker/core/outcome_kind.dart' show AnalysisErrorKind;
 import 'package:calorie_tracker/core/server_transport.dart'
     show
         serverAddressRefused,
@@ -23,8 +24,11 @@ import 'package:calorie_tracker/core/server_transport.dart'
         serverKeyShownAt;
 import 'package:calorie_tracker/services/analysis_keep_alive.dart'
     show AnalysisKeepAlive;
+import 'package:calorie_tracker/services/backup/file_pick_channel.dart'
+    show LatePick;
 import 'package:calorie_tracker/services/backup/save_file_channel.dart'
     show SaveFileStatus;
+import 'package:calorie_tracker/services/describe_draft.dart';
 import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/services/photo/photo_hash.dart'
     show originalBytesMd5;
@@ -185,6 +189,7 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
   bool get canAutoAnalyze =>
       canAnalyze &&
       autoScanBlockedKind == null &&
+      autoScanRestUntil == null &&
       // As AppSettings.autoAnalysisNeedsHttps.
       !(provider == 'server' && serverAddressRefused(serverBaseUrl)) &&
       // As AppSettings.autoAnalysisBadAddress.
@@ -199,6 +204,17 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
   int reloadAutoScanBlockCalls = 0;
   @override
   Future<void> reloadAutoScanBlock() async => reloadAutoScanBlockCalls++;
+  @override
+  AnalysisErrorKind? autoScanRestKind;
+  @override
+  DateTime? autoScanRestUntil;
+  @override
+  Future<void> endAutoScanRest() async {
+    autoScanRestKind = null;
+    autoScanRestUntil = null;
+    notifyListeners();
+  }
+
   /// One entry per [credentialsProven] call: its reachedGeneration.
   final List<bool> credentialsProvenCalls = [];
   @override
@@ -625,6 +641,8 @@ UiServices makeServices({
   UsualFoods? usualFoods,
   AnalysisKeepAlive? analysisKeepAlive,
   Future<SaveFileStatus?> Function()? lateSaveResult,
+  Future<LatePick?> Function()? latePick,
+  DescribeDraft? describeDraft,
   PhotoScanStatus? photoScanStatus,
   Future<void> Function()? retryPhotoScan,
   MealReveals? mealReveals,
@@ -654,6 +672,8 @@ UiServices makeServices({
     usualFoods: usualFoods,
     analysisKeepAlive: analysisKeepAlive,
     lateSaveResult: lateSaveResult,
+    latePick: latePick,
+    describeDraft: describeDraft,
     photoScanStatus: photoScanStatus,
     retryPhotoScan: retryPhotoScan,
     mealReveals: mealReveals,

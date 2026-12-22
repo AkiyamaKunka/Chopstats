@@ -49,20 +49,14 @@ void main() {
     trigger = null;
   });
 
-  /// The trigger as di.dart wires it, with [picked] as the app's line of
-  /// photos picked on Recent photos.
-  void wireAsDiDart(
-    BaseFakeDao dao,
-    FakeSettings settings, [
-    PickedPhotoQueue? picked,
-  ]) {
-    void ask() => unawaited(
+  /// The trigger as di.dart wires it.
+  void wireAsDiDart(BaseFakeDao dao, FakeSettings settings) {
+    final t = trigger = () => unawaited(
       askNotificationPermissionAfterMealSaved(
         notifies: () => settings.summaryEnabled || settings.watcherEnabled,
         hasMeal: () async => (await dao.backupCounts()).meals > 0,
       ),
     );
-    final t = trigger = picked == null ? ask : () => picked.whenOver(ask);
     mealsChangedSignal.addListener(t);
   }
 
@@ -73,7 +67,6 @@ void main() {
     wireAsDiDart(
       services.dao as BaseFakeDao,
       services.settings as FakeSettings,
-      services.pickedPhotos,
     );
     await tester.pumpWidget(CalorieTrackerApp(services: services));
     await tester.pumpAndSettle();
@@ -168,7 +161,7 @@ void main() {
 
   // The system's dialog would come over the grid, on a user who is still
   // picking.
-  testWidgets('several photos picked: asked once, after the last answer', (
+  testWidgets('several photos picked: asked once, after the grid is left', (
     tester,
   ) async {
     final dao = FakeDao();
@@ -236,8 +229,82 @@ void main() {
     expect(requests, 0);
     turns[1].complete();
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('pickedPhotosView')), findsOneWidget);
+    expect(requests, 0, reason: 'the user may pick another one');
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     expect(requests, 1);
   }, variant: android);
+
+  // Android's dialog came up at once over the result of a photo, and hid
+  // the total and the macros a new user was waiting for: the pipeline
+  // sends the meals-changed signal as it saves, before the photo screen has
+  // opened the result sheet.
+  group('a picked photo', () {
+    UiServices services(FakeDao dao, {Future<void>? answer}) => makeServices(
+      dao: dao,
+      settings: FakeSettings(),
+      picker: FakePicker()
+        ..photos = [
+          IntakePhoto(
+            Uint8List.fromList(List.filled(16, 3)),
+            'a0',
+            'a0.jpg',
+            capturedAt: DateTime.now(),
+          ),
+        ],
+      // As the pipeline does: saved, the signal, then the answer.
+      processPhoto: (_) async {
+        await answer;
+        dao.seed(
+          foodMeal(
+            id: 7,
+            date: isoDate(DateTime.now()),
+            description: 'Beef noodles',
+            items: [foodItem('Beef noodles', 650, p: 30, c: 80, f: 20)],
+          ),
+        );
+        signalMealsChanged();
+        return const PhotoOutcome(
+          PhotoOutcomeKind.saved,
+          'Meal logged',
+          mealId: 7,
+        );
+      },
+    );
+
+    testWidgets('is asked about once its result is closed, not over it', (
+      tester,
+    ) async {
+      await boot(tester, services(FakeDao()));
+      await openSheetAndTap(tester, 'addFromPhotos');
+      await tester.tap(find.byKey(const Key('recentPhoto0')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('mealResultSheet')), findsOneWidget);
+      expect(requests, 0, reason: 'the dialog would cover the numbers');
+      await tester.tap(find.byKey(const Key('mealResultDone')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('addMealFab')), findsOneWidget);
+      expect(requests, 1);
+    }, variant: android);
+
+    testWidgets('left with Back while it is analyzed: asked once it is saved', (
+      tester,
+    ) async {
+      final answer = Completer<void>();
+      await boot(tester, services(FakeDao(), answer: answer.future));
+      await openSheetAndTap(tester, 'addFromPhotos');
+      await tester.tap(find.byKey(const Key('recentPhoto0')));
+      await tester.pump(const Duration(milliseconds: 500));
+      expect(find.byKey(const Key('photoAnalyzing')), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(requests, 0, reason: 'no meal yet');
+      answer.complete();
+      await tester.pumpAndSettle();
+      expect(requests, 1);
+    }, variant: android);
+  });
 
   testWidgets('My usual foods → one tap asks once', (tester) async {
     final dao = FakeDao();

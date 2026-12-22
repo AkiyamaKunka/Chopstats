@@ -14,7 +14,8 @@ import 'package:image/image.dart'
     show ExifData, IfdDirectory, IfdValue, IfdValueType, InputBuffer,
         decodeJpgExif;
 
-import '../../core/contracts.dart' show ExifCapture;
+import '../../core/coerce.dart' show isoDate;
+import '../../core/contracts.dart' show ExifCapture, IntakePhoto;
 import '../../core/picture_header.dart';
 import '../../core/shared_generated.dart';
 
@@ -159,6 +160,50 @@ DateTime? deriveCapturedAt(
   return validateCapturedAt(filenameCaptureInstant(fileName),
           now: clock, maxAgeDays: maxAgeDays) ??
       validateCapturedAt(assetCreateDate, now: clock, maxAgeDays: maxAgeDays);
+}
+
+/// When a photo picked on the page of [day] ('YYYY-MM-DD') was taken, where
+/// [deriveCapturedAt] has no date for it.
+///
+/// The 45 days of that rule keep a wrong clock from putting a meal on a
+/// random day. [day] is no random day, the user named it: so the first of
+/// the photo's own dates that is on it counts, however old, in the rule's
+/// order (the file name's, the library's, the camera's). A photo with no
+/// date at all goes on [day] too, at [now]'s clock. Null when it was taken
+/// on another day: then the rule alone decides.
+DateTime? capturedAtForDay(String day,
+    {required String fileName,
+    required DateTime? assetCreateDate,
+    required Uint8List bytes,
+    required DateTime now}) {
+  final own = [
+    ?filenameCaptureInstant(fileName),
+    ?assetCreateDate,
+    ?exifCapturedAt(bytes),
+  ];
+  if (own.isEmpty) {
+    final d = DateTime.parse(day);
+    return DateTime(d.year, d.month, d.day, now.hour, now.minute);
+  }
+  final shot = exifWallAndOffset(bytes);
+  for (final at in own) {
+    // The day of its meal is the one where it was taken.
+    if (isoDate(captureWallClock(at, shot)) == day) return at;
+  }
+  return null;
+}
+
+/// [photo], picked on the page of [day], with the date that page gives it
+/// ([capturedAtForDay]). As it is when it has one already, and when [day] is
+/// null: Today's button.
+IntakePhoto datedForPage(IntakePhoto photo, String? day) {
+  if (day == null || photo.capturedAt != null) return photo;
+  final at = capturedAtForDay(day,
+      fileName: photo.fileName,
+      assetCreateDate: photo.capture?.createDate,
+      bytes: photo.bytes,
+      now: DateTime.now());
+  return at == null ? photo : photo.withCapturedAt(at);
 }
 
 /// EXIF 'YYYY:MM:DD HH:MM:SS' — colons in the DATE part, per spec. A

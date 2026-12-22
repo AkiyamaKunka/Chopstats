@@ -50,6 +50,9 @@ const _offline = PhotoOutcome(PhotoOutcomeKind.failed, 'network or service',
     retryable: true, errorKind: AnalysisErrorKind.network);
 const _badPhoto = PhotoOutcome(PhotoOutcomeKind.failed, 'bad photo',
     errorKind: AnalysisErrorKind.badPhoto);
+const _otherFiles = PhotoOutcome(
+    PhotoOutcomeKind.alreadyTracked, 'already logged',
+    reason: otherFileReason);
 
 /// A log that also knows what became of the library's photos.
 class _Log extends FakeDao implements PhotoMarkStore {
@@ -79,7 +82,7 @@ class _SystemPicker implements SystemPhotoPicker {
   Future<bool> hasBroadAccess() async => true;
 
   @override
-  Future<SystemPick> pick({int max = 1}) async =>
+  Future<SystemPick> pick({int max = 1, bool forLog = false}) async =>
       SystemPick(SystemPickStatus.ok, photos: [
         IntakePhoto(Uint8List.fromList(List.filled(8, 9)), '', 'picked.jpg',
             deliberate: true),
@@ -176,23 +179,25 @@ Future<void> _open(WidgetTester tester, _World w,
     double scale = 1,
     Brightness brightness = Brightness.light,
     EdgeInsets padding = EdgeInsets.zero,
-    SystemPhotoPicker? system}) async {
+    SystemPhotoPicker? system,
+    String? day}) async {
   await pumpApp(tester, const Scaffold(body: Center(child: Text('home'))),
       size: size,
       locale: locale,
       scale: scale,
       brightness: brightness,
       padding: padding);
-  await _push(tester, w, system: system);
+  await _push(tester, w, system: system, day: day);
 }
 
 Future<void> _push(WidgetTester tester, _World w,
-    {SystemPhotoPicker? system}) async {
+    {SystemPhotoPicker? system, String? day}) async {
   unawaited(tester.state<NavigatorState>(find.byType(Navigator).first).push(
       MaterialPageRoute<void>(
           builder: (_) => AddPhotoScreen(
               services: w.services,
               systemPicker: system,
+              day: day,
               clock: () => DateTime(2026, 8, 1, 9)))));
   await _frames(tester);
 }
@@ -680,6 +685,40 @@ void main() {
       expect(_consent, findsOneWidget, reason: 'picked, so asked again');
     });
 
+    testWidgets('already logged as the meal of another file: it can be sent '
+        'once more, as a meal of its own', (tester) async {
+      final w = _World();
+      await _open(tester, w);
+      await _tap(tester, _tile(0));
+      await _tap(tester, _tile(1));
+      await w.answer(tester, 0, _otherFiles);
+      await w.answer(tester, 1, _notFood);
+      await _tap(tester, _tile(0));
+      await _tap(tester, find.byKey(const Key('logSeparatelyButton')));
+      expect([for (final p in w.sent) (p.assetId, p.separateMeal)],
+          [('a0', false), ('a1', false), ('a0', true)]);
+      await w.answer(tester, 0, _toast);
+      expect(_sheet, findsOneWidget);
+    });
+
+    testWidgets('no food, on the page of a past day: a photo without a date '
+        'is logged by hand on that day', (tester) async {
+      final w = _World(
+          store: _Log()
+            ..marks = {'a0': const PhotoMark(PhotoMarkKind.noFood)});
+      w.picker.photos = [
+        IntakePhoto(Uint8List.fromList(List.filled(16, 3)), 'a0', ''),
+      ];
+      await _open(tester, w, day: '2026-07-20');
+      await _tap(tester, _tile(0));
+      await _tap(tester, _manual);
+      final form =
+          tester.widget<MealEditorScreen>(find.byType(MealEditorScreen));
+      expect(isoDate(form.fromPhoto!.capturedAt!), '2026-07-20');
+      expect(form.initialDate, '2026-07-20');
+      expect(w.sent, isEmpty);
+    });
+
     testWidgets('its meal was deleted: the photo is picked again, and has no '
         'mark if that is refused', (tester) async {
       final w = _World(store: _Log());
@@ -916,6 +955,21 @@ void main() {
         expect(w.sentIds, ['a0', '', 'a0', 'a1', 'a2']);
       });
     }
+
+    testWidgets('a photo from the system picker is already logged as the meal '
+        'of another file: it is sent once more, as a meal of its own',
+        (tester) async {
+      final w = _World();
+      await _open(tester, w, system: _SystemPicker());
+      await _tap(tester, find.byKey(const Key('addChooseAllPhotos')));
+      await w.answerTo(tester, '', _otherFiles);
+      await _tap(tester, find.byKey(const Key('logSeparatelyButton')));
+      expect([for (final p in w.sent) p.separateMeal], [false, true]);
+      // The same try, not the one before.
+      await w.answerTo(tester, '', _offline);
+      await _tap(tester, _dialogRetry);
+      expect(w.sent.last.separateMeal, isTrue);
+    });
 
     testWidgets('it was the last one: logged by hand, this screen closes',
         (tester) async {
@@ -1193,6 +1247,34 @@ void main() {
       expect(_bar, findsNothing);
       expect(w.sentIds, ['a0']);
     });
+  });
+
+  // The page of a day, opened from History, is under this screen and shows
+  // its own meals.
+  group("View on the bar, opened from a day's page", () {
+    for (final (what, date, goesTo) in [
+      ('the meal is on that day: only this screen closes', '2026-07-20', null),
+      ('on another day: the app goes there', '2026-07-19', const MealReveal(12)),
+      ('it was deleted since: only this screen closes', null, null),
+    ]) {
+      testWidgets(what, (tester) async {
+        final w = _World();
+        await _open(tester, w, day: '2026-07-20');
+        await _tap(tester, _tile(0));
+        await _tap(tester, _tile(1));
+        await w.answer(tester, 0, _notFood);
+        await w.answer(tester, 1, _toast);
+        await w.dao.deleteMeal(12);
+        if (date != null) {
+          w.dao.seed(
+              foodMeal(id: 12, date: date, items: [foodItem('Toast', 250)]));
+        }
+        await _tap(tester, _view);
+        expect(find.byType(AddPhotoScreen), findsNothing);
+        expect(find.text('home'), findsOneWidget);
+        expect(w.reveals.waiting, goesTo);
+      });
+    }
   });
 
   group('the bar', () {

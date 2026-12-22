@@ -89,6 +89,7 @@ a2dea15a. A server commit in an open pull request is not waiting yet.
 | #216 | Only JPEG, PNG, WebP, HEIC/HEIF and GIF files are decoded. The decode budget counts what the decoder needs too, so at the default a HEIC over about 26 megapixels or a WebP over 13 is refused; both used to pass and could take more memory than the VM has free. An uploaded HEIC that is refused is kept on the server, and the bot says so. The metadata of a photo no longer costs memory. Everything in a request is plain text for the CLI, also `@` and a path or a `/` at the start. The Read-file run can read its photo and no other file. A GLM photo or leftover runs one fixed version of the vision package, with the GLM key and no other key. A new Claude sign-in is written to a new file that then takes the name `.env`, so a full disk or a kill leaves the old one whole. A stranger gets one reply a day from the bot. |
 | #227 | A run gives up on an AI service that is down or overloaded after 5 more tries, about 20 s, and the journal says why. It used to take the whole 120 s, during which the CLI was busy, and read as "timed out". A service that takes the request and never answers still costs the 120 s. A server that cannot open port 5000 ends with an error, which `systemctl status` shows; it used to say "started". With the chat bot on, it goes on and says so in the chat. A server without the chat bot (`TELEGRAM_POLLING=0`) also starts without its `meals.db`, which the app's API never uses, sends no daily report of a day with no meal and no activity, and names no chat command in its messages. `scripts/mint_garmin_token.py` works with garminconnect 0.3. Two optional settings, nothing to set: `CLAUDE_CODE_MAX_RETRIES` (default 5), and `USER_TIMEZONE`, the clock that dates Telegram meals. |
 | #225 | The photo prompt asks for two more numbers per food: the oil and the sugar that were added to it (`added_fat_g`, `added_sugar_g`). The app's Quick check needs them to ask about oil and about the sugar in a drink. Until the deploy, a photo analyzed by this server gets only the question how much was eaten. Nothing to set. |
+| Failed starts | A chat bot whose `meals.db` does not open says why in the chat, once, tries again every minute and goes on when the file opens. It used to end and start again without a word when the disk was full. When port 5000 cannot be opened, the chat gets the reason, and a server without the chat bot no longer sends its message about saved uploads at every new try. When the AI service gives no answer, a photo from Telegram or `/upload` goes to Gemini after one run, not two, and the journal says why. The daily report of a server without the chat bot says nothing of food, which that server does not know. `scripts/mint_garmin_token.py` saves nothing when Garmin gives no token that lasts. Nothing to set. |
 
 These need no new pip package, no new required env var and no database
 migration. Every new knob has a default, so the VM can leave them all
@@ -379,12 +380,13 @@ sudo -u ubuntu $PY -c 'import importlib.metadata as m; print("Flask", m.version(
 sudo diff -q /tmp/ct_new/requirements.txt $APP/requirements.txt \
   || { echo "requirements.txt changed: stop and review"; exit 3; }
 # 3. import gate for the NEW code, throwaway HOME: telegram_bot, and daily_report,
-#    which the 23:30 report runs and telegram_bot imports only for /report.
+#    which the 23:30 report runs and telegram_bot imports only for /report. The
+#    import keeps an error of the database, so the gate prints that one instead.
 #    The output is captured and searched for the "import ok" line: piping this
 #    command into tail would hide a failed import behind tail's own exit status.
-GATE=$( (cd /tmp/ct_new && sudo -u ubuntu env HOME=/tmp/ct_preflight_home $PY -c 'import telegram_bot, daily_report; print("import ok")') 2>&1 ) \
+GATE=$( (cd /tmp/ct_new && sudo -u ubuntu env HOME=/tmp/ct_preflight_home $PY -c 'import telegram_bot, daily_report, database; print(database.init_error or "import ok")') 2>&1 ) \
   || { echo "IMPORT GATE FAILED"; printf '%s\n' "$GATE" | tail -6; exit 4; }
-printf '%s\n' "$GATE" | grep -q '^import ok$' || { echo "IMPORT GATE: no ok line"; exit 4; }
+printf '%s\n' "$GATE" | grep -q '^import ok$' || { echo "IMPORT GATE: no ok line"; printf '%s\n' "$GATE" | tail -6; exit 4; }
 #    root .py files that only the live tree has: tar never deletes them. They are
 #    listed and left alone, unless the venv's Python finds a module of that name
 #    (a standard module or an installed package)

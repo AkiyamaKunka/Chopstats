@@ -63,6 +63,8 @@ import 'package:calorie_tracker/services/assist/clients/lookup_contract_adapter.
 import 'package:calorie_tracker/services/assist/meal_assist.dart';
 import 'package:calorie_tracker/services/local_store.dart';
 import 'package:calorie_tracker/services/nl/executor.dart';
+import 'package:calorie_tracker/services/photo/background_time.dart'
+    show appEngineInForeground;
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/services/usual/usual_choices.dart'
     show usualChoicesPrefsKey;
@@ -419,7 +421,7 @@ class Phone {
       settingsChanges: p.settings,
       mealsChanged: mealsChangedSignal,
       onMealsChanged: signalMealsChanged,
-      inForeground: () => true,
+      inForeground: appEngineInForeground,
       country: () => 'US',
       // US Central: the meal country's time-zone check passes wherever
       // the tests run (TZ=UTC, Asia/Shanghai).

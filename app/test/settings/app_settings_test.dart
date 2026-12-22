@@ -281,6 +281,7 @@ void main() {
   group('the units a new install starts in', () {
     const zhHansUS = Locale.fromSubtags(
         languageCode: 'zh', scriptCode: 'Hans', countryCode: 'US');
+    const chicago = Duration(hours: -6);
     late List<Locale> phone;
     late List<Locale> Function() real;
 
@@ -302,7 +303,7 @@ void main() {
       await prefs.setBool('notifications.ask_scheme', true);
       var told = 0;
       s.addListener(() => told++);
-      await s.startUnits('US');
+      await s.startUnits('US', chicago);
       expect(s.units, 'imperial');
       expect(prefs.getString('settings.units'), 'imperial');
       expect(told, 1);
@@ -310,10 +311,10 @@ void main() {
 
     test('later launches keep what the user has', () async {
       final (s, prefs, keys) = await freshSettings();
-      await s.startUnits('US');
+      await s.startUnits('US', chicago);
       Future<AppSettings> relaunch() async {
         final next = await AppSettings.load(prefs: prefs, keyStore: keys);
-        await next.startUnits('US');
+        await next.startUnits('US', chicago);
         return next;
       }
 
@@ -326,9 +327,32 @@ void main() {
     test('kilograms outside the US, and with no region', () async {
       for (final region in ['GB', 'CA', 'AU', 'DE', 'CN', null]) {
         final (s, prefs, _) = await freshSettings();
-        await s.startUnits(region);
+        await s.startUnits(region, chicago);
         expect(s.units, 'metric', reason: '$region');
         expect(prefs.getKeys(), isEmpty, reason: '$region');
+      }
+    });
+
+    // On Android the region is that of the language picked: a phone in
+    // English (United States) reads US in Shanghai and Berlin too, where a
+    // typed 75 is kilograms. The unit is chosen once, so a wrong one stays.
+    test('kilograms where the clock is not on US time, whatever region the '
+        'language names', () async {
+      for (final (utcOffset, units) in const [
+        (Duration(hours: 8), 'metric'), // Shanghai
+        (Duration(hours: 5, minutes: 30), 'metric'), // Delhi
+        (Duration(hours: 1), 'metric'), // Berlin
+        (Duration.zero, 'metric'), // London
+        (Duration(hours: -3), 'metric'), // Sao Paulo
+        (Duration(hours: -4), 'imperial'), // New York in summer
+        (Duration(hours: -10), 'imperial'), // Honolulu
+      ]) {
+        final (s, prefs, _) = await freshSettings();
+        await s.startUnits('US', utcOffset);
+        expect(s.units, units, reason: '$utcOffset');
+        expect(prefs.getKeys(),
+            units == 'metric' ? isEmpty : {'settings.units'},
+            reason: '$utcOffset');
       }
     });
 
@@ -339,7 +363,7 @@ void main() {
         {'settings.meal_logged': true},
       ]) {
         final (s, prefs, _) = await freshSettings(initial: initial);
-        await s.startUnits('US');
+        await s.startUnits('US', chicago);
         expect(s.units, 'metric', reason: '$initial');
         expect(prefs.getString('settings.units'), initial['settings.units'],
             reason: '$initial');
@@ -349,7 +373,7 @@ void main() {
     test('kilograms in the Chinese app, which shows no pounds', () async {
       phone = const [zhHansUS, Locale('en', 'US')];
       final (s, prefs, _) = await freshSettings();
-      await s.startUnits('US');
+      await s.startUnits('US', chicago);
       expect(s.units, 'metric');
       expect(prefs.getKeys(), isEmpty);
     });
@@ -696,6 +720,36 @@ void main() {
         expect(again.activeModel, AppSettings.defaultQwenModel, reason: name);
         expect(prefs.getInt('settings.credential_revision'), revision,
             reason: 'moved once');
+      }
+    });
+
+    test("OpenAI's older models that read photos give way too, each on its "
+        'own day', () async {
+      for (final (name, day) in [
+        ('gpt-5.1-chat-latest', DateTime(2026, 7, 23)),
+        ('gpt-5.3-chat-latest', DateTime(2026, 8, 10)),
+        ('gpt-4-turbo', DateTime(2026, 10, 23)),
+        ('gpt-4.1-nano', DateTime(2026, 10, 23)),
+        ('o1', DateTime(2026, 10, 23)),
+        ('o4-mini', DateTime(2026, 10, 23)),
+        ('gpt-5', DateTime(2026, 12, 11)),
+        ('gpt-5-2025-08-07', DateTime(2026, 12, 11)),
+        ('gpt-5-mini', DateTime(2026, 12, 11)),
+        ('gpt-5-nano', DateTime(2026, 12, 11)),
+        ('o3', DateTime(2026, 12, 11)),
+        ('gpt-4.1', DateTime(2027, 1, 14)),
+        ('gpt-4.1-mini', DateTime(2027, 1, 14)),
+      ]) {
+        final prefs = await stored(
+            {'settings.provider': 'openai', 'settings.openai_model': name});
+        final before = day.subtract(const Duration(minutes: 1));
+        expect((await loadAt(before, prefs)).activeModel, name);
+        expect((await loadAt(day, prefs, background: true)).activeModel,
+            AppSettings.defaultOpenaiModel, reason: name);
+        expect((await loadAt(day, prefs)).activeModel,
+            AppSettings.defaultOpenaiModel, reason: name);
+        expect(prefs.containsKey('settings.openai_model'), isFalse,
+            reason: name);
       }
     });
 

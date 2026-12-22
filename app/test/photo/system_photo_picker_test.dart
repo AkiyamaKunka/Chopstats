@@ -59,6 +59,17 @@ void main() {
           pickedFolder: () async => folder, readBytes: read, clock: () => now);
 
   group('the pickImages contract', () {
+    test('says whether the photo is one to log; it is not unless said',
+        () async {
+      answer((_) => {'status': 'cancelled'});
+      await picker().pick(forLog: true);
+      await picker().pick();
+      expect([for (final c in calls) c.arguments], [
+        {'max': 1, 'forLog': true},
+        {'max': 1, 'forLog': false},
+      ]);
+    });
+
     test('asks for pickImages with max, and builds the photo the grid and '
         'the share sheet build', () async {
       final f = copy('PXL_20261113_013000000.jpg', [1, 2, 3]);
@@ -78,7 +89,7 @@ void main() {
 
       final pick = await picker().pick();
       expect(calls.single.method, pickImagesMethod);
-      expect(calls.single.arguments, {'max': 1});
+      expect(calls.single.arguments, {'max': 1, 'forLog': false});
       expect(pick.status, SystemPickStatus.ok);
       final photo = pick.photos.single;
       expect(photo.bytes, [1, 2, 3]);

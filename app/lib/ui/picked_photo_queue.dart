@@ -18,6 +18,7 @@ import 'package:flutter/foundation.dart' show ChangeNotifier, VoidCallback;
 import '../core/contracts.dart' show IntakePhoto;
 import '../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../services/analysis_keep_alive.dart';
+import '../services/photo/filename_dates.dart' show datedForPage;
 import 'meal_reveal.dart' show MealReveal, revealForMeal;
 import 'photo_pipeline.dart';
 import 'services.dart' show RecentAsset, SettingsStore;
@@ -52,10 +53,12 @@ enum PickedPhotoState {
 }
 
 class _Picked {
-  _Picked(this.asset, {required this.apart, required this.onUnreadable});
+  _Picked(this.asset,
+      {required this.apart, required this.day, required this.onUnreadable});
 
   final RecentAsset asset;
   final bool apart;
+  final String? day;
   final VoidCallback onUnreadable;
 
   /// The photo of its last turn, kept while the line stands still: Retry
@@ -108,7 +111,6 @@ class PickedPhotoQueue extends ChangeNotifier {
   MealReveal? _lastMeal;
   PickedPhotoAnswer? _stopped;
   bool Function(PickedPhotoAnswer answer)? _screen;
-  final Set<VoidCallback> _whenOver = {};
 
   /// Set while the original of the first photo in line is read; completing it
   /// ends the wait ([remove]). [_slow]: it takes longer than [slowRead].
@@ -149,7 +151,8 @@ class PickedPhotoQueue extends ChangeNotifier {
       _line.indexWhere((p) => p.asset.id == assetId);
 
   /// Puts [asset] at the end of the line, and starts or restarts it.
-  /// [apart]: as a meal of its own (IntakePhoto.separateMeal).
+  /// [apart]: as a meal of its own (IntakePhoto.separateMeal). [day]: the
+  /// History page it was picked on, which can date it ([datedForPage]).
   /// [onUnreadable] is called at its turn when its original cannot be read;
   /// it is out of the line then.
   ///
@@ -157,7 +160,7 @@ class PickedPhotoQueue extends ChangeNotifier {
   /// had its turn, and only [retry] gives it another. One that was not even
   /// read is still the first.
   void add(RecentAsset asset,
-      {bool apart = false, required VoidCallback onUnreadable}) {
+      {bool apart = false, String? day, required VoidCallback onUnreadable}) {
     if (_placeInLine(asset.id) >= 0) return;
     final ended = _stopped;
     if (ended == null) {
@@ -165,7 +168,8 @@ class PickedPhotoQueue extends ChangeNotifier {
     } else if (ended.photo != null) {
       _line.removeWhere((p) => p.asset.id == ended.asset.id);
     }
-    _line.add(_Picked(asset, apart: apart, onUnreadable: onUnreadable));
+    _line.add(
+        _Picked(asset, apart: apart, day: day, onUnreadable: onUnreadable));
     retry();
   }
 
@@ -208,16 +212,6 @@ class PickedPhotoQueue extends ChangeNotifier {
     _last = null;
     _lastMeal = null;
     _stopped = null;
-  }
-
-  /// Calls [action] now, or, while photos are checked, once when the line has
-  /// ended: what would come over the grid in between waits for that.
-  void whenOver(VoidCallback action) {
-    if (checking) {
-      _whenOver.add(action);
-    } else {
-      action();
-    }
   }
 
   /// [screen] takes the answers from now on. It returns false when its user
@@ -271,11 +265,6 @@ class PickedPhotoQueue extends ChangeNotifier {
     }
     if (_screen == null) clear();
     notifyListeners();
-    final waiting = [..._whenOver];
-    _whenOver.clear();
-    for (final action in waiting) {
-      action();
-    }
   }
 
   /// Null when the original cannot be read, and for a photo that was taken
@@ -287,7 +276,8 @@ class PickedPhotoQueue extends ChangeNotifier {
       if (photo == null || !_line.contains(picked)) return null;
       if (picked.apart) photo = photo.asSeparateMeal();
       // Its answer is given here, so the pipeline does not say it as well.
-      photo = picked.photo = photo.withCallerAnnouncing();
+      photo = picked.photo =
+          datedForPage(photo, picked.day).withCallerAnnouncing();
     }
     return PickedPhotoAnswer(picked.asset, await process(photo), photo: photo);
   }

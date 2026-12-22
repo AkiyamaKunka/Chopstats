@@ -28,7 +28,8 @@ import '../core/server_transport.dart'
         isServerCertificateMessage,
         isServerKeyOtherHostMessage,
         isServerKeyUnsendableMessage,
-        isServerNeedsHttpsMessage;
+        isServerNeedsHttpsMessage,
+        serverSetupGap;
 import '../l10n/app_localizations.dart';
 import '../services/assist/meal_assist.dart' show AssistAppliedNotice;
 import 'format.dart'
@@ -73,7 +74,8 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
       // These lines promise nothing and name the fix.
       AnalysisErrorKind.noApiKey ||
       AnalysisErrorKind.noServerKey ||
-      AnalysisErrorKind.regionBlocked =>
+      AnalysisErrorKind.regionBlocked ||
+      AnalysisErrorKind.serverNotReady =>
         null,
       _ => retryReason(l, o),
     };
@@ -177,6 +179,7 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
         // words and where to choose another.
         AnalysisErrorKind.modelRefused =>
           l.errServerModelRefused(serverReason(o.message) ?? _bare(o.message)),
+        AnalysisErrorKind.serverNotReady => serverNotReadyText(l, o.message),
         AnalysisErrorKind.none || AnalysisErrorKind.unknown => o.message,
       };
   }
@@ -437,7 +440,9 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
             ? l.reasonServerNotHttps
             : l.reasonNetwork,
     AnalysisErrorKind.serverBusy => l.reasonServerBusy,
-    AnalysisErrorKind.serverError => l.reasonServerFailed,
+    AnalysisErrorKind.serverError ||
+    AnalysisErrorKind.serverNotReady =>
+      l.reasonServerFailed,
     AnalysisErrorKind.noApiKey => l.reasonNoApiKey,
     AnalysisErrorKind.noServerKey => isServerKeyOtherHostMessage(o.message)
         ? l.reasonServerKeyOtherHost
@@ -582,6 +587,16 @@ String serverReasonText(AppLocalizations l, String message) {
   return reason;
 }
 
+/// What the own server is missing before it can run its AI
+/// (core/server_transport.dart serverSetupGap), out of [message]; [message]
+/// itself when it names nothing known.
+String serverNotReadyText(AppLocalizations l, String message) {
+  final missing = serverSetupGap(message);
+  return missing == null
+      ? message
+      : l.errServerNotReady(missing.gap, missing.name);
+}
+
 /// The bad-model line, keeping the provider-specific remedy where the
 /// analyzer's 404 hint has one: Doubao needs the versioned id AND the model
 /// activated (开通管理); OpenRouter needs the full slug of a model that
@@ -596,12 +611,15 @@ String badModelText(AppLocalizations l, String? message) {
 }
 
 /// The line for a key whose account or project may not use the service
-/// ([AnalysisErrorKind.accountBlocked]): Google's project, or a Doubao model
-/// that is not activated, which its bad-model line explains.
-String accountBlockedText(AppLocalizations l, String? message) =>
-    (message ?? '').startsWith('Doubao')
-        ? l.errBadModelDoubao
-        : l.errProjectBlocked;
+/// ([AnalysisErrorKind.accountBlocked]): Google's project, a Doubao model
+/// that is not activated, which its bad-model line explains, or a Qwen model
+/// that is not open to the key.
+String accountBlockedText(AppLocalizations l, String? message) {
+  final m = message ?? '';
+  if (m.startsWith('Doubao')) return l.errBadModelDoubao;
+  if (m.startsWith('Qwen')) return l.errBadModelQwen;
+  return l.errProjectBlocked;
+}
 
 /// Calendar days from [from]'s date to [to]'s date (1 = the next day): the
 /// core's [calendarDaysBetween], under the name run 7's callers and tests
@@ -670,10 +688,15 @@ String? autoScanPausedLine(AppLocalizations l,
       // A dietary profile too long for the own server (r171 C22).
       'profileTooLong' =>
         l.autoScanPausedProfile(dayTimeLabel(l, until, now: now)),
-      // A model the provider does not have, or one the own server's plan
-      // refuses for good (r4contract-1).
-      'badModel' ||
+      // A model the provider does not have. Test This Provider asks the
+      // model, so passing it resumes the scan, as another model does.
+      'badModel' =>
+        l.autoScanPausedModelMissing(dayTimeLabel(l, until, now: now)),
+      // One the own server's plan refuses for good (r4contract-1).
       'modelRefused' =>
         l.autoScanPausedModel(dayTimeLabel(l, until, now: now)),
+      // The own server's AI is off, or something it needs is missing there.
+      'serverNotReady' =>
+        l.autoScanPausedServer(dayTimeLabel(l, until, now: now)),
       _ => null,
     };

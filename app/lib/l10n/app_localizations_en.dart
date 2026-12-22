@@ -188,6 +188,16 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String bodyChartSemantics(
+    String from,
+    String to,
+    String highest,
+    String lowest,
+  ) {
+    return 'Weight chart from $from to $to: highest $highest, lowest $lowest';
+  }
+
+  @override
   String get bodyWaist => 'Waist';
 
   @override
@@ -532,6 +542,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Background scan is stuck — opening Chopstats once catches up.';
 
   @override
+  String backgroundScanHeldBack(String date) {
+    return 'No background scan since $date. Your phone may be holding Chopstats back: in App info, set battery use to Unrestricted, and allow auto-start if your phone has that switch.';
+  }
+
+  @override
   String get backgroundScanNotScheduled => 'Not scheduled';
 
   @override
@@ -857,6 +872,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get addSheetTitle => 'Log a meal';
+
+  @override
+  String addSheetDayTitle(String date) {
+    return 'Log a meal · $date';
+  }
 
   @override
   String get addFromPhotos => 'From recent photos';
@@ -1873,6 +1893,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Doubao cannot find this model — Ark needs the exact versioned ID from its model list, and the model must be activated in the Volcengine console.';
 
   @override
+  String get errBadModelQwen =>
+      'The key is fine, but Alibaba Cloud does not let it use this model. In the Model Studio console, check that the service is activated and that this key has access to the model, or choose another model in Settings.';
+
+  @override
   String get errBadModelOpenRouter =>
       'OpenRouter cannot find this model — use the full slug from openrouter.ai/models (vendor/model) and pick a model that accepts images.';
 
@@ -2535,6 +2559,10 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get setupLinkAnother =>
+      'Another setup link came in. This question is about the first one. To use the other, cancel and open it again.';
+
+  @override
   String get setupLinkConfirm => 'Use this server';
 
   @override
@@ -2704,6 +2732,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String autoScanPausedKey(String time) {
     return 'Watch Camera Roll is paused: the AI service rejected the API key. Photos are kept — changing the key in AI Provider, or a passing Test This Provider, resumes it now (next try: $time).';
+  }
+
+  @override
+  String autoScanPausedModelMissing(String time) {
+    return 'Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider, or a passing Test This Provider, resumes it now (next try: $time).';
   }
 
   @override
@@ -3557,6 +3590,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Tap a food to log it now with these numbers. No photo, no AI.';
 
   @override
+  String usualScreenHintDay(String day) {
+    return 'Tap a food to log it on $day with these numbers, at the time you last had it. No photo, no AI.';
+  }
+
+  @override
   String usualLoggedSnack(String name, String kcal) {
     return 'Logged $name · $kcal kcal';
   }
@@ -4060,6 +4098,14 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get exportSaveFailed =>
       'The export could not be saved. Try Share… instead.';
+
+  @override
+  String get latePickPhoto =>
+      'Android closed Chopstats while you were choosing. Choose the photo again.';
+
+  @override
+  String get latePickFile =>
+      'Android closed Chopstats while you were choosing. Choose the file again.';
 
   @override
   String get settingsHealthReminder =>
@@ -4818,6 +4864,27 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get mealNoteReloadFailed =>
       'Couldn\'t load the updated meal, so your note wasn\'t sent. Try again.';
+
+  @override
+  String errServerNotReady(String gap, String setting) {
+    String _temp0 = intl.Intl.selectLogic(gap, {
+      'off': 'AI analysis is switched off on it',
+      'cli': 'it has no claude command',
+      'npx': 'it has no npx command (part of Node.js)',
+      'other': '$setting is not set on it',
+    });
+    return 'Your server cannot run its AI: $_temp0.';
+  }
+
+  @override
+  String autoScanPausedServer(String time) {
+    return 'Watch Camera Roll is paused: your server cannot run its AI. Photos are kept — once that is fixed on the server, a passing Test This Provider resumes it now (next try: $time).';
+  }
+
+  @override
+  String autoScanWaiting(String reason, String time) {
+    return 'Watch Camera Roll is waiting ($reason). Photos are kept; next try: $time.';
+  }
 
   @override
   String get mealCheckTitle => 'Quick check';

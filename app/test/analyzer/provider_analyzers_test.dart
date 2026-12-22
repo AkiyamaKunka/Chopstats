@@ -17,6 +17,7 @@ import 'package:http/http.dart' as http;
 import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/silent_client.dart';
 import '../ui/fakes.dart' show FakeDao;
 
 class MemKeys implements SecureKeyStore {
@@ -67,6 +68,15 @@ http.Response _anthropicOk(String text) => http.Response(
       ]
     }),
     200);
+
+/// [OpenAiAnalyzer] with a deadline a test can wait out.
+class _ShortDeadlineOpenAi extends OpenAiAnalyzer {
+  _ShortDeadlineOpenAi(super.settings,
+      {super.client, super.sleep, super.normalizer});
+
+  @override
+  Duration get deadline => const Duration(milliseconds: 50);
+}
 
 const _foodJson =
     '{"is_food": true, "meal_description": "Noodles", "total_calories": 500,'
@@ -120,6 +130,29 @@ void main() {
       final out = await a.analyzePhoto(photo);
       expect(out.analysis, isNull);
       expect(out.retryable, isTrue);
+    });
+
+    test('a service that names its time (Retry-After, in seconds) is taken '
+        'at its word; other forms say nothing', () async {
+      final s = await settingsWith();
+      for (final (status, header, named) in const [
+        (429, '900', Duration(minutes: 15)),
+        (529, ' 20 ', Duration(seconds: 20)),
+        (503, null, null),
+        (503, '0', null),
+        (429, '-5', null),
+        (429, 'Fri, 31 Dec 1999 23:59:59 GMT', null),
+      ]) {
+        final a = OpenAiAnalyzer(s,
+            client: MockClient((r) async => http.Response(
+                '{"error":{}}', status,
+                headers: {'retry-after': ?header})),
+            sleep: (_) async {},
+            normalizer: (b) async => b);
+        final out = await a.analyzePhoto(photo);
+        expect(out.retryable, isTrue);
+        expect(out.retryAfter, named, reason: '$status $header');
+      }
     });
 
     group('a Hong Kong VPN exit (403 unsupported_country_region_territory)',
@@ -282,6 +315,24 @@ void main() {
       final out = await a.analyzePhoto(photo);
       expect(calls, 3); // maxAttempts parity with the Gemini path
       expect(out.retryable, isTrue);
+    });
+
+    test('no answer within the deadline: the photo is sent once, its request '
+        'is closed, and the photo stays for a later scan', () async {
+      final s = await settingsWith();
+      final client = SilentClient();
+      final sleeps = <Duration>[];
+      final a = _ShortDeadlineOpenAi(s,
+          client: client,
+          sleep: (d) async => sleeps.add(d),
+          normalizer: (b) async => b);
+      final out = await a.analyzePhoto(photo);
+      await pumpEventQueue();
+      expect(client.sent, 1);
+      expect(client.closed, 1);
+      expect(sleeps, isEmpty);
+      expect(out.retryable, isTrue);
+      expect(classifyAnalysisError(out.error), AnalysisErrorKind.network);
     });
 
     test('validateKey: 200 accepted, 429 accepted (auth proven), 401 error',

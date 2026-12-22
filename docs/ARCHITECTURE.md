@@ -82,7 +82,9 @@ so a wrong assumption can be seen and fixed.
 The ladder is an instruction to the model, not a guarantee, and the app does
 not show which step the model used. A developer can change it by editing that
 file and running `python3 scripts/sync_shared.py`, which regenerates the
-bindings for both the app and the server.
+bindings for both the app and the server. [ACCURACY.md](ACCURACY.md)
+describes a tool that compares two versions of the prompt on photos of
+weighed food.
 
 ### A provider conformance matrix
 
@@ -90,7 +92,7 @@ bindings for both the app and the server.
 tests ten analyzers (the nine key providers and the self-hosted server)
 against a shared vocabulary of eight failure classes: auth, rate limit,
 billing, model not found, overloaded, content filter, junk reply and daily
-quota. It holds 57 fixtures, with bodies taken verbatim from provider docs or
+quota. It holds 60 fixtures, with bodies taken verbatim from provider docs or
 live probes.
 
 "Out of money" alone arrives in seven shapes: OpenAI `429 insufficient_quota`,
@@ -372,14 +374,26 @@ photo when all of this holds:
 
 The photo is then not sent. Its ledger row says `saved` and names the meal, as
 an edited copy's does, so Photo Coverage counts it as logged and deleting the
-meal settles both files. A share is told that the photo was already logged.
+meal settles both files. A meal deleted while the two were being compared
+leaves the row `deleted`. A share is told that the photo was already logged.
 
 The tags alone are not enough: one dish cropped out of a photo, a collage, and
 the photos of a camera whose clock stands still carry the tags of another
 meal's photo, and a photo wrongly taken for a logged one is a meal lost.
 Whatever cannot be told (no kept thumbnail, a picture that cannot be read or
 laid over the other, a store that fails) is logged. The rule never applies to
-a photo logged as a separate meal, or picked from the library inside the app.
+a photo logged as a separate meal, or picked from the library inside the app
+before a scan has settled it.
+
+The user has the last word. A photo picked inside the app whose row names the
+meal of another file (this rule's, or an edited copy's) is answered *Already
+logged*, with **Log as a separate meal** beside OK. That sends the photo as a
+meal of its own and frees its row in the reservation's own transaction. A
+photo that has a meal of its own gets no such button: one file is one meal.
+
+Photo Coverage asks the rule about every photo no meal came of: one with no
+row, one that failed and one found to be no food. For the last two it reads a
+photo again only while a meal of a shared photo is dated within those 2 days.
 
 Known limits: a copy that lost its EXIF on the way (most chat apps remove it),
 one cropped, or edited until it looks different, is still a second meal. So is
@@ -397,7 +411,9 @@ old is rejected, because EXIF is untrusted input until it passes.
 
 This is what puts a 23:50 dinner that was shared after midnight on yesterday's
 total. Meta glasses photos have an extra dating guard in
-`app/lib/services/photo/capture_dating.dart`.
+`app/lib/services/photo/capture_dating.dart`. A photo picked on the page of a
+past day in the app may be older than the window if it was taken on that very
+day, which the user has named; one with no date goes on that day as well.
 
 ### Leftover arithmetic stays in code
 
@@ -459,7 +475,9 @@ on 30 days and also shows 7, 90 or all of them. Its average is over the days
 with meals, without today, which would pull it down until dinner. A long log
 is drawn in weeks or months, by the same average, and a tap on one opens its
 days. A day with nothing logged is shown dimmed as "no meals logged" and does
-not vanish, so a broken watcher looks broken. The search button in History's
+not vanish, so a broken watcher looks broken. The + on a day's page opens the
+Log sheet for that day: a usual food, a description and typed numbers go on
+it, and a photo goes on the day it was taken. The search button in History's
 title bar finds a meal in the whole log by its name, a food in it or its
 restaurant. It reads the names of every meal once, in pages, and compares them
 in memory, so a letter typed reads nothing, and what is typed stays on that
@@ -475,6 +493,34 @@ server unreachable or busy, a rate limit), the row says how many are not
 checked yet and why, with Retry, which starts the catch-up again. A photo that
 is not food is a photo checked and says nothing. The row is fed by
 `app/lib/services/photo/scan_status.dart`.
+
+When the AI service cannot answer one photo it will hardly answer the next,
+and each costs its own upload, up to three times. So three automatic photos in
+a row that end in "not now" (service busy, over its limit, failing or out of
+reach) end the round, or two when the service names a time of a minute or more
+for both with a `Retry-After` header (`app/lib/services/photo/scan_wait.dart`).
+The others stay unread and unmarked, and the next round takes them in the same
+order.
+
+- With the app open, the app looks again by itself: after 1 minute, then 5, 10,
+  20 and at most 30 while nothing is answered, but not before the time the
+  service named (30 minutes at most).
+- Opening the app, a return to it and a background run always start a round.
+  The connection may be back, and the next visit or run can be hours away. Only
+  a time the service named holds them too, 30 minutes at most.
+- An answer about any photo, Retry on Today and switching Watch Camera Roll on
+  end the wait. A change of the AI settings ends it too, and the look that was
+  planned comes a minute after the last edit. Photos added by hand, shared or
+  sent from Photo Coverage never ask for it.
+- Photos that the service can never answer for do not block the ones behind
+  them. The last try of a round goes to the oldest photo not refused in two
+  rounds yet, the tries before it to the oldest ones; once it is answered, the
+  scan goes on. So the order can change only when the oldest photos are refused
+  and a later one is answered in the same round. Leftovers checked before their
+  meal are then logged as a meal of their own.
+
+Today counts the photos that wait, and Settings says why and until when. Both
+engines read the same record.
 
 ### Tests and CI
 

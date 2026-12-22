@@ -8,6 +8,8 @@ import 'package:calorie_tracker/core/near_copy.dart';
 import 'package:calorie_tracker/core/photo_marks.dart';
 import 'package:calorie_tracker/data/db.dart';
 import 'package:calorie_tracker/data/meals_dao_impl.dart';
+import 'package:calorie_tracker/ui/photo_pipeline.dart';
+import 'package:flutter/foundation.dart' show Uint8List;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
@@ -213,6 +215,46 @@ void main() {
         expect((await dao.photoStatus(hash))!.status, IngestionStatus.deleted,
             reason: hash);
       }
+    });
+
+    // A copy of the photo that was shared, or the photo as it was before an
+    // edit. This file has no meal of its own, so it can still get one.
+    test('logged by the meal of another file: like a photo that looks the '
+        'same, until it has a meal of its own', () async {
+      final shared = await meal('2026-11-30', hash: 'shared');
+      final stamp = await sent('h1', iphone('a'));
+      await dao.markPhotoHash('h1', IngestionStatus.saved,
+          mealId: shared, ownerStamp: stamp);
+      expect(await markOf(iphone('a')),
+          PhotoMark(PhotoMarkKind.nearCopy, mealId: shared));
+
+      final own = await meal('2026-11-30', hash: 'h1');
+      await dao.markPhotoHash('h1', IngestionStatus.saved, mealId: own);
+      expect(await markOf(iphone('a')),
+          PhotoMark(PhotoMarkKind.logged, mealId: own));
+    });
+
+    // No verdict says that there is no food on it: the try the user asked
+    // for never got an answer.
+    test('sent as a meal of its own, and that failed: so it says, and the '
+        'scan leaves it alone', () async {
+      await settled('h1', iphone('a'), IngestionStatus.skipped);
+      const offline = PhotoOutcome(PhotoOutcomeKind.failed, 'no network',
+          retryable: true);
+      await processPicked(
+          IntakePhoto(Uint8List(8), iphone('a'), '', deliberate: true)
+              .asSeparateMeal(),
+          process: (_) async {
+            final stamp = await sent('h1', iphone('a'));
+            await dao.releasePhotoHash('h1', ownerStamp: stamp);
+            return offline;
+          },
+          dao: dao,
+          hashPhoto: (_) async => 'h1');
+      expect(await markOf(iphone('a')), const PhotoMark(PhotoMarkKind.failed));
+      final scan =
+          await dao.reservePhotoHash('h1', source: MealSource.appWatch);
+      expect(scan.kind, PhotoReservation.claimed);
     });
 
     test('being analyzed: only while the run that holds it can be alive',

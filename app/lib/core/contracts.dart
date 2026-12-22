@@ -6,6 +6,7 @@
 /// section references below are load-bearing.
 library;
 
+import 'dart:async' show Zone, runZoned;
 import 'dart:typed_data';
 
 import 'meal_correction.dart' show MealCorrectionInput, MealCorrectionReply;
@@ -243,9 +244,15 @@ abstract class MealsDao {
   /// hash is ledgered 'saved' for THAT meal and the answer is
   /// [PhotoReservation.claimed]. The day bound keeps a restored backup's
   /// asset ids (Android's are small integers) from claiming a new photo.
+  ///
+  /// [separateMeal], with [reclaimDeliberate]: the user asked for a meal of
+  /// this photo's own ([IntakePhoto.separateMeal]). A 'saved' row that names
+  /// the meal of another file (an edited copy as above, or same_photo.dart)
+  /// is reclaimed too. A photo that has its own meal never is.
   Future<PhotoReservationResult> reservePhotoHash(String imageHash,
       {required String source,
       bool reclaimDeliberate = false,
+      bool separateMeal = false,
       String assetId = '',
       DateTime? capturedAt});
 
@@ -253,7 +260,8 @@ abstract class MealsDao {
   /// settled, else [ReservationLost] (see [PhotoReservationResult]). A
   /// 'skipped' or 'failed' verdict settled so for a photo that has a meal
   /// here by then (an import landed it mid-analysis) is written as 'saved'
-  /// naming that meal: the meal outranks the verdict, as at the import.
+  /// naming that meal: the meal outranks the verdict, as at the import. A
+  /// 'saved' one whose meal [mealId] is gone by then is written as 'deleted'.
   Future<void> markPhotoHash(String imageHash, IngestionStatus status,
       {int? mealId, String? ownerStamp});
 
@@ -528,14 +536,35 @@ class AnalysisOutcome {
   /// EMUI-class OSes mid-analysis kills and quota pauses are routine, and
   /// burning on them silently drops the user's photos forever.
   final bool retryable;
+
+  /// How long the service asked to wait before the next request (its
+  /// Retry-After header), when it said so with a [retryable] failure.
+  final Duration? retryAfter;
   final Duration wall;
   const AnalysisOutcome(
       {this.analysis,
       this.isFood = false,
       this.error,
       this.retryable = false,
+      this.retryAfter,
       required this.wall});
 }
+
+/// Runs [analyze] for a photo that the automatic scan found, so that nobody
+/// waits for the answer. The own server is told ([isScanPhoto]) and may
+/// answer such a photo out of what it remembers of a closed usage window; a
+/// photo the user added always makes its run there.
+///
+/// A zone value, not a parameter of [AnalyzerService.analyzePhoto]: only
+/// the own server's analyzer reads it, and it holds for this photo alone
+/// while the user's own requests run beside it.
+T forScanPhoto<T>(T Function() analyze) =>
+    runZoned(analyze, zoneValues: {_scanPhoto: true});
+
+/// Whether the analysis this runs in is a [forScanPhoto] one.
+bool get isScanPhoto => Zone.current[_scanPhoto] == true;
+
+final Object _scanPhoto = Object();
 
 /// The analysis seam (spec §3). FOUR implementations satisfy it — Gemini
 /// REST, OpenAI, Anthropic, and the user's own server running Claude Code —
@@ -904,9 +933,13 @@ class IntakePhoto {
   IntakePhoto asSeparateMeal() =>
       separateMeal ? this : _with(separateMeal: true);
 
-  IntakePhoto _with({bool? separateMeal, bool? callerAnnounces}) =>
+  /// This photo with [at] as its [capturedAt], over the same bytes.
+  IntakePhoto withCapturedAt(DateTime at) => _with(capturedAt: at);
+
+  IntakePhoto _with(
+          {DateTime? capturedAt, bool? separateMeal, bool? callerAnnounces}) =>
       IntakePhoto(bytes, assetId, fileName,
-          capturedAt: capturedAt,
+          capturedAt: capturedAt ?? this.capturedAt,
           deliberate: deliberate,
           capture: capture,
           glassesQuota: glassesQuota,

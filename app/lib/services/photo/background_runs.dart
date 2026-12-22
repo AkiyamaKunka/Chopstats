@@ -513,12 +513,14 @@ class BackgroundRunRecorder {
       ? Future.value()
       : _update((r) => r.copyWith(alreadyLogged: r.alreadyLogged + count));
 
-  /// Photos released unprocessed (the time budget ran out).
-  Future<void> releasedUnprocessed(int count) => count <= 0
-      ? Future.value()
-      : _update((r) => r.copyWith(
-          released: r.released + count,
-          left: r.leftWith(BackgroundLeft.notOffered, count)));
+  /// Photos released unprocessed: the time budget ran out, or [reason].
+  Future<void> releasedUnprocessed(int count,
+          {String reason = BackgroundLeft.notOffered}) =>
+      count <= 0
+          ? Future.value()
+          : _update((r) => r.copyWith(
+              released: r.released + count,
+              left: r.leftWith(reason, count)));
 
   /// The run's deadline cut off the photo in flight (RunInFlight.abandon),
   /// for [reason]: [BackgroundLeft.deadline], [BackgroundLeft.preparing],

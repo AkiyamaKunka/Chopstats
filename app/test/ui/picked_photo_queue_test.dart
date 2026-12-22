@@ -6,6 +6,7 @@ library;
 
 import 'dart:async';
 
+import 'package:calorie_tracker/core/coerce.dart' show isoDate;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/services/analysis_keep_alive.dart';
@@ -43,7 +44,8 @@ class _World {
         if (gone.contains(asset.id)) return null;
         inMemory++;
         if (inMemory > mostInMemory) mostInMemory = inMemory;
-        return IntakePhoto(Uint8List(8), asset.id, '', deliberate: true);
+        return IntakePhoto(Uint8List(8), asset.id, '',
+            capturedAt: dates[asset.id], deliberate: true);
       },
       process: (photo) async {
         sent.add(photo);
@@ -66,6 +68,9 @@ class _World {
   final loaded = <String>[];
   final unreadable = <String>{};
   final gone = <String>{};
+
+  /// When a photo was taken, where its original says so.
+  final dates = <String, DateTime>{};
   Completer<void>? holdLoad;
   int inMemory = 0;
   int mostInMemory = 0;
@@ -90,8 +95,9 @@ class _World {
     return true;
   }
 
-  void pick(String id, {bool apart = false}) => queue.add(_asset(id),
-      apart: apart, onUnreadable: () => notRead.add(id));
+  void pick(String id, {bool apart = false, String? day}) =>
+      queue.add(_asset(id),
+          apart: apart, day: day, onUnreadable: () => notRead.add(id));
 
   Future<void> answer(String id, PhotoOutcome outcome) async {
     turns.remove(id)!.complete(outcome);
@@ -811,6 +817,28 @@ void main() {
     });
   });
 
+  test('a photo picked on a History page goes on that day when it has no '
+      'date of its own, also after Retry', () async {
+    final w = _World();
+    final own = DateTime(2026, 7, 28, 19, 30);
+    w.dates['b'] = own;
+    w.answers['a'] = [_offline, _notFood];
+    w
+      ..pick('a', day: '2026-07-20')
+      ..pick('b', day: '2026-07-20')
+      ..pick('c');
+    await settle();
+    w.queue.retry();
+    await settle();
+    await w.answer('b', _notFood);
+    expect(w.sentIds, ['a', 'a', 'b', 'c']);
+    final [first, again, dated, today] = w.sent;
+    expect(isoDate(first.capturedAt!), '2026-07-20');
+    expect(again, same(first));
+    expect(dated.capturedAt, own);
+    expect(today.capturedAt, isNull, reason: "picked on Today's button");
+  });
+
   test('Android: the whole line is one request kept alive, between two photos '
       'too, and one more for a Retry', () async {
     const channel = MethodChannel('keepalive.test');
@@ -854,7 +882,7 @@ void main() {
           .asSeparateMeal();
       final other = IntakePhoto(Uint8List.fromList([2]), 'b', '');
       for (final (photo, outcome, status) in [
-        (own, _offline, IngestionStatus.skipped),
+        (own, _offline, IngestionStatus.failed),
         (other, _offline, null),
         // The pipeline's own word stands.
         (own, _failed(AnalysisErrorKind.badPhoto), null),
@@ -885,47 +913,6 @@ void main() {
       expect(dao.ledger, {'hash': IngestionStatus.processing});
       expect(await answer((_) async => throw StateError('no memory')),
           same(_offline));
-    });
-  });
-
-  group('what waits for the end of the line', () {
-    late int done;
-    void act() => done++;
-    setUp(() => done = 0);
-
-    test('is done once, after the last answer, however often it was asked for',
-        () async {
-      final w = _World();
-      w
-        ..pick('a')
-        ..pick('b');
-      await settle();
-      w.queue.whenOver(act);
-      await w.answer('a', _saved(11));
-      w.queue.whenOver(act);
-      expect(done, 0);
-      await w.answer('b', _saved(12));
-      expect(done, 1);
-      w.pick('c');
-      await settle();
-      await w.answer('c', _notFood);
-      expect(done, 1, reason: 'nobody asked for it since');
-    });
-
-    test('is done when the line ends early', () async {
-      final w = _World();
-      w
-        ..pick('a')
-        ..pick('b');
-      await settle();
-      w.queue.whenOver(act);
-      await w.answer('a', _offline);
-      expect(done, 1);
-    });
-
-    test('is done at once while no photo is checked', () {
-      _World().queue.whenOver(act);
-      expect(done, 1);
     });
   });
 

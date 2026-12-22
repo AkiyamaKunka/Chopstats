@@ -33,11 +33,18 @@
 /// a date set by hand) is merely read again by the scan that wants it; a
 /// read that finds no bytes is retried (watcher.dart).
 ///
-/// iOS only. Android never gets here: on API 29 and below `originFile` can
-/// be the user's REAL photo, and on API 30+ no copy is made.
+/// Android 10 (API 29) keeps such copies too: there photo_manager reads a
+/// photo by writing it whole to `<cacheDir>/pm_<id>_<name>` first
+/// (ScopedCache.kt), and nothing took those out either.
+/// [pruneAndroidOriginCache] does, by the same cutoff; their names carry
+/// no date. No other version makes a copy, and below API 29 `originFile`
+/// is the user's REAL photo: on Android nothing but the `pm_` files in the
+/// app's own cache folder is ever deleted here.
 library;
 
 import 'dart:io';
+
+import 'package:path_provider/path_provider.dart' show getTemporaryDirectory;
 
 import 'watcher.dart' show clampLookbackDays;
 
@@ -81,11 +88,27 @@ DateTime? originCacheAssetModified(String fileName) {
 /// how many went. Never recurses, never follows or deletes a link, ignores
 /// a missing folder, skips a file it cannot stat or delete, and never
 /// throws.
-Future<int> pruneOriginCache(Directory tmp,
-    {required DateTime olderThan}) async {
+Future<int> pruneOriginCache(Directory tmp, {required DateTime olderThan}) =>
+    _prune(
+        Directory('${tmp.path}/$kOriginCacheDirName'),
+        (name, written) =>
+            written.isBefore(olderThan) ||
+            (originCacheAssetModified(name)?.isBefore(olderThan) ?? false));
+
+/// Android: the same for photo_manager's copies in [cache], the app's
+/// cache folder: only regular files directly in it whose name begins with
+/// `pm_`, last modified before [olderThan].
+Future<int> pruneAndroidOriginCache(Directory cache,
+        {required DateTime olderThan}) =>
+    _prune(cache,
+        (name, written) => name.startsWith('pm_') && written.isBefore(olderThan));
+
+/// Deletes the regular files directly in [dir] that are [stale] by their
+/// name and the time they were last written; returns how many went.
+Future<int> _prune(Directory dir,
+    bool Function(String name, DateTime written) stale) async {
   var deleted = 0;
   try {
-    final dir = Directory('${tmp.path}/$kOriginCacheDirName');
     if (!await dir.exists()) return 0;
     await for (final entity
         in dir.list(recursive: false, followLinks: false)) {
@@ -93,12 +116,8 @@ Future<int> pruneOriginCache(Directory tmp,
       try {
         final stat = await entity.stat();
         if (stat.type != FileSystemEntityType.file) continue;
-        final photo = originCacheAssetModified(
-            entity.path.substring(entity.path.lastIndexOf('/') + 1));
-        if (!stat.modified.isBefore(olderThan) &&
-            !(photo?.isBefore(olderThan) ?? false)) {
-          continue;
-        }
+        final name = entity.path.substring(entity.path.lastIndexOf('/') + 1);
+        if (!stale(name, stat.modified)) continue;
         await entity.delete();
         deleted++;
       } catch (_) {
@@ -119,3 +138,18 @@ Future<int> pruneOriginCacheAtLaunch(int lookbackDays,
         {Directory? tmp, DateTime Function() clock = DateTime.now}) =>
     pruneOriginCache(tmp ?? Directory.systemTemp,
         olderThan: originCachePruneCutoff(clock(), lookbackDays));
+
+/// The launch call on Android (di.dart, fire-and-forget): what
+/// [pruneAndroidOriginCache] takes, from the cache folder the plugin writes
+/// to (Context.getCacheDir, path_provider's temporary directory there).
+/// Never throws.
+Future<int> pruneAndroidOriginCacheAtLaunch(int lookbackDays,
+    {Future<Directory> Function() cacheFolder = getTemporaryDirectory,
+    DateTime Function() clock = DateTime.now}) async {
+  try {
+    return await pruneAndroidOriginCache(await cacheFolder(),
+        olderThan: originCachePruneCutoff(clock(), lookbackDays));
+  } catch (_) {
+    return 0;
+  }
+}

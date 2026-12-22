@@ -1,6 +1,7 @@
 /// Reads the replies of the AI services and of the user's own server.
 library;
 
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:http/http.dart' as http;
@@ -38,4 +39,35 @@ Future<http.Response> readReply(http.StreamedResponse reply) async {
       isRedirect: reply.isRedirect,
       persistentConnection: reply.persistentConnection,
       reasonPhrase: reply.reasonPhrase);
+}
+
+/// Sends [request] and reads its reply ([readReply]), both within [limit].
+///
+/// At the limit the request is closed and a [TimeoutException] thrown. A
+/// time limit alone only stops the waiting: the upload would go on, using
+/// the phone's connection and data for an answer that nobody reads.
+Future<http.Response> sendWithin(
+    http.Client client, http.Request request, Duration limit) async {
+  final gaveUp = Completer<void>();
+  final sent = http.AbortableRequest(request.method, request.url,
+      abortTrigger: gaveUp.future)
+    ..followRedirects = request.followRedirects
+    ..maxRedirects = request.maxRedirects
+    ..persistentConnection = request.persistentConnection
+    ..headers.addAll(request.headers)
+    ..bodyBytes = request.bodyBytes;
+  try {
+    return await client.send(sent).then(readReply).timeout(limit);
+  } on TimeoutException {
+    gaveUp.complete();
+    rethrow;
+  }
+}
+
+/// How long [reply] asks to wait before the next request: its Retry-After
+/// header in seconds, the form the AI services and the own server send.
+/// Null: none, or one that names a date.
+Duration? retryAfterOf(http.BaseResponse reply) {
+  final seconds = int.tryParse(reply.headers['retry-after']?.trim() ?? '');
+  return seconds == null || seconds <= 0 ? null : Duration(seconds: seconds);
 }

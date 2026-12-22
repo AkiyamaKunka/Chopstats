@@ -1,0 +1,85 @@
+/// The words typed in Describe a meal and not saved yet, kept while the
+/// user is in another app.
+///
+/// A phone short of memory closes the app the user has left, to read a
+/// menu, say. Its card among the recent apps still showed the words, and
+/// Describe came up empty.
+///
+/// One small document in [LocalNoBackupStore]: it is in no phone backup
+/// and no move to a new phone, and no export reads that folder. It is put
+/// back for a day ([keptFor]), and not once another meal has been logged,
+/// which most likely is this one, logged another way.
+library;
+
+import 'local_store.dart';
+
+class DescribeDraft {
+  /// [meals] says how many meals the log holds.
+  DescribeDraft(this._store,
+      {required this._meals, this._clock = DateTime.now});
+
+  final LocalNoBackupStore _store;
+  final Future<int> Function() _meals;
+  final DateTime Function() _clock;
+
+  /// The document: `{text, at: <UTC time>, meals: <how many there were>}`.
+  static const document = 'describe_draft';
+  static const documentVersion = 1;
+
+  /// How long the words are kept.
+  static const keptFor = Duration(days: 1);
+
+  Future<void> _tail = Future<void>.value();
+
+  /// One after another: a delete asked while the words are still being
+  /// written comes after them.
+  Future<T> _inTurn<T>(Future<T> Function() op) {
+    final done = _tail.then((_) => op());
+    _tail = done.then((_) {}, onError: (Object _) {});
+    return done;
+  }
+
+  /// The kept words; null when there are none to put back. Words that are
+  /// not put back any more are deleted. Never throws.
+  Future<String?> read() => _inTurn(_read);
+
+  /// Keeps [text]; nothing but spaces deletes what was kept. Never throws.
+  Future<void> keep(String text) => _inTurn(() => _keep(text));
+
+  /// Never throws.
+  Future<void> delete() => _inTurn(() => _store.delete(document));
+
+  Future<String?> _read() async {
+    final kept = await _store.read(document, version: documentVersion);
+    if (kept.isEmpty) return null;
+    final text = kept['text'];
+    final before = kept['meals'];
+    if (text is String &&
+        pruneByTtl([kept], 'at', keptFor, now: _clock()).isNotEmpty) {
+      final now = await _count();
+      if (before is! int || now == null || now <= before) return text;
+    }
+    await _store.delete(document);
+    return null;
+  }
+
+  Future<void> _keep(String text) async {
+    if (text.trim().isEmpty) {
+      await _store.delete(document);
+      return;
+    }
+    await _store.write(document, {
+      'text': text,
+      'at': _clock().toUtc().toIso8601String(),
+      'meals': await _count(),
+    }, version: documentVersion);
+  }
+
+  Future<int?> _count() async {
+    try {
+      return await _meals();
+    } catch (_) {
+      return null;
+    }
+  }
+}

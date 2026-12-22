@@ -42,6 +42,7 @@ import '../../ui/outcome_text.dart'
         dayTimeLabel,
         isBadServerAddress,
         regionProvider,
+        serverNotReadyText,
         serverReason;
 import '../settings/app_settings.dart';
 
@@ -229,6 +230,8 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
         '❌ ${joinCjkSpaces(_l.errRegionBlocked(regionProvider(_l, error)))}',
       AnalysisErrorKind.modelRefused when reason != null =>
         _l.nlServerModelRefused(reason),
+      AnalysisErrorKind.serverNotReady =>
+        '❌ ${serverNotReadyText(_l, error!)}',
       AnalysisErrorKind.serverError
           when reason != null && reason.toLowerCase().contains('credit') =>
         _l.nlServerModelRefused(reason),

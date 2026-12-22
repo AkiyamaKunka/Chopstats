@@ -70,7 +70,7 @@ class _SystemPicker implements SystemPhotoPicker {
   Future<bool> hasBroadAccess() async => false;
 
   @override
-  Future<SystemPick> pick({int max = 1}) async =>
+  Future<SystemPick> pick({int max = 1, bool forLog = false}) async =>
       SystemPick(SystemPickStatus.ok, photos: [photo]);
 }
 

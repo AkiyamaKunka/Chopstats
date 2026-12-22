@@ -64,10 +64,15 @@ void main() {
       if (kind == AnalysisErrorKind.none || kind == AnalysisErrorKind.unknown) continue;
       // A terminal server refusal repeats the server's reason — realistic
       // here, since an arbitrary English reason is passed through verbatim.
-      final line = kind == AnalysisErrorKind.serverError
-          ? 'The server cannot analyze right now: the analysis ran but '
-              'produced no usable result.'
-          : 'raw english line';
+      final line = switch (kind) {
+        AnalysisErrorKind.serverError =>
+          'The server cannot analyze right now: the analysis ran but '
+              'produced no usable result.',
+        AnalysisErrorKind.serverNotReady =>
+          'The server cannot run its AI, so it cannot analyze right now: '
+              'off.',
+        _ => 'raw english line',
+      };
       final o = PhotoOutcome(PhotoOutcomeKind.failed, line,
           errorKind: kind, detail: line);
       var body = outcomeBody(zh, o);
@@ -533,6 +538,8 @@ void main() {
           'project does not help.';
       const doubao = 'Doubao does not let this account use the model yet: '
           "activate it in the provider's console.";
+      const qwen = 'Qwen does not let this account use the model yet: '
+          "activate it in the provider's console.";
       for (final l in [en, zh]) {
         PhotoOutcome failed(String line, {bool shared = false}) =>
             PhotoOutcome(PhotoOutcomeKind.failed, line,
@@ -545,11 +552,18 @@ void main() {
         expect(outcomeSnackbar(l, failed(gemini, shared: true)),
             l.outcomeFailedKeptMsg(l.errProjectBlocked));
         expect(outcomeBody(l, failed(doubao)), l.errBadModelDoubao);
+        expect(outcomeBody(l, failed(qwen)), l.errBadModelQwen);
         // Never the words for a bad key.
         expect(l.errProjectBlocked, isNot(contains(l.errRejectedKey)));
       }
-      expect(en.errProjectBlocked, startsWith('The key is fine'));
-      expect(zh.errProjectBlocked, startsWith('Key 有效'));
+      for (final text in [en.errProjectBlocked, en.errBadModelQwen]) {
+        expect(text, startsWith('The key is fine'));
+      }
+      for (final text in [zh.errProjectBlocked, zh.errBadModelQwen]) {
+        expect(text, startsWith('Key 有效'));
+      }
+      expect(en.errBadModelQwen, contains('Model Studio console'));
+      expect(zh.errBadModelQwen, contains('百炼控制台'));
     });
 
     test('a region refusal names the provider that refused, not always '
