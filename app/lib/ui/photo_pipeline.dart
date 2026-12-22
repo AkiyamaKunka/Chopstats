@@ -1894,7 +1894,7 @@ class PhotoPipeline {
     for (var attempt = 0; attempt < 2 && cut == null; attempt++) {
       final snap = await dao.mealSnapshot(candidate.id);
       if (snap == null) break;
-      final applied = applyLeftover(snap.meal.analysis, analysis,
+      final applied = applyFoundLeftover(snap.meal.analysis, analysis,
           leftoverPhotoMd5: hash, appliedAtIso: appliedAt);
       if (applied == null) {
         unusable = true;

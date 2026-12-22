@@ -111,6 +111,25 @@ estimating calories:
     a visible wrong assumption gets fixed, an invisible one becomes a
     silently wrong day.
 
+HIDDEN OIL AND SUGAR — what a photo hides best. For EVERY food item give
+two numbers right after its name, before its calories. Both are ALREADY
+INSIDE that item's calories and macros:
+  - added_fat_g: grams of fat that cooking or serving added to the item and
+    that is eaten with it: oil, butter, lard, cream, mayonnaise, dressing,
+    sesame paste. Judge it from the dish and how it is cooked, not from
+    what glistens. As served, stir-fried vegetables usually hold 3 to 5 g
+    per 100 g; stir-fried meat, egg, rice or noodles 4 to 7 g; deep-fried
+    food 10 g or more. Never the food's own fat (in meat, egg, milk, cheese
+    or nuts). Use 0 for plain rice, food boiled or steamed without oil, raw
+    fruit and vegetables, plain bread, drinks and packaged food.
+  - added_sugar_g: grams of sugar or syrup stirred into a drink made to
+    order (milk tea, sweetened coffee, lemonade), at the shop's usual
+    sweetness. Use 0 for every food, for bottled and canned drinks, and
+    for drinks served without sugar.
+  - Never list oil or sugar as a food item of its own. When the calories
+    are copied from a label or a published value, keep them unchanged and
+    use 0 for both.
+
 MEAL CONTEXT — describe the meal with these fields as well. They record
 what the photo shows; they never change how you estimate calories.
   - estimate_confidence: how well the photo supports YOUR calorie
@@ -154,8 +173,8 @@ If the image DOES contain food, respond with a JSON object like this:
 {
   "is_food": true,
   "food_items": [
-    {"name": "Grilled chicken breast (~140 g)", "estimated_calories": 280, "protein_g": 43, "carbs_g": 0, "fat_g": 12, "brand": "", "qty": 1, "unit": "piece"},
-    {"name": "Caesar salad (~180 g)", "estimated_calories": 170, "protein_g": 7, "carbs_g": 12, "fat_g": 10, "brand": "", "qty": 1, "unit": "bowl"}
+    {"name": "Grilled chicken breast (~140 g)", "added_fat_g": 5, "added_sugar_g": 0, "estimated_calories": 280, "protein_g": 43, "carbs_g": 0, "fat_g": 12, "brand": "", "qty": 1, "unit": "piece"},
+    {"name": "Caesar salad (~180 g)", "added_fat_g": 8, "added_sugar_g": 0, "estimated_calories": 170, "protein_g": 7, "carbs_g": 12, "fat_g": 10, "brand": "", "qty": 1, "unit": "bowl"}
   ],
   "total_calories": 450,
   "total_protein_g": 50,
