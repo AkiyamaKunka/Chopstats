@@ -616,6 +616,37 @@ Future<TextIntentOutcome> askTextIntent(
   return TextIntentOutcome(await analyzer.textIntent(prompt));
 }
 
+/// A leftover estimate that keeps WHY there is none. [json] is exactly what
+/// [AnalyzerService.leftoverIntent] returns; [error] is the English line the
+/// same photo added as a meal fails with (`classifyAnalysisError` reads it),
+/// or null when the AI answered but the answer cannot be used.
+class LeftoverOutcome {
+  const LeftoverOutcome(this.json, {this.error});
+  final Map<String, dynamic>? json;
+  final String? error;
+}
+
+/// Optional companion to [AnalyzerService.leftoverIntent], as
+/// [TextIntentExplainer] is to textIntent: leftoverIntent folds every failure
+/// into null, and Leftovers blamed the photo for a missing network or a
+/// refused key.
+abstract interface class LeftoverExplainer {
+  Future<LeftoverOutcome> leftoverOutcome(
+      Uint8List originalBytes, String originalCompact);
+}
+
+/// [AnalyzerService.leftoverIntent] with its failure reason when [analyzer]
+/// can give one; otherwise the plain reply with no reason.
+Future<LeftoverOutcome> askLeftover(AnalyzerService analyzer,
+    Uint8List originalBytes, String originalCompact) async {
+  if (analyzer is LeftoverExplainer) {
+    return (analyzer as LeftoverExplainer)
+        .leftoverOutcome(originalBytes, originalCompact);
+  }
+  return LeftoverOutcome(
+      await analyzer.leftoverIntent(originalBytes, originalCompact));
+}
+
 /// The answer to a note typed in Edit meal ([MealNoteCorrector]): the
 /// AI's [reply] read as a patch (core/meal_correction.dart), or [error],
 /// a line for the user (a missing key, a refused request, a failed call).
@@ -667,6 +698,16 @@ enum KeyProbeResult {
   /// region (Gemini behind a Hong Kong VPN exit). A different VPN node is
   /// the fix, NOT a new key.
   regionBlocked,
+
+  /// The key was not refused; the provider does not let its account or
+  /// project use the API or the model yet. Its console is the fix, NOT a new
+  /// key ([AnalysisErrorKind.accountBlocked]).
+  accountBlocked,
+
+  /// The provider refused the check with an error that is not about the key
+  /// and that no rule knows (a parameter it does not take): the key was not
+  /// judged. [KeyProbe.message] says what it answered.
+  unclear,
 
   /// The provider refused the credential, or the request could not be made.
   rejected,

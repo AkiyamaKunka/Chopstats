@@ -2136,6 +2136,12 @@ abstract class AppLocalizations {
   /// **'Re-copy the key from the provider console, and check that it belongs to this provider (keys are not interchangeable).'**
   String get diagFixRecopyKey;
 
+  /// The key row of Test AI provider when the provider refused the short check request for a reason that says nothing about the key; what it answered is the line under this one. The text and photo checks follow.
+  ///
+  /// In en, this message translates to:
+  /// **'The provider answered the key check with an error that is not about the key. The checks below show what works.'**
+  String get diagKeyCheckUnclear;
+
   /// No description provided for @diagModelNotFound.
   ///
   /// In en, this message translates to:
@@ -3976,6 +3982,12 @@ abstract class AppLocalizations {
   /// **'The provider declined to analyze this photo — you can log it manually.'**
   String get errContentBlocked;
 
+  /// The failure line for a photo or a chat message that Gemini refused because of the Google Cloud project the key belongs to, and the key row of Test AI provider for the same: Google wants the project verified, does not offer it the free tier, or denied it access. Never says the key was rejected: re-copying or replacing it changes nothing.
+  ///
+  /// In en, this message translates to:
+  /// **'The key is fine, but Google does not let this project use the API. Open AI Studio to verify it or turn on billing; a new key in the same project does not help.'**
+  String get errProjectBlocked;
+
   /// No description provided for @reasonRegionBlocked.
   ///
   /// In en, this message translates to:
@@ -4041,6 +4053,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Watch Camera Roll is paused: the {provider} account is out of balance or credits. Photos are kept — after topping up, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).'**
   String autoScanPausedBilling(String provider, String time);
+
+  /// The Settings footer line and the background run's notice while the automatic scan is paused because the provider refuses the key's account or project (errProjectBlocked says it for one photo): a Google project to verify or bill, a Volcengine model that is not activated. Test This Provider names the reason.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is paused: the key is fine, but {provider} does not let your account use the service yet. Photos are kept — once that is settled in the provider\'s console, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).'**
+  String autoScanPausedAccount(String provider, String time);
 
   /// No description provided for @autoScanPausedTitle.
   ///

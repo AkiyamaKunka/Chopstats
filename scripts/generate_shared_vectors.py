@@ -26,7 +26,7 @@ daily_report.prior_day_totals), and that function is called here.
 import copy
 import json
 import sys
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from unittest import mock
 
@@ -1275,6 +1275,130 @@ def build_lookup_sanitizer():
             "cases": cases}
 
 
+# ─── gemini_errors.json ────────────────────────────────────────────
+
+def gemini_error(status, body):
+    """The error google-genai raises for a refused request: its text is the
+    HTTP status, Google's status word and the body."""
+    return Exception(f"{status} {body['error']['status']}. {body}")
+
+
+def build_gemini_errors():
+    """What a refused Gemini request means, and how long the daily limit
+    pauses: telegram_bot's _classify_gemini_error, _is_retryable_gemini_error
+    and _gemini_quota_pause_end, hand-ported to Dart (classifyGeminiError,
+    isRetryableGeminiError and geminiQuotaPauseEnd in gemini_analyzer.dart).
+    `source` says where the reply comes from: a page of Google's
+    documentation, or a topic of its developer forum (discuss.ai.google.dev)
+    in which a user posted it."""
+    cases = []
+
+    def case(case_id, source, status, message, word="RESOURCE_EXHAUSTED",
+             details=None):
+        error = {"code": status, "message": message, "status": word}
+        if details:
+            error["details"] = details
+        raised = gemini_error(status, {"error": error})
+        cases.append({
+            "id": f"gemini_{case_id}",
+            "fn": "classify",
+            "source": source,
+            "status": status,
+            "body": {"error": error},
+            "expected": {
+                "class": telegram_bot._classify_gemini_error(raised),
+                "retry": telegram_bot._is_retryable_gemini_error(raised),
+            },
+        })
+
+    # The account cannot pay. The 402 is documented; the same sentence and
+    # both spending caps also come as a 429, the status of a rate limit.
+    prepaid = ("Your prepayment credits are depleted. Please go to AI Studio "
+               "at https://ai.studio/projects to manage your project and "
+               "billing. Learn more at "
+               "https://ai.google.dev/gemini-api/docs/billing#prepay. ")
+    case("prepaid_balance_used_up_402", "forum topic 185524", 402, prepaid)
+    case("prepaid_balance_used_up_429", "forum topics 169541, 180591", 429,
+         prepaid)
+    case("account_spending_cap", "forum topic 146350", 429,
+         "Your billing account has exceeded its monthly spending cap. Please "
+         "go to AI Studio at https://ai.studio/billing to manage your "
+         "billing. Learn more at "
+         "https://ai.google.dev/gemini-api/docs/billing#tier-spend-caps. ")
+    case("project_spending_cap", "forum topics 179506, 180351", 429,
+         "Your project has exceeded its monthly spending cap.")
+    # The key's project may not use the API. A new key does not help.
+    denied = "PERMISSION_DENIED"
+    case("project_denied_access", "docs/troubleshooting: 403", 403,
+         "Your project has been denied access. Please contact support.",
+         word=denied)
+    case("project_without_free_tier", "forum topics 213863, 198308", 403,
+         "The Gemini API free tier is not available for this project. To use "
+         "the Gemini API, please set up billing to upgrade to the paid tier.",
+         word=denied)
+    # The page names the code, not where in the reply it stands.
+    case("project_to_verify", "docs/troubleshooting: 403", 403,
+         "The caller does not have permission", word=denied,
+         details=[{"@type": "type.googleapis.com/google.rpc.ErrorInfo",
+                   "reason": "FREE_TIER_VERIFICATION_REQUIRED",
+                   "domain": "googleapis.com"}])
+    # The key itself, with the same status.
+    case("leaked_key", "docs/troubleshooting: 403", 403,
+         "Your API key was reported as leaked. Please use another API key.",
+         word=denied)
+    # A short rate limit, which a retry gets past.
+    case("rate_limit", "docs/troubleshooting: 429 RESOURCE_EXHAUSTED", 429,
+         "Resource has been exhausted (e.g. check quota).")
+    # The free tier's requests per day.
+    case("daily_free_tier_limit", "forum topic 197849", 429,
+         "You exceeded your current quota, please check your plan and "
+         "billing details.",
+         details=[
+             {"@type": "type.googleapis.com/google.rpc.QuotaFailure",
+              "violations": [{
+                  "description": "Generate content requests per day limit "
+                                 "exceeded on Free Tier. See "
+                                 "https://ai.google.dev/gemini-api/docs/"
+                                 "rate-limits.",
+                  "quotaMetric": "generativelanguage.googleapis.com/"
+                                 "generate_content_free_tier_requests",
+                  "quotaId": "GenerateRequestsPerDayPerProjectPerModel-"
+                             "FreeTier",
+                  "quotaDimensions": {"location": "global",
+                                      "model": "gemini-3.5-flash-lite"},
+                  "quotaValue": "500"}]},
+             {"@type": "type.googleapis.com/google.rpc.RetryInfo",
+              "retryDelay": "86048s"},
+         ])
+
+    # The pause that refusal starts: `now` and the end, in UTC, with the
+    # longest pause both sides use by default (12 hours).
+    def pause(case_id, now):
+        end = telegram_bot._gemini_quota_pause_end(
+            datetime.fromisoformat(now), timedelta(hours=12))
+        cases.append({"id": f"gemini_pause_{case_id}", "fn": "quota_pause_end",
+                      "now": now, "expected": end.isoformat()})
+
+    # The refusals of topic 197849: the evening before, then the hour in
+    # which the new day's count had not started yet.
+    pause("evening_before_the_reset", "2026-11-02T05:18:00+00:00")
+    pause("reset_is_late", "2026-11-02T08:05:51+00:00")
+    pause("reset_is_still_late", "2026-11-02T08:40:00+00:00")
+    # The two Sundays on which the clocks change, and the days after them.
+    pause("sunday_daylight_time_ends", "2026-11-01T05:00:00+00:00")
+    pause("sunday_daylight_time_starts", "2027-03-14T05:00:00+00:00")
+    pause("day_after_daylight_time_starts", "2027-03-15T05:00:00+00:00")
+    pause("summer", "2027-07-04T05:00:00+00:00")
+    pause("a_second_before_the_reset", "2026-12-21T07:59:59+00:00")
+    pause("at_the_reset", "2026-12-21T08:00:00+00:00")
+    pause("two_hours_after_the_reset", "2026-12-21T10:00:00+00:00")
+    # The reset is more than 12 hours away, then just not.
+    pause("reset_out_of_reach", "2026-12-21T14:00:00+00:00")
+    pause("reset_within_reach", "2026-12-21T20:05:01+00:00")
+    pause("across_the_new_year", "2026-12-31T23:00:00+00:00")
+    return {"generator": GENERATOR, "cases": cases}
+
+
 BUILDERS = {
     "coerce.json": build_coerce,
     "nl_normalize.json": build_nl_normalize,
@@ -1284,6 +1408,7 @@ BUILDERS = {
     "weight.json": build_weight,
     "restaurant_lookup.json": build_restaurant_lookup,
     "lookup_sanitizer.json": build_lookup_sanitizer,
+    "gemini_errors.json": build_gemini_errors,
 }
 
 

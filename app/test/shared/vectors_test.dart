@@ -16,6 +16,7 @@ import 'package:calorie_tracker/core/coerce.dart';
 import 'package:calorie_tracker/core/contracts.dart' show Meal;
 import 'package:calorie_tracker/core/restaurant_lookup_contract.dart';
 import 'package:calorie_tracker/core/shared_generated.dart';
+import 'package:calorie_tracker/services/analyzer/gemini_analyzer.dart';
 import 'package:calorie_tracker/services/nl/executor.dart';
 import 'package:calorie_tracker/services/photo/filename_dates.dart';
 import 'package:calorie_tracker/ui/format.dart'
@@ -201,6 +202,33 @@ void main() {
         expect(c['fn'], 'meal_calorie_mismatch');
         final actual = mealCalorieMismatch(decodeSpecials(c['input']));
         checkDeepEq(actual, c['expected'], id);
+      });
+    }
+  });
+
+  // What a refused Gemini request means, on replies Google documents or
+  // users posted: the app and the bot send with the same kind of key.
+  group('gemini_errors.json', () {
+    final doc = loadVectors('gemini_errors');
+    for (final raw in (doc['cases'] as List).cast<Map>()) {
+      final c = raw.cast<String, dynamic>();
+      final id = '${c['id']}';
+      test(id, () {
+        if (c['fn'] == 'quota_pause_end') {
+          expect(geminiQuotaPauseEnd(DateTime.parse('${c['now']}')).toUtc(),
+              DateTime.parse('${c['expected']}'));
+          return;
+        }
+        expect(c['fn'], 'classify', reason: '[$id]');
+        // The refused reply as GeminiAnalyzer words it.
+        final text = 'HTTP ${c['status']}: ${jsonEncode(c['body'])}';
+        // The bot's name of a class: 'quota_rate_limit'.
+        final name = classifyGeminiError(text).name.replaceAllMapped(
+            RegExp('[A-Z]'), (m) => '_${m[0]!.toLowerCase()}');
+        checkDeepEq(
+            {'class': name, 'retry': isRetryableGeminiError(text)},
+            c['expected'],
+            id);
       });
     }
   });

@@ -341,7 +341,7 @@ What happens when parts of the pipeline are down:
 | A file that is not a JPEG, PNG, WebP, HEIC/HEIF or GIF | Never decoded. Pillow has more than 40 decoders and picks one by the first bytes of the file, whatever its name says; some of the others start a program (EPS runs Ghostscript) or can take far more memory than the header announces (TIFF, AVIF). Such a file is handled like one that is no image at all: the analyzer gets the original bytes, with no resize and no chat echo, and the analysis normally fails. Claude is not shown a TIFF or an AVIF: it cannot read them, and its answer ("not food") would delete an uploaded photo. |
 | Strangers find the bot and write to it | Each chat gets one "not authorized" reply and one log line a day, and at most 32 chats get one in a day. Every other message is dropped at once, so a flood does not hold up yours. Your own chat has no limit. |
 | Phone stops reaching the server | The bot warns you in Telegram once the heartbeat is older than `HEARTBEAT_STALE_WARNING_HOURS` (default 2h). |
-| Gemini daily quota exhausted | 12h circuit breaker; failed uploads are kept with keep/discard buttons instead of being dropped. |
+| Gemini daily quota exhausted | Circuit breaker until Google's daily count starts again (midnight Pacific time), at most 12h; failed uploads are kept with keep/discard buttons instead of being dropped. |
 | Machine asleep at report time | The next `daily_report.py` run catches up on the missed day (deduped via the health ledger). |
 | iOS upload fails | Not retried — the Shortcut is best-effort, one photo per camera close, with no queue or sync. Re-open the Camera or send the photo via Telegram. |
 

@@ -1304,6 +1304,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Re-copy the key from the provider console, and check that it belongs to this provider (keys are not interchangeable).';
 
   @override
+  String get diagKeyCheckUnclear =>
+      'The provider answered the key check with an error that is not about the key. The checks below show what works.';
+
+  @override
   String diagModelNotFound(String model) {
     return 'The key works, but the model \"$model\" was not found.';
   }
@@ -2621,6 +2625,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The provider declined to analyze this photo — you can log it manually.';
 
   @override
+  String get errProjectBlocked =>
+      'The key is fine, but Google does not let this project use the API. Open AI Studio to verify it or turn on billing; a new key in the same project does not help.';
+
+  @override
   String reasonRegionBlocked(String provider) {
     return '$provider is not available from this network region';
   }
@@ -2668,6 +2676,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String autoScanPausedBilling(String provider, String time) {
     return 'Watch Camera Roll is paused: the $provider account is out of balance or credits. Photos are kept — after topping up, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: $time).';
+  }
+
+  @override
+  String autoScanPausedAccount(String provider, String time) {
+    return 'Watch Camera Roll is paused: the key is fine, but $provider does not let your account use the service yet. Photos are kept — once that is settled in the provider\'s console, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: $time).';
   }
 
   @override

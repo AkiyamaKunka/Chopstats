@@ -43,6 +43,7 @@ const _wrapped = <String, List<String>>{
   'assistAppliedSnack': ['lib/ui/outcome_text.dart'],
   'assistChipApplied': ['lib/ui/assist_view.dart'],
   'assistChipSuggested': ['lib/ui/assist_view.dart'],
+  'autoScanPausedAccount': ['lib/ui/outcome_text.dart'],
   'autoScanPausedBilling': ['lib/ui/outcome_text.dart'],
   'autoScanPausedRegion': ['lib/ui/outcome_text.dart'],
   'diagFixVpnRegion': ['lib/ui/diagnostics.dart'],

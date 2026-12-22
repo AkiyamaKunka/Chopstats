@@ -430,7 +430,8 @@ class AutoScanLatch {
   /// The armed latch's kind ([AnalysisErrorKind.badModel],
   /// [AnalysisErrorKind.rejectedKey],
   /// [AnalysisErrorKind.unsendableKey], [AnalysisErrorKind.regionBlocked],
-  /// [AnalysisErrorKind.billing], or [AnalysisErrorKind.profileTooLong] or
+  /// [AnalysisErrorKind.billing], [AnalysisErrorKind.accountBlocked], or
+  /// [AnalysisErrorKind.profileTooLong] or
   /// [AnalysisErrorKind.modelRefused] once the store knows it); null
   /// while automatic analysis may run. Read right after [block] to learn
   /// whether the arm held.
@@ -794,12 +795,15 @@ class PhotoPipeline {
   /// server's plan refuses for good (it needs usage credits, r4contract-1):
   /// the same, and a closed-app run burned the backlog in silence. And a
   /// key with a character no request can carry, which the app itself
-  /// refuses: nothing is sent for any photo until the key is changed.
+  /// refuses: nothing is sent for any photo until the key is changed. And an
+  /// account or project the provider does not let use the API or the model:
+  /// all are refused until that is settled in its console.
   static bool _refusesEveryPhoto(AnalysisErrorKind k) =>
       k == AnalysisErrorKind.rejectedKey ||
       k == AnalysisErrorKind.unsendableKey ||
       k == AnalysisErrorKind.regionBlocked ||
       k == AnalysisErrorKind.billing ||
+      k == AnalysisErrorKind.accountBlocked ||
       k == AnalysisErrorKind.profileTooLong ||
       k == AnalysisErrorKind.modelRefused;
 

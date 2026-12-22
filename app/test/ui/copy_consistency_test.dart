@@ -315,6 +315,7 @@ void main() {
     for (final text in [
       zh.autoScanPausedRegion('OpenAI', '9:00'),
       zh.autoScanPausedBilling('OpenAI', '9:00'),
+      zh.autoScanPausedAccount('OpenAI', '9:00'),
     ]) {
       expect(text, contains('「${zh.testProvider}」'));
       expect(text, contains(fromPhotos));

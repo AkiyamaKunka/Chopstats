@@ -413,6 +413,26 @@ void main() {
     expect(again.quotaPauseUntil, isNull); // cleared in persistence too
   });
 
+  test('another Gemini model clears the quota-pause latch; saving the same '
+      'one does not', () async {
+    final (s, prefs, keys) = await freshSettings();
+    await s.setGeminiApiKey('key-A');
+    final pause = DateTime.now().add(const Duration(hours: 6));
+    await s.setQuotaPauseUntil(pause);
+
+    for (final same in [AppSettings.defaultModel, ' ', '']) {
+      await s.setModel(same);
+      expect(s.quotaPauseUntil, pause, reason: '"$same" is the same model');
+    }
+
+    // Google counts each model's requests on its own.
+    await s.setModel('gemini-3.5-flash-lite');
+    expect(s.quotaPauseUntil, isNull);
+    final again = await AppSettings.load(prefs: prefs, keyStore: keys);
+    expect(again.quotaPauseUntil, isNull); // cleared in persistence too
+    expect(again.model, 'gemini-3.5-flash-lite');
+  });
+
   test('API key lives only in secure storage, never in prefs', () async {
     final (s, prefs, keys) = await freshSettings();
     await s.setGeminiApiKey('sk-secret');
@@ -939,14 +959,17 @@ void main() {
           now: now.subtract(const Duration(hours: 2, minutes: 1)));
       expect(s.isAnalysisBlocked, isFalse);
 
-      // An empty balance (run 7, B6): 2 h, like a region — a top-up at the
-      // provider's console edits nothing here.
-      await s.blockAutomaticAnalysis('billing',
-          now: now.subtract(const Duration(hours: 1, minutes: 50)));
-      expect(s.analysisBlockedKind, 'billing');
-      await s.blockAutomaticAnalysis('billing',
-          now: now.subtract(const Duration(hours: 2, minutes: 1)));
-      expect(s.isAnalysisBlocked, isFalse);
+      // An empty balance (run 7, B6), and an account or project to set up:
+      // 2 h, like a region — what is done at the provider's console edits
+      // nothing here.
+      for (final kind in ['billing', 'accountBlocked']) {
+        await s.blockAutomaticAnalysis(kind,
+            now: now.subtract(const Duration(hours: 1, minutes: 50)));
+        expect(s.analysisBlockedKind, kind);
+        await s.blockAutomaticAnalysis(kind,
+            now: now.subtract(const Duration(hours: 2, minutes: 1)));
+        expect(s.isAnalysisBlocked, isFalse);
+      }
 
       await s.blockAutomaticAnalysis('quotaPaused');
       expect(s.isAnalysisBlocked, isFalse, reason: 'only the known kinds');

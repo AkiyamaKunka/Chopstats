@@ -37,6 +37,7 @@ import '../../ui/format.dart'
     show byMealClock, displayClock, kStoredMealPlaceholder;
 import '../../ui/outcome_text.dart'
     show
+        accountBlockedText,
         badModelText,
         dayTimeLabel,
         isBadServerAddress,
@@ -193,10 +194,10 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
 
   /// The failed-text-request line. Spec §4 step 4's "Error contacting AI.
   /// Please try again." stays for network, busy, rate-limit, parse and
-  /// unknown failures — a retry can fix those. A rejected key or model, or
-  /// an empty provider balance, cannot be retried away: say so in the photo
-  /// path's words, or a friend with a wrong key is told to retry forever
-  /// (loop find 2026-10-08).
+  /// unknown failures — a retry can fix those. A rejected key or model, an
+  /// empty provider balance, or an account the provider does not let use the
+  /// service, cannot be retried away: say so in the photo path's words, or a
+  /// friend with a wrong key is told to retry forever (loop find 2026-10-08).
   /// Of the server's refusals only the plan's credits one is named (the
   /// selected model needs credits this plan lacks — the CLI's own words);
   /// busy, "later" and a reply that came back unusable can retry. A saved
@@ -222,6 +223,8 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       AnalysisErrorKind.answerCutOff => '❌ ${_l.errAnswerCutOff}',
       AnalysisErrorKind.contentBlocked => '❌ ${_l.errDeclinedText}',
       AnalysisErrorKind.billing => '❌ ${_l.errBillingText}',
+      AnalysisErrorKind.accountBlocked =>
+        '❌ ${accountBlockedText(_l, error)}',
       AnalysisErrorKind.regionBlocked =>
         '❌ ${joinCjkSpaces(_l.errRegionBlocked(regionProvider(_l, error)))}',
       AnalysisErrorKind.modelRefused when reason != null =>

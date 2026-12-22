@@ -66,7 +66,8 @@ abstract class SettingsStore {
 
   /// 'badModel' (a model the provider does not have) |
   /// 'rejectedKey' | 'unsendableKey' | 'regionBlocked' | 'billing' |
-  /// 'profileTooLong' | 'modelRefused' while that latch is armed,
+  /// 'accountBlocked' | 'profileTooLong' | 'modelRefused' while that latch
+  /// is armed,
   /// else null; with [autoScanBlockedUntil] it tells Settings why nothing
   /// is scanned.
   String? get autoScanBlockedKind;

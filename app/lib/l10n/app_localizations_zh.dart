@@ -1217,6 +1217,9 @@ class AppLocalizationsZh extends AppLocalizations {
       '从服务商控制台重新复制 Key —— 并确认它属于当前这个服务（不同服务的 Key 不能混用）。';
 
   @override
+  String get diagKeyCheckUnclear => '服务在检查 Key 时返回了与 Key 无关的错误。下面的检查会显示哪些功能可用。';
+
+  @override
   String diagModelNotFound(String model) {
     return 'Key 有效，但找不到模型「$model」。';
   }
@@ -2393,6 +2396,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get errContentBlocked => '服务拒绝分析这张照片 —— 可以手动记录。';
 
   @override
+  String get errProjectBlocked =>
+      'Key 有效，但 Google 不允许这个项目使用 API。请到 AI Studio 验证项目或开通付费；在同一个项目里新建 Key 没有用。';
+
+  @override
   String reasonRegionBlocked(String provider) {
     return '$provider 在当前网络地区不可用';
   }
@@ -2437,6 +2444,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String autoScanPausedBilling(String provider, String time) {
     return '监控相册已暂停：$provider 账户的余额或额度已用完。照片都会保留 —— 充值后「测试当前服务」通过、或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（$time 自动再试）。';
+  }
+
+  @override
+  String autoScanPausedAccount(String provider, String time) {
+    return '监控相册已暂停：Key 有效，但 $provider 还不允许你的账户使用这项服务。照片都会保留 —— 在服务商控制台处理好后「测试当前服务」通过、或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（$time 自动再试）。';
   }
 
   @override

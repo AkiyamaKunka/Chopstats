@@ -15,6 +15,8 @@ import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/analysis_keep_alive.dart';
 import 'package:calorie_tracker/services/analyzer/gemini_analyzer.dart';
+import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart'
+    show OpenAiAnalyzer;
 import 'package:calorie_tracker/services/photo/photo_hash.dart';
 import 'package:calorie_tracker/services/photo/system_photo_picker.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
@@ -200,11 +202,18 @@ void main() {
       ..photos = [IntakePhoto(_photoBytes, 'lp1', 'IMG_L.jpg')];
   });
 
-  Future<void> pump(WidgetTester tester, {UiServices? services}) async {
+  Future<void> pump(WidgetTester tester,
+      {UiServices? services, Locale? locale}) async {
     tester.view.physicalSize = const Size(800, 2400);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
     await tester.pumpWidget(MaterialApp(
+        locale: locale,
+        localizationsDelegates:
+            locale == null ? null : AppLocalizations.localizationsDelegates,
+        supportedLocales: locale == null
+            ? const [Locale('en', 'US')]
+            : AppLocalizations.supportedLocales,
         home: LeftoverScreen(
             services: services ??
                 makeServices(dao: dao, analyzer: analyzer, picker: picker))));
@@ -1662,9 +1671,85 @@ void main() {
   });
 
   // Every failure said "Couldn't estimate the leftovers from that photo.",
-  // and the user went on trying other photos (review 171, C23). The
-  // analyzer hands back no reason, but two causes the screen can see.
-  group('a failed estimate names the cause the screen can see', () {
+  // and the user went on trying other photos (review 171, C23).
+  group('a failed estimate names the cause', () {
+    // The real analyzer's reasons, for a service that answers as it does.
+    for (final (name, answer, requests, line) in <(
+      String,
+      http.Response?,
+      int,
+      String Function(AppLocalizations)
+    )>[
+      (
+        'no network',
+        null,
+        3,
+        (l) => l.outcomePickRetryMsg(l.reasonNetwork)
+      ),
+      (
+        'a busy service',
+        http.Response('{"error":{"message":"Overloaded"}}', 503),
+        3,
+        (l) => l.outcomePickRetryMsg(l.reasonNetwork)
+      ),
+      (
+        'a rejected key',
+        http.Response('{"error":{"code":"invalid_api_key"}}', 401),
+        1,
+        (l) => l.errRejectedKey
+      ),
+      (
+        'an empty balance',
+        http.Response('{"error":{"code":"insufficient_quota"}}', 429),
+        1,
+        (l) => l.outcomePickRetryMsg(l.reasonBilling)
+      ),
+      (
+        'an answer that cannot be used',
+        http.Response(
+            '{"choices":[{"message":{"content":"An empty plate."}}]}', 200),
+        1,
+        (l) => l.leftoverFailed
+      ),
+    ]) {
+      for (final (locale, l) in [
+        (const Locale('en'), AppLocalizationsEn() as AppLocalizations),
+        (const Locale('zh'), AppLocalizationsZh() as AppLocalizations),
+      ]) {
+        testWidgets('$name, in ${l.localeName}', (tester) async {
+          SharedPreferences.setMockInitialValues({});
+          final store = await AppSettings.load(
+              prefs: await SharedPreferences.getInstance(),
+              keyStore: _MemoryKeys());
+          await store.setProvider(AiProvider.openai);
+          await store.setOpenaiApiKey('test-key');
+          var calls = 0;
+          final openai = OpenAiAnalyzer(store,
+              client: MockClient((_) async {
+                calls++;
+                return answer ?? (throw http.ClientException('no route'));
+              }),
+              sleep: (_) async {},
+              normalizer: (b) async => b);
+          dao.put(_meal(1, '13:34', 965));
+          await pump(tester,
+              locale: locale,
+              services: UiServices(
+                  dao: dao,
+                  analyzer: openai,
+                  executor: FakeExecutor(),
+                  settings: _PauseFromStore(store),
+                  picker: picker,
+                  requestPhotoPermission: () async => true));
+          await runToConfirm(tester);
+
+          expect(find.text(line(l)), findsOneWidget);
+          expect(calls, requests, reason: 'as often as a meal photo is sent');
+          expect(dao.updates, isEmpty);
+        });
+      }
+    }
+
     testWidgets("Gemini's daily quota, hit by this very call: the pause on "
         'the first tap', (tester) async {
       SharedPreferences.setMockInitialValues({});
