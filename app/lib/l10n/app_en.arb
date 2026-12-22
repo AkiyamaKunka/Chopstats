@@ -3466,7 +3466,11 @@
   },
   "usualNowHeader": "Around this time",
   "@usualNowHeader": {
-    "description": "My usual foods: header over the meals you usually log around this time of day."
+    "description": "My usual foods and the Log sheet: header over the meals you usually log around this time of day."
+  },
+  "usualRecentHeader": "Since yesterday",
+  "@usualRecentHeader": {
+    "description": "My usual foods: header over the meals of yesterday and today that are in neither other list, say a dinner eaten once."
   },
   "usualMoreHeader": "More",
   "@usualMoreHeader": {
@@ -3520,7 +3524,7 @@
   },
   "usualLogFailed": "Couldn't log it. Try again.",
   "@usualLogFailed": {
-    "description": "Snackbar when a one-tap log on My usual foods could not be saved."
+    "description": "When a one-tap log of a usual food could not be saved: a snackbar on My usual foods, a note under the rows in the Log sheet."
   },
   "usualListFailed": "Couldn't load your usual foods.",
   "@usualListFailed": {
@@ -3547,9 +3551,13 @@
   "@usualUnhide": {
     "description": "Button on each meal in the hidden foods sheet: list it again."
   },
-  "usualEmpty": "Foods you log on at least 2 of the last 90 days show up here. Keep logging as usual.",
+  "usualEmpty": "Meals since yesterday, and foods you log on at least 2 of the last 90 days, show up here. Keep logging as usual.",
   "@usualEmpty": {
-    "description": "My usual foods when nothing is listed yet and nothing is hidden."
+    "description": "My usual foods when nothing is listed yet and nothing is hidden: what the list will hold, the meals under usualRecentHeader and the foods logged on 2 days."
+  },
+  "usualEmptyDay": "Foods you log on at least 2 of the last 90 days show up here. Keep logging as usual.",
+  "@usualEmptyDay": {
+    "description": "usualEmpty on the page for another day (the + of a day in History): that list has no meals under usualRecentHeader, so it does not name them."
   },
   "usualAllHidden": "All your usual foods are hidden.",
   "@usualAllHidden": {

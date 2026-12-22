@@ -1485,6 +1485,103 @@ void main() {
       expect(hide.hideId, matches(RegExp(r'^[0-9a-f]{16}$')));
     });
 
+    group('Since yesterday', () {
+      UsualList listOf(List<Meal> meals, {DateTime? at, Set<String>? hidden}) =>
+          usualMealList(buildUsualIndex(meals, now: at ?? now),
+              now: at ?? now,
+              choices: UsualChoicesView(hidden: hidden ?? const {}));
+      List<String> titles(List<UsualMeal> rows) =>
+          [for (final r in rows) r.title];
+
+      test('the meals eaten on one day only, today or yesterday, the newest '
+          'first; an older one is in no list', () {
+        final list = listOf([
+          logged(1, 'Lamb stew', 'Lamb stew', '2026-11-06', '07:10 PM'),
+          logged(2, 'Pancakes', 'Pancakes', today, '08:00 AM'),
+          logged(3, 'Ramen', 'Ramen', '2026-11-06', '12:20 PM'),
+          logged(4, 'Pizza', 'Pizza', '2026-11-05', '07:00 PM'),
+        ]);
+        expect(titles(list.recent), ['Pancakes', 'Lamb stew', 'Ramen']);
+        expect([...list.around, ...list.more], isEmpty);
+        expect(list.isEmpty, isFalse);
+        final stew = list.recent[1];
+        expect((stew.lastDate, stew.lastTime, stew.days90),
+            ('2026-11-06', '07:10 PM', 1));
+        expect(stew.numbers.kcal, 300);
+        expect(stew.loggedTodayTime, isNull);
+        expect(list.recent.first.loggedTodayTime, '08:00 AM');
+      });
+
+      test('yesterday is a calendar day: over a month and a summer-time '
+          'change', () {
+        final stew = logged(1, 'Stew', 'Stew', '2026-10-31', '11:50 PM');
+        // The clocks went back on Nov 1 in the US.
+        expect(titles(listOf([stew], at: DateTime(2026, 11, 1, 23, 40)).recent),
+            ['Stew']);
+        expect(
+            listOf([stew], at: DateTime(2026, 11, 2, 0, 10)).isEmpty, isTrue);
+      });
+
+      test('a second day makes it a usual food, in the other lists', () {
+        final meals = [
+          logged(1, 'Stew', 'Stew', '2026-11-06', '07:10 PM'),
+          logged(2, 'Stew', 'Stew', today, '08:30 AM'),
+          logged(3, 'Salad', 'Salad', '2026-11-06', '12:10 PM'),
+          logged(4, 'Salad', 'Salad', today, '12:15 PM'),
+        ];
+        final list = listOf(meals);
+        expect(titles(list.around), ['Salad']);
+        expect(titles(list.more), ['Stew']);
+        expect(list.recent, isEmpty);
+      });
+
+      test('a meal with leftovers deducted stays out', () {
+        final eaten = meal(1, [item('Stew', 300)],
+            date: '2026-11-06',
+            description: 'Stew',
+            extra: const {
+              'leftover': {'original': <String, dynamic>{}},
+            });
+        expect(listOf([eaten]).isEmpty, isTrue);
+      });
+
+      test('a hidden one stays out, and Hidden foods can show it again', () {
+        final meals = [logged(1, 'Stew', 'Stew', '2026-11-06', '07:10 PM')];
+        final hidden = {listOf(meals).recent.single.hideId};
+        final list = listOf(meals, hidden: hidden);
+        expect((list.isEmpty, list.hiddenCount), (true, 1));
+        expect(
+            titles(usualHiddenMeals(buildUsualIndex(meals, now: now),
+                now: now, choices: UsualChoicesView(hidden: hidden))),
+            ['Stew']);
+      });
+
+      test('at most 5 rows, and what the 20 rows have no room for is there '
+          'too', () {
+        // 21 foods on three days each fill the list; the stew of last
+        // night has two days, the second long ago.
+        var id = 0;
+        final meals = [
+          for (var i = 0; i < 21; i++)
+            for (final date in ['2026-10-20', '2026-10-21', '2026-10-22'])
+              logged(++id, 'Granola $i', 'Granola $i', date, '09:00 AM'),
+          logged(++id, 'Stew', 'Stew', '2026-08-20', '07:00 PM'),
+          logged(++id, 'Stew', 'Stew', '2026-11-06', '07:10 PM'),
+        ];
+        final list = listOf(meals);
+        expect(list.around.length + list.more.length, kUsualListMax);
+        expect(titles(list.recent), ['Stew'],
+            reason: 'the 21st granola is older');
+        final many = listOf([
+          for (var i = 1; i <= 7; i++)
+            logged(i, 'Snack $i', 'Snack $i', '2026-11-06', '0$i:00 PM'),
+        ]);
+        expect(titles(many.recent),
+            [for (var i = 7; i > 7 - kUsualRecentMax; i--) 'Snack $i']);
+        expect(kUsualRecentMax, 5);
+      });
+    });
+
     test('a hidden meal stays hidden when an alias is confirmed later', () {
       Meal oats(int id, String date) => meal(
           id, [item('Oatmeal (~260 g)', 300)],
@@ -1586,6 +1683,26 @@ void main() {
           .single;
       expect(row.loggedTodayTime, '09:05 AM');
       expect(row.days90, 2);
+    });
+
+    test('logged at this hour already: today, within 2 hours of now, not '
+        'earlier in the day', () {
+      final at = DateTime(2026, 11, 7, 15, 0);
+      bool had(List<String> times) => usualMealList(
+              buildUsualIndex([
+                logged(1, 'Coffee', 'Coffee', '2026-11-05', '03:10 PM'),
+                logged(2, 'Coffee', 'Coffee', '2026-11-06', '02:50 PM'),
+                for (final (i, time) in times.indexed)
+                  logged(3 + i, 'Coffee', 'Coffee', '2026-11-07', time),
+              ], now: at),
+              now: at,
+              choices: UsualChoicesView.empty)
+          .around
+          .single
+          .aroundToday;
+      expect(had([]), isFalse);
+      expect(had(['08:00 AM']), isFalse);
+      expect(had(['08:00 AM', '01:30 PM']), isTrue);
     });
 
     test('realistic AI name drift across 10 days (a measurement)', () {

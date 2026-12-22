@@ -5330,11 +5330,17 @@ abstract class AppLocalizations {
   /// **'My usual foods'**
   String get addUsual;
 
-  /// My usual foods: header over the meals you usually log around this time of day.
+  /// My usual foods and the Log sheet: header over the meals you usually log around this time of day.
   ///
   /// In en, this message translates to:
   /// **'Around this time'**
   String get usualNowHeader;
+
+  /// My usual foods: header over the meals of yesterday and today that are in neither other list, say a dinner eaten once.
+  ///
+  /// In en, this message translates to:
+  /// **'Since yesterday'**
+  String get usualRecentHeader;
 
   /// My usual foods: header over the rest of the list.
   ///
@@ -5372,7 +5378,7 @@ abstract class AppLocalizations {
   /// **'Logged {name} · {kcal} kcal'**
   String usualLoggedSnack(String name, String kcal);
 
-  /// Snackbar when a one-tap log on My usual foods could not be saved.
+  /// When a one-tap log of a usual food could not be saved: a snackbar on My usual foods, a note under the rows in the Log sheet.
   ///
   /// In en, this message translates to:
   /// **'Couldn\'t log it. Try again.'**
@@ -5408,11 +5414,17 @@ abstract class AppLocalizations {
   /// **'Show again'**
   String get usualUnhide;
 
-  /// My usual foods when nothing is listed yet and nothing is hidden.
+  /// My usual foods when nothing is listed yet and nothing is hidden: what the list will hold, the meals under usualRecentHeader and the foods logged on 2 days.
+  ///
+  /// In en, this message translates to:
+  /// **'Meals since yesterday, and foods you log on at least 2 of the last 90 days, show up here. Keep logging as usual.'**
+  String get usualEmpty;
+
+  /// usualEmpty on the page for another day (the + of a day in History): that list has no meals under usualRecentHeader, so it does not name them.
   ///
   /// In en, this message translates to:
   /// **'Foods you log on at least 2 of the last 90 days show up here. Keep logging as usual.'**
-  String get usualEmpty;
+  String get usualEmptyDay;
 
   /// My usual foods when every meal it would list is hidden. The Hidden foods row shows under it.
   ///

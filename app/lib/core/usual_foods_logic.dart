@@ -1485,6 +1485,9 @@ const int kUsualListMinDays = 2;
 /// At most this many rows.
 const int kUsualListMax = 20;
 
+/// "Since yesterday" has at most this many rows.
+const int kUsualRecentMax = 5;
+
 /// "Around this time": within this many minutes of now's clock...
 const int kUsualAroundMinutes = 120;
 
@@ -1526,6 +1529,7 @@ final class UsualMeal {
     required this.days90,
     required this.days30,
     required this.aroundDays,
+    this.aroundToday = false,
     required this.lastDate,
     required this.lastTime,
     required this.loggedTodayTime,
@@ -1569,6 +1573,9 @@ final class UsualMeal {
   /// Distinct days in the last 30 within ±2 h of now's clock.
   final int aroundDays;
 
+  /// Whether today is one of [aroundDays]: logged at this hour already.
+  final bool aroundToday;
+
   /// The most recent day and stored clock (hh:mm AM/PM) it was logged.
   final String lastDate;
   final String lastTime;
@@ -1580,17 +1587,24 @@ final class UsualMeal {
   final UsualNumbers numbers;
 }
 
-/// My usual foods: "Around this time", then "More", and how many listed
-/// meals are hidden.
+/// My usual foods: "Around this time", "Since yesterday", then "More", and
+/// how many listed meals are hidden.
 final class UsualList {
   const UsualList(
-      {required this.around, required this.more, required this.hiddenCount});
+      {required this.around,
+      this.recent = const [],
+      required this.more,
+      required this.hiddenCount});
   static const UsualList empty =
       UsualList(around: [], more: [], hiddenCount: 0);
   final List<UsualMeal> around;
+
+  /// The meals of yesterday and today that neither other list has, the
+  /// newest first: last night's dinner, eaten once, can be logged again.
+  final List<UsualMeal> recent;
   final List<UsualMeal> more;
   final int hiddenCount;
-  bool get isEmpty => around.isEmpty && more.isEmpty;
+  bool get isEmpty => around.isEmpty && recent.isEmpty && more.isEmpty;
 }
 
 int _circularMinutes(int a, int b) {
@@ -1598,11 +1612,15 @@ int _circularMinutes(int a, int b) {
   return d < 1440 - d ? d : 1440 - d;
 }
 
-/// More's order: days in 30, then days in 90, then the most recent, then
-/// the title.
+/// More's order: days in 30, then days in 90, then [_recentOrder].
 int _moreOrder(UsualMeal a, UsualMeal b) {
   if (a.days30 != b.days30) return b.days30.compareTo(a.days30);
   if (a.days90 != b.days90) return b.days90.compareTo(a.days90);
+  return _recentOrder(a, b);
+}
+
+/// "Since yesterday"'s order: the most recently eaten first, then by title.
+int _recentOrder(UsualMeal a, UsualMeal b) {
   final day = b.lastDate.compareTo(a.lastDate);
   if (day != 0) return day;
   final clock = (_clockMinutes(b.lastTime) ?? -1)
@@ -1611,9 +1629,12 @@ int _moreOrder(UsualMeal a, UsualMeal b) {
   return a.title.compareTo(b.title);
 }
 
-/// Every group that is listed when not hidden, as rows (unordered).
+/// Every group that is listed when not hidden, as rows (unordered): the
+/// ones of [kUsualListMinDays] days or more, and the ones eaten on a single
+/// day that is yesterday or today.
 List<UsualMeal> _listable(UsualIndex index, DateTime now) {
   final today = isoDate(now);
+  final yesterday = usualWindowStart(now, days: 2);
   final start90 = usualWindowStart(now);
   final start30 = usualWindowStart(now, days: kUsualAroundWindowDays);
   final clock = now.hour * 60 + now.minute;
@@ -1639,7 +1660,12 @@ List<UsualMeal> _listable(UsualIndex index, DateTime now) {
         around.add(m.date);
       }
     }
-    if (dates.length < kUsualListMinDays) continue;
+    // Newest first, as the group's meals are.
+    if (dates.isEmpty ||
+        dates.length < kUsualListMinDays &&
+            dates.first.compareTo(yesterday) < 0) {
+      continue;
+    }
     final written = _logAnalysis(template, index, now);
     final legacyAliases = index._legacyAliases;
     final merged = {
@@ -1665,6 +1691,7 @@ List<UsualMeal> _listable(UsualIndex index, DateTime now) {
       days90: dates.length,
       days30: dates30.length,
       aroundDays: around.length,
+      aroundToday: around.contains(today),
       lastDate: g.meals.first.date,
       lastTime: g.meals.first.time,
       loggedTodayTime: todayTime,
@@ -1685,9 +1712,14 @@ List<UsualMeal> _listable(UsualIndex index, DateTime now) {
 /// ([UsualMeal.hiddenIn]) left out, then at most [kUsualListMax].
 /// "Around this time" (within ±2 h of now's clock, circular, on 2 or more
 /// of the last 30 days) comes first, by that day count; the rest by days
-/// in 30, days in 90, recency and title. [aroundNow] false: the list is
-/// for another day, of which now's clock says nothing, so all of it comes
-/// in that second order.
+/// in 30, days in 90, recency and title.
+///
+/// "Since yesterday" has what was eaten yesterday or today and is in
+/// neither list, for want of a second day or of room, the newest first, at
+/// most [kUsualRecentMax].
+///
+/// [aroundNow] false: the list is for another day, of which now's clock and
+/// yesterday say nothing, so all of it comes in More's order.
 UsualList usualMealList(UsualIndex index,
     {required DateTime now,
     required UsualChoicesView choices,
@@ -1695,13 +1727,16 @@ UsualList usualMealList(UsualIndex index,
   var hidden = 0;
   final around = <UsualMeal>[];
   final more = <UsualMeal>[];
+  final once = <UsualMeal>[];
   for (final m in _listable(index, now)) {
     if (m.hiddenIn(choices)) {
       hidden++;
     } else if (aroundNow && m.aroundDays >= kUsualAroundMinDays) {
       around.add(m);
-    } else {
+    } else if (m.days90 >= kUsualListMinDays) {
       more.add(m);
+    } else {
+      once.add(m);
     }
   }
   around.sort((a, b) => a.aroundDays != b.aroundDays
@@ -1710,7 +1745,18 @@ UsualList usualMealList(UsualIndex index,
   more.sort(_moreOrder);
   final keepAround = around.take(kUsualListMax).toList();
   final keepMore = more.take(kUsualListMax - keepAround.length).toList();
-  return UsualList(around: keepAround, more: keepMore, hiddenCount: hidden);
+  final yesterday = usualWindowStart(now, days: 2);
+  final recent = [
+    ...once,
+    ...around.skip(keepAround.length),
+    ...more.skip(keepMore.length),
+  ].where((m) => aroundNow && m.lastDate.compareTo(yesterday) >= 0).toList()
+    ..sort(_recentOrder);
+  return UsualList(
+      around: keepAround,
+      recent: recent.take(kUsualRecentMax).toList(),
+      more: keepMore,
+      hiddenCount: hidden);
 }
 
 /// The hidden meals that would be listed, by title: what the Hidden foods

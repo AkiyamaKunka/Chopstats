@@ -53,6 +53,7 @@ class _Seen {
   int aliases = 0;
   int rows = 0;
   int around = 0;
+  int recent = 0;
   int hiddenRows = 0;
   int capped = 0;
   int mergedHidden = 0;
@@ -834,8 +835,8 @@ void _checkList(History h, _Seen seen) {
   expect(
     {for (final m in hiddenMeals) m.key},
     {
-      for (final g in listable)
-        if (g.hidden) g.key,
+      for (final g in groups.values)
+        if (g.offered && g.hidden) g.key,
     },
     reason: 'the hidden meals',
   );
@@ -849,16 +850,15 @@ void _checkList(History h, _Seen seen) {
     reason: 'a meal listed twice',
   );
 
-  for (final row in [...listed, ...hiddenMeals]) {
+  for (final row in [...listed, ...list.recent, ...hiddenMeals]) {
     final g = groups[row.key];
     expect(g, isNotNull, reason: 'row ${row.key} matches no meals');
     g!;
     final why = 'row ${row.key}';
-    // "Listed meals appear on at least 2 distinct days within 90."
-    expect(g.dates.length, greaterThanOrEqualTo(2), reason: why);
     expect(row.days90, g.dates.length, reason: why);
     expect(row.days30, g.dates30.length, reason: why);
     expect(row.aroundDays, g.around.length, reason: why);
+    expect(row.aroundToday, g.around.contains(h.today), reason: why);
     expect(row.lastDate, g.newest.date, reason: why);
     expect(row.lastTime, g.newest.time, reason: why);
     expect(row.template.id, g.template!.id, reason: why);
@@ -878,7 +878,8 @@ void _checkList(History h, _Seen seen) {
     _checkLog(h, row, index, latest, aliases, seen);
   }
   for (final row in listed) {
-    // "A hidden meal is never listed."
+    // "A hidden meal is never listed", and "listed meals appear on at
+    // least 2 distinct days within 90."
     final g = visible[row.key];
     expect(g, isNotNull, reason: 'row ${row.key} is hidden or not listable');
     expect(hidden.contains(row.hideId), isFalse);
@@ -909,6 +910,11 @@ void _checkList(History h, _Seen seen) {
     );
   }
   final shown = {for (final m in listed) m.key};
+  expect(
+    [for (final m in list.recent) m.title],
+    [for (final g in oRecent(groups, shown).take(5)) g.title],
+    reason: 'since yesterday',
+  );
   for (final g in visible.values) {
     if (shown.contains(g.key)) continue;
     expect(listed.length, 20, reason: '${g.key} is missing');
@@ -929,6 +935,7 @@ void _checkList(History h, _Seen seen) {
   }
   seen.rows += listed.length;
   seen.around += list.around.length;
+  seen.recent += list.recent.length;
   seen.hiddenRows += hiddenMeals.length;
   if (visible.length > 20) seen.capped++;
   seen.mergedHidden += hiddenMeals
@@ -1056,6 +1063,7 @@ void main() {
     );
     expect(seen.rows, greaterThan(1500), reason: 'rows');
     expect(seen.around, greaterThan(100), reason: 'rows around this time');
+    expect(seen.recent, greaterThan(500), reason: 'rows since yesterday');
     expect(seen.hiddenRows, greaterThan(200), reason: 'hidden rows');
     expect(seen.capped, greaterThan(10), reason: 'lists cut at 20');
     expect(
