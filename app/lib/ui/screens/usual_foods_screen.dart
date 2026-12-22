@@ -31,6 +31,7 @@ import '../format.dart' show formatGrams, formatKcal;
 import '../l10n.dart';
 import '../unit_text.dart';
 import '../large_text.dart';
+import '../own_route.dart';
 import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart';
@@ -78,7 +79,8 @@ class UsualFoodsScreen extends StatefulWidget {
   State<UsualFoodsScreen> createState() => _UsualFoodsScreenState();
 }
 
-class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
+class _UsualFoodsScreenState extends State<UsualFoodsScreen>
+    with IgnoresOpeningTap {
   UsualList? _list;
   bool _loading = true;
   bool _failed = false;
@@ -157,7 +159,7 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
   // ── One tap ──
 
   Future<void> _log(UsualMeal m) async {
-    if (_saving) return;
+    if (_saving || opening) return;
     final usual = widget.usual;
     final l = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
