@@ -213,6 +213,17 @@ class AppLocalizationsEn extends AppLocalizations {
       'Tap Log to record your weight or your waist, chest and hip measurements.';
 
   @override
+  String get logCheckTitle => 'Your food log probably counts too little';
+
+  @override
+  String logCheckBody(String date, String kcal) {
+    return 'In the 8 weeks to $date your food log averages ~$kcal kcal a day, and your weight stayed about the same. Nearly all adults of your weight need more than that. Oil, drinks and snacks are easy to miss. If everything is in the log, a doctor or dietitian can tell you more.';
+  }
+
+  @override
+  String get logCheckHide => 'Hide';
+
+  @override
   String bodySheetLogTitle(String date) {
     return 'Log body · $date';
   }

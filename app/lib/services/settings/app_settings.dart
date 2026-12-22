@@ -376,6 +376,7 @@ class AppSettings extends ChangeNotifier {
       'settings.watcher_disclosure_seen';
   static const String _kWatchGlasses = 'settings.watch_glasses';
   static const String _kSkipNearCopies = 'settings.skip_near_copies';
+  static const String _kLogCheckHidden = 'settings.log_check_hidden';
   // The restaurant assist (design R7a; data_contracts §9a).
   static const String _kRestaurantAssist = 'settings.restaurant_assist';
   static const String _kRestaurantAssistLocation =
@@ -520,6 +521,7 @@ class AppSettings extends ChangeNotifier {
   bool _watcherDisclosureSeen = false;
   bool _watchGlasses = defaultWatchGlasses;
   bool _skipNearCopies = true;
+  bool _logCheckHidden = false;
   String _restaurantAssist = 'off';
   bool _restaurantAssistLocation = false;
   DateTime? _restaurantAssistConsentAt;
@@ -642,6 +644,7 @@ class AppSettings extends ChangeNotifier {
     s._watcherDisclosureSeen = p.getBool(_kWatcherDisclosureSeen) ?? false;
     s._watchGlasses = p.getBool(_kWatchGlasses) ?? defaultWatchGlasses;
     s._skipNearCopies = p.getBool(_kSkipNearCopies) ?? true;
+    s._logCheckHidden = p.getBool(_kLogCheckHidden) ?? false;
     final assist = p.getString(_kRestaurantAssist) ?? 'off';
     s._restaurantAssist =
         restaurantAssistModes.contains(assist) ? assist : 'off';
@@ -1906,6 +1909,17 @@ class AppSettings extends ChangeNotifier {
   Future<void> setSkipNearCopies(bool value) async {
     _skipNearCopies = value;
     await _prefs.setBool(_kSkipNearCopies, value);
+    notifyListeners();
+  }
+
+  /// Hide was tapped on Body's log check (core/log_check_logic.dart), and the
+  /// card stays away for good: somebody who really eats this little would get
+  /// the same wrong line again. There is no row in Settings to bring it back.
+  bool get logCheckHidden => _logCheckHidden;
+
+  Future<void> setLogCheckHidden(bool value) async {
+    _logCheckHidden = value;
+    await _prefs.setBool(_kLogCheckHidden, value);
     notifyListeners();
   }
 

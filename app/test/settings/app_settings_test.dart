@@ -432,6 +432,20 @@ void main() {
     });
   });
 
+  test('the log check is there until Hide, and Hide survives a relaunch',
+      () async {
+    final (s, prefs, keys) = await freshSettings();
+    expect(s.logCheckHidden, isFalse);
+    expect(prefs.getBool('settings.log_check_hidden'), isNull);
+    var told = 0;
+    s.addListener(() => told++);
+    await s.setLogCheckHidden(true);
+    expect(told, 1);
+    expect(prefs.getBool('settings.log_check_hidden'), isTrue);
+    expect((await AppSettings.load(prefs: prefs, keyStore: keys))
+        .logCheckHidden, isTrue);
+  });
+
   test('setters persist and a second load sees the values', () async {
     final (s, prefs, keys) = await freshSettings();
     await s.setGeminiApiKey('  sk-test-123  ');
