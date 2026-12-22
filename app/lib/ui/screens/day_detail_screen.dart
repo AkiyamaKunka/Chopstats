@@ -142,7 +142,6 @@ class _DayDetailScreenState extends State<DayDetailScreen>
   /// History's roll (history_screen.dart _armDayRoll), and at each return
   /// to the app, where the shell reloads its own tabs only.
   void _rollDay() {
-    if (!mounted) return;
     setState(() {});
     _armDayRoll();
   }

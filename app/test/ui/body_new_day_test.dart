@@ -154,15 +154,17 @@ void main() {
 
   testWidgets('the Log sheet left open overnight can be moved to the new day',
       (tester) async {
-    var now = DateTime(2026, 12, 21, 21, 30);
-    final dao = _twoWeeks();
+    var now = DateTime(2026, 12, 1, 21, 30);
+    final dao = _Dao()
+      ..weightsByDate['2026-12-01'] =
+          const WeightEntry('2026-12-01', 78, source: 'manual');
     final key = GlobalKey<BodyScreenState>();
     await pumpApp(tester, BodyScreen(key: key, dao: dao, clock: () => now));
     await tester.tap(find.byKey(const Key('logBodyButton')));
     await tester.pumpAndSettle();
-    expect(find.text('Edit Dec 21'), findsOneWidget);
+    expect(find.text('Edit Dec 1'), findsOneWidget);
     _leave(tester);
-    now = DateTime(2026, 12, 22, 7, 5);
+    now = DateTime(2026, 12, 2, 7, 5);
     _comeBack(tester);
     await key.currentState!.reload(); // the shell's
     await tester.pumpAndSettle();
@@ -171,21 +173,21 @@ void main() {
     await tester.pumpAndSettle();
     final picker =
         tester.widget<DatePickerDialog>(find.byType(DatePickerDialog));
-    expect(picker.initialDate, DateTime(2026, 12, 21),
+    expect(picker.initialDate, DateTime(2026, 12, 1),
         reason: 'the day the sheet is open on');
-    expect(picker.currentDate, DateTime(2026, 12, 22));
-    expect(picker.lastDate, DateTime(2026, 12, 22), reason: 'today');
-    await tester.tap(find.text('22'));
+    expect(picker.currentDate, DateTime(2026, 12, 2));
+    expect(picker.lastDate, DateTime(2026, 12, 2), reason: 'today');
+    await tester.tap(find.text('2'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
-    expect(find.text('Log body · Dec 22'), findsOneWidget);
+    expect(find.text('Log body · Dec 2'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('bodyWeightField')), '77.5');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('bodySheetSave')));
     await tester.pumpAndSettle();
-    expect(dao.weightsByDate['2026-12-22']?.kg, 77.5);
-    expect(dao.weightsByDate['2026-12-21']?.kg, 78,
+    expect(dao.weightsByDate['2026-12-02']?.kg, 77.5);
+    expect(dao.weightsByDate['2026-12-01']?.kg, 78,
         reason: "yesterday's weight stays");
   });
 
