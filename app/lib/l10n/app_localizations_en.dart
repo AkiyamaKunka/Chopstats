@@ -1379,6 +1379,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Wait a minute and re-run; photos are kept and retried automatically meanwhile.';
 
   @override
+  String get diagKeyNotChecked =>
+      'The key could not be checked: no usable answer came from the provider.';
+
+  @override
   String get diagKeyRejected => 'The key was not accepted.';
 
   @override
@@ -1941,6 +1945,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get errBillingText =>
       'The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider\'s console.';
+
+  @override
+  String errQuotaPausedText(String time) {
+    return 'Gemini\'s daily limit was reached, so requests are paused until $time. To go on now, change the key or provider in Settings.';
+  }
 
   @override
   String get errBadResponse =>

@@ -158,6 +158,12 @@ void main() {
             'VPN).',
         (l) => joinCjkSpaces(l.errRegionBlocked('OpenAI'))
       ),
+      // The name that AI Provider and the pause's line have for it.
+      (
+        'Anthropic is not available from your current network region (check '
+            'the VPN).',
+        (l) => joinCjkSpaces(l.errRegionBlocked('Claude'))
+      ),
       // "You can log it manually" and "try fewer foods" are for a meal to
       // log: following either here would add the calories to deduct.
       ('OpenRouter declined to analyze this photo.', (l) => l.leftoverFailed),
