@@ -106,6 +106,7 @@ import '../../core/coerce.dart'
         safeNumber;
 import '../../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../../core/contracts.dart';
+import '../../core/leftover_logic.dart' show cutByEatenShare, eatenInPart;
 import '../../core/meal_check_logic.dart' show mealCheckFromPhoto;
 import '../../core/meal_correction.dart';
 import '../../core/name_portion.dart' show readNamePortion, splitNamePortion;
@@ -2445,9 +2446,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     // lookup can only be refused (decideAssist), and its answer would take
     // the place of a suggestion the whole meal can still use. The tap says
     // why, and nothing is sent.
-    if (meal.analysis['leftover'] is Map) {
+    if (eatenInPart(meal.analysis)) {
       _say(
-          AssistView.cutByShareAlone(meal.analysis)
+          cutByEatenShare(meal.analysis)
               ? l.assistWhyShare
               : l.assistWhyLeftover,
           key: const Key('assistLookupSnack'));
