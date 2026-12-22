@@ -12,7 +12,8 @@
 //   * the grams of added oil and sugar in a row are cut with the row.
 import 'dart:convert';
 
-import 'package:calorie_tracker/core/coerce.dart' show kLeftFractionKey;
+import 'package:calorie_tracker/core/coerce.dart'
+    show kLeftFractionKey, safeFoodItems;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/leftover_logic.dart';
 import 'package:calorie_tracker/core/usual_foods_logic.dart';
@@ -382,5 +383,43 @@ void main() {
     };
     dropSpentShare(other);
     expect(other['leftover'], isNotNull);
+  });
+
+  test('the part a food\'s numbers are for: the user\'s share of it, or what '
+      'a leftovers photo says of that food', () {
+    List<EatenPart?> parts(Map<String, dynamic> meal) =>
+        [for (final food in safeFoodItems(meal)) eatenPartOf(meal, food)];
+
+    const half = (share: 0.5, byPhoto: false);
+    expect(parts(_ate(_meal(), 0.5)), [half, half]);
+    final cut = applyLeftover(
+            _meal(),
+            const {
+              'items': [
+                {'name': 'Grilled chicken (~140 g)', 'left_fraction': 0.4},
+                {'name': 'White rice (~200 g)', 'left_fraction': 0},
+              ],
+            },
+            leftoverPhotoMd5: 'left',
+            appliedAtIso: _at)!
+        .adjusted;
+    expect(parts(cut), [(share: 0.6, byPhoto: true), null]);
+
+    // The whole meal: as it came, and said of one a leftovers photo is on.
+    expect(parts(_meal()), [null, null]);
+    expect(
+        parts({
+          ...cut,
+          'leftover': const {'leftover_photo_md5': 'left', kEatenShareKey: 1},
+        }),
+        [null, null]);
+    expect(parts({...cut}..remove('leftover')), [null, null]);
+
+    // From an import: what is no fraction says nothing.
+    for (final left in <Object?>[null, 'x', -1, 0, double.nan]) {
+      expect(eatenPartOf(cut, {kLeftFractionKey: left}), isNull,
+          reason: '$left');
+    }
+    expect(eatenPartOf(cut, {kLeftFractionKey: 7})?.share, 0);
   });
 }

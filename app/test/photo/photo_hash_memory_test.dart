@@ -402,6 +402,55 @@ void main() {
     });
   });
 
+  // docs/PRIVACY.md: up to 31 days. A scan that reads no photo writes
+  // nothing, and none may ever run again: Watch Camera Roll switched off, or
+  // Photo Coverage opened once.
+  group('prune', () {
+    final old = photo('old', 1, at: taken.subtract(const Duration(days: 29)));
+
+    test('takes a photo out after its 31 days, with nothing new to write',
+        () async {
+      await scanned(memory(), {old: _md5(1), photo('a', 2): _md5(2)});
+      final first = stored()['photos'] as Map;
+      now = now.add(const Duration(days: 1));
+      await memory().prune();
+      expect(stored()['photos'], first, reason: 'the 31st day');
+      now = now.add(const Duration(days: 1));
+      // What the app did all along: a start, and a scan that reads nothing.
+      final next = memory()..reload();
+      expect(await next.hashOf(photo('a', 2)), _md5(2));
+      await next.save();
+      expect(stored()['photos'], first);
+      await next.prune();
+      expect(stored()['photos'], {'a': first['a']});
+      expect(await next.hashOf(photo('a', 2)), _md5(2));
+      now = now.add(const Duration(days: 31));
+      await next.prune();
+      expect(stored()['photos'], isEmpty);
+    });
+
+    test('writes nothing when nothing leaves, and makes no document',
+        () async {
+      await memory().prune();
+      expect(file.existsSync(), isFalse);
+      await scanned(memory(), {photo('a', 1): _md5(1)});
+      expect(writes, 1);
+      await memory().prune();
+      expect(writes, 1);
+    });
+
+    test('in the middle of a scan loses nothing the scan read', () async {
+      await scanned(memory(), {old: _md5(1)});
+      now = now.add(const Duration(days: 3));
+      final m = memory();
+      m.remember(photo('a', 2), _md5(2), readFrom: now);
+      final pruned = m.prune();
+      m.remember(photo('b', 3), _md5(3), readFrom: now);
+      await Future.wait([pruned, m.save()]);
+      expect((stored()['photos'] as Map).keys, unorderedEquals(['a', 'b']));
+    });
+  });
+
   group('a write that does not land', () {
     test('costs reads only: this start still knows the photo, and the next '
         'scan tries again', () async {
@@ -425,6 +474,7 @@ void main() {
               createMissingDirectory: true),
           clock: () => now);
       expect(await m.hashOf(photo('a', 1)), isNull);
+      await m.prune();
       await scanned(m, {photo('a', 1): _md5(1)});
       expect(await m.hashOf(photo('a', 1)), _md5(1));
     });
