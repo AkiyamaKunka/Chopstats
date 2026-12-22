@@ -11,7 +11,8 @@
 /// phone ([intakeFailedReason]): its message carries the exception's text
 /// (sqflite's names the SQL and the meal's values), so it gets a fixed
 /// sentence ([AppLocalizations.errPhotoNotSaved],
-/// [AppLocalizations.reasonPhotoNotSaved]) in both languages.
+/// [AppLocalizations.reasonPhotoNotSaved]) in both languages, or the
+/// sentence of a phone whose storage is full ([intakeStorageFullReason]).
 library;
 
 import 'package:intl/intl.dart' show DateFormat;
@@ -90,6 +91,11 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
   // the meal's values (photo_pipeline.dart's outer catch).
   if (o.kind == PhotoOutcomeKind.failed && o.reason == intakeFailedReason) {
     return l.errPhotoNotSaved;
+  }
+  // The same for want of room: why, and what to do.
+  if (o.kind == PhotoOutcomeKind.failed &&
+      o.reason == intakeStorageFullReason) {
+    return l.errStorageFull;
   }
   switch (o.kind) {
     case PhotoOutcomeKind.saved:
@@ -399,6 +405,7 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
   if (o.reason == notAllowedReason) return l.reasonNotAllowed;
   // The intake threw on this phone: never the exception's text.
   if (o.reason == intakeFailedReason) return l.reasonPhotoNotSaved;
+  if (o.reason == intakeStorageFullReason) return l.reasonStorageFull;
   return switch (o.errorKind) {
     AnalysisErrorKind.rateLimited => l.reasonRateLimited,
     AnalysisErrorKind.quotaPaused => l.reasonQuotaPaused,

@@ -9,6 +9,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show PlatformException;
 import 'package:sqflite/sqflite.dart' show DatabaseException;
 
+import 'data/db.dart' show FoodLogNotOpened;
 import 'ui/app.dart';
 import 'ui/di.dart';
 import 'ui/l10n.dart';
@@ -330,8 +331,9 @@ bool onUncaughtError(Object error, StackTrace stack) {
 /// again when the app returns to the foreground: the usual cause is an iOS
 /// launch while the phone is still locked before the stored keys have
 /// moved to the after-first-unlock keychain class — unlocking fixes it,
-/// and nothing should require a force-quit (2026-10-09). AppSettings.load
-/// is init's first step, so a keychain failure leaves nothing half-done.
+/// and nothing should require a force-quit (2026-10-09). The other is a
+/// phone whose storage is full, which opens the food log once there is
+/// room. Both end init in its first steps, with nothing half-done.
 Future<void> _boot() async {
   try {
     final services = await AppServices.init(
@@ -352,10 +354,21 @@ Future<void> _boot() async {
     unawaited(services.startWatching());
   } catch (e) {
     // Startup must never leave a blank screen; surface the failure.
-    // Only a keychain failure (PlatformException from the settings load,
-    // init's first step) is retried: it clears once the phone unlocks. A
-    // later step failing would re-run init's side effects on every resume.
-    runApp(StartupErrorApp(
-        error: '$e', onRetry: e is PlatformException ? _boot : null));
+    runApp(startupErrorApp(e, retry: _boot));
   }
 }
+
+/// The screen for a start that ended with [error]. Only init's first steps
+/// are tried again: the settings load (a PlatformException: the keychain,
+/// which opens once the phone unlocks) and the opening of the food log
+/// ([FoodLogNotOpened]). A later step failing would re-run init's side
+/// effects on every resume.
+@visibleForTesting
+StartupErrorApp startupErrorApp(Object error,
+        {required Future<void> Function() retry}) =>
+    StartupErrorApp(
+        error: '$error',
+        storageFull: error is FoodLogNotOpened && error.storageFull,
+        onRetry: error is PlatformException || error is FoodLogNotOpened
+            ? retry
+            : null);

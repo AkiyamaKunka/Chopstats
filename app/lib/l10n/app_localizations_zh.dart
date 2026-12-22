@@ -3494,6 +3494,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bodyDeleteFailed => '没能删除，请再试一次。';
 
   @override
+  String get errStorageFull => '手机存储空间已满。请清理一些空间，然后再试一次。';
+
+  @override
+  String get reasonStorageFull => '手机存储空间已满';
+
+  @override
+  String get startStorageFull =>
+      '手机存储空间已满，筷拍打不开饮食记录。记录还在这台手机上。请清理一些空间，然后点「重试」。';
+
+  @override
   String get serverHttpConsentNote =>
       '这个服务器地址以 http:// 开头，筷拍发送的内容和你的上传密钥都会以未加密的方式经过网络。';
 

@@ -161,6 +161,7 @@ import '../widgets/reply_note.dart';
 import '../widgets/save_room.dart';
 import 'package:flutter/services.dart'
     show FilteringTextInputFormatter, LengthLimitingTextInputFormatter;
+import '../write_failure_text.dart';
 
 class MealEditorScreen extends StatefulWidget {
   const MealEditorScreen({
@@ -1560,7 +1561,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       debugPrint('Meal editor: save failed (${e.runtimeType})');
       if (!mounted) return;
       setState(() => _saving = false);
-      await _sayErrors([context.l10n.editorSaveFailed]);
+      final l = context.l10n;
+      await _sayErrors([writeFailedText(l, e, l.editorSaveFailed)]);
     }
   }
 
@@ -3180,7 +3182,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       debugPrint('Meal editor: delete failed (${e.runtimeType})');
       if (!mounted) return;
       setState(() => _saving = false);
-      await _sayErrors([context.l10n.editorDeleteFailed]);
+      final l = context.l10n;
+      await _sayErrors([writeFailedText(l, e, l.editorDeleteFailed)]);
     }
   }
 

@@ -3932,6 +3932,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bodyDeleteFailed => 'Couldn\'t delete. Try again.';
 
   @override
+  String get errStorageFull =>
+      'Your phone\'s storage is full. Free some space, then try again.';
+
+  @override
+  String get reasonStorageFull => 'your phone\'s storage is full';
+
+  @override
+  String get startStorageFull =>
+      'Your phone\'s storage is full, so Chopstats can\'t open your food log. Your meals are still on this phone. Free some space, then tap Retry.';
+
+  @override
   String get serverHttpConsentNote =>
       'This server\'s address starts with http://, so what Chopstats sends, and your upload key, cross the network unencrypted.';
 

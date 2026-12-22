@@ -135,10 +135,9 @@ class AppServices {
     // Android: an install from before in-context asking counts as asked —
     // read before anything this launch writes (notification_permission).
     await settleNotificationAskAtLaunch();
-    final MealsDao dao = await createMealsDao();
-    // Any 'processing' ledger row at launch is a crashed run — reclaim it
-    // before services start (spec §2.3 single-process simplification).
-    await dao.reclaimStaleProcessing();
+    // Opened and swept. If that fails, main.dart may run all of the above
+    // again; a step that must run once goes below.
+    final MealsDao dao = await openFoodLog();
     // The Google Play build (core/app_channel.dart) has no Watch Camera
     // Roll: one a GitHub install left on is turned off here, before
     // anything below reads it, and the shell owes the user one notice

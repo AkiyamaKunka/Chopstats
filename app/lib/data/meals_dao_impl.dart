@@ -22,6 +22,22 @@ import 'meals_logic.dart';
 /// Integration factory: opens the singleton database and returns the DAO.
 Future<MealsDao> createMealsDao() async => SqfliteMealsDao(await appDatabase());
 
+/// [createMealsDao] for the app's start, with the launch sweep: any
+/// 'processing' ledger row at launch is a crashed run, reclaimed before the
+/// services start (spec §2.3 single-process simplification). Both can be
+/// done again, so a failure comes as [FoodLogNotOpened], and main.dart
+/// offers another try.
+Future<MealsDao> openFoodLog() async {
+  try {
+    final dao = await createMealsDao();
+    await dao.reclaimStaleProcessing();
+    return dao;
+  } catch (e, stack) {
+    Error.throwWithStackTrace(
+        FoodLogNotOpened(e, storageFull: await noRoomForLog(e)), stack);
+  }
+}
+
 class SqfliteMealsDao implements MealsDao, NearCopyStore {
   SqfliteMealsDao(this._db, {DateTime Function()? clock})
       : _clock = clock ?? DateTime.now;
@@ -1080,22 +1096,32 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore {
   @override
   Future<void> saveBodyWeight(String date, double kg,
       {String source = 'nl'}) async {
-    // Spec §7.1/§4.7: one canonical weigh-in per user-local day; re-log
-    // overwrites via upsert ON CONFLICT(chat_id, date) keeping the row id
-    // (database.py:744-762). Source: 'nl' from the executor (spec §4.7),
-    // 'manual' from the Body page (§9 — the server's weigh-ins only ever
-    // arrive through chat).
-    await _db.rawInsert(
-      '''
-INSERT INTO body_weight (chat_id, date, weight_kg, source, note, logged_at)
-VALUES (?, ?, ?, ?, '', ?)
-ON CONFLICT(chat_id, date) DO UPDATE SET
-    weight_kg = excluded.weight_kg,
-    source = excluded.source,
-    logged_at = excluded.logged_at
-''',
-      [localChatId, date, kg, source, _clock().toIso8601String()],
-    );
+    // Spec §7.1/§4.7: one canonical weigh-in per user-local day; a re-log
+    // overwrites the day's row (database.py:744-762). Source: 'nl' from
+    // the executor (spec §4.7), 'manual' from the Body page (§9 — the
+    // server's weigh-ins only ever arrive through chat).
+    await _saveBodyDay('body_weight', date, {
+      'weight_kg': kg,
+      'source': source,
+    });
+  }
+
+  /// Writes [values] to the row of [date] in [table] (body_weight or
+  /// body_measurements, one row a day): an UPDATE, which leaves the row's
+  /// id and note alone, and an INSERT when the day has no row yet, in one
+  /// transaction. INSERT … ON CONFLICT DO UPDATE would say it in one
+  /// statement, but SQLite knows that only since 3.24, and Android 7 to 10
+  /// bring 3.9 to 3.22 (test/data/old_sqlite_test.dart).
+  Future<void> _saveBodyDay(
+      String table, String date, Map<String, Object?> values) async {
+    final row = {...values, 'logged_at': _clock().toIso8601String()};
+    await _db.transaction((txn) async {
+      final updated = await txn.update(table, row,
+          where: 'chat_id = ? AND date = ?', whereArgs: [localChatId, date]);
+      if (updated > 0) return;
+      await txn.insert(
+          table, {'chat_id': localChatId, 'date': date, 'note': '', ...row});
+    });
   }
 
   @override
@@ -1133,18 +1159,11 @@ ON CONFLICT(chat_id, date) DO UPDATE SET
       await deleteBodyMeasurements(date);
       return;
     }
-    await _db.rawInsert(
-      '''
-INSERT INTO body_measurements (chat_id, date, waist_cm, chest_cm, hip_cm, note, logged_at)
-VALUES (?, ?, ?, ?, ?, '', ?)
-ON CONFLICT(chat_id, date) DO UPDATE SET
-    waist_cm = excluded.waist_cm,
-    chest_cm = excluded.chest_cm,
-    hip_cm = excluded.hip_cm,
-    logged_at = excluded.logged_at
-''',
-      [localChatId, date, waistCm, chestCm, hipCm, _clock().toIso8601String()],
-    );
+    await _saveBodyDay('body_measurements', date, {
+      'waist_cm': waistCm,
+      'chest_cm': chestCm,
+      'hip_cm': hipCm,
+    });
   }
 
   @override

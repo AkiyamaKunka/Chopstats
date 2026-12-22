@@ -29,6 +29,7 @@ import '../widgets/grouped.dart';
 import '../widgets/pickers.dart';
 import '../widgets/states.dart';
 import '../widgets/weight_trend_painter.dart';
+import '../write_failure_text.dart';
 import 'log_body_sheet.dart';
 
 /// How far back the Log sheet's date picker reaches at least (U18); it
@@ -236,10 +237,11 @@ class BodyScreenState extends State<BodyScreen> {
   Future<bool> _deleteFromRow(String date) async {
     try {
       return await _confirmDelete(date);
-    } catch (_) {
+    } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(context.l10n.bodyDeleteFailed)));
+        final l = context.l10n;
+        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+            content: Text(writeFailedText(l, e, l.bodyDeleteFailed))));
       }
       return false;
     }
