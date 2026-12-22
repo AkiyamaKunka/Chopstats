@@ -220,19 +220,24 @@ void main() {
       expect(tester.getRect(_key('editorDescription')).left, 16);
     });
 
-    testWidgets('a photo meal whose picture is gone: the card\'s camera '
-        'tile, which is no button', (tester) async {
-      final semantics = tester.ensureSemantics();
-      await _open(tester);
-      expect(find.byType(MealThumbView), findsOneWidget);
-      expect(find.byIcon(Icons.photo_camera_outlined), findsOneWidget);
-      expect(_key('editorPhoto'), findsNothing);
-      expect(find.bySemanticsLabel('Photo of this meal'), findsNothing);
-      await tester.tap(find.byType(MealThumbView), warnIfMissed: false);
-      await tester.pumpAndSettle();
-      expect(find.byType(MealPhotoScreen), findsNothing);
-      semantics.dispose();
-    });
+    for (final (what, small) in [
+      ('is gone', null),
+      ('was saved with nothing in it', Uint8List(0)),
+    ]) {
+      testWidgets('a photo meal whose picture $what: the card\'s camera '
+          'tile, which is no button', (tester) async {
+        final semantics = tester.ensureSemantics();
+        await _open(tester, small: small);
+        expect(find.byType(MealThumbView), findsOneWidget);
+        expect(find.byIcon(Icons.photo_camera_outlined), findsOneWidget);
+        expect(_key('editorPhoto'), findsNothing);
+        expect(find.bySemanticsLabel('Photo of this meal'), findsNothing);
+        await tester.tap(find.byType(MealThumbView), warnIfMissed: false);
+        await tester.pumpAndSettle();
+        expect(find.byType(MealPhotoScreen), findsNothing);
+        semantics.dispose();
+      });
+    }
 
     for (final (locale, label) in [
       (const Locale('en'), 'Photo of this meal'),
@@ -346,8 +351,13 @@ void main() {
       expect(tester.testTextInput.isVisible, isFalse,
           reason: 'the keyboard is put away');
       await _decode(tester);
-      expect(find.byType(MealPhotoScreen), findsOneWidget);
-      expect(_bytes(tester, find.byType(MealPhotoScreen)), _large);
+      final viewer = find.byType(MealPhotoScreen);
+      expect(viewer, findsOneWidget);
+      expect(_bytes(tester, viewer), _large);
+      final route = ModalRoute.of(tester.element(viewer))! as PageRoute<void>;
+      expect(route.fullscreenDialog, isTrue,
+          reason: 'on an iPhone, a drag from the left edge moves the photo '
+              'and does not go back');
 
       await tester.tap(_key('mealPhotoClose'));
       await tester.pumpAndSettle();
@@ -379,12 +389,15 @@ void main() {
 
     testWidgets('not while the meal is being saved: the save closes the '
         'editor, not the photo over it', (tester) async {
+      final semantics = tester.ensureSemantics();
       final dao = await _open(tester, small: _small, large: _large);
       final gate = Completer<void>();
       dao.beforeCompareAndSet = (_) => gate.future;
       await tester.enterText(_key('editorCalories'), '500');
       await tester.tap(_key('saveMealButton'));
       await tester.pump(const Duration(milliseconds: 100));
+      expect(tester.getSemantics(_key('editorPhoto')),
+          isSemantics(hasTapAction: false, isEnabled: false));
       await tester.tap(_key('editorPhoto'), warnIfMissed: false);
       await tester.pump(const Duration(milliseconds: 100));
       expect(find.byType(MealPhotoScreen), findsNothing);
@@ -392,6 +405,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(MealEditorScreen), findsNothing);
       expect(find.text('home'), findsOneWidget);
+      semantics.dispose();
     });
   });
 

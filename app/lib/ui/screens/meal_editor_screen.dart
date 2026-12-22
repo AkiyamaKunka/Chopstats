@@ -533,8 +533,6 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         : meal != null && meal.imageHash.isNotEmpty
             ? widget.thumbs?.thumbFor(meal)
             : null;
-    // One that fails is a photo with no picture (MealPhotoBeside).
-    _smallPhoto?.ignore();
     // Live macro chart: rebuild as the user types.
     for (final c in [_cal, _pro, _carb, _fat]) {
       c.addListener(_syncTotals);

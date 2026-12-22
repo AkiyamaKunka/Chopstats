@@ -62,6 +62,8 @@ const List<_Row> _english = [
       'Salad (100 g + 25 g dressing)'),
   ('Burger (~220 g) (no bun)', 220, _mass, 'g', 110,
       'Burger (~110 g) (no bun)'),
+  ('Burger (2 patties) (~220 g)', 220, _mass, 'g', 110,
+      'Burger (2 patties) (~110 g)'),
   ('Sushi (8 pieces (~160 g))', 160, _mass, 'g', 80,
       'Sushi (4 pieces (~80 g))'),
   ('Nuggets (6-piece)', 6, _count, 'piece', 10, 'Nuggets (10-piece)'),
@@ -76,6 +78,8 @@ const List<_Row> _english = [
   ('Yogurt (2x100g)', 2, _count, 'x100g', 1, 'Yogurt (1x100g)'),
   ('Yogurt (100 g x 2)', 2, _count, '', 3, 'Yogurt (100 g x 3)'),
   ('Ham (~15 g each)', 15, _mass, 'g', 20, 'Ham (~20 g each)'),
+  ('Yogurt (4/pack, 100 g each)', 4, _count, '', 2,
+      'Yogurt (2/pack, 100 g each)'),
   // A name cut short in its bracket still ends with its amount.
   ('Steamed rice (~200 g', 200, _mass, 'g', 100, 'Steamed rice (~100 g'),
 ];
@@ -95,6 +99,7 @@ const List<_Row> _chinese = [
   ('酸奶（2盒，每盒100克）', 2, _count, '盒', 1, '酸奶（1盒，每盒100克）'),
   ('牛奶（250毫升/盒）', 250, _volume, '毫升', 125, '牛奶（125毫升/盒）'),
   ('牛奶（2盒，250毫升/盒）', 2, _count, '盒', 1, '牛奶（1盒，250毫升/盒）'),
+  ('月饼（每盒4个，每个50克）', 4, _count, '个', 2, '月饼（每盒2个，每个50克）'),
   ('米饭（1碗约300克）', 300, _mass, '克', 150, '米饭（0.5碗约150克）'),
   ('米饭【2份】', 2, _count, '份', 1, '米饭【1份】'),
   ('米饭200克', 200, _mass, '克', 100, '米饭100克'),
@@ -324,17 +329,22 @@ void main() {
   // some milliseconds. Read once per digit or per bracket, it would take
   // half a minute. The bound leaves a slow machine a wide margin.
   test('a hostile name is read and rewritten at once', () {
+    void atOnce(String name) {
+      final watch = Stopwatch()..start();
+      rewriteNamePortion(name, 2);
+      expect(watch.elapsed, lessThan(const Duration(seconds: 5)),
+          reason: '"${name.substring(0, 12)}…"');
+    }
+
     for (final piece in [
       '1', '½', '1 ', '1,', '1/', '1-', '1 a', '1個', '每1', 'x1', '1 × ',
       '1 1/2 ', '(', '(1', '1)', '[(', 'a', ' ',
     ]) {
       for (final after in ['', ')']) {
-        final name = '(${piece * (48000 ~/ piece.length)}$after';
-        final watch = Stopwatch()..start();
-        rewriteNamePortion(name, 2);
-        expect(watch.elapsed, lessThan(const Duration(seconds: 5)),
-            reason: '"($piece$piece…$after"');
+        atOnce('(${piece * (48000 ~/ piece.length)}$after');
       }
     }
+    // Brackets in brackets are one bracket.
+    atOnce('${'(' * 24000}${')' * 24000}');
   });
 }

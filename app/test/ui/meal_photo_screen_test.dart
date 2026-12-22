@@ -124,6 +124,54 @@ void main() {
       expect(find.text(_line), findsNothing);
     });
 
+    testWidgets('no frame is empty while the photo takes its place, also '
+        'when the phone keeps no picture in memory', (tester) async {
+      final cache = PaintingBinding.instance.imageCache;
+      final most = cache.maximumSizeBytes;
+      cache.maximumSizeBytes = 1;
+      addTearDown(() => cache.maximumSizeBytes = most);
+      final photo = Completer<Uint8List?>();
+      await pumpApp(tester,
+          MealPhotoScreen(small: small, photo: () => photo.future),
+          settle: false);
+      await _decode(tester);
+      photo.complete(large);
+      final drawn = <Size?>{};
+      for (var i = 0; i < 60; i++) {
+        await tester.runAsync(
+            () => Future<void>.delayed(const Duration(milliseconds: 5)));
+        await tester.pump();
+        drawn.add(_drawn(tester));
+      }
+      expect(drawn, {const Size(160, 120), const Size(2048, 1536)});
+    });
+
+    // It takes 12 MB, which the image cache would hold on to.
+    for (final (moment, there) in [
+      ('with the photo there', true),
+      ('while the photo is decoded', false),
+    ]) {
+      testWidgets('closed $moment: nothing of it stays in memory',
+          (tester) async {
+        final cache = PaintingBinding.instance.imageCache..clear();
+        final photo = Completer<Uint8List?>();
+        await pumpApp(tester,
+            MealPhotoScreen(small: small, photo: () => photo.future),
+            settle: false);
+        await _decode(tester);
+        photo.complete(large);
+        await tester.pump();
+        if (there) {
+          await _decode(tester);
+          expect(cache.currentSizeBytes, greaterThan(2048 * 1536 * 4));
+        }
+        await tester.pumpWidget(const SizedBox());
+        await _decode(tester);
+        expect(cache.currentSizeBytes, lessThan(2048 * 1536 * 4));
+        expect(tester.takeException(), isNull);
+      });
+    }
+
     testWidgets('closed before the photo is there: nothing happens',
         (tester) async {
       final photo = Completer<Uint8List?>();
@@ -199,6 +247,22 @@ void main() {
       await doubleTap(tester, const Offset(300, 200));
       await tester.pumpAndSettle();
       expect(zoom(tester), Matrix4.identity());
+    });
+
+    testWidgets('a finger that takes hold of the photo on the way there '
+        'stops it', (tester) async {
+      await open(tester);
+      await doubleTap(tester, const Offset(100, 400));
+      await tester.pump(const Duration(milliseconds: 40));
+      final finger = await tester.startGesture(const Offset(200, 500));
+      await finger.moveBy(const Offset(40, 0));
+      await tester.pump();
+      final held = zoom(tester).getMaxScaleOnAxis();
+      expect(held, inExclusiveRange(1, 2.5));
+      await tester.pump(const Duration(seconds: 1));
+      expect(zoom(tester).getMaxScaleOnAxis(), held);
+      await finger.up();
+      await tester.pumpAndSettle();
     });
 
     testWidgets('with animations off it is there at once', (tester) async {

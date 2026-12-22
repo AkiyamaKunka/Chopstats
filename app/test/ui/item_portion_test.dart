@@ -12,10 +12,17 @@ import 'package:flutter_test/flutter_test.dart';
 GroupTexts g(String calories, String protein, String carbs, String fat) =>
     (calories: calories, protein: protein, carbs: carbs, fat: fat);
 
-/// A row that came with the meal: its name, then kcal, protein, carbs, fat.
-FormRow row(String name, String kcal, String p, String c, String f) {
+/// A row that came with the meal, or that Add item made ([added]): its name,
+/// then kcal, protein, carbs, fat.
+FormRow row(String name, String kcal, String p, String c, String f,
+    {bool added = false}) {
   final item = MealItemDraft(
-      name: name, calories: kcal, protein: p, carbs: c, fat: f);
+      name: name,
+      calories: kcal,
+      protein: p,
+      carbs: c,
+      fat: f,
+      fromAddItem: added);
   final texts = (name: name, calories: kcal, protein: p, carbs: c, fat: f);
   return (
     item: item,
@@ -198,6 +205,24 @@ void main() {
       // user's.
       expect(form.rows[1].shared, ('100', '7.5', '10', '2'));
       expect(form.rows[0].shared, isNull);
+    });
+
+    test('go to no row Add item made that is still blank', () {
+      final form = Form(g('400', '30', '40', '8'), [
+        row('Chicken (~100 g)', '', '', '', ''),
+        row('', '', '', '', '', added: true),
+      ]);
+      form.portion(0, ['200']);
+      expect(form.numbers(0), g('800', '60', '80', '16'));
+      expect(form.numbers(1), g('', '', '', ''));
+    });
+
+    test('a share makes no number of the user\'s the editor\'s', () {
+      final form = stored()..kcal(1, '150');
+      form.totals = g('450', '30', '40', '8');
+      form.portion(0, ['200']);
+      expect(form.numbers(1), g('150', '10', '13.3', '2.7'));
+      expect(form.rows[1].shared, isNull);
     });
 
     test('are the meal\'s again with the old amount typed back', () {

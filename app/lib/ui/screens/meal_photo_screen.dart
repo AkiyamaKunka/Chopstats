@@ -175,7 +175,6 @@ class _MealPhotoScreenState extends State<MealPhotoScreen>
                     child: Image(
                       image: _full ?? MemoryImage(widget.small),
                       fit: BoxFit.contain,
-                      gaplessPlayback: true,
                       excludeFromSemantics: true,
                       errorBuilder: (_, _, _) => const SizedBox.shrink(),
                     ),

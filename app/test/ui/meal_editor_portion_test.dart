@@ -65,6 +65,18 @@ Meal _lunch() => _meal([
       _item(_rice, 234, 4, 51, 0.5),
     ]);
 
+/// Two foods with calories only, under totals that hold the meal's protein,
+/// carbs and fat.
+Meal _plain() => _meal([
+      400,
+      30,
+      40,
+      8
+    ], [
+      {'name': 'Chicken (~100 g)', 'estimated_calories': 300},
+      {'name': 'Rice (~100 g)', 'estimated_calories': 100},
+    ]);
+
 Finder _key(String k) => find.byKey(Key(k));
 
 TextField _field(WidgetTester tester, String key) =>
@@ -409,11 +421,7 @@ void main() {
 
     testWidgets('totals the items lack are kept: shared first, then scaled '
         'with the food', (tester) async {
-      await _open(tester,
-          meal: _meal([400, 30, 40, 8], [
-            {'name': 'Chicken (~100 g)', 'estimated_calories': 300},
-            {'name': 'Rice (~100 g)', 'estimated_calories': 100},
-          ]));
+      await _open(tester, meal: _plain());
       await openItemRow(tester, 1);
       await _type(tester, 'itemPortion0', ['200']);
       expect(_row(tester, 0), ['600', '45', '60', '12']);
@@ -424,6 +432,11 @@ void main() {
       expect(_row(tester, 1), ['100', '', '', '']);
       expect(_totals(tester), ['400', '30', '40', '8']);
       expect(_unsaved(tester), isFalse);
+      // The other food's share is a number of the meal's, linked as any is:
+      // 10 g of protein more is 40 kcal more.
+      await _type(tester, 'itemPortion0', ['200']);
+      await _type(tester, 'itemPro1', ['17.5']);
+      expect(_row(tester, 1), ['140', '17.5', '10', '2']);
     });
 
     testWidgets('a total typed after it scales the new numbers',
@@ -589,6 +602,16 @@ void main() {
       });
       expect(rice, _item(_rice, 234, 4, 51, 0.5), reason: 'as stored');
       expect(dao.fieldUpdates.single.$2!['total_calories'], 555);
+    });
+
+    testWidgets('a food that only took its share of the totals is not marked '
+        'as the user\'s', (tester) async {
+      final dao = await _open(tester, meal: _plain());
+      await _type(tester, 'itemPortion0', ['200']);
+      await _save(tester);
+      final [chicken, rice] = _savedItems(dao);
+      expect(chicken['user'], isNotNull);
+      expect(rice, _item('Rice (~100 g)', 100, 7.5, 10, 2));
     });
 
     testWidgets('typed there and back: every row as it was stored',
