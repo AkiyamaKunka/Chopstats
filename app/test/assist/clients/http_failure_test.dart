@@ -403,10 +403,11 @@ final List<(int, String, _Lookup, _Photo, _Photo?)> _ladderRows = [
   // Everything else is a bad request.
   (400, _err('invalid_request_error', 'max_tokens: must be positive'),
       _badRequestL(400), _failedP(400, 'max_tokens: must be positive'), null),
-  // The model ran and had no room to answer: the key works.
+  // The model ran and had no room to answer: a photo says so, and the key
+  // works.
   (400, _outputLimit, _badRequestL(400),
       (
-        error: 'Provider request failed: HTTP 400',
+        error: "The AI's answer was too long and was cut off.",
         retryable: false,
         calls: 1,
         probe: KeyProbeResult.ok,
