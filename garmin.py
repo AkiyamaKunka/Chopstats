@@ -13,7 +13,7 @@ the feature is not configured, every public entry point degrades to a no-op
 Auth is token-only: a Garmin session is minted once OFF the server (with the
 password, MFA if needed) into a ``~/.garminconnect`` token directory, and that
 directory is copied to the VM. The password is NEVER stored or used here — we
-only resume the saved garth session, which auto-refreshes.
+only resume the saved session, which garminconnect refreshes by itself.
 
 Config (read from the environment at call time):
     GARMIN_ENABLED    truthy (1/true/yes/on) to turn the pull on
@@ -98,14 +98,14 @@ def fetch_daily_activity(date_str: str) -> Optional[DailyActivity]:
         return None
 
     try:
-        # is_cn selects the garmin.cn backend; garminconnect forwards it to
-        # garth's domain config. Constructor kwarg support has drifted across
-        # releases, so fall back to a bare client if the kwarg is rejected.
+        # is_cn selects the garmin.cn backend. Constructor kwarg support has
+        # drifted across releases, so fall back to a bare client if the kwarg
+        # is rejected.
         try:
             client = Garmin(is_cn=_truthy(os.environ.get(GARMIN_IS_CN_ENV)))
         except TypeError:
             client = Garmin()
-        # Token-only resume (garth). No email/password is ever passed here.
+        # Token-only resume. No email/password is ever passed here.
         login = _resolve(client, "login")
         if login is not None:
             login(_token_dir())

@@ -1,5 +1,7 @@
 # H1: Ray-Ban Meta Gen 2 acceptance test (owner checklist)
 
+This page records the test of an older build. The app is now called Chopstats, not Bitewise, and its switch **Include Meta glasses photos** is now called **Meta glasses photos**.
+
 Written 2026-10-24 for stage H1 of the Meta glasses and restaurant assist design. This is a plain-language checklist for testing the glasses while you can still return them. Do it in order. Part A is the only part that decides whether you keep the glasses, and it needs no new Bitewise build.
 
 | Part | Question it answers | What it needs | Your time |

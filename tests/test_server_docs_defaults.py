@@ -19,6 +19,7 @@ import pytest
 
 import claude_analyzer
 import lookup_jobs
+import shared_generated
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
 
@@ -120,6 +121,34 @@ def test_env_example_states_the_code_defaults_and_clamps(monkeypatch):
                 in lines[knob]), knob
     assert ("(%s)" % CODE_DEFAULTS["CLAUDE_LOOKUP_KEY_SOURCE"]
             in lines["CLAUDE_LOOKUP_KEY_SOURCE"])
+
+
+def test_both_example_env_files_name_the_default_gemini_model():
+    """A server set up from an example got the model written there, not the
+    default: .env.example went on naming a model that Google had retired."""
+    for name in (".env.example", os.path.join("docs", "SERVER.md")):
+        assert re.findall(r"(?m)^GEMINI_MODEL=(.*)$", _read(name)) == [
+            shared_generated.GEMINI_MODEL_DEFAULT], name
+
+
+def test_env_example_states_how_often_a_run_tries_again(monkeypatch):
+    monkeypatch.delenv("CLAUDE_CODE_MAX_RETRIES", raising=False)
+    assert re.findall(r"(?m)^# CLAUDE_CODE_MAX_RETRIES=(.*)$",
+                      _read(".env.example")) == [
+        claude_analyzer._cli_env()["CLAUDE_CODE_MAX_RETRIES"]]
+
+
+def test_the_example_service_finds_the_cli_and_outlives_a_killed_run():
+    """Its PATH held only the venv's bin, so a server set up from the page
+    never found the `claude` that Anthropic's installer puts in
+    ~/.local/bin of the service's user. And systemd's default ends the
+    whole service when the kernel kills one CLI run for memory."""
+    unit = _read("docs", "SERVER.md").split("[Service]")[1].split("[Install]")[0]
+    (path,) = re.findall(r'(?m)^Environment="PATH=(.*)"$', unit)
+    (user,) = re.findall(r"(?m)^User=(.*)$", unit)
+    assert "/home/%s/.local/bin" % user in path.split(":")
+    assert {"/usr/local/bin", "/usr/bin"} < set(path.split(":"))  # node, npx
+    assert re.findall(r"(?m)^OOMPolicy=(.*)$", unit) == ["continue"]
 
 
 # ─── CLAUDE_API_BUSY_WAIT_SECONDS: the app's wait for a busy CLI ────────

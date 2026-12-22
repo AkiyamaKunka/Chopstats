@@ -2385,6 +2385,7 @@ def test_a_glm_photo_run_gets_only_the_variables_it_needs(monkeypatch, call):
         "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
         "CLAUDE_CODE_DISABLE_AUTO_MEMORY": "1",
         "CLAUDE_CODE_DISABLE_ATTACHMENTS": "1",
+        "CLAUDE_CODE_MAX_RETRIES": "5",
     }
 
 
@@ -2457,6 +2458,31 @@ def test_no_analysis_run_lets_the_cli_attach_a_file(monkeypatch, site):
     path in that text a meaning of its own, also in a run with no tools."""
     _, kwargs = _run_of(monkeypatch, site)
     assert kwargs["env"]["CLAUDE_CODE_DISABLE_ATTACHMENTS"] == "1"
+
+
+@pytest.mark.parametrize("set_to, sent", [
+    (None, "5"),            # the server's number
+    ("", "5"),              # a line in .env with no value
+    ("8", "8"), ("0", "0"),  # the operator's own number
+])
+@pytest.mark.parametrize("site", list(PROMPT_SITES))
+def test_a_run_gives_up_on_a_failing_service_before_its_time_limit(
+        monkeypatch, site, set_to, sent):
+    """By default the CLI tries a failed request ten more times, and waits
+    longer each time: more than the 120 s a run may take. So a service
+    that was overloaded read as "timed out", and held the one CLI for two
+    minutes. With 5 tries the run ends in about 20 s, and says why."""
+    if set_to is None:
+        monkeypatch.delenv("CLAUDE_CODE_MAX_RETRIES", raising=False)
+    else:
+        monkeypatch.setenv("CLAUDE_CODE_MAX_RETRIES", set_to)
+    _, kwargs = _run_of(monkeypatch, site)
+    assert kwargs["env"]["CLAUDE_CODE_MAX_RETRIES"] == sent
+
+
+def test_a_doubao_run_gives_up_on_a_failing_service_too(monkeypatch):
+    monkeypatch.delenv("CLAUDE_CODE_MAX_RETRIES", raising=False)
+    assert claude_analyzer._cli_env("doubao")["CLAUDE_CODE_MAX_RETRIES"] == "5"
 
 
 @pytest.mark.parametrize("site", list(PROMPT_SITES))

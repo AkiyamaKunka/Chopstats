@@ -86,6 +86,15 @@ def _clear_android_timezone_cache():
 
 
 @pytest.fixture(autouse=True)
+def _no_settings_of_the_developers_server(monkeypatch):
+    """config loads the .env of the checkout into the environment. These
+    settings change what the server says or which day it is, so a server's
+    own would fail its owner's test run. A test that needs one sets it."""
+    for name in ("CLAUDE_CODE_MAX_RETRIES", "TELEGRAM_POLLING", "USER_TIMEZONE"):
+        monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
 def _no_real_pushplus_pushes(monkeypatch):
     """Tests must never send a real WeChat push.
 

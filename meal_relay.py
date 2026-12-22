@@ -191,6 +191,9 @@ def make_server(host: str, port: int) -> _RelayServer:
 
 
 def main():
+    if database.init_error:
+        raise database.init_error
+
     port = PORT
     if "--port" in sys.argv:
         idx = sys.argv.index("--port")

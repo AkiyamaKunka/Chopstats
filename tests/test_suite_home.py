@@ -10,9 +10,12 @@ it, and the real dietary profile went into the prompts under test. On a
 self-hoster's server that is the live database. conftest points HOME at
 an empty folder of the suite's own before anything imports them.
 """
+import os
 import subprocess
 import sys
 from pathlib import Path
+
+import pytest
 
 import conftest
 import config
@@ -55,3 +58,21 @@ def test_a_python_child_still_finds_the_packages_installed_for_the_user():
         [sys.executable, "-c", "import flask, dotenv, requests, PIL"],
         capture_output=True, text=True, timeout=60)
     assert proc.returncode == 0, proc.stderr[-500:]
+
+
+@pytest.mark.parametrize("content, error", [
+    (None, "None"),
+    (b"not a database" * 100, "DatabaseError('file is not a database')"),
+], ids=["a new one", "a damaged one"])
+def test_the_import_says_why_the_database_cannot_be_opened(
+        tmp_path, content, error):
+    """The import ended with it, so the server did too, before it could
+    tell anyone or serve the app, which does not use this database."""
+    if content:
+        (tmp_path / "CalorieTracker").mkdir()
+        (tmp_path / "CalorieTracker" / "meals.db").write_bytes(content)
+    proc = subprocess.run(
+        [sys.executable, "-c", "import database; print(repr(database.init_error))"],
+        cwd=Path(database.__file__).parent, capture_output=True, text=True,
+        timeout=60, env={**os.environ, "HOME": str(tmp_path)})
+    assert proc.stdout.strip() == error, proc.stderr[-500:]
