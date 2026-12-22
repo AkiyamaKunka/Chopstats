@@ -161,6 +161,7 @@ import '../widgets/reply_note.dart';
 import '../widgets/save_room.dart';
 import 'package:flutter/services.dart'
     show FilteringTextInputFormatter, LengthLimitingTextInputFormatter;
+import '../write_failure_text.dart';
 
 class MealEditorScreen extends StatefulWidget {
   const MealEditorScreen({
@@ -173,6 +174,7 @@ class MealEditorScreen extends StatefulWidget {
     this.makeThumb,
     this.initialAnalysis,
     this.newMealSource = MealSource.appManual,
+    this.onLogged,
     this.inUse,
     this.assist,
     this.settings,
@@ -257,6 +259,10 @@ class MealEditorScreen extends StatefulWidget {
   /// source column for the inserted row — 'manual_text' for describe-by-text
   /// (server parity, spec §4.6), 'app_manual' for a hand-typed meal.
   final String newMealSource;
+
+  /// Told the id of a new meal once it is in the log; not of an edit, nor
+  /// of a photo that had its meal already.
+  final void Function(int mealId)? onLogged;
 
   /// Creating a meal FROM a photo the analyzer refused (not-food verdict or
   /// a permanent failure): the saved meal carries the photo's identity, so
@@ -1322,15 +1328,16 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     if (edit == null || edit.row != null || !edit.overItems) return;
     final typed = _totalField(edit.field);
     final was = edit.texts[edit.field];
-    final max =
-        edit.field == LinkField.calories ? maxMealCalories : maxMacroGrams;
-    final now = parseNumberField(typed.text, label: '', max: max);
+    final kcal = edit.field == LinkField.calories;
+    final max = kcal ? maxMealCalories : maxMacroGrams;
+    final now =
+        parseNumberField(typed.text, label: '', max: max, calories: kcal);
     if (!now.ok) return;
     if (now.value == null) {
       if (was.trim().isNotEmpty) typed.text = was;
       return;
     }
-    final before = parseNumberField(was, label: '', max: max);
+    final before = parseNumberField(was, label: '', max: max, calories: kcal);
     if (before.ok && before.value == now.value) return;
     _recomputeTotalsFromItems();
   }
@@ -1512,6 +1519,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
           ),
           markStatus: photo == null ? null : IngestionStatus.saved,
         );
+        if (result.inserted) widget.onLogged?.call(result.id);
         if (!result.inserted) {
           // The meals-table backstop: this photo already has a meal (a
           // background scan or an import settled it while the editor was
@@ -1554,7 +1562,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       debugPrint('Meal editor: save failed (${e.runtimeType})');
       if (!mounted) return;
       setState(() => _saving = false);
-      await _sayErrors([context.l10n.editorSaveFailed]);
+      final l = context.l10n;
+      await _sayErrors([writeFailedText(l, e, l.editorSaveFailed)]);
     }
   }
 
@@ -1839,7 +1848,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
           )),
       AssistViewKind.suggested => '${view.brandLabel(l)}\n'
           '${l.assistCardSuggested}',
-      AssistViewKind.contextOnly => l.assistContextOnly,
+      AssistViewKind.contextOnly => assistContextText(l, view.reason),
       _ => null,
     };
   }
@@ -2013,13 +2022,15 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       return;
     }
     final view = AssistView.of(meal.analysis);
-    // A shared plate, a combo, an unclear size or unit: the published
-    // numbers may not be what was eaten, so the user sees the new total
-    // and confirms first.
+    // A shared plate, a combo, another dish, an unclear size or unit, of any
+    // food on the card: the published numbers may not be what was eaten, so
+    // the user sees the new total and confirms first.
+    var sizes = const <int, int>{};
     if (action == AssistUserAction.acceptSuggestion &&
-        view.acceptNeedsConfirm &&
-        await _confirmAccept(meal, view) != true) {
-      return;
+        view.acceptNeedsConfirm) {
+      final chosen = await _confirmAccept(meal, view);
+      if (chosen == null) return;
+      sizes = chosen;
     }
     if (!mounted || !identical(meal, _meal)) return;
     setState(() => _assistBusy = true);
@@ -2032,7 +2043,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       if (raw == null || _basisStale || !identical(meal, _meal)) {
         result = const AssistActionResult(AssistActionStatus.changed);
       } else {
-        result = await act(meal.id, action, expectedRaw: raw);
+        result = await act(meal.id, action, expectedRaw: raw, sizes: sizes);
       }
     } finally {
       if (mounted) setState(() => _assistBusy = false);
@@ -2084,43 +2095,95 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   }
 
   /// 'Use published numbers' on a suggestion whose numbers may not fit what
-  /// was eaten: why, and the meal's total after it. True to go on.
-  Future<bool?> _confirmAccept(Meal meal, AssistView view) {
+  /// was eaten: what to check, food by food (each named when the card has
+  /// several), the sizes to choose from where the photo doesn't show which,
+  /// and the meal's total after it. The chosen sizes
+  /// ([acceptAssistSuggestion]) to go on, null to leave the meal.
+  Future<Map<int, int>?> _confirmAccept(Meal meal, AssistView view) {
     final l = context.l10n;
+    final text = Theme.of(context).textTheme;
     final clock = widget.now ?? DateTime.now;
-    final after = acceptAssistSuggestion(meal.analysis, now: clock());
-    final total = after?['total_calories'];
-    return showDialog<bool>(
+    final sizes = {
+      for (final item in view.items)
+        if (item.choices.isNotEmpty) item.index: item.offered,
+    };
+    num? total() {
+      final after = acceptAssistSuggestion(
+        meal.analysis,
+        now: clock(),
+        sizes: sizes,
+      );
+      final kcal = after?['total_calories'];
+      return kcal is num ? kcal : null;
+    }
+
+    return showDialog<Map<int, int>>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        key: const Key('assistAcceptConfirm'),
-        // The title, why and the new total scroll together above the
-        // buttons: not scrollable, from the third accessibility text size
-        // the total was cut off (or its box squeezed to nothing), and at
-        // the largest one on a 320 pt phone the confirm button was below
-        // the screen.
-        scrollable: true,
-        title: Text(l.assistAcceptTitle),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            if (view.whyText(l) case final why?) Text(why),
-            if (total is num) ...[
-              const SizedBox(height: 8),
-              unitText(l, l.assistAcceptTotal(formatKcal(total))),
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSizes) => AlertDialog(
+          key: const Key('assistAcceptConfirm'),
+          // The title, why, the sizes and the new total scroll together
+          // above the buttons: not scrollable, from the third accessibility
+          // text size the total was cut off (or its box squeezed to
+          // nothing), and at the largest one on a 320 pt phone the confirm
+          // button was below the screen.
+          scrollable: true,
+          title: Text(l.assistAcceptTitle),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              for (final why in view.whyLines(l)) Text(why),
+              for (final item in view.items)
+                if (view.confirmLines(l, item) case final lines
+                    when item.calories != null && lines.isNotEmpty) ...[
+                  if (view.items.length > 1)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 8),
+                      child: Text(item.menuItem, style: text.titleSmall),
+                    ),
+                  for (final why in lines) Text(why),
+                  if (item.choices.isNotEmpty)
+                    RadioGroup<int>(
+                      groupValue: sizes[item.index],
+                      onChanged: (size) => setSizes(
+                        () => sizes[item.index] = size ?? item.offered,
+                      ),
+                      child: Column(
+                        children: [
+                          for (final MapEntry(key: place, value: size)
+                              in item.choices.entries)
+                            RadioListTile<int>(
+                              key: Key('assistSize${item.index}-$place'),
+                              value: place,
+                              dense: true,
+                              contentPadding: EdgeInsets.zero,
+                              title: unitText(
+                                l,
+                                assistSizeText(l, size),
+                                style: text.bodyMedium,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                ],
+              if (total() case final kcal?) ...[
+                const SizedBox(height: 8),
+                unitText(l, l.assistAcceptTotal(formatKcal(kcal))),
+              ],
             ],
+          ),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.of(ctx).pop(),
+                child: Text(l.cancel)),
+            FilledButton(
+                key: const Key('assistAcceptConfirmOk'),
+                onPressed: () => Navigator.of(ctx).pop(sizes),
+                child: Text(l.assistUsePublished)),
           ],
         ),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text(l.cancel)),
-          FilledButton(
-              key: const Key('assistAcceptConfirmOk'),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text(l.assistUsePublished)),
-        ],
       ),
     );
   }
@@ -3120,7 +3183,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       debugPrint('Meal editor: delete failed (${e.runtimeType})');
       if (!mounted) return;
       setState(() => _saving = false);
-      await _sayErrors([context.l10n.editorDeleteFailed]);
+      final l = context.l10n;
+      await _sayErrors([writeFailedText(l, e, l.editorDeleteFailed)]);
     }
   }
 
@@ -3484,10 +3548,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final kcalNow =
-        parseNumberField(_cal.text, label: 'Calories', max: maxMealCalories)
-                .value ??
-            0;
+    final kcalNow = parseNumberField(_cal.text,
+                label: 'Calories', max: maxMealCalories, calories: true)
+            .value ??
+        0;
     final assistCard = _assistSection();
     _shownDirty = _dirty;
     _shownUnsaved = _unsaved;

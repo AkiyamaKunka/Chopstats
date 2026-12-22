@@ -164,7 +164,7 @@ void main() {
         ),
       ),
     ));
-    expect(find.text('今日饮食'), findsOneWidget);
+    expect(find.text('饮食记录'), findsOneWidget);
     expect(find.text('380 千卡'), findsOneWidget);
     expect(find.text('由筷拍记录'), findsOneWidget);
     // Per-meal macro line uses the zh short labels, as the meal cards do.
@@ -217,6 +217,51 @@ void main() {
       expect(
           tester.widget<Text>(find.byKey(const Key('reportDate'))).data,
           expected);
+    });
+  }
+
+  // The image is read on another day too: in a chat, in Photos. Only its
+  // date says which day it is about, so no line may call that day today.
+  for (final (locale, today, unit) in [
+    (const Locale('en'), RegExp('today', caseSensitive: false), 'kcal'),
+    (const Locale('zh'), RegExp('今[天日]|当[天日]'), '千卡'),
+  ]) {
+    testWidgets('$locale: no line of the image calls its day today',
+        (tester) async {
+      tester.view.physicalSize = const Size(420, 3000);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      Future<List<String>> lines(DayReportCard card) async {
+        await tester.pumpWidget(MaterialApp(
+          locale: locale,
+          localizationsDelegates: AppLocalizations.localizationsDelegates,
+          supportedLocales: AppLocalizations.supportedLocales,
+          home: SingleChildScrollView(child: card),
+        ));
+        return [
+          for (final t in tester.widgetList<RichText>(find.byType(RichText)))
+            t.text.toPlainText(),
+        ];
+      }
+
+      final date = isoDate(DateTime.now());
+      for (final card in [
+        DayReportCard(
+          date: date,
+          meals: [
+            ReportMeal(
+                meal: _meal(1, '8:05 AM', 'Soy milk and youtiao', 380,
+                    date: date)),
+          ],
+          typicalKcal: 2020,
+          burnKcal: 88,
+        ),
+        DayReportCard(date: date, meals: const []),
+      ]) {
+        final shown = await lines(card);
+        expect(shown, contains(unit), reason: "the ring's number has its unit");
+        expect(shown.where(today.hasMatch), isEmpty, reason: '$shown');
+      }
     });
   }
 

@@ -100,11 +100,22 @@ class FieldParse {
 /// The text is read as the iOS decimal pad types it in the phone's region
 /// ([normalizeTypedNumber]): native digits, and a comma for the decimal
 /// point where the region writes one.
+///
+/// [calories]: the field holds calories, where "1.200" is no number, as
+/// "1,200" is none in any field: a point groups thousands in much of the
+/// world, and 1.2 kcal would scale the whole meal down to nothing. Grams
+/// keep their thousandths.
 FieldParse parseNumberField(String raw,
-    {required String label, required num max, AppLocalizations? l}) {
+    {required String label,
+    required num max,
+    AppLocalizations? l,
+    bool calories = false}) {
   final t = raw.trim();
   if (t.isEmpty) return const FieldParse(null, null);
-  final v = num.tryParse(normalizeTypedNumber(t));
+  final text = normalizeTypedNumber(t);
+  final v = calories && _pointedThousands.hasMatch(text)
+      ? null
+      : num.tryParse(text);
   final msg = l ?? AppLocalizationsEn();
   if (v == null || v.isNaN || v.isInfinite) {
     return FieldParse(null, msg.editorErrNotNumber(label));
@@ -113,6 +124,9 @@ FieldParse parseNumberField(String raw,
   if (v > max) return FieldParse(null, msg.editorErrTooLarge(label, '$max'));
   return FieldParse(v, null);
 }
+
+/// 1.200 and 12.000, where a point may group thousands; not 0.125.
+final RegExp _pointedThousands = RegExp(r'^[1-9]\d{0,2}\.\d{3}$');
 
 /// The zero of each run of ten decimal digits a phone's numbering system
 /// may type (Arabic-Indic, Extended Arabic-Indic, the Indic scripts, Thai,
@@ -186,7 +200,7 @@ class MealItemDraft {
       {this.noteBefore = const {}})
       : name = item.name,
         cameAs = item.name,
-        calories = _numText(item.calories),
+        calories = _kcalText(item.calories),
         protein = _numText(item.protein),
         carbs = _numText(item.carbs),
         fat = _numText(item.fat),
@@ -244,7 +258,7 @@ class MealItemDraft {
   MealItemDraft._fromStored(Map<String, dynamic> m, [this._macroScale])
       : name = (m['name'] ?? '').toString(),
         cameAs = (m['name'] ?? '').toString(),
-        calories = _numText(m['estimated_calories']),
+        calories = _kcalText(m['estimated_calories']),
         protein = _macroText(m['protein_g'], _macroScale),
         carbs = _macroText(m['carbs_g'], _macroScale),
         fat = _macroText(m['fat_g'], _macroScale),
@@ -394,7 +408,9 @@ class MealItemDraft {
   Map<String, dynamic> toMap() => {
         'name': name.trim(),
         'estimated_calories': parseNumberField(calories,
-                    label: 'Item calories', max: maxMealCalories)
+                    label: 'Item calories',
+                    max: maxMealCalories,
+                    calories: true)
                 .value ??
             0,
         'protein_g':
@@ -619,6 +635,14 @@ String _numText(dynamic v) {
   return n == n.roundToDouble() ? n.round().toString() : n.toString();
 }
 
+/// [_numText] for calories. A stored number with exactly three decimals
+/// gets a zero more (482.1250): the form takes none typed like that
+/// ([parseNumberField]), and the meal must still save as it was.
+String _kcalText(dynamic v) {
+  final t = _numText(v);
+  return _pointedThousands.hasMatch(t) ? '${t}0' : t;
+}
+
 /// Item sums are user-facing numbers, not accumulator internals: 0.1+0.2
 /// must read 0.3, and calories are whole. Two decimals for grams.
 num _tidy(num v) {
@@ -675,7 +699,7 @@ class MealDraft {
         description: mealDescriptionRaw(meal.analysis),
         dateIso: meal.date,
         time: meal.time,
-        calories: _numText(meal.analysis['total_calories']),
+        calories: _kcalText(meal.analysis['total_calories']),
         protein: _numText(meal.analysis['total_protein_g']),
         carbs: _numText(meal.analysis['total_carbs_g']),
         fat: _numText(meal.analysis['total_fat_g']),
@@ -854,7 +878,7 @@ class MealDraft {
         ..fat = _numText(t.fat);
     } else if (p.totals case final t?) {
       out
-        ..calories = _numText(t.calories)
+        ..calories = _kcalText(t.calories)
         ..protein = _numText(t.protein)
         ..carbs = _numText(t.carbs)
         ..fat = _numText(t.fat)
@@ -988,12 +1012,13 @@ class MealDraft {
       errors.add(msg.editorErrTime);
     }
     for (final f in [
-      (calories, msg.editorFieldCalories, maxMealCalories),
-      (protein, msg.macroProtein, maxMacroGrams),
-      (carbs, msg.macroCarbs, maxMacroGrams),
-      (fat, msg.macroFat, maxMacroGrams),
+      (calories, msg.editorFieldCalories, maxMealCalories, true),
+      (protein, msg.macroProtein, maxMacroGrams, false),
+      (carbs, msg.macroCarbs, maxMacroGrams, false),
+      (fat, msg.macroFat, maxMacroGrams, false),
     ]) {
-      final p = parseNumberField(f.$1, label: f.$2, max: f.$3, l: msg);
+      final p = parseNumberField(f.$1,
+          label: f.$2, max: f.$3, calories: f.$4, l: msg);
       if (!p.ok) errors.add(p.error!);
     }
     if (items.where((i) => !i.isBlank).length > maxItemsPerMeal) {
@@ -1006,13 +1031,14 @@ class MealDraft {
       if (it.isBlank) continue;
       final n = i + 1;
       for (final f in [
-        (it.calories, msg.editorItemFieldCalories(n), maxMealCalories),
-        (it.portion, msg.editorItemFieldPortion(n), maxPortion),
-        (it.protein, msg.editorItemFieldProtein(n), maxMacroGrams),
-        (it.carbs, msg.editorItemFieldCarbs(n), maxMacroGrams),
-        (it.fat, msg.editorItemFieldFat(n), maxMacroGrams),
+        (it.calories, msg.editorItemFieldCalories(n), maxMealCalories, true),
+        (it.portion, msg.editorItemFieldPortion(n), maxPortion, false),
+        (it.protein, msg.editorItemFieldProtein(n), maxMacroGrams, false),
+        (it.carbs, msg.editorItemFieldCarbs(n), maxMacroGrams, false),
+        (it.fat, msg.editorItemFieldFat(n), maxMacroGrams, false),
       ]) {
-        final p = parseNumberField(f.$1, label: f.$2, max: f.$3, l: msg);
+        final p = parseNumberField(f.$1,
+            label: f.$2, max: f.$3, calories: f.$4, l: msg);
         if (!p.ok) errors.add(p.error!);
       }
     }
@@ -1063,6 +1089,8 @@ class MealDraft {
       out['leftover'] = Map<String, dynamic>.from(leftover)
         ..[kLeftoverItemMacrosScaled] = true;
     }
+    // A share of the meal said before every number of it was typed.
+    dropSpentShare(out);
     return out;
   }
 }

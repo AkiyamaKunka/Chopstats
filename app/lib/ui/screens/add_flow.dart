@@ -6,6 +6,7 @@
 /// the ONE owner of every meal action — the Today chat bar is gone.
 library;
 
+import 'dart:async' show unawaited;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -20,7 +21,10 @@ import '../../core/outcome_kind.dart';
 import '../../services/analyzer/api_key_chars.dart'
     show isApiKeyUnsendableMessage;
 import '../../services/analyzer/platform_decode.dart';
+import '../../services/describe_draft.dart';
 import '../../services/photo/system_photo_picker.dart';
+import '../../services/report/notification_permission.dart'
+    show holdNotificationAsk;
 import '../ai_consent.dart';
 import '../ai_setup.dart';
 import '../outcome_text.dart';
@@ -47,6 +51,8 @@ import '../services.dart';
 import '../widgets/small_spinner.dart';
 
 /// Entry point wired to the FAB. [onChanged] refreshes the Today screen.
+/// The app ends on the meal that was logged, or whose leftovers were
+/// deducted: its card on screen, ringed ([_showLogged]).
 Future<void> openAddFlow(BuildContext context, UiServices services,
     {Future<void> Function()? onChanged}) async {
   // Native-ized in loop cycle 2 (interaction lens #1): drag handle, a
@@ -125,35 +131,52 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
     ),
   );
   if (!context.mounted) return;
+  // The meals logged from here, in order; a photo that was analyzed goes to
+  // its meal by itself (AddPhotoScreen).
+  final logged = <int>[];
+  // Completes once the editor opened from here has left the screen.
+  Future<void>? editorGone;
   if (choice == 'photos') {
     // Android: the system Photo Picker (Play's photo policy); null on iOS.
     // A write that lands after Back (the undo of a wrong leftover verdict,
     // the deduction) comes after the reload below, so it reloads again.
-    await Navigator.of(context).push(MaterialPageRoute<void>(
+    final left = Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => AddPhotoScreen(
             services: services,
+            onLogged: logged.add,
             systemPicker: platformSystemPhotoPicker(),
             onChangedAfterClose: onChanged)));
+    // The meal is saved, and its signal sent, before the result is on
+    // screen: Android's notifications question waits for Today, where the
+    // reload below sends the signal again.
+    await holdNotificationAsk(until: left);
   } else if (choice == 'leftover') {
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => LeftoverScreen(
             services: services,
+            onDeducted: logged.add,
             systemPicker: platformSystemPhotoPicker(),
             onChangedAfterClose: onChanged)));
   } else if (choice == 'text') {
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => AddTextScreen(
             executor: services.executor,
+            onLogged: logged.add,
             dao: services.dao,
-            settings: services.settings)));
+            settings: services.settings,
+            draft: services.describeDraft)));
   } else if (choice == 'usual') {
     // Logged again with saved numbers: no model, so no AI consent.
     await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => UsualFoodsScreen(usual: services.usualFoods!)));
+        builder: (_) => UsualFoodsScreen(
+            usual: services.usualFoods!, onLogged: logged.add)));
   } else if (choice == 'manual') {
     // Defaults to today/now inside the editor (MealDraft.blank).
-    await Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => MealEditorScreen(dao: services.dao)));
+    final editor = MaterialPageRoute<void>(
+        builder: (_) =>
+            MealEditorScreen(dao: services.dao, onLogged: logged.add));
+    editorGone = editor.completed;
+    await Navigator.of(context).push(editor);
   } else if (choice == 'fix') {
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => FixMealScreen(
@@ -165,7 +188,36 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
   } else {
     return;
   }
+  await _showLogged(services, logged, editorGone);
   await onChanged?.call();
+}
+
+/// The app goes to the last of [logged] that is still in the log (Undo
+/// takes a usual food out again), as it does for a tap on a meal's
+/// notification. A card the user tapped meanwhile wins: the shell takes
+/// that request with the next frame, so it is looked for before anything
+/// is awaited.
+///
+/// The day of a meal of another day opens as a page of its own, so that
+/// waits for [editorGone]. As the editor closes, its Save button flies back
+/// to + Log, which goes away with its tab when the day opens, and Flutter
+/// cannot send a button on from a place that is gone.
+Future<void> _showLogged(
+    UiServices services, List<int> logged, Future<void>? editorGone) async {
+  final reveals = services.mealReveals;
+  if (reveals == null || reveals.waiting != null) return;
+  try {
+    for (final id in logged.reversed) {
+      final meal = (await services.dao.mealSnapshot(id))?.meal;
+      if (meal == null) continue;
+      if (meal.date != isoDate(DateTime.now())) await editorGone;
+      if (reveals.waiting == null) reveals.request(MealReveal(id));
+      return;
+    }
+  } catch (e) {
+    // The page below says itself that the log cannot be read.
+    debugPrint('Log: the new meal could not be read (${e.runtimeType})');
+  }
 }
 
 /// Recent-photos grid → tap → analyzing spinner → result card. On Android
@@ -188,9 +240,13 @@ class AddPhotoScreen extends StatefulWidget {
   /// undo has changed the meal on a screen that was left; nothing is
   /// shown. Null: nothing to tell.
   final Future<void> Function()? onChangedAfterClose;
+
+  /// Told the id of a meal logged by hand for a photo.
+  final void Function(int mealId)? onLogged;
   const AddPhotoScreen(
       {super.key,
       required this.services,
+      this.onLogged,
       this.systemPicker,
       this.onChangedAfterClose});
 
@@ -372,7 +428,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     _picking = true;
     final SystemPick pick;
     try {
-      pick = await system.pick(max: 1);
+      pick = await system.pick(max: 1, forLog: true);
     } finally {
       _picking = false;
     }
@@ -738,6 +794,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
           dao: widget.services.dao,
           fromPhoto: deliberate,
           makeThumb: makeMealThumbAny,
+          onLogged: widget.onLogged,
         ),
       ));
       if (saved == true && mounted) {
@@ -1061,23 +1118,33 @@ class AddTextScreen extends StatefulWidget {
   final NlExecutor executor;
   final MealsDao dao;
 
+  /// Told the id of the meal once it is logged.
+  final void Function(int mealId)? onLogged;
+
   /// For the AI consent before the text leaves the phone (with today's
   /// date only: describeMeal sends no other meals). Required, so a call site cannot drop the question
   /// silently (a merge keeping another branch's constructor call fails to
   /// compile instead); tests that are about something else pass a
   /// FakeSettings, which allows every recipient.
   final SettingsStore settings;
+
+  /// Keeps what is typed while the user is in another app, where the phone
+  /// may close this one. Null keeps nothing (tests about something else).
+  final DescribeDraft? draft;
   const AddTextScreen(
       {super.key,
       required this.executor,
+      this.onLogged,
       required this.dao,
-      required this.settings});
+      required this.settings,
+      this.draft});
 
   @override
   State<AddTextScreen> createState() => _AddTextScreenState();
 }
 
-class _AddTextScreenState extends State<AddTextScreen> {
+class _AddTextScreenState extends State<AddTextScreen>
+    with WidgetsBindingObserver {
   final TextEditingController _controller = TextEditingController();
   bool _sending = false;
   bool _askingConsent = false;
@@ -1097,10 +1164,33 @@ class _AddTextScreenState extends State<AddTextScreen> {
     _controller.addListener(() {
       if (mounted && _typed != _shownTyped) setState(() {});
     });
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_putBack());
+  }
+
+  /// The words kept when the phone closed the app, unless the user has
+  /// typed something since.
+  Future<void> _putBack() async {
+    final text = await widget.draft?.read();
+    if (text == null || !mounted || _controller.text.isNotEmpty) return;
+    _controller.value = TextEditingValue(
+        text: text, selection: TextSelection.collapsed(offset: text.length));
+  }
+
+  /// Out of view, the app can be closed at any moment. Both phones report
+  /// hidden on the way out, before paused.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.hidden) return;
+    // Popped: the meal is saved, or the words were discarded.
+    if (!_popped) unawaited(widget.draft?.keep(_controller.text));
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // The user has left: saved, discarded or empty, nothing to put back.
+    unawaited(widget.draft?.delete());
     _controller.dispose();
     super.dispose();
   }
@@ -1166,6 +1256,7 @@ class _AddTextScreenState extends State<AddTextScreen> {
         dao: widget.dao,
         initialAnalysis: outcome.analysis,
         newMealSource: MealSource.manualText, // spec §4.6 parity
+        onLogged: widget.onLogged,
       ),
     ));
     if (saved == true && mounted) Navigator.of(context).pop();

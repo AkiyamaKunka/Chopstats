@@ -342,14 +342,16 @@ UsualNumbers usualItemNumbers(Object? item) {
 /// now: `set` is true, `at` parses and is no later than [now] + 1 day,
 /// `n` is four finite numbers, and the item's kcal is within 0.5 and each
 /// macro within 0.05 of them. Any other writer that changed the numbers
-/// since made the mark void.
-bool usualMarkValid(Object? item, DateTime now) {
+/// since made the mark void. [now] null asks only whether the numbers are
+/// the ones the user set, whatever the clock said then.
+bool usualMarkValid(Object? item, DateTime? now) {
   if (item is! Map) return false;
   final user = item['user'];
   if (user is! Map || user['set'] != true) return false;
   final atRaw = user['at'];
   final at = atRaw is String ? DateTime.tryParse(atRaw) : null;
-  if (at == null || at.isAfter(now.add(const Duration(days: 1)))) {
+  if (at == null ||
+      (now != null && at.isAfter(now.add(const Duration(days: 1))))) {
     return false;
   }
   final n = user['n'];
@@ -1091,7 +1093,7 @@ UsualOffer? usualOfferFor(Meal meal, UsualIndex index,
 /// [v] to 0.1, a whole value as an int: the meal card prints a stored
 /// total as it is, and "12.0g" next to "9g" reads as a different kind of
 /// number.
-num _round1(num v) {
+num roundTenth(num v) {
   final r = (v * 10).round() / 10;
   return r == r.roundToDouble() ? r.round() : r;
 }
@@ -1106,14 +1108,16 @@ Map<String, dynamic> _copyMap(Map m) => {
       for (final e in m.entries) '${e.key}': e.value,
     };
 
-const List<String> _totalKeys = [
+/// A meal's four totals, and the number of a food each one sums, in one
+/// order.
+const List<String> kMealTotalKeys = [
   'total_calories',
   'total_protein_g',
   'total_carbs_g',
   'total_fat_g',
 ];
 
-const List<String> _itemNumberKeys = [
+const List<String> kFoodNumberKeys = [
   'estimated_calories',
   'protein_g',
   'carbs_g',
@@ -1125,14 +1129,14 @@ const List<String> _itemNumberKeys = [
 /// that is missing (or no number) moves from its items' sum in [from]
 /// ([_totalOf]), so it ends as the items' sum after the move; one with no
 /// delta stays as it is.
-void _moveTotals(
+void moveTotals(
     Map<String, dynamic> out, Map<String, dynamic> from, List<num> delta) {
   for (var i = 0; i < 4; i++) {
-    final total = safeNumberOr(out[_totalKeys[i]], null);
+    final total = safeNumberOr(out[kMealTotalKeys[i]], null);
     if (total == null && delta[i].abs() < 1e-9) continue;
-    var v = _totalOf(from, _totalKeys[i], _itemNumberKeys[i]) + delta[i];
+    var v = _totalOf(from, kMealTotalKeys[i], kFoodNumberKeys[i]) + delta[i];
     if (v < 0) v = 0;
-    out[_totalKeys[i]] = i == 0 ? v.round() : _round1(v);
+    out[kMealTotalKeys[i]] = i == 0 ? v.round() : roundTenth(v);
   }
 }
 
@@ -1144,8 +1148,10 @@ void _moveTotals(
 /// name. The totals move by what the items' numbers moved, each read as
 /// stored ([_storedNum]: the reply's totals count a quoted "12" as 12,
 /// so writing 12 over it moves nothing); a missing total moves from its
-/// items' sum, and none goes below 0 ([_moveTotals]). Names, the
-/// description and every other key stay. Null — write nothing — on a
+/// items' sum, and none goes below 0 ([moveTotals]). Names, the
+/// description and every other key stay, but for the item's added oil and
+/// sugar (kAddedFatKey, kAddedSugarKey): they are part of the AI's numbers,
+/// and Quick check would move the user's by them. Null — write nothing — on a
 /// meal with a leftover block, or unless every offered item still holds
 /// the AI numbers shown.
 Map<String, dynamic>? applyUsualOffer(
@@ -1170,6 +1176,9 @@ Map<String, dynamic>? applyUsualOffer(
         ? (kcal: it.mine.kcal, p: cur.p, c: cur.c, f: cur.f)
         : it.mine;
     item['estimated_calories'] = written.kcal;
+    item
+      ..remove(kAddedFatKey)
+      ..remove(kAddedSugarKey);
     if (!it.kcalOnly) {
       item['protein_g'] = written.p;
       item['carbs_g'] = written.c;
@@ -1203,7 +1212,7 @@ Map<String, dynamic>? applyUsualOffer(
     delta[3] += moved.f - was.f;
   }
   final out = _copyMap(analysis)..['food_items'] = items;
-  _moveTotals(out, analysis, delta);
+  moveTotals(out, analysis, delta);
   return out;
 }
 
@@ -1240,8 +1249,8 @@ bool _deepEq(Object? a, Object? b) {
 
 /// [current] with one Use undone (spec §3.5 step 6), or null — write
 /// nothing — unless every changed item still holds exactly the numbers
-/// and the mark Use wrote. The items get their previous numbers and
-/// previous `user` (or none) back; the totals get their previous values
+/// and the mark Use wrote. The items get their previous numbers, added oil
+/// and sugar, and `user` (or none) back; the totals get their previous values
 /// back while they still read what Use wrote, else they move back by the
 /// delta, read as Use read it ([_storedNum]).
 ///
@@ -1281,7 +1290,12 @@ Map<String, dynamic>? revertUsualOffer(
     delta[1] += b.p - a.p;
     delta[2] += b.c - a.c;
     delta[3] += b.f - a.f;
-    for (final k in [..._itemNumberKeys, 'user']) {
+    for (final k in const [
+      ...kFoodNumberKeys,
+      'user',
+      kAddedFatKey,
+      kAddedSugarKey,
+    ]) {
       if (prev.containsKey(k)) {
         item[k] = prev[k];
       } else {
@@ -1290,10 +1304,10 @@ Map<String, dynamic>? revertUsualOffer(
     }
   }
   final out = _copyMap(current)..['food_items'] = items;
-  final totalsAsWritten = _totalKeys.every((k) =>
+  final totalsAsWritten = kMealTotalKeys.every((k) =>
       _deepEq(safeNumberOr(current[k], null), safeNumberOr(undo.after[k], null)));
   if (totalsAsWritten) {
-    for (final k in _totalKeys) {
+    for (final k in kMealTotalKeys) {
       if (undo.before.containsKey(k)) {
         out[k] = undo.before[k];
       } else {
@@ -1301,7 +1315,7 @@ Map<String, dynamic>? revertUsualOffer(
       }
     }
   } else {
-    _moveTotals(out, current, delta);
+    moveTotals(out, current, delta);
   }
   // A lookup stamped the meal after the Use: the caller says the meal
   // changed since (usualUndoStale) rather than break that stamp.
@@ -1709,11 +1723,11 @@ Map<String, dynamic> _logAnalysis(Meal template, UsualIndex index,
     out['total_calories'] =
         _clamp(_storedNum(a['total_calories']), kUsualMaxKcal).round();
     out['total_protein_g'] =
-        _round1(_clamp(_storedNum(a['total_protein_g']), kUsualMaxGrams));
+        roundTenth(_clamp(_storedNum(a['total_protein_g']), kUsualMaxGrams));
     out['total_carbs_g'] =
-        _round1(_clamp(_storedNum(a['total_carbs_g']), kUsualMaxGrams));
+        roundTenth(_clamp(_storedNum(a['total_carbs_g']), kUsualMaxGrams));
     out['total_fat_g'] =
-        _round1(_clamp(_storedNum(a['total_fat_g']), kUsualMaxGrams));
+        roundTenth(_clamp(_storedNum(a['total_fat_g']), kUsualMaxGrams));
   } else {
     num k = 0, p = 0, c = 0, f = 0;
     for (final it in items) {
@@ -1723,9 +1737,9 @@ Map<String, dynamic> _logAnalysis(Meal template, UsualIndex index,
       f += it['fat_g'] as num;
     }
     out['total_calories'] = k.round();
-    out['total_protein_g'] = _round1(p);
-    out['total_carbs_g'] = _round1(c);
-    out['total_fat_g'] = _round1(f);
+    out['total_protein_g'] = roundTenth(p);
+    out['total_carbs_g'] = roundTenth(c);
+    out['total_fat_g'] = roundTenth(f);
   }
   out['logged_again'] = usualStamp(now);
   return out;

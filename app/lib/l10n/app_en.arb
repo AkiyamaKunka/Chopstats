@@ -112,6 +112,10 @@
       }
     }
   },
+  "historyAverageWithoutToday": "Doesn't include today yet.",
+  "@historyAverageWithoutToday": {
+    "description": "History: under historyAverage at the top of the card, while today has meals that are left out of that average because the day is not over. Also on the page of this week or month."
+  },
   "historyNoMeals": "no meals logged",
   "historyEmpty": "No meals logged in the past {days} days.",
   "@historyEmpty": {
@@ -123,11 +127,11 @@
   },
   "historyRangeAll": "All",
   "@historyRangeAll": {
-    "description": "History: the last of the four ranges above the card (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays."
+    "description": "History, and Body's weight chart: the last of the four ranges above it (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays."
   },
   "historyBarsWeekly": "Each bar is one week's daily average.",
   "@historyBarsWeekly": {
-    "description": "History: under the calorie chart when a bar stands for a week: the average of that week's days with meals."
+    "description": "History: under the calorie chart when a bar stands for a week: the average of that week's days with meals, without today while it is not over."
   },
   "historyBarsMonthly": "Each bar is one month's daily average.",
   "@historyBarsMonthly": {
@@ -168,6 +172,41 @@
     }
   },
   "bodyNoChange": "no change",
+  "bodyAverage": "7-day average: {average}",
+  "@bodyAverage": {
+    "description": "Body: on the weight card, under the latest weight. The average of the last 7 days up to today; shown with three or more weights in them.",
+    "placeholders": {
+      "average": {
+        "type": "String",
+        "example": "78.4 kg"
+      }
+    }
+  },
+  "bodyAverageChange": "{direction, select, up{up {change} from the 7 days before} down{down {change} from the 7 days before} other{the same as the 7 days before}}",
+  "@bodyAverageChange": {
+    "description": "Body: right after bodyAverage or on the line under it, the change from the average of the 7 days before; shown when they have three weights too. It is a plain fact: neither direction is praised.",
+    "placeholders": {
+      "direction": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String",
+        "example": "0.4 kg"
+      }
+    }
+  },
+  "bodyRangeFew": "{count, plural, =0{No weight logged in the past {days} days.} other{Only one weight logged in the past {days} days.}}",
+  "@bodyRangeFew": {
+    "description": "Body: in place of the weight chart when the range chosen above it (7, 30 or 90 days) holds no weight, or one, which is not enough for a line. count is 0 or 1.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
   "bodyWaist": "Waist",
   "bodyChest": "Chest",
   "bodyHip": "Hip",
@@ -482,6 +521,16 @@
   "backgroundScanStuck": "Background scan is stuck — opening Chopstats once catches up.",
   "@backgroundScanStuck": {
     "description": "Photos footer line in Settings when the recorded background runs keep starting but log nothing."
+  },
+  "backgroundScanHeldBack": "No background scan since {date}. Your phone may be holding Chopstats back: in App info, set battery use to Unrestricted, and allow auto-start if your phone has that switch.",
+  "@backgroundScanHeldBack": {
+    "description": "Photos footer line in Settings, Android: Watch Camera Roll is on and no background scan has started for more than a day. A tap on the Background scan row opens App info. 'May', because a phone that was off or without a network shows it too; the names of the switches differ between makers, so no path is given.",
+    "placeholders": {
+      "date": {
+        "type": "String",
+        "example": "Dec 19"
+      }
+    }
   },
   "backgroundScanNotScheduled": "Not scheduled",
   "@backgroundScanNotScheduled": {
@@ -973,6 +1022,10 @@
   "diagFixWaitRateLimit": "Wait a minute and re-run; photos are kept and retried automatically meanwhile.",
   "diagKeyRejected": "The key was not accepted.",
   "diagFixRecopyKey": "Re-copy the key from the provider console, and check that it belongs to this provider (keys are not interchangeable).",
+  "diagKeyCheckUnclear": "The provider answered the key check with an error that is not about the key. The checks below show what works.",
+  "@diagKeyCheckUnclear": {
+    "description": "The key row of Test AI provider when the provider refused the short check request for a reason that says nothing about the key; what it answered is the line under this one. The text and photo checks follow."
+  },
   "diagModelNotFound": "The key works, but the model \"{model}\" was not found.",
   "@diagModelNotFound": {
     "placeholders": {
@@ -2233,6 +2286,10 @@
     }
   },
   "errContentBlocked": "The provider declined to analyze this photo — you can log it manually.",
+  "errProjectBlocked": "The key is fine, but Google does not let this project use the API. Open AI Studio to verify it or turn on billing; a new key in the same project does not help.",
+  "@errProjectBlocked": {
+    "description": "The failure line for a photo or a chat message that Gemini refused because of the Google Cloud project the key belongs to, and the key row of Test AI provider for the same: Google wants the project verified, does not offer it the free tier, or denied it access. Never says the key was rejected: re-copying or replacing it changes nothing."
+  },
   "reasonRegionBlocked": "{provider} is not available from this network region",
   "@reasonRegionBlocked": {
     "placeholders": {
@@ -2291,6 +2348,18 @@
   },
   "autoScanPausedBilling": "Watch Camera Roll is paused: the {provider} account is out of balance or credits. Photos are kept — after topping up, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).",
   "@autoScanPausedBilling": {
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "autoScanPausedAccount": "Watch Camera Roll is paused: the key is fine, but {provider} does not let your account use the service yet. Photos are kept — once that is settled in the provider's console, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).",
+  "@autoScanPausedAccount": {
+    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the provider refuses the key's account or project (errProjectBlocked says it for one photo): a Google project to verify or bill, a Volcengine model that is not activated. Test This Provider names the reason.",
     "placeholders": {
       "provider": {
         "type": "String"
@@ -2956,6 +3025,10 @@
   "@assistContextOnly": {
     "description": "A lookup found nothing usable. Names no restaurant."
   },
+  "assistContextFar": "Published numbers found, but too far from the AI's estimate to use — AI estimate kept",
+  "@assistContextFar": {
+    "description": "Shown in place of assistContextOnly when a lookup did find published numbers, all under 0.4 or over 2.5 times the AI's estimate (reason ratio_implausible), so none is offered. Names no restaurant."
+  },
   "assistPickerTitle": "Which restaurant?",
   "@assistPickerTitle": {
     "description": "Title of the chain search after 'Wrong restaurant'. Lists only chains from the app's own table."
@@ -3032,6 +3105,31 @@
   "assistWhyUnits": "The published serving may not match the amount in the photo.",
   "@assistWhyUnits": {
     "description": "Source card line under a suggestion not applied because the published unit differs from the photographed amount (reason unit_mismatch)."
+  },
+  "assistWhySizeChoose": "The photo doesn't show which size. Choose the one you had.",
+  "@assistWhySizeChoose": {
+    "description": "Line in the confirmation of 'Use published numbers' above the chain's published sizes of one food, each to choose with its kcal, the app's guess chosen first. In place of assistWhySize, which the source card shows."
+  },
+  "assistWhyFar": "Far from the AI's estimate for this food. Check that it is the same dish and amount.",
+  "@assistWhyFar": {
+    "description": "Source card and confirmation line about one food of a restaurant suggestion whose published number is under 0.6 or over 1.7 times the AI's estimate (reason ratio_out_of_band)."
+  },
+  "assistWhyForeign": "This is the chain's page for another country. Portions and recipes may differ.",
+  "@assistWhyForeign": {
+    "description": "Source card and confirmation line under a restaurant suggestion whose source is the chain's own page or file for a country other than the US (reason source_foreign)."
+  },
+  "assistWhyOld": "This page is from {year}. The numbers may have changed.",
+  "@assistWhyOld": {
+    "description": "Source card and confirmation line under a restaurant suggestion whose source is more than two years old (reason source_old). {year} is the oldest year the page shows, such as 2016.",
+    "placeholders": {
+      "year": {
+        "type": "String"
+      }
+    }
+  },
+  "assistWhyOverlap": "Part of a dish here is also listed as its own food, so it would count twice.",
+  "@assistWhyOverlap": {
+    "description": "Source card and confirmation line under a restaurant suggestion whose published dish includes something the meal also lists as its own food, such as a bowl's guacamole (reason components_overlap)."
   },
   "assistWhyDeclined": "You turned these numbers down before, so they were not used by themselves.",
   "@assistWhyDeclined": {
@@ -3814,6 +3912,18 @@
   "@bodyDeleteFailed": {
     "description": "Body tab: deleting a day's weight or measurements failed. Shown under the Log body sheet's fields when its Delete failed (the sheet stays open), else in a snackbar after a history row's swipe or its screen-reader Delete action (the row stays). The raw error goes to the debug log only (its type)."
   },
+  "errStorageFull": "Your phone's storage is full. Free some space, then try again.",
+  "@errStorageFull": {
+    "description": "In the place of a failed write's own sentence (editorSaveFailed, editorDeleteFailed, bodySaveFailed, bodyDeleteFailed, leftoverSaveFailed, usualLogFailed, importFailed, errPhotoNotSaved) when the phone's storage is full: until there is room, trying again ends the same way. Also after outcomeFailedKeptMsg and inside covStoppedBecause and covStoppedLast."
+  },
+  "reasonStorageFull": "your phone's storage is full",
+  "@reasonStorageFull": {
+    "description": "The short why of errStorageFull, inside the parentheses of outcomeRetryLaterMsg, outcomeShareRetryMsg and outcomePickRetryMsg, as reasonPhotoNotSaved is for any other failure on the phone. Lower case, no full stop."
+  },
+  "startStorageFull": "Your phone's storage is full, so Chopstats can't open your food log. Your meals are still on this phone. Free some space, then tap Retry.",
+  "@startStorageFull": {
+    "description": "The startup error screen, under its headline and in the place of the raw error, when the food log cannot be opened because the phone's storage is full. The screen has a Retry button and also tries again when the user comes back to the app."
+  },
   "serverHttpConsentNote": "This server's address starts with http://, so what Chopstats sends, and your upload key, cross the network unencrypted.",
   "@serverHttpConsentNote": {
     "description": "AI consent dialog, own server only, added after the consent text when the https switch is OFF (core/server_transport.dart kRequireHttpsServer = false) and the saved server address starts with http://. Not shown while the switch is on."
@@ -3886,6 +3996,14 @@
   "exportSaveFailed": "The export could not be saved. Try Share… instead.",
   "@exportSaveFailed": {
     "description": "Snackbar: Save to Device… could not write the file (the folder refused it, the disk is full, or the system screen could not run)."
+  },
+  "latePickPhoto": "Android closed Chopstats while you were choosing. Choose the photo again.",
+  "@latePickPhoto": {
+    "description": "Android: snackbar at the app's start. Android closed the app while its photo picker was open for Leftovers, so the photo the user chose there cannot be used (a photo chosen to be logged is logged, and says nothing)."
+  },
+  "latePickFile": "Android closed Chopstats while you were choosing. Choose the file again.",
+  "@latePickFile": {
+    "description": "Android: the same snackbar as latePickPhoto, for a file chosen for Settings › Your Data › Import."
   },
   "settingsHealthReminder": "Chopstats does not give medical advice. For decisions about your health or diet, consult a healthcare professional.",
   "@settingsHealthReminder": {
@@ -4909,5 +5027,144 @@
   "mealNoteReloadFailed": "Couldn't load the updated meal, so your note wasn't sent. Try again.",
   "@mealNoteReloadFailed": {
     "description": "Edit meal's error card and snackbar when Correct with AI (mealNoteSend) found that the meal changed since the form was loaded (editorSaveConflict, typed over a newer meal) and reading the newer meal then failed (a database error): nothing was sent, the note stays in its field and the form still shows the older meal. Sending again shows the newer meal. Used there instead of editorSaveFailed, as Save was never tapped (the raw error goes to the debug log only, its type)."
+  },
+  "errServerNotReady": "Your server cannot run its AI: {gap, select, off{AI analysis is switched off on it} cli{it has no claude command} npx{it has no npx command (part of Node.js)} other{{setting} is not set on it}}.",
+  "@errServerNotReady": {
+    "description": "The user's own server is missing something it needs before it can run any analysis on the plan picked (the reason of its 503 without a retry, or the readiness its key check lists; core/server_transport.dart serverSetupGap). Shown as a photo's failure line, as the red result of the key stage in Test AI provider, and in the chat after an X. The fix is on the server. gap: off, cli or npx; anything else is a key that is not set there, named in setting (GLM_PLAN_KEY).",
+    "placeholders": {
+      "gap": {
+        "type": "String"
+      },
+      "setting": {
+        "type": "String"
+      }
+    }
+  },
+  "autoScanPausedServer": "Watch Camera Roll is paused: your server cannot run its AI. Photos are kept — once that is fixed on the server, a passing Test This Provider resumes it now (next try: {time}).",
+  "@autoScanPausedServer": {
+    "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the user's own server cannot run its AI at all (errServerNotReady says what is missing). A photo added by hand whose analysis succeeds resumes it too.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "autoScanWaiting": "Watch Camera Roll is waiting ({reason}). Photos are kept; next try: {time}.",
+  "@autoScanWaiting": {
+    "description": "The Settings footer line while the automatic scan leaves its photos waiting for some minutes, after the AI service could not take two of them in a row (a rate limit, no connection, a busy server). reason is one of the short reason* lines Today's row shows for the same photos; time is like Today 9:30 PM.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "mealCheckTitle": "Quick check",
+  "@mealCheckTitle": {
+    "description": "Title of the card that asks what a photo cannot show: how much of the meal was eaten, how much oil and sauce went in, how sweet the drink was (ui/widgets/meal_check_panel.dart). Each answer changes the meal's numbers at once, on the phone; no AI is asked."
+  },
+  "mealCheckHint": "A photo can't show these. One tap fixes the numbers.",
+  "@mealCheckHint": {
+    "description": "The one line under mealCheckTitle: why it asks, and what a tap does. It promises no accuracy."
+  },
+  "mealCheckAte": "I ate",
+  "@mealCheckAte": {
+    "description": "Quick check: the label of the first row. Its segments are ¼, ½, ¾ (drawn as they are in both languages) and mealCheckAteAll. Read aloud before the answer: 'I ate, half' (mealCheckShareSpoken)."
+  },
+  "mealCheckAteAll": "All",
+  "@mealCheckAteAll": {
+    "description": "Quick check: the last segment of the mealCheckAte row, the whole meal. It stands in a quarter of a phone's width: one short word."
+  },
+  "mealCheckShareSpoken": "{share, select, quarter{a quarter} half{half} threeQuarters{three quarters} other{all}}",
+  "@mealCheckShareSpoken": {
+    "description": "A share of the meal in words, where a screen reader would meet the sign: ¼, ½, ¾ or mealCheckAteAll. It follows mealCheckAte ('I ate, half').",
+    "placeholders": {
+      "share": {
+        "type": "String",
+        "example": "half"
+      }
+    }
+  },
+  "mealCheckOil": "Oil & sauces",
+  "@mealCheckOil": {
+    "description": "Quick check: the label of the second row, the oil, butter, dressing, dips and mayonnaise the AI counted in the foods. Its segments are mealCheckOilNone, mealCheckOilLight, mealCheckOilNormal and mealCheckOilHeavy; mealCheckCounted says the amount."
+  },
+  "mealCheckOilNone": "None",
+  "@mealCheckOilNone": {
+    "description": "Quick check, a segment of the mealCheckOil row: no oil or sauce went in. It stands in a quarter of a phone's width: one short word."
+  },
+  "mealCheckOilLight": "Light",
+  "@mealCheckOilLight": {
+    "description": "Quick check, a segment of the mealCheckOil row: half of what the AI counted. One short word."
+  },
+  "mealCheckOilNormal": "Normal",
+  "@mealCheckOilNormal": {
+    "description": "Quick check, a segment of the mealCheckOil row: the amount the AI counted, in use until another is tapped. One short word."
+  },
+  "mealCheckOilHeavy": "Heavy",
+  "@mealCheckOilHeavy": {
+    "description": "Quick check, a segment of the mealCheckOil row: half as much again as the AI counted. One short word."
+  },
+  "mealCheckSugar": "Sugar in the drink",
+  "@mealCheckSugar": {
+    "description": "Quick check: the label of the third row, the sugar stirred into a drink made to order. Its segments are mealCheckSugarNone, 30%, 50%, 70% (drawn as they are in both languages) and mealCheckSugarFull, as such drinks are ordered in China."
+  },
+  "mealCheckSugarNone": "None",
+  "@mealCheckSugarNone": {
+    "description": "Quick check, a segment of the mealCheckSugar row: no sugar was added. It stands in a fifth of a phone's width: one short word."
+  },
+  "mealCheckSugarFull": "Full",
+  "@mealCheckSugarFull": {
+    "description": "Quick check, a segment of the mealCheckSugar row: the shop's usual sweetness, as the AI counted it, in use until another is tapped. One short word."
+  },
+  "mealCheckCounted": "About {grams} g counted, {kcal} kcal",
+  "@mealCheckCounted": {
+    "description": "Quick check, under the label of the oil row or the sugar row: how much of it the meal's numbers hold for the answers in use. {grams} is a whole number, {kcal} the calories of that amount.",
+    "placeholders": {
+      "grams": {
+        "type": "String",
+        "example": "24"
+      },
+      "kcal": {
+        "type": "String",
+        "example": "216"
+      }
+    }
+  },
+  "mealCheckChipOil": "Check the oil & sauces (~{grams} g)",
+  "@mealCheckChipOil": {
+    "description": "Today: the chip on the one meal most worth a question, when that question is mealCheckOil. A tap opens Quick check. {grams} is what the AI counted.",
+    "placeholders": {
+      "grams": {
+        "type": "String",
+        "example": "24"
+      }
+    }
+  },
+  "mealCheckChipSugar": "Check the sugar (~{grams} g)",
+  "@mealCheckChipSugar": {
+    "description": "As mealCheckChipOil, when the question is mealCheckSugar.",
+    "placeholders": {
+      "grams": {
+        "type": "String",
+        "example": "40"
+      }
+    }
+  },
+  "mealCheckChipShare": "Shared dish? Set your share",
+  "@mealCheckChipShare": {
+    "description": "As mealCheckChipOil, when the photo shows food for several people and the question is mealCheckAte."
+  },
+  "mealCardAte": "Ate {share}",
+  "@mealCardAte": {
+    "description": "A meal card's chip when the user said they ate a part of the meal: {share} is ¼, ½ or ¾ (read aloud with mealCheckShareSpoken). The numbers on the card are that part's.",
+    "placeholders": {
+      "share": {
+        "type": "String",
+        "example": "½"
+      }
+    }
   }
 }

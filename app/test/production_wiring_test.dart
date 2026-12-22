@@ -460,7 +460,8 @@ void main() {
         init(),
         _wired(
           r'final scanStatus = PhotoScanStatus\( ledgerStatus: \(hash\) '
-          r'async => \(await dao\.photoStatus\(hash\)\)\?\.status\);',
+          r'async => \(await dao\.photoStatus\(hash\)\)\?\.status, '
+          r'resting: \(\) => settings\.autoScanRestKind\);',
         ),
       );
       expect(
@@ -497,6 +498,7 @@ void main() {
       expect(
         retry,
         _wired(
+          r'await settings\.endScanWait\(\); '
           r'if \(await cloudBackup\?\.holdsCatchUp\(\) \?\? false\) return; '
           r'await catchUpAfterHold\(\);',
         ),
@@ -515,6 +517,44 @@ void main() {
       final today = _call(_source('lib/ui/app.dart'), 'TodayScreen(');
       expect(today, _wired(r'scanStatus: s\.photoScanStatus,'));
       expect(today, _wired(r'onRetryScan: s\.retryPhotoScan,'));
+    });
+
+    // The rule and the timer are behaviour-tested (scan_wait_test,
+    // scan_rest_test); these lines hand them to the app.
+    test('a scan that rests while the AI service cannot answer: the open app '
+        'looks again when the rest is over, and a launch and a return are new '
+        'visits', () {
+      expect(
+        init(),
+        _wired(
+          r'final lookAgain = LookAgainTimer\( '
+          r'at: \(\) => settings\.autoScanLookAt, look: \(\) async \{ '
+          r'if \(await cloudBackup\?\.holdsCatchUp\(\) \?\? false\) return; '
+          r'await catchUpAfterHold\(\); \}\); '
+          r'settings\.addListener\(lookAgain\.sync\);',
+        ),
+      );
+      expect(
+        init(),
+        _wired(
+          r'await settings\.startScanVisit\(\); lookAgain\.sync\(\);',
+        ),
+      );
+      // After a launch Today still says that the refused photos wait.
+      expect(
+        init(),
+        _wired(
+          r'for \(final assetId in settings\.autoScanRefused\) \{ '
+          r'scanStatus\.finished\(assetId, ScanVerdict\.waiting, '
+          r'kind: settings\.autoScanRestKind\); \}',
+        ),
+      );
+      expect(
+        _source('lib/ui/di.dart'),
+        _wired(
+          r'await _s\.reloadAnalysisBlock\(\); await _s\.startScanVisit\(\);',
+        ),
+      );
     });
 
     // The catch-up holds one round over the window scan and the late-import
@@ -595,6 +635,22 @@ void main() {
       expect(_source('lib/ui/background_glue.dart'),
           isNot(contains('AppLanguageSync')));
     });
+
+    // app_settings_test covers which installs start in pounds. It asks for
+    // the app's language, so it comes after the step above, which also
+    // reads the phone's own region; and it writes a preference, so it too
+    // comes after the notification ask's settling.
+    test("a new install takes its region's units at launch", () {
+      final body = init();
+      const start = 'await settings.startUnits(phoneRegionNow());';
+      expect(start.allMatches(body), hasLength(1));
+      expect(body.indexOf(start),
+          greaterThan(body.indexOf('await AppLanguageSync.startForApp(')));
+      expect(body.indexOf(start),
+          lessThan(body.indexOf('final analyzer =')));
+      expect(_source('lib/ui/background_glue.dart'),
+          isNot(contains('startUnits')));
+    });
   });
 
   // R6b: the restaurant assist lives in the app engine, reads the real
@@ -642,11 +698,9 @@ void main() {
         // (review 2026-10-25: a region-less 'zh_Hans' read as not the US);
         // on Android 13 and later from the phone's own languages, which a
         // language picked for the app never changes (review of PR 79:
-        // 中文 (中国) picked in Android's settings read as CN).
-        r'country: \(\) => phoneRegion\( phoneLocales: '
-            r'PhoneSettings\.locales, localeName: Platform\.localeName, '
-            r'countryCodes: PlatformDispatcher\.instance\.locales\.map\(\(l\) '
-            r'=> l\.countryCode\) \),',
+        // 中文 (中国) picked in Android's settings read as CN): the shared
+        // reading, pinned below.
+        r'country: phoneRegionNow,',
         r'repliesInChinese: \(\) => settings\.repliesInChinese,',
         // R6c: the location path is iOS only; Android is brand-only.
         r'location: Platform\.isIOS \? PhotoLocationReader\(photoLibrary\) '
@@ -660,6 +714,15 @@ void main() {
       ]) {
         expect(build, _wired(wire), reason: wire);
       }
+      expect(
+        _source('lib/ui/phone_region.dart'),
+        _wired(
+          r'String\? phoneRegionNow\(\) => phoneRegion\( phoneLocales: '
+          r'PhoneSettings\.locales, localeName: Platform\.localeName, '
+          r'countryCodes: PlatformDispatcher\.instance\.locales\.map\(\(l\) '
+          r'=> l\.countryCode\) \);',
+        ),
+      );
       expect(
         source,
         _wired(
@@ -1353,7 +1416,7 @@ void main() {
         _wired(
           r'final settings = await AppSettings\.load\(\);\s*'
           r'(//[^\n]*\n\s*)*await settleNotificationAskAtLaunch\(\);\s*'
-          r'final MealsDao dao = await createMealsDao\(\);',
+          r'(//[^\n]*\n\s*)*final MealsDao dao = await openFoodLog\(\);',
         ),
       );
       final glue = _source('lib/ui/background_glue.dart');
@@ -1600,9 +1663,10 @@ void main() {
       expect(
         drain,
         _wired(
-          r'scanCompleted = true;[^}]*if \(lateImports && roomLeft\(\)\) \{\s*'
+          r'scanCompleted = true;[^}]*if \(lateImports && roomLeft\(\) && '
+          r'!\(resting\?\.call\(\) \?\? false\)\) \{\s*'
           r'try \{\s*await intake\.lateImportScan\('
-          r'shouldContinue: timed \? budgetLeft : null\);',
+          r'shouldContinue: asks \? readsNext : null\);',
         ),
       );
       final catchUp = _body(glue(), 'Future<DateTime?> foregroundCatchUp(');
@@ -1764,8 +1828,17 @@ void main() {
         _body(glue(), 'Future<BackfillDrain> drainBackfill('),
         _wired(
           r'frontier = await intake\.backfillScan\( lookbackDays: lookbackDays, '
-          r'since: since, shouldContinue: timed \? budgetLeft : null, '
+          r'since: since, shouldContinue: asks \? readsNext : null, '
           r'recentFirst: recentFirst\);',
+        ),
+      );
+      // What is asked before each photo: the scan's rest, then the budget.
+      expect(
+        _body(glue(), 'Future<BackfillDrain> drainBackfill('),
+        _wired(
+          r'bool readsNext\(\) \{ if \(resting\?\.call\(\) \?\? false\) \{ '
+          r'restReleases\+\+; return false; \} return budgetLeft\(\); \} '
+          r'final asks = timed \|\| resting != null;',
         ),
       );
     });
@@ -1802,8 +1875,8 @@ void main() {
       expect(
         headless,
         _wired(
-          r'released: o\.retryable, '
-          r'left: o\.retryable \? backgroundLeftFor\(o\) : null\);',
+          r'final left = o\.retryable \? backgroundLeftFor\(o\) : null;'
+          r'[^}]*released: o\.retryable, left: left\);',
         ),
       );
       // Review, 2026-11-28: said only for a photo the record shows in
@@ -1879,7 +1952,7 @@ void main() {
       expect(
         body,
         _wired(
-          r'await dao\.reclaimStaleProcessing\(\);\s*'
+          r'final MealsDao dao = await openFoodLog\(\);\s*'
           r'(//[^\n]*\n\s*)*'
           r'final prefs = await SharedPreferences\.getInstance\(\);\s*'
           r'try \{ await retireWatchCameraRoll\(settings, prefs\); \}',

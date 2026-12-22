@@ -696,6 +696,10 @@ abstract final class AppSpace {
   /// Room left under content for the floating action button.
   static const double fabClearance = 96;
 
+  /// The least height of an extended floating button (+ Log, Save); a
+  /// larger text size makes it as tall as its label.
+  static const double fabMinHeight = 50;
+
   /// [fabClearance] over the system's bottom inset, for a list under a
   /// floating button on a page with no tab bar (a day's page, and Edit meal
   /// over a keyboard: widgets/save_room.dart). The button floats above that

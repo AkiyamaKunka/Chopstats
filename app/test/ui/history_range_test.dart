@@ -273,6 +273,80 @@ void main() {
     });
   });
 
+  // Which days are averaged is history_logic_test's; here is what the card
+  // says of it.
+  group('today, still going on,', () {
+    const note = "Doesn't include today yet.";
+    final log = [
+      _meal('2026-11-05', 1000),
+      _meal('2026-12-19', 1000),
+      _meal('2026-12-20', 2000),
+      _meal('2026-12-21', 400),
+    ];
+
+    testWidgets('is not in the average, and the card says so under it, to a '
+        'screen reader too', (tester) async {
+      final handle = tester.ensureSemantics();
+      await _pumpHistory(tester, _Dao(log));
+      await _pick(tester, 7);
+      expect(_average(tester), 'Average: ~1,500 kcal / day');
+      expect(_chart(tester).average, 1500, reason: 'the dashed line');
+      expect(_chart(tester).dayTotals['2026-12-21'], 400,
+          reason: 'its bar stays');
+      expect(find.text(note), findsOneWidget);
+      final spoken = spokenLabels(tester);
+      expect(spoken.indexOf(note),
+          spoken.indexOf('Average: ~1,500 kcal / day') + 1);
+      handle.dispose();
+    });
+
+    testWidgets('is named on the page of its own month, not of another',
+        (tester) async {
+      await _pumpHistory(
+          tester, _Dao([_meal('2026-07-01', 1000), ...log]));
+      await _pick(tester, 'All');
+      expect(find.text(note), findsOneWidget);
+      await tester.tap(find.byKey(const Key('historyMonth2026-12')));
+      await tester.pumpAndSettle();
+      expect(_average(tester), 'Average: ~1,500 kcal / day');
+      expect(find.text(note), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('historyMonth2026-11')));
+      await tester.pumpAndSettle();
+      expect(_average(tester), 'Average: ~1,000 kcal / day');
+      expect(find.text(note), findsNothing);
+    });
+
+    testWidgets('is not named when it has no meals, or is all there is',
+        (tester) async {
+      await _pumpHistory(tester, _Dao([_meal('2026-12-20', 2000)]),
+          key: UniqueKey());
+      expect(_average(tester), 'Average: ~2,000 kcal / day');
+      expect(find.text(note), findsNothing);
+      await _pumpHistory(tester, _Dao([_meal('2026-12-21', 400)]),
+          key: UniqueKey());
+      expect(_average(tester), 'Average: ~400 kcal / day');
+      expect(find.text(note), findsNothing);
+    });
+
+    testWidgets('fits the card at the largest text, in both languages',
+        (tester) async {
+      for (final (locale, text) in const [
+        (Locale('en'), note),
+        (Locale('zh'), '暂不含今天。'),
+      ]) {
+        await _pumpHistory(tester, _Dao(log),
+            key: UniqueKey(),
+            size: const Size(320, 3000),
+            locale: locale,
+            scale: 3.1);
+        expect(find.text(text), findsOneWidget);
+        expect(tester.takeException(), isNull);
+      }
+    });
+  });
+
   group('while a range is read', () {
     testWidgets('it is chosen at once; the old numbers are faint, take no '
         'tap and are not read out', (tester) async {
@@ -749,9 +823,9 @@ void main() {
     testWidgets('stand between the average and the chart, in every range and '
         'on a month\'s page', (tester) async {
       final dao = _Dao([
-        for (var i = 0; i < 100; i++)
+        for (var i = 1; i <= 100; i++)
           _meal(isoDate(DateTime(2026, 12, 21 - i)), 1600,
-              protein: i < 30 ? 92 : 60, carbs: 190, fat: 52),
+              protein: i <= 30 ? 92 : 60, carbs: 190, fat: 52),
       ]);
       await _pumpHistory(tester, dao);
       // 368, 760 and 468 kcal of 1,596.
@@ -779,8 +853,8 @@ void main() {
     testWidgets('are left out when too many calories have none',
         (tester) async {
       final dao = _Dao([
-        _meal('2026-12-20', 790, protein: 40, carbs: 90, fat: 30),
-        _meal('2026-12-21', 210),
+        _meal('2026-12-19', 790, protein: 40, carbs: 90, fat: 30),
+        _meal('2026-12-20', 210),
       ]);
       await _pumpHistory(tester, dao);
       expect(_average(tester), 'Average: ~500 kcal / day');

@@ -382,6 +382,11 @@ void main() {
           reason: 'more than a day in the future');
       expect(usualMarkValid(marked(at: '2026-11-07T13:00:00.000Z'), now),
           isTrue);
+      // Without a clock, only whether the numbers are the ones the user set.
+      final later = marked(at: '2026-11-08T13:40:12.345Z');
+      expect(usualMarkValid(later, null), isTrue);
+      expect(usualMarkValid({...later, 'fat_g': 0}, null), isFalse);
+      expect(usualMarkValid(marked(at: 'yesterday'), null), isFalse);
       expect(usualMarkValid({'name': 'x', 'user': 'set'}, now), isFalse);
       expect(usualMarkValid(null, now), isFalse);
     });

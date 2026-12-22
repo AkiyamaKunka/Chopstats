@@ -1,4 +1,5 @@
-/// History's range control: 7 days, 30 days, 90 days or All, one of them on.
+/// The range control of History and of Body's weight chart: 7 days, 30 days,
+/// 90 days or All, one of them on.
 library;
 
 import 'package:flutter/material.dart';
@@ -12,12 +13,18 @@ import '../theme/tokens.dart';
 /// a label would not fit its quarter. A label is never shrunk or cut.
 class RangeTabs extends StatelessWidget {
   const RangeTabs(
-      {super.key, required this.selected, required this.onSelected});
+      {super.key,
+      required this.selected,
+      required this.onSelected,
+      this.keyPrefix = 'historyRange'});
 
   final HistoryRange selected;
 
   /// The segment tapped, the one that is on included.
   final ValueChanged<HistoryRange> onSelected;
+
+  /// What a segment's key starts with; its days, or 'All', follow.
+  final String keyPrefix;
 
   @override
   Widget build(BuildContext context) {
@@ -71,7 +78,7 @@ class RangeTabs extends StatelessWidget {
     final colors = context.colors;
     final on = range == selected;
     return Semantics(
-      key: Key('historyRange${range.days ?? 'All'}'),
+      key: Key('$keyPrefix${range.days ?? 'All'}'),
       container: true,
       button: true,
       selected: on,

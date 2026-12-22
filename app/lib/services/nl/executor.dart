@@ -37,10 +37,12 @@ import '../../ui/format.dart'
     show byMealClock, displayClock, kStoredMealPlaceholder;
 import '../../ui/outcome_text.dart'
     show
+        accountBlockedText,
         badModelText,
         dayTimeLabel,
         isBadServerAddress,
         regionProvider,
+        serverNotReadyText,
         serverReason;
 import '../settings/app_settings.dart';
 
@@ -193,10 +195,10 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
 
   /// The failed-text-request line. Spec §4 step 4's "Error contacting AI.
   /// Please try again." stays for network, busy, rate-limit, parse and
-  /// unknown failures — a retry can fix those. A rejected key or model, or
-  /// an empty provider balance, cannot be retried away: say so in the photo
-  /// path's words, or a friend with a wrong key is told to retry forever
-  /// (loop find 2026-10-08).
+  /// unknown failures — a retry can fix those. A rejected key or model, an
+  /// empty provider balance, or an account the provider does not let use the
+  /// service, cannot be retried away: say so in the photo path's words, or a
+  /// friend with a wrong key is told to retry forever (loop find 2026-10-08).
   /// Of the server's refusals only the plan's credits one is named (the
   /// selected model needs credits this plan lacks — the CLI's own words);
   /// busy, "later" and a reply that came back unusable can retry. A saved
@@ -222,10 +224,14 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       AnalysisErrorKind.answerCutOff => '❌ ${_l.errAnswerCutOff}',
       AnalysisErrorKind.contentBlocked => '❌ ${_l.errDeclinedText}',
       AnalysisErrorKind.billing => '❌ ${_l.errBillingText}',
+      AnalysisErrorKind.accountBlocked =>
+        '❌ ${accountBlockedText(_l, error)}',
       AnalysisErrorKind.regionBlocked =>
         '❌ ${joinCjkSpaces(_l.errRegionBlocked(regionProvider(_l, error)))}',
       AnalysisErrorKind.modelRefused when reason != null =>
         _l.nlServerModelRefused(reason),
+      AnalysisErrorKind.serverNotReady =>
+        '❌ ${serverNotReadyText(_l, error!)}',
       AnalysisErrorKind.serverError
           when reason != null && reason.toLowerCase().contains('credit') =>
         _l.nlServerModelRefused(reason),
@@ -498,6 +504,9 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       return NlReply(_l.nlCorrectionMealChanged);
     }
     final current = snap.meal.analysis;
+    // The app's own blocks are none of the model's: what it wrote there is
+    // dropped first, then the stored meal's are carried over.
+    dropAssistClaims(sanitized);
     // How the photo was taken (analysis.capture, design G2a) is the
     // intake's reading of the photo's own bytes, never a model's: the chat
     // model never even sees it (buildMealsList leaves it out). So the
@@ -521,7 +530,6 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     // record's original still applies after this correction.
     // finiteAnalysis is a deep copy that never throws: an imported row
     // can hold 1e999, which jsonEncode refuses.
-    sanitized.remove('leftover');
     final leftover = current['leftover'];
     if (leftover is Map) sanitized['leftover'] = finiteAnalysis(leftover);
     // The restaurant assist's block (design R6a), likewise never shown to
@@ -529,7 +537,6 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     // is dropped, and the stored block is kept as provenance — an applied
     // or suggested one marked 'superseded', since its stamps describe
     // numbers this correction replaces.
-    dropAssistClaims(sanitized);
     final assist = supersedeAssist(current['assist']);
     if (assist != null) sanitized['assist'] = assist;
     // The notes the user corrected this meal with in Edit meal

@@ -24,6 +24,7 @@ import '../theme/tokens.dart';
 import '../units.dart';
 import '../widgets/discard_guard.dart';
 import '../widgets/grouped.dart' show GroupedCard, GroupedRow, cellColor;
+import '../write_failure_text.dart';
 
 /// App-only sanity bounds for girth values (cm). Weight uses the shared
 /// parity bounds [SharedConstants.weightMinKg]/[SharedConstants.weightMaxKg].
@@ -331,7 +332,7 @@ class _LogBodySheetState extends State<LogBodySheet> {
       if (!mounted) return;
       setState(() {
         _saving = false;
-        _error = l.bodySaveFailed;
+        _error = writeFailedText(l, e, l.bodySaveFailed);
       });
       return;
     }
@@ -344,13 +345,13 @@ class _LogBodySheetState extends State<LogBodySheet> {
     final bool deleted;
     try {
       deleted = await widget.onDelete!();
-    } catch (_) {
+    } catch (e) {
       // Logged by the screen, which shows what is left. Said here, where
       // the user is looking: a snackbar would sit under the sheet.
       if (mounted) {
         setState(() {
           _deleting = false;
-          _error = l.bodyDeleteFailed;
+          _error = writeFailedText(l, e, l.bodyDeleteFailed);
         });
       }
       return;

@@ -27,6 +27,17 @@ void main() {
             'VPN).':
         AnalysisErrorKind.regionBlocked,
     'Gemini declined to analyze this photo.': AnalysisErrorKind.contentBlocked,
+    'OpenRouter declined to analyze this photo.':
+        AnalysisErrorKind.contentBlocked,
+    // The key works, its Google project or its Volcengine account may not
+    // use the service yet.
+    'Gemini does not let this project use the API: verify it or turn on '
+            'billing in Google AI Studio. A new key in the same project does '
+            'not help.':
+        AnalysisErrorKind.accountBlocked,
+    'Doubao does not let this account use the model yet: activate it in the '
+            "provider's console.":
+        AnalysisErrorKind.accountBlocked,
     'Gemini rate limit hit — please try again shortly.':
         AnalysisErrorKind.rateLimited,
     'Provider rate/spend limit hit — will retry later.':
@@ -99,6 +110,10 @@ void main() {
     'The server cannot use the selected model, so it cannot analyze right '
             'now: Fable 5 requires usage credits..':
         AnalysisErrorKind.modelRefused,
+    // ServerAnalyzer's line for a server that cannot run its AI at all.
+    'The server cannot run its AI, so it cannot analyze right now: no key '
+            '(GLM_PLAN_KEY).':
+        AnalysisErrorKind.serverNotReady,
     'Provider request failed: something odd': AnalysisErrorKind.unknown,
   };
 

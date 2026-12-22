@@ -102,6 +102,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get historyAverageWithoutToday => '暂不含今天。';
+
+  @override
   String get historyNoMeals => '无记录';
 
   @override
@@ -150,6 +153,32 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get bodyNoChange => '无变化';
+
+  @override
+  String bodyAverage(String average) {
+    return '最近 7 天平均 $average';
+  }
+
+  @override
+  String bodyAverageChange(String direction, String change) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': '比之前 7 天多 $change',
+      'down': '比之前 7 天少 $change',
+      'other': '和之前 7 天一样',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bodyRangeFew(int count, int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '过去 $days 天只有一次体重记录。',
+      zero: '过去 $days 天没有体重记录。',
+    );
+    return '$_temp0';
+  }
 
   @override
   String get bodyWaist => '腰围';
@@ -470,6 +499,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get backgroundScanStuck => '后台扫描卡住了 —— 打开筷拍一次即可补上。';
+
+  @override
+  String backgroundScanHeldBack(String date) {
+    return '$date以来没有后台扫描，可能是手机限制了筷拍在后台运行。请在应用信息里把电池用量设为「无限制」；如果有「自启动」开关，也请打开。';
+  }
 
   @override
   String get backgroundScanNotScheduled => '未安排';
@@ -820,7 +854,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get analyzingLeaveNote => '可以先返回，分析完成后会提示结果。';
 
   @override
-  String get reportTitle => '今日饮食';
+  String get reportTitle => '饮食记录';
 
   @override
   String reportMeals(int count) {
@@ -1218,6 +1252,9 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get diagFixRecopyKey =>
       '从服务商控制台重新复制 Key —— 并确认它属于当前这个服务（不同服务的 Key 不能混用）。';
+
+  @override
+  String get diagKeyCheckUnclear => '服务在检查 Key 时返回了与 Key 无关的错误。下面的检查会显示哪些功能可用。';
 
   @override
   String diagModelNotFound(String model) {
@@ -2399,6 +2436,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get errContentBlocked => '服务拒绝分析这张照片 —— 可以手动记录。';
 
   @override
+  String get errProjectBlocked =>
+      'Key 有效，但 Google 不允许这个项目使用 API。请到 AI Studio 验证项目或开通付费；在同一个项目里新建 Key 没有用。';
+
+  @override
   String reasonRegionBlocked(String provider) {
     return '$provider 在当前网络地区不可用';
   }
@@ -2443,6 +2484,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String autoScanPausedBilling(String provider, String time) {
     return '监控相册已暂停：$provider 账户的余额或额度已用完。照片都会保留 —— 充值后「测试当前服务」通过、或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（$time 自动再试）。';
+  }
+
+  @override
+  String autoScanPausedAccount(String provider, String time) {
+    return '监控相册已暂停：Key 有效，但 $provider 还不允许你的账户使用这项服务。照片都会保留 —— 在服务商控制台处理好后「测试当前服务」通过、或在「记录 › 从最近照片选择」里添加一张照片即可立即恢复（$time 自动再试）。';
   }
 
   @override
@@ -2927,6 +2973,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get assistContextOnly => '未找到公布的营养信息 — 保留 AI 估算';
 
   @override
+  String get assistContextFar => '找到了公布的数值，但与 AI 估算相差太大，没有采用 — 保留 AI 估算';
+
+  @override
   String get assistPickerTitle => '是哪家餐厅？';
 
   @override
@@ -2983,6 +3032,23 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get assistWhyUnits => '公布的份量可能和照片里的量不一致。';
+
+  @override
+  String get assistWhySizeChoose => '照片看不出是哪种份量，请选择你点的那一种。';
+
+  @override
+  String get assistWhyFar => '与 AI 对这份食物的估算相差很大，请确认是同一道菜、同样的份量。';
+
+  @override
+  String get assistWhyForeign => '这是该品牌其他国家的页面，份量和配方可能不同。';
+
+  @override
+  String assistWhyOld(String year) {
+    return '这个页面是 $year 年的，数值可能已经变了。';
+  }
+
+  @override
+  String get assistWhyOverlap => '有道菜的一部分也单独列成了一种食物，会被重复计算。';
 
   @override
   String get assistWhyDeclined => '你之前拒绝过这些数值，所以没有自动采用。';
@@ -3480,6 +3546,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bodyDeleteFailed => '没能删除，请再试一次。';
 
   @override
+  String get errStorageFull => '手机存储空间已满。请清理一些空间，然后再试一次。';
+
+  @override
+  String get reasonStorageFull => '手机存储空间已满';
+
+  @override
+  String get startStorageFull =>
+      '手机存储空间已满，筷拍打不开饮食记录。记录还在这台手机上。请清理一些空间，然后点「重试」。';
+
+  @override
   String get serverHttpConsentNote =>
       '这个服务器地址以 http:// 开头，筷拍发送的内容和你的上传密钥都会以未加密的方式经过网络。';
 
@@ -3537,6 +3613,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get exportSaveFailed => '导出文件没能保存。可以改用「分享…」。';
+
+  @override
+  String get latePickPhoto => '选择时系统关闭了筷拍。请重新选择照片。';
+
+  @override
+  String get latePickFile => '选择时系统关闭了筷拍。请重新选择文件。';
 
   @override
   String get settingsHealthReminder => '筷拍不提供医疗建议。涉及健康或饮食的决定，请咨询医疗专业人士。';
@@ -4180,4 +4262,95 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mealNoteReloadFailed => '没能读取更新后的这一餐，备注没有发送，请再试一次。';
+
+  @override
+  String errServerNotReady(String gap, String setting) {
+    String _temp0 = intl.Intl.selectLogic(gap, {
+      'off': '服务器上的 AI 分析已关闭',
+      'cli': '服务器上没有 claude 命令',
+      'npx': '服务器上没有 npx 命令（随 Node.js 安装）',
+      'other': '服务器上没有设置 $setting',
+    });
+    return '你的服务器无法运行 AI：$_temp0。';
+  }
+
+  @override
+  String autoScanPausedServer(String time) {
+    return '监控相册已暂停：你的服务器无法运行 AI。照片都会保留 —— 在服务器上解决后，「测试当前服务」通过即可立即恢复（$time 自动再试）。';
+  }
+
+  @override
+  String autoScanWaiting(String reason, String time) {
+    return '监控相册正在等待（$reason）。照片都会保留，$time 自动再试。';
+  }
+
+  @override
+  String get mealCheckTitle => '快速核对';
+
+  @override
+  String get mealCheckHint => '照片看不出这些，点一下就能修正数字。';
+
+  @override
+  String get mealCheckAte => '我吃了';
+
+  @override
+  String get mealCheckAteAll => '全部';
+
+  @override
+  String mealCheckShareSpoken(String share) {
+    String _temp0 = intl.Intl.selectLogic(share, {
+      'quarter': '四分之一',
+      'half': '一半',
+      'threeQuarters': '四分之三',
+      'other': '全部',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get mealCheckOil => '油和酱料';
+
+  @override
+  String get mealCheckOilNone => '没放';
+
+  @override
+  String get mealCheckOilLight => '少放';
+
+  @override
+  String get mealCheckOilNormal => '正常';
+
+  @override
+  String get mealCheckOilHeavy => '多放';
+
+  @override
+  String get mealCheckSugar => '饮料糖度';
+
+  @override
+  String get mealCheckSugarNone => '无糖';
+
+  @override
+  String get mealCheckSugarFull => '全糖';
+
+  @override
+  String mealCheckCounted(String grams, String kcal) {
+    return '已算入约 $grams 克，$kcal 千卡';
+  }
+
+  @override
+  String mealCheckChipOil(String grams) {
+    return '核对油和酱料（约 $grams 克）';
+  }
+
+  @override
+  String mealCheckChipSugar(String grams) {
+    return '核对糖量（约 $grams 克）';
+  }
+
+  @override
+  String get mealCheckChipShare => '合吃的？选你吃了多少';
+
+  @override
+  String mealCardAte(String share) {
+    return '吃了 $share';
+  }
 }

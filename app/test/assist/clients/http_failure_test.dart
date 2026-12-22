@@ -36,7 +36,44 @@ String _err(String type, String message, {String? code}) => jsonEncode({
       }
     });
 
+/// Claude's replies at a spending limit, as its page on rate limits has
+/// them (platform.claude.com/docs/en/api/rate-limits): the limit the
+/// customer set, for the organization or for one workspace, and the one of
+/// the customer's usage tier, quoted whole.
+String _claudeOwnLimit(String limit) => jsonEncode({
+      'type': 'error',
+      'error': {
+        'type': 'invalid_request_error',
+        'message': 'You have reached your specified $limit. You will regain '
+            'access on 2026-10-01 at 00:00 UTC.',
+      },
+    });
+const String _claudeTierLimit =
+    '{"type":"error","error":{"type":"rate_limit_error","message":"You have '
+    'reached your API usage limits: your organization has crossed its monthly '
+    'API usage threshold, set based on your organization\'s API tier. You will '
+    'regain access on 2026-09-01 at 00:00 UTC.","details":{"error_code":'
+    '"enforced_spend_limit_reached"}},"request_id":'
+    '"req_018EeWyXxfu5pfWkrYcMdjWG"}';
+
 /// (status, body, expected code, expected transient)
+/// OpenRouter's `error.metadata`, where it says what a 403 is about
+/// (openrouter.ai/docs/api_reference/errors-and-debugging).
+String _openRouter(int code, Map<String, Object?> metadata) => jsonEncode({
+      'error': {'code': code, 'message': 'x', 'metadata': metadata}
+    });
+final String _keyLimit = _openRouter(
+    403, {'limit_source': 'openrouter_key_limit', 'limit_usd': 50});
+
+/// openrouter.ai/docs/api_reference/limits, its example without the
+/// `remedy_hint`.
+const String _inFlight =
+    '{"error":{"code":402,"message":"This request would exceed your available '
+    'credits given your current in-flight requests. Retry after in-flight '
+    'requests settle, or add credits.","metadata":{"reason":'
+    '"in_flight_budget_exhausted","limit_source":'
+    '"openrouter_in_flight_budget"}}}';
+
 final List<(int, String, LookupFailureCode, bool)> matrix = [
   (401, _err('authentication_error', 'invalid x-api-key'),
       LookupFailureCode.auth, false),
@@ -53,6 +90,9 @@ final List<(int, String, LookupFailureCode, bool)> matrix = [
       _err('invalid_request_error',
           'Your credit balance is too low to access the Anthropic API.'),
       LookupFailureCode.billing, true),
+  (400, _claudeOwnLimit('API usage limits'), LookupFailureCode.billing, true),
+  (429, _claudeTierLimit, LookupFailureCode.billing, true),
+  (403, _keyLimit, LookupFailureCode.billing, true),
   (403, _err('forbidden', 'Country not supported',
           code: 'unsupported_country_region_territory'),
       LookupFailureCode.regionBlocked, true),
@@ -148,14 +188,36 @@ const _Photo _serverP = (
   validate: _netMsg,
 );
 
-_Photo _failedP(int status) => (
+/// This one request was declined for its content.
+const String _declinedMsg = 'Vendor declined to analyze this photo.';
+const _Photo _declinedP = (
+  error: _declinedMsg,
+  retryable: false,
+  calls: 1,
+  probe: KeyProbeResult.unclear,
+  probeMessage: _declinedMsg,
+  validate: _declinedMsg,
+);
+
+/// A refusal no rule knows. The key check, which it does not answer, says
+/// what the provider [said].
+_Photo _failedP(int status, [String? said]) => (
   error: 'Provider request failed: HTTP $status',
   retryable: false,
   calls: 1,
-  probe: KeyProbeResult.rejected,
-  probeMessage: 'Provider request failed: HTTP $status',
+  probe: KeyProbeResult.unclear,
+  probeMessage: 'Provider request failed: HTTP $status'
+      '${said == null ? '' : ' — $said'}',
   validate: 'Provider request failed: HTTP $status',
 );
+
+/// OpenAI's 400 for an output limit its thinking models cannot write
+/// anything in, as posted in github.com/nesszer/Win-CodexBar issue 524.
+const String _outputLimit =
+    '{ "error": { "message": "Could not finish the message because max_tokens '
+    'or model output limit was reached. Please try again with higher '
+    'max_tokens.", "type": "invalid_request_error", "param": null, "code": '
+    'null } }';
 
 _Photo _modelP(String message) => (
   error: message,
@@ -185,6 +247,11 @@ const _Lookup _modelL = (
   code: LookupFailureCode.modelNotFound,
   transient: false,
   message: 'Vendor model not found (unknown or retired).',
+);
+const _Lookup _declinedL = (
+  code: LookupFailureCode.refused,
+  transient: false,
+  message: 'content filter',
 );
 const _Lookup _rateL = (
   code: LookupFailureCode.rateLimited,
@@ -231,9 +298,35 @@ final List<(int, String, _Lookup, _Photo, _Photo?)> _ladderRows = [
   (400, _code('Arrearage'), _billingL, _billingP, null),
   (400, _err('invalid_request_error', 'Your credit balance is too low.'),
       _billingL, _billingP, null),
+  (400, _claudeOwnLimit('API usage limits'), _billingL, _billingP, null),
+  (400, _claudeOwnLimit('workspace API usage limits'), _billingL, _billingP,
+      null),
+  (429, _claudeTierLimit, _billingL, _billingP, null),
+  (429, _claudeOwnLimit('API usage limits'), _rateL, _rateP, null),
+  (400, _code('enforced_spend_limit_reached'), _badRequestL(400),
+      _failedP(400, 'x'), null),
+  (403, _keyLimit, _billingL, _billingP, null),
+  (403, _code('AllocationQuota.FreeTierOnly'), _billingL, _billingP, null),
+  (403, _code('OperationDenied.ServiceOverdue'), _billingL, _billingP, null),
+  (429, _openRouter(429, {'limit_source': 'openrouter_key_limit'}), _rateL,
+      _rateP, null),
+  (402, _openRouter(402, {'limit_source': 'openrouter_credits'}), _billingL,
+      _billingP, null),
+  // A balance lent to the requests still running: a short wait.
+  (402, _inFlight,
+      (
+        code: LookupFailureCode.rateLimited,
+        transient: true,
+        message: 'HTTP 402',
+      ),
+      _rateP, null),
+  (403, _openRouter(403, {'limit_source': 'openrouter_in_flight_budget'}),
+      _billingL, _billingP, null),
+  (400, _code('AllocationQuota.FreeTierOnly'), _badRequestL(400),
+      _failedP(400, 'x'), null),
   (401, _code('insufficient_quota'), _authL, _authP, null),
   (403, _code('1113'), _authL, _authP, null),
-  (400, _code('1113'), _badRequestL(400), _failedP(400), null),
+  (400, _code('1113'), _badRequestL(400), _failedP(400, 'x'), null),
   (429, _code('Arrearage'), _rateL, _rateP, null),
   (429, _code('AccountOverdueError'), _rateL, _rateP, null),
   (500, _err('api_error', 'credit balance is too low'), _serverL(500),
@@ -257,7 +350,17 @@ final List<(int, String, _Lookup, _Photo, _Photo?)> _ladderRows = [
   (401, '', _nonJsonL(401), _portalP, null),
   (401, '[]', _nonJsonL(401), _portalP, null),
   (403, '"Unauthorized"', _nonJsonL(403), _portalP, null),
+  // One request declined for its content, with a rejected key's status.
+  (403, _openRouter(403, {'error_type': 'content_policy_violation'}),
+      _declinedL, _declinedP, null),
+  (403, _openRouter(403, {'error_type': 'refusal'}), _declinedL, _declinedP,
+      null),
+  (403, _openRouter(403, {'flagged_input': 'x'}), _declinedL, _declinedP,
+      null),
+  (400, _openRouter(400, {'error_type': 'refusal'}), _badRequestL(400),
+      _failedP(400, 'x'), null),
   // The key rejected.
+  (403, _openRouter(403, {'patterns': <String>[]}), _authL, _authP, null),
   (401, '{"error": "Unauthorized"}', _authL, _authP, null),
   (403, _code('forbidden'), _authL, _authP, null),
   (400, '{"error": "Incorrect API key provided: xa***zz."}', _authL, _authP,
@@ -289,7 +392,7 @@ final List<(int, String, _Lookup, _Photo, _Photo?)> _ladderRows = [
         transient: false,
         message: 'Web search is disabled for this Vendor organization.',
       ),
-      _failedP(400), null),
+      _failedP(400, 'Web search is not enabled.'), null),
   // A redirect: a portal or proxy.
   for (final s in [300, 301, 302, 307, 399])
     (s, '', _redirectL(s), _portalP, null),
@@ -299,7 +402,31 @@ final List<(int, String, _Lookup, _Photo, _Photo?)> _ladderRows = [
     (s, 'upstream error', _serverL(s), _serverP, null),
   // Everything else is a bad request.
   (400, _err('invalid_request_error', 'max_tokens: must be positive'),
-      _badRequestL(400), _failedP(400), null),
+      _badRequestL(400), _failedP(400, 'max_tokens: must be positive'), null),
+  // The model ran and had no room to answer: a photo says so, and the key
+  // works.
+  (400, _outputLimit, _badRequestL(400),
+      (
+        error: "The AI's answer was too long and was cut off.",
+        retryable: false,
+        calls: 1,
+        probe: KeyProbeResult.ok,
+        probeMessage: null,
+        validate: null,
+      ),
+      null),
+  // A refusal no rule knows that names the key is about the key.
+  (400, _err('invalid_request_error', 'Invalid api_key format'),
+      _badRequestL(400),
+      (
+        error: 'Provider request failed: HTTP 400',
+        retryable: false,
+        calls: 1,
+        probe: KeyProbeResult.rejected,
+        probeMessage: 'Provider request failed: HTTP 400',
+        validate: 'Provider request failed: HTTP 400',
+      ),
+      null),
   for (final s in [201, 418, 422, 600])
     (s, '{}', _badRequestL(s), _failedP(s), null),
 ];
@@ -311,7 +438,7 @@ KeyProbeResult _expectedProbe(LookupFailureCode code, bool transient) =>
       LookupFailureCode.modelNotFound => KeyProbeResult.modelNotFound,
       LookupFailureCode.auth => KeyProbeResult.rejected,
       _ when transient => KeyProbeResult.rateLimited,
-      _ => KeyProbeResult.rejected,
+      _ => KeyProbeResult.unclear,
     };
 
 /// A row's test name: its status and its whole body. A body cut short gave
@@ -341,6 +468,38 @@ void main() {
           providerLabel: 'Anthropic');
       expect(f.code, LookupFailureCode.searchDisabled);
       expect(f.transient, isFalse);
+    });
+
+    test("a provider's sentence: bounded, and absent without one", () {
+      expect(providerSentence(_err('x', ' Bad request. ')), 'Bad request.');
+      expect(providerSentence('{"code":"x","error":"No such parameter"}'),
+          'No such parameter');
+      for (final none in ['', '<html>', '[]', '{}', '{"error":{}}', _err('x', ' ')]) {
+        expect(providerSentence(none), isNull, reason: none);
+      }
+      final long = providerSentence(_err('x', '啊' * 500))!;
+      expect(long.runes, hasLength(200));
+      expect(long, endsWith('…'));
+      // The key goes before the cut, which could leave half of it.
+      final quoted = _err('x', '${'a' * 190} test-key-0123456789');
+      expect(providerSentence(quoted, key: 'test-key-0123456789'),
+          '${'a' * 190} …');
+    });
+
+    test("Qwen's insufficient_quota is a limit per second or per minute",
+        () {
+      // help.aliyun.com/zh/model-studio/error-code: OpenAI's words for an
+      // empty balance, listed as throttling.
+      LookupFailureCode of(String message) => classifyHttpFailure(
+              429,
+              _err('insufficient_quota', message, code: 'insufficient_quota'),
+              providerLabel: 'Qwen')
+          .code;
+      expect(of('You exceeded your current quota, please check your plan and '
+          'billing details.'), LookupFailureCode.rateLimited);
+      expect(of('Allocated quota exceeded, please increase your quota limit.'),
+          LookupFailureCode.rateLimited);
+      expect(of('Free allocated quota exceeded.'), LookupFailureCode.billing);
     });
 
     test('messages never echo the body (it can quote the request)', () {

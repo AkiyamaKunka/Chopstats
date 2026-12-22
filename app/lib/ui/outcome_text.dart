@@ -11,7 +11,8 @@
 /// phone ([intakeFailedReason]): its message carries the exception's text
 /// (sqflite's names the SQL and the meal's values), so it gets a fixed
 /// sentence ([AppLocalizations.errPhotoNotSaved],
-/// [AppLocalizations.reasonPhotoNotSaved]) in both languages.
+/// [AppLocalizations.reasonPhotoNotSaved]) in both languages, or the
+/// sentence of a phone whose storage is full ([intakeStorageFullReason]).
 library;
 
 import 'package:intl/intl.dart' show DateFormat;
@@ -27,7 +28,8 @@ import '../core/server_transport.dart'
         isServerCertificateMessage,
         isServerKeyOtherHostMessage,
         isServerKeyUnsendableMessage,
-        isServerNeedsHttpsMessage;
+        isServerNeedsHttpsMessage,
+        serverSetupGap;
 import '../l10n/app_localizations.dart';
 import '../services/assist/meal_assist.dart' show AssistAppliedNotice;
 import 'format.dart'
@@ -72,7 +74,8 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
       // These lines promise nothing and name the fix.
       AnalysisErrorKind.noApiKey ||
       AnalysisErrorKind.noServerKey ||
-      AnalysisErrorKind.regionBlocked =>
+      AnalysisErrorKind.regionBlocked ||
+      AnalysisErrorKind.serverNotReady =>
         null,
       _ => retryReason(l, o),
     };
@@ -90,6 +93,11 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
   // the meal's values (photo_pipeline.dart's outer catch).
   if (o.kind == PhotoOutcomeKind.failed && o.reason == intakeFailedReason) {
     return l.errPhotoNotSaved;
+  }
+  // The same for want of room: why, and what to do.
+  if (o.kind == PhotoOutcomeKind.failed &&
+      o.reason == intakeStorageFullReason) {
+    return l.errStorageFull;
   }
   switch (o.kind) {
     case PhotoOutcomeKind.saved:
@@ -142,6 +150,7 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
         AnalysisErrorKind.rateLimited => l.errRateLimited,
         AnalysisErrorKind.quotaPaused => l.errQuotaPaused,
         AnalysisErrorKind.billing => l.errBilling,
+        AnalysisErrorKind.accountBlocked => accountBlockedText(l, o.message),
         // The own server's failed handshake is kept like any request that
         // did not get through, but it is not the network's doing.
         AnalysisErrorKind.network => isServerCertificateMessage(o.message)
@@ -170,6 +179,7 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
         // words and where to choose another.
         AnalysisErrorKind.modelRefused =>
           l.errServerModelRefused(serverReason(o.message) ?? _bare(o.message)),
+        AnalysisErrorKind.serverNotReady => serverNotReadyText(l, o.message),
         AnalysisErrorKind.none || AnalysisErrorKind.unknown => o.message,
       };
   }
@@ -399,6 +409,7 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
   if (o.reason == notAllowedReason) return l.reasonNotAllowed;
   // The intake threw on this phone: never the exception's text.
   if (o.reason == intakeFailedReason) return l.reasonPhotoNotSaved;
+  if (o.reason == intakeStorageFullReason) return l.reasonStorageFull;
   return switch (o.errorKind) {
     AnalysisErrorKind.rateLimited => l.reasonRateLimited,
     AnalysisErrorKind.quotaPaused => l.reasonQuotaPaused,
@@ -409,7 +420,9 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
             ? l.reasonServerNotHttps
             : l.reasonNetwork,
     AnalysisErrorKind.serverBusy => l.reasonServerBusy,
-    AnalysisErrorKind.serverError => l.reasonServerFailed,
+    AnalysisErrorKind.serverError ||
+    AnalysisErrorKind.serverNotReady =>
+      l.reasonServerFailed,
     AnalysisErrorKind.noApiKey => l.reasonNoApiKey,
     AnalysisErrorKind.noServerKey => isServerKeyOtherHostMessage(o.message)
         ? l.reasonServerKeyOtherHost
@@ -423,6 +436,34 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
     AnalysisErrorKind.regionBlocked =>
       joinCjkSpaces(l.reasonRegionBlocked(regionProvider(l, o.message))),
     _ => null,
+  };
+}
+
+/// Why Leftovers has no estimate for a photo, in the words the same photo
+/// added as a meal fails with. Nothing sends a leftover photo again and Photo
+/// Coverage does not list it, so no line here says that it is kept or points
+/// there: after a failure that passes, the user picks the photo again.
+/// [error] is LeftoverOutcome.error. Without one, or when the AI's answer
+/// cannot be read, it is the photo that gave no estimate.
+String leftoverFailureText(AppLocalizations l, String? error) {
+  final o = PhotoOutcome(PhotoOutcomeKind.failed, error ?? '',
+      errorKind: classifyAnalysisError(error));
+  return switch (o.errorKind) {
+    AnalysisErrorKind.none ||
+    AnalysisErrorKind.badResponse =>
+      l.leftoverFailed,
+    AnalysisErrorKind.quotaPaused => l.leftoverQuotaPaused,
+    // These lines promise nothing and name the fix.
+    AnalysisErrorKind.noApiKey ||
+    AnalysisErrorKind.noServerKey ||
+    AnalysisErrorKind.regionBlocked =>
+      outcomeBody(l, o),
+    AnalysisErrorKind.serverRejected =>
+      l.errServerRejectedPlay(rejectionCode(o.message)),
+    _ => switch (retryReason(l, o)) {
+        final reason? => l.outcomePickRetryMsg(reason),
+        null => outcomeBody(l, o),
+      },
   };
 }
 
@@ -526,6 +567,16 @@ String serverReasonText(AppLocalizations l, String message) {
   return reason;
 }
 
+/// What the own server is missing before it can run its AI
+/// (core/server_transport.dart serverSetupGap), out of [message]; [message]
+/// itself when it names nothing known.
+String serverNotReadyText(AppLocalizations l, String message) {
+  final missing = serverSetupGap(message);
+  return missing == null
+      ? message
+      : l.errServerNotReady(missing.gap, missing.name);
+}
+
 /// The bad-model line, keeping the provider-specific remedy where the
 /// analyzer's 404 hint has one: Doubao needs the versioned id AND the model
 /// activated (开通管理); OpenRouter needs the full slug of a model that
@@ -538,6 +589,14 @@ String badModelText(AppLocalizations l, String? message) {
   }
   return l.errBadModel;
 }
+
+/// The line for a key whose account or project may not use the service
+/// ([AnalysisErrorKind.accountBlocked]): Google's project, or a Doubao model
+/// that is not activated, which its bad-model line explains.
+String accountBlockedText(AppLocalizations l, String? message) =>
+    (message ?? '').startsWith('Doubao')
+        ? l.errBadModelDoubao
+        : l.errProjectBlocked;
 
 /// Calendar days from [from]'s date to [to]'s date (1 = the next day): the
 /// core's [calendarDaysBetween], under the name run 7's callers and tests
@@ -600,6 +659,9 @@ String? autoScanPausedLine(AppLocalizations l,
       'billing' => joinCjkSpaces(l.autoScanPausedBilling(
           providerDisplayLabel(l, provider, serverBackend),
           dayTimeLabel(l, until, now: now))),
+      'accountBlocked' => joinCjkSpaces(l.autoScanPausedAccount(
+          providerDisplayLabel(l, provider, serverBackend),
+          dayTimeLabel(l, until, now: now))),
       // A dietary profile too long for the own server (r171 C22).
       'profileTooLong' =>
         l.autoScanPausedProfile(dayTimeLabel(l, until, now: now)),
@@ -608,5 +670,8 @@ String? autoScanPausedLine(AppLocalizations l,
       'badModel' ||
       'modelRefused' =>
         l.autoScanPausedModel(dayTimeLabel(l, until, now: now)),
+      // The own server's AI is off, or something it needs is missing there.
+      'serverNotReady' =>
+        l.autoScanPausedServer(dayTimeLabel(l, until, now: now)),
       _ => null,
     };

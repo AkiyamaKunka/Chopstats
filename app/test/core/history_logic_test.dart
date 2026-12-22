@@ -264,7 +264,7 @@ void main() {
         // 17 to 23 November: nothing.
         _day('2026-11-24', 500),
         _day('2026-12-15', 1801),
-        _day('2026-12-16', 1500),
+        _day('2026-12-16', 1502),
         _day('2026-12-21', 600),
       ], now);
       expect(s.step, HistoryStep.week);
@@ -274,11 +274,12 @@ void main() {
         '2026-11-24..2026-11-30=500',
         '2026-12-01..2026-12-07=-',
         '2026-12-08..2026-12-14=-',
-        '2026-12-15..2026-12-21=1300',
-      ]);
-      expect(s.average!.kcal, closeTo(6401 / 6, 1e-9),
-          reason: 'over the six days with meals, not over the weeks');
-      expect(s.average!.shown, 1066, reason: 'cut, not rounded, as §5.3 says');
+        '2026-12-15..2026-12-21=1651',
+      ], reason: "without today's 600: the day is not over");
+      expect(s.average!.kcal, closeTo(5803 / 5, 1e-9),
+          reason: 'over the five days with meals before today, not over the '
+              'weeks');
+      expect(s.average!.shown, 1160, reason: 'cut, not rounded, as §5.3 says');
     });
 
     test('list every day, newest first, under its month', () {
@@ -362,15 +363,16 @@ void main() {
         '2026-09-01..2026-09-30=-',
         '2026-10-01..2026-10-31=1200',
         '2026-11-01..2026-11-30=-',
-        '2026-12-01..2026-12-31=800',
-      ], reason: 'the first month begins with the log');
+        '2026-12-01..2026-12-31=900',
+      ], reason: 'the first month begins with the log; this one has only '
+          'today beside the 2nd');
       expect(_rows(s), [
-        '2026-12-01..2026-12-31=800',
+        '2026-12-01..2026-12-31=900',
         '2026-10-01..2026-10-31=1200',
         '2026-07-20..2026-07-31=1500',
       ]);
       expect(s.sections.single.month, isNull, reason: 'each row names its own');
-      expect(s.average!.kcal, closeTo(5801 / 5, 1e-9));
+      expect(s.average!.kcal, closeTo(5101 / 4, 1e-9));
       expect(s.topRow, 1500);
     });
 
@@ -441,6 +443,95 @@ void main() {
         '2026-1-5=200',
       ]);
       expect(s.average!.kcal, 500);
+    });
+  });
+
+  // With breakfast alone in it, today pulls every average down until
+  // dinner: 2,000 kcal a day reads 1,771 over 7 days at 9:00, and 1,200 for
+  // the month on its 2nd.
+  group('today, while it is still going on,', () {
+    /// 2,000 kcal on each of the 200 days before [at], and [soFar] today.
+    List<DayIntake> log(DateTime at, num soFar) => [
+          ..._every(DateTime(at.year, at.month, at.day - 200),
+              DateTime(at.year, at.month, at.day - 1),
+              kcal: 2000),
+          _day(isoDate(at), soFar),
+        ];
+
+    test('is in no average, from breakfast to dinner', () {
+      for (final (hour, soFar) in const [(9, 400), (13, 1100), (21, 1900)]) {
+        final at = DateTime(2026, 12, 21, hour);
+        for (final range in HistoryRange.values) {
+          final s = HistorySummary.range(range, log(at, soFar), at);
+          final why = '$range at $hour:00';
+          expect(s.average!.kcal, 2000, reason: why);
+          expect(s.average!.leavesOutToday, isTrue, reason: why);
+          expect(
+              s.bars.last.kcal, s.step == HistoryStep.day ? soFar : 2000,
+              reason: '$why: a day bar is its day, the newest week or month '
+                  'an average');
+        }
+      }
+    });
+
+    test('is in neither the bar, the row nor the page of its week and month',
+        () {
+      final days = log(now, 400);
+      final weeks = HistorySummary.range(HistoryRange.days90, days, now);
+      final months = _all(days, now);
+      expect(_text(weeks.bars).last, '2026-12-15..2026-12-21=2000');
+      expect(_text(months.bars).last, '2026-12-01..2026-12-31=2000');
+      expect(_rows(months).first, '2026-12-01..2026-12-31=2000');
+      for (final period in [weeks.bars.last, months.bars.last]) {
+        final page = HistorySummary.period(period, days, now);
+        expect(page.average!.shown, period.kcal, reason: 'what its bar said');
+        expect(page.average!.leavesOutToday, isTrue);
+        expect(page.bars.last.kcal, 400, reason: 'its own bar stays');
+      }
+      final november = HistorySummary.period(
+          months.bars[months.bars.length - 2], days, now);
+      expect(november.average!.leavesOutToday, isFalse);
+    });
+
+    test('counts as the only day with meals so far: of the log, of a month, '
+        'of a week', () {
+      final first = _all([_day('2026-12-21', 400)], now);
+      expect(first.average!.kcal, 400);
+      expect(first.average!.leavesOutToday, isFalse);
+
+      HistorySummary on(int day) {
+        final at = DateTime(2026, 12, day, 9);
+        return _all(log(at, 400), at);
+      }
+
+      expect(_rows(on(1)).first, '2026-12-01..2026-12-31=400');
+      expect(on(1).average!.kcal, 2000);
+      expect(_rows(on(2)).first, '2026-12-01..2026-12-31=2000');
+
+      final back = HistorySummary.range(
+          HistoryRange.days90,
+          [
+            ..._every(DateTime(2026, 11, 1), DateTime(2026, 11, 30),
+                kcal: 2000),
+            _day('2026-12-21', 400),
+          ],
+          now);
+      expect(_text(back.bars).last, '2026-12-15..2026-12-21=400');
+      expect(back.average!.kcal, 2000);
+    });
+
+    test('leaves out a day until midnight, and takes it in then', () {
+      final days = [_day('2026-12-20', 1000), _day('2026-12-21', 2000)];
+      expect(_all(days, DateTime(2026, 12, 21, 23, 59)).average!.kcal, 1000);
+      final after = _all(days, DateTime(2026, 12, 22)).average!;
+      expect(after.kcal, 1500);
+      expect(after.leavesOutToday, isFalse, reason: 'the new day has no meals');
+    });
+
+    test('is out beside a stored date that is no date, which counts', () {
+      final s = _all([_day('2026-12-2', 500), _day('2026-12-21', 300)], now);
+      expect(s.average!.kcal, 500);
+      expect(s.average!.leavesOutToday, isTrue);
     });
   });
 
@@ -527,14 +618,16 @@ void main() {
   group('the average day\'s protein, carbs and fat', () {
     test('is over the days the calories are averaged over', () {
       final s = _all([
-        _day('2026-12-19', 1500, protein: 80, carbs: 150, fat: 50),
-        // 20 December: nothing, so no part of the average.
-        _day('2026-12-21', 1000, protein: 51, carbs: 100.6, fat: 30.4),
+        _day('2026-12-18', 1500, protein: 80, carbs: 150, fat: 50),
+        // 19 December: nothing, so no part of the average.
+        _day('2026-12-20', 1000, protein: 51, carbs: 100.6, fat: 30.4),
+        _day('2026-12-21', 300, protein: 5, carbs: 60, fat: 2),
         _day('2026-12-22', 4000, protein: 400, carbs: 10, fat: 300),
       ], now);
       expect(s.average!.kcal, 1250);
       expect(s.average!.macros, (protein: 66, carbs: 125, fat: 40),
-          reason: 'whole grams: 65.5, 125.3 and 40.2; tomorrow is out');
+          reason: 'whole grams: 65.5, 125.3 and 40.2; today and tomorrow '
+              'are out');
     });
 
     test('needs 80 % of the calories to come from meals that have them', () {
@@ -551,9 +644,9 @@ void main() {
     test('is of the range, not of its days: one bare day in ten is let pass',
         () {
       final s = _all([
-        for (var d = 12; d <= 20; d++)
+        for (var d = 11; d <= 19; d++)
           _day('2026-12-$d', 1000, protein: 50, carbs: 100, fat: 40),
-        _day('2026-12-21', 1000),
+        _day('2026-12-20', 1000),
       ], now);
       expect(s.average!.macros, (protein: 45, carbs: 90, fat: 36));
     });

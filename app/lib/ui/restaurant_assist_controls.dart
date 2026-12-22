@@ -123,11 +123,13 @@ class RestaurantAssistControls {
 
   /// The editor's answers to a result (MealAssist.act; R7b): Use AI
   /// estimate, Use published numbers, Wrong restaurant, Not from a
-  /// restaurant, Correct. Null hides the source card's buttons.
+  /// restaurant, Correct. [sizes] is the size the user chose for a food
+  /// ([acceptAssistSuggestion]). Null hides the source card's buttons.
   final Future<AssistActionResult> Function(
     int mealId,
     AssistUserAction action, {
     required String expectedRaw,
+    Map<int, int> sizes,
   })?
   act;
 

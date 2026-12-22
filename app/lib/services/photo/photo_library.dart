@@ -14,6 +14,8 @@ import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:flutter/services.dart' show MethodCall;
 import 'package:photo_manager/photo_manager.dart';
 
+import 'ios_original.dart' show iosOriginBytes;
+
 /// Spec §8: refuse photos larger than 25 MB before any decode.
 const int maxPhotoBytes = 25 * 1024 * 1024;
 
@@ -37,7 +39,7 @@ abstract class ScreenshotMarked {
 }
 
 /// iOS's PHAssetMediaSubtypePhotoScreenshot, a bit of PHAsset.mediaSubtypes,
-/// which photo_manager hands on unchanged as AssetEntity.subtype (3.10.0,
+/// which photo_manager hands on unchanged as AssetEntity.subtype (3.12.0,
 /// PMConvertUtils.m). Always 0 on Android.
 const int iosScreenshotSubtype = 1 << 2;
 
@@ -225,7 +227,18 @@ class _PhotoManagerAsset
   Future<String> fileName() => _entity.titleAsync;
 
   @override
-  Future<Uint8List?> originBytes() => _entity.originBytes;
+  Future<Uint8List?> originBytes() => iosOriginBytes(_entity);
+}
+
+/// A photo of Android's library. A scan lists its photos and reads them one
+/// at a time, over minutes, so each is looked up again before it is read:
+/// one moved to the trash since then is not sent to the AI ([_photoById]).
+class _AndroidAsset extends _PhotoManagerAsset {
+  _AndroidAsset(super._entity);
+
+  @override
+  Future<Uint8List?> originBytes() async =>
+      (await _photoById(id))?.originBytes;
 }
 
 /// The latest date a DateTime holds, in seconds since the epoch.
@@ -235,6 +248,18 @@ const int _maxDateSeconds = 8640000000000;
 /// asset, without a platform channel).
 @visibleForTesting
 LibraryAsset libraryAssetOf(AssetEntity entity) => _PhotoManagerAsset(entity);
+
+/// Test seam for [_photoById]: photo_manager's lookup by id.
+@visibleForTesting
+Future<AssetEntity?> Function(String id)? debugAssetById;
+
+/// The library's photo with [id]; null when it is gone. Android's lookup by
+/// id also finds a photo in the trash, which its listings leave out: to the
+/// app that photo is gone too, as one deleted on the iPhone is.
+Future<AssetEntity?> _photoById(String id) async {
+  final entity = await (debugAssetById ?? AssetEntity.fromId)(id);
+  return entity == null || entity.isTrashed ? null : entity;
+}
 
 /// Whether the app may read the photo library at all (full or limited),
 /// asked WITHOUT a prompt; null when the platform cannot say. The background
@@ -273,7 +298,7 @@ Future<PhotoAccessFix> Function()? debugReselectPhotoAccess;
 /// Android 14+: with partial photo access ('Allow limited access'), shows
 /// Android's own dialog again — reselect photos, or Allow all — through
 /// photo_manager's presentLimited, which asks for READ_MEDIA_IMAGES and
-/// READ_MEDIA_VISUAL_USER_SELECTED (photo_manager 3.10.0,
+/// READ_MEDIA_VISUAL_USER_SELECTED (photo_manager 3.12.0,
 /// PermissionDelegate34). Settings' Fix used to open App info, where 'Allow
 /// all' is three screens down (Play push, UX screenshots 18, 19, 21). App
 /// info stays the remedy only when the dialog could not help
@@ -333,7 +358,7 @@ class PhotoManagerLibrary implements PhotoLibrary, AssetLocationSource {
   Future<Uint8List?> thumbnailByAssetId(String assetId, {int size = 160}) async {
     if (assetId.isEmpty) return null;
     try {
-      final entity = await AssetEntity.fromId(assetId);
+      final entity = await _photoById(assetId);
       if (entity == null) return null;
       return await entity.thumbnailDataWithSize(ThumbnailSize.square(size));
     } catch (_) {
@@ -345,8 +370,9 @@ class PhotoManagerLibrary implements PhotoLibrary, AssetLocationSource {
   Future<Uint8List?> originBytesByAssetId(String assetId) async {
     if (assetId.isEmpty) return null;
     try {
-      final entity = await AssetEntity.fromId(assetId);
-      return await entity?.originBytes;
+      final entity = await _photoById(assetId);
+      if (entity == null) return null;
+      return await (_isAndroid ? entity.originBytes : iosOriginBytes(entity));
     } catch (_) {
       return null;
     }
@@ -397,8 +423,11 @@ class PhotoManagerLibrary implements PhotoLibrary, AssetLocationSource {
         type: RequestType.image, onlyAll: true, filterOption: filter);
     if (paths.isEmpty) return const [];
     final assets = await paths.first.getAssetListRange(start: 0, end: limit);
-    return assets.map(_PhotoManagerAsset.new).toList();
+    return assets.map(_assetOf).toList();
   }
+
+  LibraryAsset _assetOf(AssetEntity entity) =>
+      _isAndroid ? _AndroidAsset(entity) : _PhotoManagerAsset(entity);
 
   /// Android: photo_manager filters this window on MediaStore DATE_ADDED
   /// (when the file joined the library) but reports createDateTime from
@@ -466,10 +495,10 @@ class PhotoManagerLibrary implements PhotoLibrary, AssetLocationSource {
     for (final id in ids) {
       if (id.isEmpty) continue;
       try {
-        final entity = await AssetEntity.fromId(id);
+        final entity = await _photoById(id);
         found[id] = entity == null || entity.type != AssetType.image
             ? null
-            : _PhotoManagerAsset(entity);
+            : _assetOf(entity);
       } catch (_) {
         // A failed lookup says nothing about the photo: no entry.
       }

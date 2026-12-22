@@ -144,6 +144,7 @@ class DayReportCard extends StatelessWidget {
                         eatenKcal: totals.cal,
                         typicalKcal: typicalKcal,
                         burnKcal: burn,
+                        caption: l.editorKcalSuffix,
                         size: 116),
                     const SizedBox(width: 16),
                     Expanded(

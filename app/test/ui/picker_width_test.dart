@@ -12,6 +12,8 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/l10n/app_localizations.dart';
+import 'package:calorie_tracker/services/settings/app_language_sync.dart'
+    show PhoneSettings;
 import 'package:calorie_tracker/ui/theme/app_theme.dart';
 import 'package:calorie_tracker/ui/widgets/pickers.dart';
 import 'package:flutter/material.dart';
@@ -94,6 +96,7 @@ Future<void> _pump(WidgetTester tester, Size size, double scale,
     {Locale locale = const Locale('en'),
     bool cjkFont = false,
     TextScaler? textScaler,
+    bool clock24 = false,
     required Future<void> Function(BuildContext) open}) async {
   tester.view.physicalSize = size;
   tester.view.devicePixelRatio = 1.0;
@@ -107,8 +110,9 @@ Future<void> _pump(WidgetTester tester, Size size, double scale,
     localizationsDelegates: AppLocalizations.localizationsDelegates,
     supportedLocales: AppLocalizations.supportedLocales,
     builder: (context, child) => MediaQuery(
-      data: MediaQuery.of(context)
-          .copyWith(textScaler: textScaler ?? TextScaler.linear(scale)),
+      data: MediaQuery.of(context).copyWith(
+          textScaler: textScaler ?? TextScaler.linear(scale),
+          alwaysUse24HourFormat: clock24),
       child: child!,
     ),
     home: Scaffold(
@@ -357,6 +361,127 @@ void main() {
     }
   });
 
+  // The app's English is American. Its date form reads the 03/12/2026 a
+  // British user types for 3 December as 12 March, and the meal goes there.
+  group('the date form of the phone\'s region, in English', () {
+    tearDown(PhoneSettings.reset);
+
+    /// Opens the picker on a phone in [region] and types [typed] into its
+    /// input form. The dialog is still open.
+    Future<Future<DateTime?>> typeOn(
+        WidgetTester tester, String region, String typed,
+        {Locale locale = const Locale('en')}) async {
+      PhoneSettings.locales = [region];
+      late Future<DateTime?> picked;
+      await _pump(tester, const Size(390, 760), 1.0,
+          locale: locale,
+          open: (context) => picked = showAppDatePicker(
+                context: context,
+                initialDate: DateTime(2026, 12, 21),
+                firstDate: DateTime(2020),
+                lastDate: DateTime(2027, 12, 31),
+                currentDate: DateTime(2026, 12, 21),
+              ));
+      await tester.tap(find.byIcon(Icons.edit_outlined));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byType(TextField), typed);
+      await tester.pump();
+      return picked;
+    }
+
+    MaterialLocalizations wordsOf(WidgetTester tester) =>
+        MaterialLocalizations.of(
+            tester.element(find.byType(DatePickerDialog)));
+
+    String? hintOf(WidgetTester tester) => tester
+        .widget<TextField>(find.byType(TextField))
+        .decoration!
+        .hintText;
+
+    for (final (region, filled, firstDay) in const [
+      ('en-GB', '21/12/2026', 1),
+      ('en-IE', '21/12/2026', 1),
+      ('en-AU', '21/12/2026', 1),
+      ('en-NZ', '21/12/2026', 1),
+      ('en-IN', '21/12/2026', 0),
+      ('en-SG', '21/12/2026', 0),
+    ]) {
+      testWidgets('$region: the day first, as the form says and shows it',
+          (tester) async {
+        final picked = await typeOn(tester, region, '03/12/2026');
+        final l = wordsOf(tester);
+        expect(hintOf(tester), 'dd/mm/yyyy');
+        expect(l.formatCompactDate(DateTime(2026, 12, 21)), filled);
+        expect(l.firstDayOfWeekIndex, firstDay);
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        expect(await picked, DateTime(2026, 12, 3));
+      });
+    }
+
+    // Flutter's forms for Canada and South Africa read another order than
+    // their own hint asks for, so those stay American too.
+    for (final region in const [
+      'en-US',
+      'en-CA',
+      'en-ZA',
+      'en-PH',
+      'en-DE',
+      'en',
+    ]) {
+      testWidgets('$region: the month first, as the form says',
+          (tester) async {
+        final picked = await typeOn(tester, region, '03/12/2026');
+        expect(hintOf(tester), 'mm/dd/yyyy');
+        expect(wordsOf(tester).firstDayOfWeekIndex, 0);
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        expect(await picked, DateTime(2026, 3, 12));
+      });
+    }
+
+    testWidgets('the app in Chinese keeps its own form on a British phone',
+        (tester) async {
+      final picked = await typeOn(tester, 'en-GB', '2026/12/3',
+          locale: const Locale('zh'));
+      expect(wordsOf(tester).formatCompactDate(DateTime(2026, 12, 21)),
+          '2026/12/21');
+      await tester.tap(find.text('确定'));
+      await tester.pumpAndSettle();
+      expect(await picked, DateTime(2026, 12, 3));
+    });
+
+    // 'Wed, 30 Sept' is longer than any American date: the header measures
+    // the form it shows.
+    for (final region in const ['en-GB', 'en-AU', 'en-IN']) {
+      for (final width in const [320.0, 345.6, 360.0, 411.0]) {
+        for (final scale in const [1.0, 1.3, 2.0]) {
+          testWidgets('$region at $width dp, font $scale: the longest date '
+              'is whole in the header', (tester) async {
+            PhoneSettings.locales = [region];
+            final date = DateTime(2026, 9, 30);
+            await _pump(tester, Size(width, 760), scale,
+                textScaler: scale == 2.0 ? const _Android14FontSize2() : null,
+                open: (context) => showAppDatePicker(
+                      context: context,
+                      initialDate: date,
+                      firstDate: DateTime(2020),
+                      lastDate: DateTime(2027, 12, 31),
+                      currentDate: date,
+                    ));
+            final title = find.text(wordsOf(tester).formatMediumDate(date));
+            expect(title, findsOneWidget);
+            expect(tester.widget<Text>(title).data, contains('30 Sept'));
+            expect(
+                _firstParagraph(tester.renderObject(title)).didExceedMaxLines,
+                isFalse);
+            expect(tester.takeException(), isNull);
+          });
+        }
+      }
+    }
+  });
+
   testWidgets('the time picker keeps its 1.6 clamp at 320 dp', (tester) async {
     await _pump(tester, const Size(320, 640), 2.0,
         open: (c) => showAppTimePicker(
@@ -364,5 +489,54 @@ void main() {
     final dialog = tester.element(find.byType(TimePickerDialog));
     expect(MediaQuery.textScalerOf(dialog).scale(1), kPickerMaxTextScale);
     expect(tester.takeException(), isNull);
+  });
+
+  // The picker opens from a row that reads '21:30' in Chinese on every
+  // phone (AppFormats.time), so it is on the same clock: Chinese always
+  // 24-hour, English as the phone's 24-Hour Time switch.
+  group('the time picker is on the clock of the row it opens from', () {
+    Future<void> open(WidgetTester tester, String lang,
+            {required bool clock24, Size size = const Size(390, 760),
+            double scale = 1.0}) =>
+        _pump(tester, size, scale,
+            locale: Locale(lang),
+            cjkFont: true,
+            clock24: clock24,
+            open: (c) => showAppTimePicker(
+                context: c, initialTime: const TimeOfDay(hour: 21, minute: 30)));
+
+    for (final (lang, clock24, hour, halves) in [
+      ('zh', false, '21', false),
+      ('zh', true, '21', false),
+      ('en', false, '9', true),
+      ('en', true, '21', false),
+    ]) {
+      testWidgets('$lang on a ${clock24 ? 24 : 12}-hour phone', (tester) async {
+        await open(tester, lang, clock24: clock24);
+        final dialog = find.byType(TimePickerDialog);
+        final l = MaterialLocalizations.of(tester.element(dialog));
+        for (final half in [
+          l.anteMeridiemAbbreviation,
+          l.postMeridiemAbbreviation,
+        ]) {
+          expect(find.descendant(of: dialog, matching: find.text(half)),
+              halves ? findsOneWidget : findsNothing,
+              reason: half);
+        }
+        expect(find.descendant(of: dialog, matching: find.text(hour)),
+            findsWidgets);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('the 24-hour dial fits a 320-dp phone at font size 2.0',
+        (tester) async {
+      await open(tester, 'zh',
+          clock24: false, size: const Size(320, 640), scale: 2.0);
+      final dialog = tester.element(find.byType(TimePickerDialog));
+      expect(MediaQuery.alwaysUse24HourFormatOf(dialog), isTrue);
+      expect(MediaQuery.textScalerOf(dialog).scale(1), kPickerMaxTextScale);
+      expect(tester.takeException(), isNull);
+    });
   });
 }

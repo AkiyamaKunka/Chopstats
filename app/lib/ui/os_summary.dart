@@ -230,7 +230,7 @@ Future<void> _armOnce({
   // 1. A card to post: on Android the update day's, or one the OS still
   //    holds past its time; on both phones today's, armed for a later
   //    time than the new one. Built, not posted yet.
-  ({DateTime slot, PendingDailyCard? pending, CoachSummary card})? toPost;
+  _Post? toPost;
   if (android) {
     if (p != null && !(p.getBool(summaryOsSchemePrefsKey) ?? false)) {
       toPost = await _updateDayCard(dao, settings, strings, naming!, time, at);
@@ -365,6 +365,7 @@ Future<void> _armOnce({
       id: android
           ? ReportNotifier.dailyReportNotificationId
           : ReportNotifier.iosDailyPostId,
+      payload: ReportNotifier.dailySlotPayload(post.slot, day: post.day),
     );
   }
   if (android) {
@@ -373,6 +374,15 @@ Future<void> _armOnce({
     } catch (_) {}
   }
 }
+
+/// A summary the app posts itself: the slot it stands for, the day it
+/// describes, the card the OS still holds for them, if any, and its text.
+typedef _Post = ({
+  DateTime slot,
+  DateTime day,
+  PendingDailyCard? pending,
+  CoachSummary card,
+});
 
 /// The dates from [from] to [to] that already hold a food meal, as
 /// [isoDate] writes them: on the days ahead, meals dated ahead. Empty when
@@ -400,8 +410,7 @@ Future<SharedPreferences?> _freshPrefs(
 /// The latest card the OS still holds past its slot, within the grace
 /// window and not already posted by either engine, with its content built
 /// now. Older ones are dropped: their alarms are replaced by the arm.
-Future<({DateTime slot, PendingDailyCard? pending, CoachSummary card})?>
-_overdueCard(
+Future<_Post?> _overdueCard(
   MealsDao dao,
   AppSettings settings,
   List<PendingDailyCard> pending,
@@ -422,6 +431,7 @@ _overdueCard(
   if (!await _claim(p, card.slot, day)) return null;
   return (
     slot: card.slot,
+    day: day,
     pending: card,
     card: await summaryForDay(
       dao: dao,
@@ -442,8 +452,7 @@ _overdueCard(
 /// with the day's meals as they stand. iOS too (hunt 2026-12-12): there
 /// the day had no summary at all. [naming]: Android's; null on iOS, whose
 /// title says Today or Yesterday as it is posted.
-Future<({DateTime slot, PendingDailyCard? pending, CoachSummary card})?>
-_unsaidCard(
+Future<_Post?> _unsaidCard(
   MealsDao dao,
   AppSettings settings,
   List<PendingDailyCard> pending,
@@ -467,6 +476,7 @@ _unsaidCard(
   if (!await _claim(p, card.slot, dayOf(card))) return null;
   return (
     slot: card.slot,
+    day: dayOf(card),
     pending: card,
     card: await summaryForDay(
       dao: dao,
@@ -491,8 +501,7 @@ _unsaidCard(
 /// equals the day the card describes (review 2026-11-19: a card about the
 /// day before at whatever hour the app first ran, after the old build's
 /// own 00:30 card). It is read, and written, in those terms.
-Future<({DateTime slot, PendingDailyCard? pending, CoachSummary card})?>
-_updateDayCard(
+Future<_Post?> _updateDayCard(
   MealsDao dao,
   AppSettings settings,
   CoachStrings strings,
@@ -519,6 +528,7 @@ _updateDayCard(
   } catch (_) {}
   return (
     slot: slot,
+    day: day,
     pending: null,
     card: await summaryForDay(
       dao: dao,

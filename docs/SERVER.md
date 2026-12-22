@@ -341,7 +341,7 @@ What happens when parts of the pipeline are down:
 | A file that is not a JPEG, PNG, WebP, HEIC/HEIF or GIF | Never decoded. Pillow has more than 40 decoders and picks one by the first bytes of the file, whatever its name says; some of the others start a program (EPS runs Ghostscript) or can take far more memory than the header announces (TIFF, AVIF). Such a file is handled like one that is no image at all: the analyzer gets the original bytes, with no resize and no chat echo, and the analysis normally fails. Claude is not shown a TIFF or an AVIF: it cannot read them, and its answer ("not food") would delete an uploaded photo. |
 | Strangers find the bot and write to it | Each chat gets one "not authorized" reply and one log line a day, and at most 32 chats get one in a day. Every other message is dropped at once, so a flood does not hold up yours. Your own chat has no limit. |
 | Phone stops reaching the server | The bot warns you in Telegram once the heartbeat is older than `HEARTBEAT_STALE_WARNING_HOURS` (default 2h). |
-| Gemini daily quota exhausted | 12h circuit breaker; failed uploads are kept with keep/discard buttons instead of being dropped. |
+| Gemini daily quota exhausted | Circuit breaker until Google's daily count starts again (midnight Pacific time), at most 12h; failed uploads are kept with keep/discard buttons instead of being dropped. |
 | Machine asleep at report time | The next `daily_report.py` run catches up on the missed day (deduped via the health ledger). |
 | iOS upload fails | Not retried — the Shortcut is best-effort, one photo per camera close, with no queue or sync. Re-open the Camera or send the photo via Telegram. |
 
@@ -466,7 +466,7 @@ Response contract worth knowing:
 - Every analysis reply carries `analyzed_by` — a receipt naming the
   backend that actually paid. The app refuses a mismatch, so a
   misconfigured server can never silently spend the wrong plan.
-- A `503` means one of three very different things: `retry: true` — the
+- A `503` means one of four very different things: `retry: true` — the
   single-flight CLI was busy, retry in place in a few seconds;
   `retry: false` — the run happened and produced nothing usable (or the
   API refused the image or the prompt itself, or the model needs
@@ -476,7 +476,12 @@ Response contract worth knowing:
   API failed or was overloaded, or the CLI could not start, was killed
   or ended with no result. The phone keeps that photo and offers it
   again at its next scan, and `reason` says what happened (for a
-  refused Claude sign-in, to connect Claude again).
+  refused Claude sign-in, to connect Claude again); no `retry` at all —
+  the chosen plan cannot run on this server: it is switched off, or its
+  key or a command it needs is missing, and `reason` names which. The
+  phone keeps the photo, says what is missing, and pauses its automatic
+  scan for up to two hours; "Test AI provider" resumes it at once after
+  the server is fixed.
 - On the GLM plan, a photo or leftover run whose vision tool did not
   start (a blind run: the model answered without seeing the photo, and
   that answer is never used) answers `retry: "later"` with the reason
@@ -492,6 +497,18 @@ Response contract worth knowing:
   every automatic photo taken during such an outage failed. Only the
   app's GLM requests are affected; Telegram photos run on the Claude
   plan and are never held back.
+- A closed usage window of the Claude plan is remembered. The first
+  photo that meets it answers `retry: "later"` in the CLI's own words,
+  and the app's next photos on the same model get that answer at once,
+  with no CLI run, until the time the CLI named, or for 10 minutes when
+  it named none. One photo makes a real attempt at least every
+  30 minutes, in case the window opened early. The reply carries a
+  `Retry-After` header with the seconds that are left; its JSON body is
+  the usual one. The app's automatic scan stops at the second photo
+  refused in a row and waits that long, 30 minutes at most, before it
+  sends the next. Any answered run on that model ends it, and so does
+  connecting Claude again. Leftover estimates and typed text always make
+  their run, and Telegram photos are never held back.
 - Before it answers "busy", the server makes the request wait for the
   CLI: up to `CLAUDE_API_BUSY_WAIT_SECONDS` (the default wait is 20 s),
   and at most 2 requests wait at a time, one more is answered at once.

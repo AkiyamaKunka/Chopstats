@@ -17,6 +17,7 @@ import '../core/near_copy.dart';
 import '../core/outcome_kind.dart';
 import '../core/leftover_logic.dart';
 import '../core/restaurant_assist_logic.dart' show dropAssistClaims;
+import '../data/db.dart' show isStorageFull;
 import '../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../services/analyzer/platform_decode.dart';
 import '../services/photo/background_time.dart';
@@ -228,6 +229,10 @@ const String settledElsewhereReason = 'settled_elsewhere';
 /// is never shown; outcome_text.dart says a fixed sentence instead.
 const String intakeFailedReason = 'intake_failed';
 
+/// [intakeFailedReason] when the phone's storage is full, which the
+/// sentence then says too.
+const String intakeStorageFullReason = 'intake_storage_full';
+
 /// The Glasses check card's outcome (glasses_check.dart) for [o], or null
 /// for a verdict that is not this photo's own: already logged, being
 /// analyzed by another run, a deliberate duplicate of minutes ago.
@@ -407,6 +412,8 @@ class AutoScanLatch {
       required this.clear,
       this.refresh,
       this.said,
+      this.notNow,
+      this.passesOver,
       this.changedSince});
 
   /// Whether credentials newer than the [revision] given were saved, read
@@ -430,8 +437,10 @@ class AutoScanLatch {
   /// The armed latch's kind ([AnalysisErrorKind.badModel],
   /// [AnalysisErrorKind.rejectedKey],
   /// [AnalysisErrorKind.unsendableKey], [AnalysisErrorKind.regionBlocked],
-  /// [AnalysisErrorKind.billing], or [AnalysisErrorKind.profileTooLong] or
-  /// [AnalysisErrorKind.modelRefused] once the store knows it); null
+  /// [AnalysisErrorKind.billing], [AnalysisErrorKind.accountBlocked], or
+  /// [AnalysisErrorKind.profileTooLong] or
+  /// [AnalysisErrorKind.modelRefused] once the store knows it), or why
+  /// the scan rests after [notNow] (services/photo/scan_wait.dart); null
   /// while automatic analysis may run. Read right after [block] to learn
   /// whether the arm held.
   final AnalysisErrorKind? Function() blockedKind;
@@ -449,6 +458,17 @@ class AutoScanLatch {
   /// background run's card does not say that pause again (h4 r4scan-3).
   /// Null (the background run's own latch, tests): nothing is recorded.
   final Future<void> Function()? said;
+
+  /// The AI service could not answer about an automatic photo
+  /// ([couldNotBeHad]), sent with the credentials revision given; the time
+  /// is how long it asked to wait, when it did. Two in a row and the scan
+  /// rests: [blockedKind] says why, and the rest stay unread.
+  final Future<void> Function(String assetId, AnalysisErrorKind kind,
+      int revision, Duration? retryAfter)? notNow;
+
+  /// Why an automatic photo leaves its turn to one the service was not
+  /// asked about yet; null: it takes its turn.
+  final AnalysisErrorKind? Function(String assetId)? passesOver;
 }
 
 /// The AI consent (App Store 5.1.2(i)) as the pipeline reads it AT THE
@@ -794,14 +814,19 @@ class PhotoPipeline {
   /// server's plan refuses for good (it needs usage credits, r4contract-1):
   /// the same, and a closed-app run burned the backlog in silence. And a
   /// key with a character no request can carry, which the app itself
-  /// refuses: nothing is sent for any photo until the key is changed.
+  /// refuses: nothing is sent for any photo until the key is changed. And an
+  /// account or project the provider does not let use the API or the model:
+  /// all are refused until that is settled in its console. And an own server
+  /// that cannot run its AI at all, until it is fixed there.
   static bool _refusesEveryPhoto(AnalysisErrorKind k) =>
       k == AnalysisErrorKind.rejectedKey ||
       k == AnalysisErrorKind.unsendableKey ||
       k == AnalysisErrorKind.regionBlocked ||
       k == AnalysisErrorKind.billing ||
+      k == AnalysisErrorKind.accountBlocked ||
       k == AnalysisErrorKind.profileTooLong ||
-      k == AnalysisErrorKind.modelRefused;
+      k == AnalysisErrorKind.modelRefused ||
+      k == AnalysisErrorKind.serverNotReady;
 
   /// Wire the watcher intake with BACKPRESSURE: the intake awaits each
   /// photo's turn through the same global FIFO the share stream uses, so
@@ -1371,7 +1396,8 @@ class PhotoPipeline {
           // Unreadable store: fall back to this engine's own copy.
         }
       }
-      final latched = gate?.blockedKind();
+      final latched =
+          gate?.blockedKind() ?? gate?.passesOver?.call(photo.assetId);
       if (latched != null) {
         _heldByPause = true;
         return PhotoOutcome(PhotoOutcomeKind.failed, _latchedMessage,
@@ -1703,7 +1729,9 @@ class PhotoPipeline {
       final failed = PhotoOutcome(
           PhotoOutcomeKind.failed, 'Photo intake failed: $e',
           retryable: !reserved, errorKind: AnalysisErrorKind.unknown,
-          detail: '$e', reason: intakeFailedReason);
+          detail: '$e',
+          reason:
+              isStorageFull(e) ? intakeStorageFullReason : intakeFailedReason);
       // Burned to failed under our reservation: a permanent failure, which
       // process() announces like every other (unannouncedOutcome leaves
       // those to it). Unsaid, a meal the automatic scan could not
@@ -1861,6 +1889,14 @@ class PhotoPipeline {
       // photo. Burning it to 'failed' would drop it forever on the
       // automated path (watch intake never reclaims, spec §2.3).
       await dao.releasePhotoHash(hash, ownerStamp: stamp);
+      if (!photo.deliberate && revision != null && couldNotBeHad(errorKind)) {
+        try {
+          await latch?.notNow?.call(
+              photo.assetId, errorKind, revision, outcome.retryAfter);
+        } catch (_) {
+          // Not noted: the next photo is asked about, as ever.
+        }
+      }
       return PhotoOutcome(PhotoOutcomeKind.failed, why,
           retryable: true, errorKind: errorKind, detail: why);
     }
@@ -1915,7 +1951,7 @@ class PhotoPipeline {
     for (var attempt = 0; attempt < 2 && cut == null; attempt++) {
       final snap = await dao.mealSnapshot(candidate.id);
       if (snap == null) break;
-      final applied = applyLeftover(snap.meal.analysis, analysis,
+      final applied = applyFoundLeftover(snap.meal.analysis, analysis,
           leftoverPhotoMd5: hash, appliedAtIso: appliedAt);
       if (applied == null) {
         unusable = true;

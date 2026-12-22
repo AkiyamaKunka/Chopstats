@@ -44,8 +44,8 @@ Dart app, with no shared runtime code.
    [shared/](../shared/) holds 22 behavior constants (normalization size,
    dedup windows, validation bounds and more) and the prompts verbatim.
    `scripts/sync_shared.py --check` is a drift gate run in CI.
-3. **379 golden vectors, replayed by both suites.** Python is the oracle. Its
-   real functions generate the 8 files in [shared/vectors/](../shared/vectors/)
+3. **469 golden vectors, replayed by both suites.** Python is the oracle. Its
+   real functions generate the 9 files in [shared/vectors/](../shared/vectors/)
    (coercion of hostile model output, capture-time dating, NL normalization,
    report formulas and more), and the Dart suite must match byte for byte,
    including NaN, Infinity and expected-throw cases. Cross-language drift is a
@@ -56,7 +56,7 @@ flowchart TB
     Spec["docs/APP_PORT_SPEC.md<br/>every rule cites file:line · §9 lists deliberate divergences"]
     Shared["shared/<br/>22 constants · prompts verbatim"]
     Oracle["Python reference implementation"]
-    Vectors["shared/vectors/: 379 golden cases<br/>generated FROM the real Python functions"]
+    Vectors["shared/vectors/: 469 golden cases<br/>generated FROM the real Python functions"]
     GenPy["shared_generated.py"]
     GenDart["shared_generated.dart"]
     PyTests["pytest suite<br/>replays vectors + rebuilds them to diff"]
@@ -450,8 +450,9 @@ as before.
 
 Today compares the running total with a typical day, which is the median of
 the previous 7 days, so under-logged days do not drag it down. History opens
-on 30 days and also shows 7, 90 or all of them. A long log is drawn in weeks
-or months, by the average of their days with meals, and a tap on one opens its
+on 30 days and also shows 7, 90 or all of them. Its average is over the days
+with meals, without today, which would pull it down until dinner. A long log
+is drawn in weeks or months, by the same average, and a tap on one opens its
 days. A day with nothing logged is shown dimmed as "no meals logged" and does
 not vanish, so a broken watcher looks broken. The search button in History's
 title bar finds a meal in the whole log by its name, a food in it or its
@@ -469,6 +470,29 @@ server unreachable or busy, a rate limit), the row says how many are not
 checked yet and why, with Retry, which starts the catch-up again. A photo that
 is not food is a photo checked and says nothing. The row is fed by
 `app/lib/services/photo/scan_status.dart`.
+
+When the AI service cannot answer one photo it will hardly answer the next,
+and each costs its own upload, up to three times. So two automatic photos in a
+row that end in "not now" (service busy, over its limit, failing or out of
+reach) end the round (`app/lib/services/photo/scan_wait.dart`). The others stay
+unread and unmarked, and the next round takes them in the same order. It waits
+5 minutes, then 10, 20 and at most 30 while nothing is answered, or as long as
+the service's `Retry-After` header says (1 to 30 minutes).
+
+- With the app open, the app looks again by itself when the wait is over.
+- Opening the app shortens a wait that the service did not name to 5 minutes
+  after the last refusal, and such a wait never holds a background run: that
+  may be the last one for hours, and it asks about two photos. Runs are half
+  an hour apart as it is.
+- An answer about any photo, a change of the AI settings, Retry on Today and
+  switching Watch Camera Roll on end the wait. Photos added by hand, shared or
+  sent from Photo Coverage never ask for it.
+- Two photos that the service can never answer for do not block the ones behind
+  them: each round asks about the oldest photo and then about one not asked
+  about before.
+
+Today counts the photos that wait, and Settings says why and until when. Both
+engines read the same record.
 
 ### Tests and CI
 
@@ -593,7 +617,8 @@ degrades without losing data.
   are quarantined in `~/.offline_queue/rejected/` instead of wedging the
   queue.
 - **Gemini quota circuit breaker:** a daily free-tier quota error pauses
-  Gemini for `GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS` (12h), persisted to
+  Gemini until Google's daily count starts again (midnight Pacific time), at
+  most `GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS` (12h), persisted to
   `service_health.json` until the next start of the bot; quota-paused photos
   are kept with keep/discard buttons rather than dropped.
 - **Stale-heartbeat warning:** if the phone stops pinging for
@@ -665,6 +690,6 @@ and the checks.
 | No daily report | Machine asleep at 23:30 (catches up next run), or `TELEGRAM_CHAT_ID` non-numeric. Check `/report_status`. |
 | Photos not arriving | Watcher dead or phone offline — the bot warns after 2h; check `~/watcher.log` and `/android`. |
 | Photos taken during a watcher outage | Recovered automatically: the watcher runs a catch-up `--sync` 30s after every start (with Termux:Boot, right after reboot) plus the nightly 23:00 sync. The window is `SYNC_LOOKBACK_DAYS` (default 2, up to 30 for long outages). |
-| "Gemini paused" replies | Daily free-tier quota hit; 12h circuit breaker. Kept photos recover via `/retry_failed` after it clears; a restart clears it. |
+| "Gemini paused" replies | Daily free-tier quota hit; paused until midnight Pacific time, at most 12h. Kept photos recover via `/retry_failed` after it clears; a restart clears it. |
 | Uploads rejected on cellular | Carrier blocks port 5000 — clients try port 80 first (needs the VM's 80→5000 redirect, not in the repo). |
 | Duplicate meals | Should not happen via one path; if seen, check `photo_ingestions` for a missing/`deleted` row and the reconcile suppression.

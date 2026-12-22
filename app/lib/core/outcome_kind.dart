@@ -30,6 +30,13 @@ enum AnalysisErrorKind {
   rateLimited,
   quotaPaused,
   billing,
+
+  /// The key works, but the provider does not let its account or project use
+  /// the API or the model: Google for a project it wants verified or billed,
+  /// Volcengine for a model that is not activated. Every photo is refused the
+  /// same way until that is done in the provider's console, and another key
+  /// changes nothing.
+  accountBlocked,
   network,
   badModel,
   badResponse,
@@ -49,6 +56,12 @@ enum AnalysisErrorKind {
   /// Every photo is refused the same way until another model, plan or
   /// provider is chosen in AI Provider.
   modelRefused,
+
+  /// The own server cannot run an analysis at all on the plan picked: its
+  /// AI is switched off, or a command or the plan's key is missing on it
+  /// (core/server_transport.dart serverSetupGap). Every photo is refused
+  /// the same way until that is fixed on the server.
+  serverNotReady,
 
   /// Not an analyzer error: the model answered that the photo shows the
   /// leftovers of an earlier meal, but nothing could be applied (it was
@@ -73,6 +86,8 @@ AnalysisErrorKind classifyAnalysisError(String? error) {
   if (e.contains('cannot use the selected model')) {
     return AnalysisErrorKind.modelRefused;
   }
+  // ServerAnalyzer's line for a server that cannot run its AI at all.
+  if (e.contains('cannot run its ai')) return AnalysisErrorKind.serverNotReady;
   if (e.contains('server upload key') || e.contains('server address')) {
     return AnalysisErrorKind.noServerKey;
   }
@@ -84,6 +99,7 @@ AnalysisErrorKind classifyAnalysisError(String? error) {
     return AnalysisErrorKind.unsendableKey;
   }
   if (e.contains('rejected the api key')) return AnalysisErrorKind.rejectedKey;
+  if (e.contains('does not let this')) return AnalysisErrorKind.accountBlocked;
   // Gemini's region refusal (a Hong Kong VPN exit) and its withheld answer
   // (finishReason SAFETY …): neither is the key, nor worth "请重试" (2026-10-12).
   if (e.contains('not available from your current network region')) {
