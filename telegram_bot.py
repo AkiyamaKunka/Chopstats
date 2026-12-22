@@ -3403,7 +3403,12 @@ def format_daily_totals(chat_id: int) -> str:
 # ─── Formatting ────────────────────────────────────────────────────
 def _daily_calorie_totals(chat_id: int, start_date: str, end_date: str) -> Dict[str, int]:
     """Sum food-meal calories per user-local day over an inclusive date window."""
-    meals = database.get_meals(chat_id, start_date, end_date)
+    return day_calorie_totals(database.get_meals(chat_id, start_date, end_date))
+
+
+def day_calorie_totals(meals: List[Dict]) -> Dict[str, int]:
+    """Food-meal calories per day. The app's dailyCalorieTotals is the same
+    rule, and the cases in shared/vectors/report_formulas.json test both."""
     totals: Dict[str, int] = {}
     for m in meals:
         analysis = m.get("analysis", {})
@@ -3413,6 +3418,16 @@ def _daily_calorie_totals(chat_id: int, start_date: str, end_date: str) -> Dict[
         # max(0, ...): negative hallucinated totals must not subtract from a day.
         totals[d] = totals.get(d, 0) + max(0, safe_number(analysis.get("total_calories")))
     return totals
+
+
+def typical_day_median(day_totals: Dict[str, int]) -> Optional[int]:
+    """The median of the day totals, cut to whole kcal, or None under two
+    logged days. Median rather than mean: under-logged days would bias a
+    mean low. The app's typicalDayKcal is the same rule, tested by the same
+    cases as day_calorie_totals."""
+    if len(day_totals) < 2:
+        return None
+    return int(statistics.median(day_totals.values()))
 
 
 # ─── Fitness & diet command surface ────────────────────────────────
@@ -4359,15 +4374,13 @@ def format_today_summary(chat_id: int) -> str:
         lines.append("🏃 Activity: " + " · ".join(bits))
 
     # Typical-day comparison over the prior 7 user-local days (today excluded).
-    # Median rather than mean: under-logged days would bias a mean low.
     local_today = database.user_local_today()
-    prior_totals = _daily_calorie_totals(
+    typical = typical_day_median(_daily_calorie_totals(
         chat_id,
         (local_today - timedelta(days=7)).isoformat(),
         (local_today - timedelta(days=1)).isoformat(),
-    )
-    if len(prior_totals) >= 2:
-        typical = int(statistics.median(prior_totals.values()))
+    ))
+    if typical is not None:
         lines.append("")
         lines.append(f"📊 Typical day: ~{typical:,} kcal")
         if total_cal <= typical:

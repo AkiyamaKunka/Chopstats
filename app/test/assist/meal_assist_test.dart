@@ -124,7 +124,7 @@ LookupOutcome _done({
 }) => LookupOutcome(
   kind: LookupOutcomeKind.done,
   provider: provider,
-  result: LookupResult.parse(json ?? _found(), itemCount: 12),
+  result: LookupResult.parse(json ?? _found()),
   citedUrls: const [_url],
   evidence: [
     LookupEvidence(

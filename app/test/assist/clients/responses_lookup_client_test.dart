@@ -49,7 +49,7 @@ void main() {
       final o = await client(s).submit(bigMacRequest);
       expect(o.kind, LookupOutcomeKind.done, reason: '${o.failure}');
       expect(o.provider, LookupRecipient.openai);
-      expect(o.result!.matches.single.options.single.calories, 590);
+      expect(onlyOption(o.result!)['calories'], 590);
       expect(o.citedUrls, contains(_bigMac));
       expect(o.citedUrls, contains('$_bigMac?utm_source=openai'));
       expect(o.evidence, hasLength(1));
@@ -110,7 +110,7 @@ void main() {
         final o = await client(ScriptedClient([(_) => json200(body)]))
             .submit(bigMacRequest);
         expect(o.kind, LookupOutcomeKind.done, reason: '$label: ${o.failure}');
-        expect(o.result!.matches.single.options.single.calories, 590,
+        expect(onlyOption(o.result!)['calories'], 590,
             reason: label);
       }
     });
@@ -131,7 +131,7 @@ void main() {
       final o = await client(ScriptedClient([(_) => json200(body)]))
           .submit(bigMacRequest);
       expect(o.kind, LookupOutcomeKind.done, reason: '${o.failure}');
-      expect(o.result!.matches.single.options.single.calories, 590);
+      expect(onlyOption(o.result!)['calories'], 590);
     });
 
     test('no sources in the reply → nothing is cited', () async {
@@ -254,7 +254,7 @@ void main() {
       final o = await client(s).submit(bigMacRequest);
       expect(o.kind, LookupOutcomeKind.done, reason: '${o.failure}');
       expect(o.provider, LookupRecipient.xai);
-      expect(o.result!.matches.single.options.single.calories, 590);
+      expect(onlyOption(o.result!)['calories'], 590);
       expect(o.rawText, contains('[[1]]'), reason: 'raw text kept as sent');
       expect(o.citedUrls, [
         _bigMac,

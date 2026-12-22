@@ -65,7 +65,7 @@ LookupOutcome _answer({
         'source_year': 2026,
         'match_confidence': 0.9,
         'notes': '',
-      }, itemCount: 1),
+      }),
       citedUrls: cited,
       evidence: evidence,
     );
