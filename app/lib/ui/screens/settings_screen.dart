@@ -29,6 +29,7 @@ import '../../services/photo/coverage.dart';
 import '../../services/photo/photo_library.dart';
 import '../../services/report/notification_permission.dart';
 import '../ai_consent.dart';
+import '../ai_setup.dart' show aiKeyMissing;
 import '../photo_pipeline.dart';
 import '../outcome_text.dart' show autoScanPausedLine, dayTimeLabel;
 import '../refresh_signal.dart' show signalMealsChanged;
@@ -812,8 +813,10 @@ class _SettingsScreenState extends State<SettingsScreen>
               icon: Icons.auto_awesome,
               iconColor: theme.colorScheme.primary,
               title: context.l10n.settingsRowAiProvider,
-              value: providerDisplayLabel(context.l10n,
-                  widget.settings.provider, widget.settings.serverBackend),
+              value: aiKeyMissing(widget.settings)
+                  ? context.l10n.profileNotSet
+                  : providerDisplayLabel(context.l10n,
+                      widget.settings.provider, widget.settings.serverBackend),
               onTap: _openProviderPage,
             ),
             // Only while the current recipient is allowed: withdrawing a

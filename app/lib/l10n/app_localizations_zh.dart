@@ -82,6 +82,12 @@ class AppLocalizationsZh extends AppLocalizations {
       '点击下方「记录」，用照片、文字或手动输入添加一餐；也可以在设置里打开「监控相册」，新的食物照片会自动记录。';
 
   @override
+  String get todayEmptyHintNoAi => '先设置一次 AI 服务，就能用照片或文字估算一餐。也可以点击下方「记录」手动输入。';
+
+  @override
+  String get setUpAi => '设置 AI';
+
+  @override
   String get fabLog => '记录';
 
   @override
@@ -730,7 +736,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get subInactiveFooter =>
-      '当前使用的是 API Key。这一项适合自己运行筷拍服务器的人：在上方选择服务器使用的 AI，即可改由它分析照片。没有自己的服务器？请返回使用 API Key。';
+      '这一项适合自己运行筷拍服务器的人：在上方选择服务器使用的 AI，即可改由它分析照片。没有自己的服务器？请返回使用 API Key。';
 
   @override
   String get connectDialogTitle => '完成 Claude 连接';

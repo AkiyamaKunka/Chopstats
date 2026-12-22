@@ -7,7 +7,7 @@
 /// - no footer says that a key is only on this phone: an iPhone's own
 ///   backups hold it too;
 /// - the Today empty state names Watch Camera Roll exactly as Settings
-///   does, and offers the no-AI path too;
+///   does, and offers the no-AI path too, also with no AI service set up;
 /// - plain emphasis instead of ALL CAPS in the strings that shouted;
 /// - Chinese quotes a button name or an example in corner brackets 「」,
 ///   never ASCII straight quotes (L7) nor curly ones (review r171);
@@ -128,6 +128,27 @@ void main() {
     }
     expect(en.todayEmptyHint, contains('by hand'));
     expect(zh.todayEmptyHint, contains('手动输入'));
+  });
+
+  test('with no AI service set up, the Today empty state still offers Log, '
+      'by hand, and nothing that needs the AI', () {
+    for (final MapEntry(key: tag, value: l) in locales.entries) {
+      expect(l.todayEmptyHintNoAi, contains(l.fabLog), reason: tag);
+      // Watch Camera Roll logs nothing without an AI service, and the Play
+      // build, which shows this text too, has no such switch.
+      expect(l.todayEmptyHintNoAi, isNot(contains(l.settingsRowWatch)),
+          reason: tag);
+    }
+    expect(en.todayEmptyHintNoAi, contains('by hand'));
+    expect(zh.todayEmptyHintNoAi, contains('手动输入'));
+  });
+
+  // It is shown while no own server is chosen, which a phone with no AI
+  // service set up is too: it said an API key was in use.
+  test('the own-server footer does not say what is in use', () {
+    expect(en.subInactiveFooter, isNot(contains('active')));
+    expect(en.subInactiveFooter, isNot(contains('current')));
+    expect(zh.subInactiveFooter, isNot(contains('当前')));
   });
 
   // Review r171: Log all on one never-scanned photo asked "Log 1 photo?",

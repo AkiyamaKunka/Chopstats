@@ -90,6 +90,14 @@
   },
   "todayEmptyTitle": "No meals logged yet today.",
   "todayEmptyHint": "Tap \"Log\" below to add one from a photo, a description or by hand — or turn on \"Watch Camera Roll\" in Settings and new food photos log themselves.",
+  "todayEmptyHintNoAi": "Set up an AI service once, and it estimates meals from a photo or a description. Or tap \"Log\" below to enter one by hand.",
+  "@todayEmptyHintNoAi": {
+    "description": "Today with no meal yet, instead of todayEmptyHint (and of todayEmptyHintPlay), while no AI service is set up: no API key, or no address or upload key for the user's own server. The setUpAi button stands under it. Uses fabLog."
+  },
+  "setUpAi": "Set up AI",
+  "@setUpAi": {
+    "description": "Button that opens the settings page where the missing API key (or the own server's address and upload key) goes: under todayEmptyHintNoAi on Today, and in the picked-photo dialog titled outcomeNotSetUp, where the photo is analyzed after the user comes back."
+  },
   "fabLog": "Log",
   "shareDayTooltip": "Share today as an image",
   "shareDayFailed": "Couldn't share today as an image. Try again.",
@@ -634,7 +642,7 @@
   "@connectNeedsServer": {
     "description": "Snackbar when Connect Claude is tapped on the Your own server page while the server address or the upload key is empty: nothing is sent, and the user is pointed at the two fields above the button."
   },
-  "subInactiveFooter": "An API key is currently active. This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.",
+  "subInactiveFooter": "This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.",
   "connectDialogTitle": "Finish connecting Claude",
   "connectDialogBody": "Sign in on the Anthropic page that just opened. It will show you a code — paste it here.",
   "connectCodeLabel": "Authorization code",

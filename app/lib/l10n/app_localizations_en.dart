@@ -88,6 +88,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Tap \"Log\" below to add one from a photo, a description or by hand — or turn on \"Watch Camera Roll\" in Settings and new food photos log themselves.';
 
   @override
+  String get todayEmptyHintNoAi =>
+      'Set up an AI service once, and it estimates meals from a photo or a description. Or tap \"Log\" below to enter one by hand.';
+
+  @override
+  String get setUpAi => 'Set up AI';
+
+  @override
   String get fabLog => 'Log';
 
   @override
@@ -775,7 +782,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get subInactiveFooter =>
-      'An API key is currently active. This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.';
+      'This option is for people who run their own Chopstats server: pick its AI above to have that server analyze photos instead. No server of your own? Go back and use an API key.';
 
   @override
   String get connectDialogTitle => 'Finish connecting Claude';
