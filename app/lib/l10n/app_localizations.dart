@@ -210,6 +210,12 @@ abstract class AppLocalizations {
   /// **'Tap \"Log\" below to add one from a photo, a description or by hand — or turn on \"Watch Camera Roll\" in Settings and new food photos log themselves.'**
   String get todayEmptyHint;
 
+  /// todayEmptyHint while Watch Camera Roll is on: without the advice to turn it on. Uses fabLog.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap \"Log\" below to add one from a photo, a description or by hand.'**
+  String get todayEmptyHintWatching;
+
   /// Today with no meal yet, instead of todayEmptyHint (and of todayEmptyHintPlay), while no AI service is set up: no API key, or no address or upload key for the user's own server. The setUpAi button stands under it. Uses fabLog.
   ///
   /// In en, this message translates to:
@@ -590,7 +596,7 @@ abstract class AppLocalizations {
   /// Photos section footer. {days} is the current lookback window: turning the watcher on sweeps it right away, so photos taken before the user agreed are sent too.
   ///
   /// In en, this message translates to:
-  /// **'The watcher logs new food photos automatically; the lookback window decides how far back catch-up scans reach (up to 30 days for photos missed during a pause). While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last {days, plural, =1{day} other{{days} days}} — are sent to the AI service you chose.'**
+  /// **'Watch Camera Roll logs new food photos by itself. It also checks earlier photos, as many days back as you choose here (up to 30 days for photos missed during a pause). While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last {days, plural, =1{day} other{{days} days}} — are sent to the AI service you chose.'**
   String settingsPhotosFooter(int days);
 
   /// No description provided for @settingsRowWatch.
@@ -1646,7 +1652,7 @@ abstract class AppLocalizations {
   /// No description provided for @leftoverPickMeal.
   ///
   /// In en, this message translates to:
-  /// **'Which meal was this?'**
+  /// **'Which meal are the leftovers from?'**
   String get leftoverPickMeal;
 
   /// No description provided for @leftoverPickPhoto.
@@ -2003,16 +2009,16 @@ abstract class AppLocalizations {
   /// **'kcal'**
   String get editorKcalSuffix;
 
-  /// No description provided for @diagTitle.
+  /// The title of the page that the row testProvider opens: the same words. The notes in this file also call the page Test AI provider.
   ///
   /// In en, this message translates to:
-  /// **'Test AI provider'**
+  /// **'Test This Provider'**
   String get diagTitle;
 
-  /// No description provided for @diagIntro.
+  /// Under the title of the page that tests the AI setup. The count: with an API key, the key check, a text and a photo; with the own server, whose key check asks no AI, two.
   ///
   /// In en, this message translates to:
-  /// **'Checks your AI setup step by step and names exactly what is broken: configuration, network, key, account credit, reply format, and quota. Running the test spends two small AI calls.'**
+  /// **'Checks your AI setup step by step and names exactly what is broken: configuration, network, key, account credit, reply format, and quota. Running the test uses up to three small AI requests.'**
   String get diagIntro;
 
   /// No description provided for @diagRunning.
@@ -2036,7 +2042,7 @@ abstract class AppLocalizations {
   /// No description provided for @diagVerdictOk.
   ///
   /// In en, this message translates to:
-  /// **'Everything works. If a photo still fails, it is photo-specific — try \"Analyze again\" on it.'**
+  /// **'Everything works. If one photo still fails, the problem is that photo: add it again, or enter the meal yourself.'**
   String get diagVerdictOk;
 
   /// Test AI provider: the verdict above the checks when some did not pass. Names no colour: the status signs are the theme's status colours, and the warning sign is amber in light mode and yellow in dark.
@@ -2999,6 +3005,12 @@ abstract class AppLocalizations {
   /// **'Photo analysis failed — kept for retry. {reason}'**
   String outcomeFailedKeptMsg(String reason);
 
+  /// Snackbar for a photo that failed for good: no scan takes it again by itself (outcomeFailedKeptMsg is for one that was let go and will be). {reason} is the failure line, a whole sentence. The photo waits in Photo Coverage (settingsRowCoverage), where it can be retried or its meal entered by hand. Name the photo, never 'it': many reasons end with a key, a model name or an account to check, and 'enter it' would mean that. Keep it short: at the largest text sizes the message has to scroll. A line that already says what to do with the photo (errContentBlocked, errLeftoverUnsure, errProfileTooLong, errServerFailedFinal, errServerRejected) is shown alone, and outcomeFailedKeptMsgPlay is for a photo Photo Coverage may not list.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo not logged. {reason} Find the photo in Settings › Photo Coverage.'**
+  String outcomeFailedFinalMsg(String reason);
+
   /// No description provided for @backlogTruncatedWarning.
   ///
   /// In en, this message translates to:
@@ -3053,7 +3065,7 @@ abstract class AppLocalizations {
   /// **'The provider rejected the API key. Check the key in Settings.'**
   String get errRejectedKey;
 
-  /// A photo was not analyzed, a leftover photo not estimated, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the saved API key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a full-width character). The app sent nothing, so it never says the provider rejected the key (errRejectedKey). Keep it short: it is also the {reason} of outcomeFailedKeptMsg, outcomeFailedKeptMsgPlay, covStoppedBecause and covStoppedLast, in a snackbar that is up for four seconds and must fit the screen at the largest text size. The whole explanation is Test This Provider's (diagKeyUnsendable). errServerKeyUnsendable says the same of the own server's upload key.
+  /// A photo was not analyzed, a leftover photo not estimated, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the saved API key holds a character no request can carry (a zero-width space picked up by a copy, an accented letter, a full-width character). The app sent nothing, so it never says the provider rejected the key (errRejectedKey). Keep it short: it is also the {reason} of outcomeFailedKeptMsg, outcomeFailedFinalMsg, outcomeFailedKeptMsgPlay, covStoppedBecause and covStoppedLast, in a snackbar that is up for a few seconds and must fit the screen at the largest text size. The whole explanation is Test This Provider's (diagKeyUnsendable). errServerKeyUnsendable says the same of the own server's upload key.
   ///
   /// In en, this message translates to:
   /// **'The API key in Settings has a character that can\'t be sent — copy the key again.'**
@@ -3122,10 +3134,10 @@ abstract class AppLocalizations {
   /// No description provided for @errBadResponse.
   ///
   /// In en, this message translates to:
-  /// **'The AI answered in a form the app could not use.'**
+  /// **'The AI\'s answer could not be used.'**
   String get errBadResponse;
 
-  /// A photo was not logged, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the AI's answer reached its length limit before it was complete. The provider bills the request, so nothing is sent again by itself. Keep it short: it is also the {reason} of outcomeFailedKeptMsg, in a snackbar.
+  /// A photo was not logged, or a text request (Describe a meal, Fix or delete a meal, a note in Edit meal) not answered, because the AI's answer reached its length limit before it was complete. The provider bills the request, so nothing is sent again by itself. Keep it short: it is also the {reason} of outcomeFailedFinalMsg, in a snackbar.
   ///
   /// In en, this message translates to:
   /// **'The AI\'s answer was too long and was cut off. Try fewer foods at a time.'**
@@ -3137,16 +3149,16 @@ abstract class AppLocalizations {
   /// **'The provider declined to answer. Try other words.'**
   String get errDeclinedText;
 
-  /// No description provided for @errBadPhoto.
+  /// Why a photo was not analyzed: the app could not decode it, or it was sent and the AI provider could not process it. Names neither, as the line is the same for both.
   ///
   /// In en, this message translates to:
-  /// **'This photo could not be processed (it could not be decoded).'**
+  /// **'This photo could not be read.'**
   String get errBadPhoto;
 
-  /// Why a photo was not logged: the AI answered that it shows the leftovers of an earlier meal, but the app could not apply that answer (the AI was unsure, or named a meal that was not in the list). Shown after outcomeFailedKeptMsg. 'Leftovers' is the Add screen's tile (addLeftover).
+  /// Why a photo was not logged: the AI answered that it shows the leftovers of an earlier meal, but the app could not apply that answer (the AI was unsure, or named a meal that was not in the list). Said alone, as it names what to do, also for a photo the app logs by itself: it has to say that it is about a photo. photo_pipeline.dart holds the English word for word. 'Leftovers' is the Add screen's tile (addLeftover).
   ///
   /// In en, this message translates to:
-  /// **'It looks like the leftovers of an earlier meal, but the AI wasn\'t sure which one, so nothing was logged or deducted. Use Leftovers to deduct them.'**
+  /// **'This photo looks like the leftovers of an earlier meal, but the AI wasn\'t sure which one, so nothing was logged or deducted. Use Leftovers to deduct them.'**
   String get errLeftoverUnsure;
 
   /// No description provided for @errServerBusy.
@@ -3296,7 +3308,7 @@ abstract class AppLocalizations {
   /// No description provided for @fixNamingTip.
   ///
   /// In en, this message translates to:
-  /// **'Naming the food is safest — meal numbers count across the last 7 days, not just today.'**
+  /// **'This works for meals from the last 7 days. Naming the food is safest.'**
   String get fixNamingTip;
 
   /// No description provided for @fixLabel.
@@ -3590,7 +3602,7 @@ abstract class AppLocalizations {
   /// No description provided for @covNoAnalysis.
   ///
   /// In en, this message translates to:
-  /// **'No analysis is possible right now — add a key for the selected provider, or wait for the quota pause to end.'**
+  /// **'The AI can\'t be used right now. Finish its setup in Settings › AI Provider, or wait until the daily limit resets.'**
   String get covNoAnalysis;
 
   /// No description provided for @covBulkTitle.
@@ -3602,7 +3614,7 @@ abstract class AppLocalizations {
   /// No description provided for @covBulkBody.
   ///
   /// In en, this message translates to:
-  /// **'Each photo is analyzed separately, one after another — expect roughly {minutes, plural, =1{1 minute} other{{minutes} minutes}} and {count, plural, =1{1 model call} other{{count} model calls}}. You can leave this screen; the work continues.'**
+  /// **'Each photo is analyzed separately, one after another — expect roughly {minutes, plural, =1{1 minute} other{{minutes} minutes}} and {count, plural, =1{1 AI request} other{{count} AI requests}}. You can leave this screen; the work continues.'**
   String covBulkBody(int minutes, int count);
 
   /// No description provided for @covPhotoUnreadable.
@@ -3620,7 +3632,7 @@ abstract class AppLocalizations {
   /// No description provided for @covIntro.
   ///
   /// In en, this message translates to:
-  /// **'Checks every photo of the last {days, plural, =1{day} other{{days} days}} against the log: each one is fingerprinted and looked up — nothing is sent to the AI by the check itself.'**
+  /// **'Checks every photo of the last {days, plural, =1{day} other{{days} days}} against your log. The check itself sends nothing to the AI.'**
   String covIntro(int days);
 
   /// No description provided for @covChecking.
@@ -3668,7 +3680,7 @@ abstract class AppLocalizations {
   /// No description provided for @covNotFoodHelp.
   ///
   /// In en, this message translates to:
-  /// **'Drinks, order screenshots and unusual dishes land here. \"Analyze again\" re-asks the AI (useful after the rules improve); tap a row to enter it yourself.'**
+  /// **'The AI saw no food in these photos. If one was a meal, tap it to enter it yourself, or use \"Analyze again\" to ask the AI again.'**
   String get covNotFoodHelp;
 
   /// No description provided for @covFailedEarlier.
@@ -3716,7 +3728,7 @@ abstract class AppLocalizations {
   /// No description provided for @covTruncated.
   ///
   /// In en, this message translates to:
-  /// **'Note: over 2000 photos in this window — older ones were not checked. Shorten the window for a complete answer.'**
+  /// **'There are more than 2,000 photos in these days, so the oldest were not checked. Choose fewer days for a complete check.'**
   String get covTruncated;
 
   /// No description provided for @covVerbLog.
@@ -3731,7 +3743,7 @@ abstract class AppLocalizations {
   /// **'Retry'**
   String get covVerbRetry;
 
-  /// The bulk action's name at the start of its done or stopped snackbar (covDone, covDoneFailures, covStopped, covStoppedBecause, covStoppedLast). Chinese uses the verb itself (记录), not an in-progress form.
+  /// The bulk action's name at the start of the line that says how it ended: covDone and covDoneFailures (a snackbar), covStopped, covStoppedBecause and covStoppedLast (on the page, or a snackbar once the user has left it). Chinese uses the verb itself (记录), not an in-progress form.
   ///
   /// In en, this message translates to:
   /// **'Logging'**
@@ -3767,13 +3779,13 @@ abstract class AppLocalizations {
     int remaining,
   );
 
-  /// Bulk-action snackbar when the run stopped on its LAST photo, so nothing remains to run again (covStoppedBecause says how many remain).
+  /// The line when a bulk run stopped on its LAST photo, so nothing remains to run again (covStoppedBecause says how many remain).
   ///
   /// In en, this message translates to:
   /// **'{label} stopped after {attempted} of {total}: {reason}'**
   String covStoppedLast(String label, int attempted, int total, String reason);
 
-  /// Bulk-action snackbar in place of covStoppedBecause and covStoppedLast when the service could not be reached, was busy or over its limit, and Watch Camera Roll is off. Their {reason} then says the photo is 'kept and retried later', which only Watch Camera Roll's scans do. {reason} here is the short one (reasonNetwork, reasonServerBusy, reasonRateLimited, reasonQuotaPaused, reasonServerFailed). Also said when the run stopped on its last photo: that one was let go and can be run again. The own server's failed https handshake has covStoppedNoRetryHttps.
+  /// The line in place of covStoppedBecause and covStoppedLast when the service could not be reached, was busy or over its limit, and Watch Camera Roll is off. Their {reason} then says the photo is 'kept and retried later', which only Watch Camera Roll's scans do. {reason} here is the short one (reasonNetwork, reasonServerBusy, reasonRateLimited, reasonQuotaPaused, reasonServerFailed). Also said when the run stopped on its last photo: that one was let go and can be run again. The own server's failed https handshake has covStoppedNoRetryHttps.
   ///
   /// In en, this message translates to:
   /// **'{label} stopped after {attempted} of {total} ({reason}). Watch Camera Roll is off, so nothing is retried automatically — run this again later.'**
@@ -4146,19 +4158,19 @@ abstract class AppLocalizations {
   /// No description provided for @watcherPermissionDenied.
   ///
   /// In en, this message translates to:
-  /// **'Photo library permission is required for automatic intake.'**
+  /// **'Chopstats needs access to your photos to log them automatically.'**
   String get watcherPermissionDenied;
 
   /// No description provided for @watcherOnQuotaPaused.
   ///
   /// In en, this message translates to:
-  /// **'Watching is on, but analyses are paused by the daily quota — new photos will wait.'**
+  /// **'Watch Camera Roll is on, but the AI\'s daily limit is used up. New photos wait until it resets.'**
   String get watcherOnQuotaPaused;
 
   /// No description provided for @watcherOnNoKey.
   ///
   /// In en, this message translates to:
-  /// **'Watching is on, but photos won\'t be analyzed until a working API key is set above.'**
+  /// **'Watch Camera Roll is on, but nothing is logged until AI Provider above is set up.'**
   String get watcherOnNoKey;
 
   /// No description provided for @autoScanPausedKey.
@@ -4278,7 +4290,7 @@ abstract class AppLocalizations {
   /// No description provided for @importErrNotJson.
   ///
   /// In en, this message translates to:
-  /// **'That file is not JSON.'**
+  /// **'Chopstats can\'t read this. Choose the file that Export Data saved; if you pasted it, paste all of it.'**
   String get importErrNotJson;
 
   /// No description provided for @importErrNotExport.
@@ -4287,23 +4299,11 @@ abstract class AppLocalizations {
   /// **'That file is not a Chopstats export.'**
   String get importErrNotExport;
 
-  /// No description provided for @importErrWrongFormatTag.
+  /// Import refused a file that says it is a Chopstats export but has no usable version or no records. Export Data is the row settingsRowExport.
   ///
   /// In en, this message translates to:
-  /// **'That file is not a Chopstats export (wrong format tag).'**
-  String get importErrWrongFormatTag;
-
-  /// No description provided for @importErrBadVersion.
-  ///
-  /// In en, this message translates to:
-  /// **'That export has an unusable version tag.'**
-  String get importErrBadVersion;
-
-  /// No description provided for @importErrNoTables.
-  ///
-  /// In en, this message translates to:
-  /// **'That export has no tables section.'**
-  String get importErrNoTables;
+  /// **'This export is damaged. Make a new one with Export Data, then import that.'**
+  String get importErrDamaged;
 
   /// No description provided for @importFromClipboard.
   ///
@@ -4365,17 +4365,17 @@ abstract class AppLocalizations {
   /// **'🚫 I couldn\'t detect food in that description.'**
   String get nlNoFoodDetected;
 
-  /// shown is the model's raw meal_index, already truncated to 40 chars.
+  /// The reply in Fix or delete a meal when the AI's answer points at no meal of the last 7 days. The app shows no meal numbers, so neither does this.
   ///
   /// In en, this message translates to:
-  /// **'❌ Invalid meal index ({shown}). You have {count, plural, =1{1 recent meal} other{{count} recent meals}}.'**
-  String nlInvalidMealIndex(String shown, int count);
+  /// **'❌ I couldn\'t tell which meal you mean. Name the food, for example \"the noodles\".'**
+  String get nlInvalidMealIndex;
 
-  /// No description provided for @nlCorrectedMeal.
+  /// The first line of the reply in Fix or delete a meal once a meal was corrected. The lines under it name its day, its time and its food.
   ///
   /// In en, this message translates to:
-  /// **'✏️ Corrected meal {n}!'**
-  String nlCorrectedMeal(int n);
+  /// **'✏️ Meal corrected!'**
+  String get nlCorrectedMeal;
 
   /// oldKcal/newKcal are already kcalAmount-formatted; diff is the signed delta.
   ///
@@ -4487,19 +4487,19 @@ abstract class AppLocalizations {
   /// No description provided for @nlCannotCorrectNoMeals.
   ///
   /// In en, this message translates to:
-  /// **'❌ Cannot correct because no meals are logged recently.'**
+  /// **'❌ There is no meal from the last 7 days to change.'**
   String get nlCannotCorrectNoMeals;
 
   /// Silent-delete guard: an empty or non-food analysis would hide the meal without the delete confirmation.
   ///
   /// In en, this message translates to:
-  /// **'❌ That correction didn\'t include a usable updated analysis, so I left the meal unchanged. Try restating it, e.g. “the noodles were roast duck rice, ~780 kcal”.'**
+  /// **'❌ The AI\'s answer could not be used, so I left the meal unchanged. Try saying it another way, e.g. “the noodles were roast duck rice, ~780 kcal”.'**
   String get nlCorrectionUnusable;
 
   /// No description provided for @nlCannotDeleteNoMeals.
   ///
   /// In en, this message translates to:
-  /// **'❌ Cannot delete because no meals are logged recently.'**
+  /// **'❌ There is no meal from the last 7 days to delete.'**
   String get nlCannotDeleteNoMeals;
 
   /// No description provided for @nlDeleteWhich.
@@ -6314,13 +6314,13 @@ abstract class AppLocalizations {
   /// **'Chopstats stops sending photos, meal text and restaurant lookups to {provider}. Restaurant lookups turn off, and pending lookups are cancelled. Meals already logged stay on this phone. Chopstats asks again before it sends anything to {provider}.'**
   String aiStopSharingBodyWithLookupsPlay(String provider);
 
-  /// Google Play build: errServerFailedFinal without Settings › Photo Coverage, which the Play version does not have. A photo picked or shared again is analyzed again.
+  /// errServerFailedFinal without Settings › Photo Coverage, for a photo that page may not list: every photo in the Google Play build, which has no such page; in the other build a shared photo, or one picked in Log. A photo picked or shared again is analyzed again.
   ///
   /// In en, this message translates to:
   /// **'Your server could not analyze this photo: {reason}. To try again, log the photo again from \"Log\" or share it once more.'**
   String errServerFailedFinalPlay(String reason);
 
-  /// Google Play build: errServerRejected without Settings › Photo Coverage, which the Play version does not have.
+  /// errServerRejected without Settings › Photo Coverage, for the same photos as errServerFailedFinalPlay.
   ///
   /// In en, this message translates to:
   /// **'Your server rejected this request ({code}). Update the app and the server to matching versions, then log the photo again.'**
@@ -6380,10 +6380,10 @@ abstract class AppLocalizations {
   /// **'Wait it out and add photos again afterwards (they are not analyzed meanwhile), or change the key or provider to resume immediately.'**
   String get diagFixQuotaPlay;
 
-  /// Google Play build: outcomeFailedKeptMsg (the snackbar for a shared photo, or one picked and backed out of, that failed for good) without 'kept for retry': the Play version has no Photo Coverage to retry it from. {reason} is the failure line, which says what to do when there is something to do.
+  /// The snackbar for a photo that failed for good, when Photo Coverage may not list it: in the Google Play build, which has no Photo Coverage; for a shared photo, which need not be in the phone's library; and for one picked in Log whose screen was closed before the answer, which may be older than the days Photo Coverage looks back. Otherwise outcomeFailedFinalMsg. {reason} is the failure line, a whole sentence. What to do then holds for all three: a photo added again on purpose is analyzed again.
   ///
   /// In en, this message translates to:
-  /// **'Photo analysis failed. {reason}'**
+  /// **'Photo not logged. {reason} Add the photo again, or log the meal by hand.'**
   String outcomeFailedKeptMsgPlay(String reason);
 
   /// Last line of the Settings › Photos footer, Android only (owner decision 8, 2026-11-20): why the 'Meta glasses photos' switch (settingsRowWatchGlasses) is off until the user turns it on there. An iPhone checks each glasses photo for food on the phone before sending it; Android has no such check. 'starts off' stays true after the user turns it on. Not shown in the Google Play build, which has no Photos section.
@@ -7063,7 +7063,7 @@ abstract class AppLocalizations {
   /// **'Copy the key again from {site}, paste it in Settings, then re-run.'**
   String diagFixRecopyKeyFrom(String site);
 
-  /// A photo whose intake failed on the phone itself (outcome_text.dart, intakeFailedReason): the meal's write, the reservation or the duplicate check threw (a full disk, a locked database). The add flow's dialog under outcomeFailed, Photo Coverage's stop line (covStoppedBecause, covStoppedLast) and the kept-for-retry snackbar (outcomeFailedKeptMsg). It replaces the exception's raw text, which named the SQL statement and the meal's values (round 3, r3l10n-1). Paired with reasonPhotoNotSaved, the same in the lines that ask for the photo again.
+  /// A photo whose intake failed on the phone itself (outcome_text.dart, intakeFailedReason): the meal's write, the reservation or the duplicate check threw (a full disk, a locked database). The add flow's dialog under outcomeFailed, Photo Coverage's stop line (covStoppedBecause, covStoppedLast) and the snackbar for a photo that failed for good (outcomeFailedFinalMsg, outcomeFailedKeptMsgPlay). It replaces the exception's raw text, which named the SQL statement and the meal's values (round 3, r3l10n-1). Paired with reasonPhotoNotSaved, the same in the lines that ask for the photo again.
   ///
   /// In en, this message translates to:
   /// **'Chopstats couldn\'t save this photo\'s meal on this phone.'**

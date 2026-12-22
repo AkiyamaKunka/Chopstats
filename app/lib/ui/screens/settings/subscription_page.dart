@@ -71,6 +71,7 @@ import '../../l10n.dart';
 import '../../outcome_text.dart' show isBadServerAddress;
 import '../../provider_names.dart' show serverPlanName;
 import '../../widgets/grouped.dart';
+import '../../widgets/message_bar.dart';
 import '../../widgets/small_spinner.dart';
 import '../../theme/app_dialog.dart';
 import '../../theme/tokens.dart';
@@ -308,10 +309,9 @@ class _SubscriptionProviderPageState
   bool _saveServerUrlEdit() {
     if (!_serverUrlEdited || _saveServerUrl()) return true;
     if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(_unusableEdit
-              ? context.l10n.serverAddressInvalidField
-              : context.l10n.errServerNeedsHttps)));
+      ScaffoldMessenger.of(context).showSnackBar(messageBar(_unusableEdit
+          ? context.l10n.serverAddressInvalidField
+          : context.l10n.errServerNeedsHttps));
     }
     return false;
   }
@@ -402,32 +402,32 @@ class _SubscriptionProviderPageState
     // without calling anything.
     if (widget.settings.serverBaseUrl.trim().isEmpty ||
         widget.settings.apiKey.trim().isEmpty) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.connectNeedsServer)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(messageBar(context.l10n.connectNeedsServer));
       return;
     }
     // A saved address nothing is sent to: said here, nothing called.
     if (serverAddressRefused(widget.settings.serverBaseUrl)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.errServerNeedsHttps)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(messageBar(context.l10n.errServerNeedsHttps));
       return;
     }
     if (serverAddressUnusable(widget.settings.serverBaseUrl)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.errBadServerAddress)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(messageBar(context.l10n.errBadServerAddress));
       return;
     }
     // A key saved for another server is sent nowhere else: said here.
     if (serverKeyForOtherAddress(widget.settings)) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.errServerKeyOtherHost)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(messageBar(context.l10n.errServerKeyOtherHost));
       return;
     }
     // A key no request can carry (core/server_transport.dart): said here,
     // before the sharing question, as the analyzer would refuse it.
     if (!serverKeySendable(widget.settings.apiKey.trim())) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.errServerKeyUnsendable)));
+      ScaffoldMessenger.of(context)
+          .showSnackBar(messageBar(context.l10n.errServerKeyUnsendable));
       return;
     }
     // Busy from the question on, so a second tap stacks no second dialog.
@@ -442,17 +442,16 @@ class _SubscriptionProviderPageState
       if (!mounted) return;
       if (started.error != null || started.url == null) {
         final error = started.error;
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(error == null
-                ? context.l10n.connectStartFailed
-                : connectClaudeErrorText(context.l10n, error))));
+        ScaffoldMessenger.of(context).showSnackBar(messageBar(error == null
+            ? context.l10n.connectStartFailed
+            : connectClaudeErrorText(context.l10n, error)));
         return;
       }
       // The dialog below calls the page Anthropic's, so it has to be.
       final link = claudeSignInLink(started.url!);
       if (link == null) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(context.l10n.connectNotAnthropic)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(messageBar(context.l10n.connectNotAnthropic));
         return;
       }
       final open = widget.openUrl ??
@@ -461,8 +460,8 @@ class _SubscriptionProviderPageState
       final opened = await open(link);
       if (!mounted) return;
       if (!opened) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-            content: Text(context.l10n.connectBrowserFailed)));
+        ScaffoldMessenger.of(context)
+            .showSnackBar(messageBar(context.l10n.connectBrowserFailed));
         return;
       }
       final code = await showDialog<String>(
@@ -504,10 +503,9 @@ class _SubscriptionProviderPageState
       if (code == null || code.isEmpty) return; // user cancelled
       final error = await complete(code);
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(
-          content: Text(error == null
-              ? context.l10n.connectDone
-              : connectClaudeErrorText(context.l10n, error))));
+      ScaffoldMessenger.of(context).showSnackBar(messageBar(error == null
+          ? context.l10n.connectDone
+          : connectClaudeErrorText(context.l10n, error)));
       unawaited(_refreshLoginState());
     } finally {
       if (mounted) setState(() => _authBusy = false);

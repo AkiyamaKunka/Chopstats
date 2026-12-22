@@ -29,6 +29,7 @@ import 'package:calorie_tracker/services/photo/glasses_check.dart';
 import 'package:calorie_tracker/services/photo/scan_status.dart' show ScanVerdict;
 import 'package:calorie_tracker/ui/background_glue.dart' show autoScanLatchFor;
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
+import 'package:calorie_tracker/ui/meal_reveal.dart' show revealForShared;
 import 'package:calorie_tracker/ui/outcome_text.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 
@@ -2441,6 +2442,38 @@ void main() {
           .enqueue(_photo(deliberate: true));
       expect(picked.kind, PhotoOutcomeKind.saved);
       expect(picked.shared, isFalse);
+      expect(notes.single.shared, isFalse);
+    });
+
+    // Its line must not send the user to Photo Coverage, which lists the
+    // phone's library: a shared photo need not be in it.
+    test("a shared photo's failure for good is flagged shared; another's is "
+        'not', () async {
+      const unusable = AnalysisOutcome(
+          error: 'The AI returned an unusable analysis.', wall: Duration.zero);
+      final shared = await share(
+          FakeDao(),
+          FakeAnalyzer()..nextPhotoOutcome = unusable,
+          [
+            IntakePhoto(Uint8List.fromList([1, 2, 3]), '', 'IMG_1.jpg',
+                deliberate: true, shareDelivery: 1),
+          ],
+          (d) => d.ledger[_hash] == IngestionStatus.failed);
+      expect(shared.single.shared, isTrue);
+      expect(shared.single.retryable, isFalse);
+      expect(shared.single.errorKind, AnalysisErrorKind.badResponse);
+      expect(shared.single.message, unusable.error);
+      expect(shared.single.detail, unusable.error);
+      expect(revealForShared(shared.single), isNull,
+          reason: 'no meal to view');
+
+      final notes = <PhotoOutcome>[];
+      final own = await PhotoPipeline(
+              dao: FakeDao(),
+              analyzer: FakeAnalyzer()..nextPhotoOutcome = unusable,
+              notify: notes.add)
+          .process(_photo());
+      expect(own.retryable, isFalse);
       expect(notes.single.shared, isFalse);
     });
 
