@@ -737,11 +737,11 @@ class PhotoPipeline {
   /// thumb that is not ready by then is skipped (the meal shows without
   /// one), never waited on.
   ///
-  /// Every other run awaits the thumb to the end, as before: platform_decode
-  /// bounds its own native and engine steps, and the pure-Dart step always
-  /// finishes. Abandoning that step (a 50 MP JPEG on a slow Android phone)
-  /// would leave its full decode running in the isolate while the next
-  /// photo's starts — the memory the serialized pipeline exists to save.
+  /// Every other run awaits the thumb to the end: platform_decode bounds each
+  /// of its steps, and stops the pure-Dart one at its own deadline. Leaving
+  /// that step earlier (a 50 MP JPEG on a slow Android phone) would keep its
+  /// full decode running in the isolate while the next photo's starts — the
+  /// memory the serialized pipeline exists to save.
   static const thumbnailTimeout = Duration(seconds: 8);
 
   /// How long the pipeline waits on [foodCheck] (the native check gives up

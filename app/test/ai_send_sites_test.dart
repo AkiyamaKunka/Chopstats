@@ -72,7 +72,8 @@ const _expectedSends = {
 
 /// The only files in lib/ that open an HTTP client: the AI transports,
 /// the restaurant lookup clients, the user's own server, Garmin via that
-/// server, the background run's client, and the connectivity probe.
+/// server, the background run's client, and the connectivity probe; and
+/// the reader of their replies, which sends nothing.
 const _httpFiles = {
   'lib/services/analyzer/gemini_analyzer.dart',
   'lib/services/analyzer/provider_analyzers.dart',
@@ -80,6 +81,7 @@ const _httpFiles = {
   'lib/services/assist/clients/lookup_clients.dart',
   'lib/services/assist/clients/server_lookup_client.dart',
   'lib/services/garmin_client.dart',
+  'lib/services/http_reply.dart',
   'lib/services/photo/run_traffic.dart',
   'lib/services/server_http_client.dart',
   'lib/ui/background_glue.dart',

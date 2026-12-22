@@ -17,6 +17,7 @@ import 'package:http/http.dart' as http;
 import '../core/ai_consent.dart' show aiConsentRoute;
 import '../core/coerce.dart' show safeNumber;
 import '../core/server_transport.dart' show serverAddressUnusable;
+import 'http_reply.dart';
 import 'server_http_client.dart' show HttpsOnlyServerClient;
 import 'settings/app_settings.dart';
 
@@ -107,17 +108,12 @@ GarminDailyFetch makeGarminDailyFetch(AppSettings settings,
       final at = now();
       request = last;
       if (request == null || request.what != what || !request.holdsAt(at)) {
+        final req = http.Request('POST', url)
+          ..headers['Content-Type'] = 'application/json'
+          ..headers['X-API-Key'] = key
+          ..body = jsonEncode({'date': date});
         request = last = _LastRequest(
-            what,
-            at,
-            c
-                .post(url,
-                    headers: {
-                      'Content-Type': 'application/json',
-                      'X-API-Key': key,
-                    },
-                    body: jsonEncode({'date': date}))
-                .timeout(_replyLimit));
+            what, at, c.send(req).then(readReply).timeout(_replyLimit));
       }
       final resp = await request.reply;
       final answered = _serverAnswer(resp.statusCode, resp.body) != null;

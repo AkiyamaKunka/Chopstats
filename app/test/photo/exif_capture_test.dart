@@ -308,6 +308,19 @@ void main() {
       expect((got.pixelW, got.pixelH), (1080, 1440));
     });
 
+    test('extents over 100,000 pixels, which no camera writes, do not count: '
+        'EXIF has the size', () {
+      for (final (width, read) in [(100000, 100000), (100001, 4032)]) {
+        final got = exifCapture(
+          heic(
+            tags: (e) => fillCapture(e, pixelW: 4032, pixelH: 3024),
+            extents: [(512, 512), (width, 3024)],
+          ),
+        )!;
+        expect((got.pixelW, got.pixelH), (read, 3024), reason: '$width');
+      }
+    });
+
     test('no meta box: EXIF PixelX/YDimension', () {
       final got = exifCapture(
         heic(

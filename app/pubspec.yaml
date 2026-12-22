@@ -41,7 +41,7 @@ dependencies:
   sqflite: ^2.4.3
   path_provider: ^2.1.6
   http: ^1.6.0
-  image: ^4.9.1
+  image: ^4.13.1
   crypto: ^3.0.7
   photo_manager: ^3.10.0
   workmanager: ^0.9.0+3

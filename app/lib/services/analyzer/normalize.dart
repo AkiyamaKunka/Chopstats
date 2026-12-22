@@ -7,10 +7,12 @@
 /// decode must not jank the UI thread.
 library;
 
+import 'dart:math' show max;
 import 'dart:typed_data';
 
 import 'package:image/image.dart' as img;
 
+import '../../core/picture_header.dart' show kMaxExifBytes;
 import '../../core/shared_generated.dart';
 
 /// Spec §3.1/§8: long side 1568 px, matches the accuracy-neutral cap; not
@@ -49,23 +51,16 @@ Uint8List? normalizeForAnalysis(Uint8List original) => _reencode(original,
     quality: kAnalysisJpegQuality,
     interpolation: img.Interpolation.linear);
 
-/// The one body behind the thumbnail and the analysis copy: decoded,
-/// EXIF-upright, shrunk (never enlarged) to a long side of at most
-/// [longSide], and encoded as a JPEG at [quality] with no EXIF at all.
-/// Null on ANY failure, and for a photo over [kMaxDecodePixels], which its
-/// header says before any pixel is decoded.
+/// The one body behind the thumbnail and the analysis copy: decoded
+/// ([_firstPicture]), EXIF-upright, shrunk (never enlarged) to a long side
+/// of at most [longSide], and encoded as a JPEG at [quality] with no EXIF at
+/// all. Null on ANY failure.
 Uint8List? _reencode(Uint8List original,
     {required int longSide,
     required int quality,
     required img.Interpolation interpolation}) {
   try {
-    // Header-probe the dimensions BEFORE committing to a full pixel decode.
-    final decoder = img.findDecoderForData(original);
-    final info = decoder?.startDecode(original);
-    if (info != null && info.width * info.height > kMaxDecodePixels) {
-      return null;
-    }
-    var decoded = img.decodeImage(original);
+    var decoded = _firstPicture(original);
     if (decoded == null) return null;
     // Spec §3.1 step 3: bake the EXIF orientation transpose into the pixels.
     decoded = img.bakeOrientation(decoded);
@@ -90,4 +85,58 @@ Uint8List? _reencode(Uint8List original,
   } catch (_) {
     return null; // spec §3.1 step 6: any failure → null, caller falls back
   }
+}
+
+/// The first picture in [file], the one that is sent: an animation has more,
+/// and so does a TIFF with several pages. Null for one over
+/// [kMaxDecodePixels], which its header says before any pixel is decoded,
+/// and for a WebP with more EXIF than is read ([kMaxExifBytes]).
+img.Image? _firstPicture(Uint8List file) {
+  final decoder = img.findDecoderForData(file);
+  if (decoder is img.TiffDecoder) return _firstTiffPage(file);
+  if (decoder is img.WebPDecoder && _webpExifBytes(file) > kMaxExifBytes) {
+    return null;
+  }
+  // Header-probe the dimensions BEFORE committing to a full pixel decode.
+  final info = decoder?.startDecode(file);
+  if (info != null && info.width * info.height > kMaxDecodePixels) return null;
+  return img.decodeImage(file, frame: 0);
+}
+
+/// The first page of a TIFF file. The package's own decoder lists every page
+/// first, and the EXIF entries of every page. Those lists may overlap in the
+/// file: one of 800 KB can hold tens of millions of entries, and listing them
+/// takes GBs of memory. One page has 65,535 at most.
+img.Image? _firstTiffPage(Uint8List file) {
+  final input = img.InputBuffer(file, bigEndian: file[0] == 0x4d)..offset = 4;
+  input.offset = input.readUint32();
+  final page = img.TiffImage(input);
+  // The limit counts 4 bytes a pixel, and a page can have more (16 bits a
+  // colour). The page is decoded a tile at a time, and a crafted tile can be
+  // larger than it. In doubles: the numbers have up to 32 bits each.
+  final pixelBytes =
+      max(4.0, page.samplesPerPixel.toDouble() * page.bitsPerSample / 8);
+  bool fits(int w, int h) =>
+      w > 0 && h > 0 && pixelBytes * w * h <= 4 * kMaxDecodePixels;
+  if (!fits(page.width, page.height)) return null;
+  if (!fits(page.tileWidth, page.tileHeight)) return null;
+  return page.decode(input)
+    ..exif.imageIfd.orientation = page.tags[0x0112]?.read()?.toInt();
+}
+
+/// How long the EXIF blocks in a WebP file say they are, all together: a
+/// frame of an animation can have its own. The package reads the whole of
+/// each. The file is searched for their name, because the package steps from
+/// part to part in a way of its own, and a wrong length can hide a block from
+/// a reader that steps in another.
+int _webpExifBytes(Uint8List file) {
+  final data = ByteData.sublistView(file);
+  var bytes = 0;
+  for (var i = 12; i + 8 <= file.length; i++) {
+    // 'EXIF', and behind it the length, both with the lowest byte first.
+    if (file[i] == 0x45 && data.getUint32(i, Endian.little) == 0x46495845) {
+      bytes += data.getUint32(i + 4, Endian.little);
+    }
+  }
+  return bytes;
 }

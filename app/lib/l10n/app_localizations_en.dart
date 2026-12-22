@@ -268,7 +268,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsAiFooter =>
-      'Photos are analyzed by the provider you pick. Its key is stored only on this phone and sent only to that provider.';
+      'Photos are analyzed by the provider you pick. Its key is stored on this phone and sent only to that provider.';
 
   @override
   String get settingsRowAiProvider => 'AI Provider';
@@ -566,7 +566,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get connectionTypeFooter =>
-      'An API key stays on this phone. Some providers have a free tier; others charge your account for each request. Your own server analyzes photos with the AI configured on it; this phone keeps only its address and upload key.';
+      'An API key is stored on this phone. Some providers have a free tier; others charge your account for each request. Your own server analyzes photos with the AI configured on it; this phone keeps only its address and upload key.';
 
   @override
   String get typeApiKey => 'API Key';
@@ -589,7 +589,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get apiProviderFooter =>
-      'The key stays on this phone. Some providers have a free tier; others charge for each request.';
+      'The key is stored on this phone. Some providers have a free tier; others charge for each request.';
 
   @override
   String get noteVpn => '';
@@ -619,43 +619,43 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get apiKeyFooterDefault =>
-      'The key saves as you type. Stored securely on this device only.';
+      'The key saves as you type. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterGemini =>
-      'From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this device only.';
+      'From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterOpenai =>
-      'From platform.openai.com/api-keys. Pay as you go. Stored securely on this device only.';
+      'From platform.openai.com/api-keys. Pay as you go. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterAnthropic =>
-      'From console.anthropic.com (API keys). Pay as you go. Stored securely on this device only.';
+      'From console.anthropic.com (API keys). Pay as you go. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterQwen =>
-      'From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this device only.';
+      'From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterDoubao =>
-      'From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this device only.';
+      'From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterGlm =>
-      'From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this device only.';
+      'From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterDeepseek =>
-      'From platform.deepseek.com (API keys). Pay as you go. Stored securely on this device only.';
+      'From platform.deepseek.com (API keys). Pay as you go. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterXai =>
-      'From console.x.ai (API keys). Pay as you go. Stored securely on this device only.';
+      'From console.x.ai (API keys). Pay as you go. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterOpenrouter =>
-      'From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this device only.';
+      'From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this phone.';
 
   @override
   String get modelHeader => 'Model';
@@ -4477,6 +4477,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get connectCodeRejected =>
       'The code was not accepted. Tap Connect Claude to sign in again, and paste the whole code.';
+
+  @override
+  String get connectNotAnthropic =>
+      'Your server sent a sign-in address that is not Anthropic\'s, so it was not opened.';
 
   @override
   String get connectCertificateFailed =>
