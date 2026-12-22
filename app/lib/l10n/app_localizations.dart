@@ -1223,6 +1223,12 @@ abstract class AppLocalizations {
   /// **'FREE'**
   String get modelFreeMark;
 
+  /// One note of a model in the model picker's open list (provider_page.dart kKnownModels, modelChoiceLabel): what follows the dash in "gemini-3.5-flash-lite — cheapest, free tier", split at its commas. {words} is the note as the list has it, in English; {note} is the same with _ for every other character, to choose the translation. A note with no translation is shown as it is.
+  ///
+  /// In en, this message translates to:
+  /// **'{note, select, other{{words}}}'**
+  String modelNote(String note, String words);
+
   /// No description provided for @modelHelperDeepseek.
   ///
   /// In en, this message translates to:
@@ -1553,7 +1559,7 @@ abstract class AppLocalizations {
   /// **'Logged with Chopstats'**
   String get reportFooter;
 
-  /// intl DateFormat PATTERN for dated history-day labels, not display text: the weekday with the month and day in the language's own short form, no zero before a one-digit day. en: "Friday, Dec 4"; zh: "12月4日 星期五".
+  /// intl DateFormat PATTERN for dated history-day labels, not display text: the weekday with the month and day in the language's own short form, no zero before a one-digit day. en: "Friday, Dec 4"; zh: "12月4日周五".
   ///
   /// In en, this message translates to:
   /// **'EEEE, MMM d'**
@@ -2188,6 +2194,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The key works, but the account cannot pay right now.'**
   String get diagOutOfCredit;
+
+  /// No description provided for @diagDailyQuotaUsed.
+  ///
+  /// In en, this message translates to:
+  /// **'The key works, but today\'s quota is used up.'**
+  String get diagDailyQuotaUsed;
 
   /// No description provided for @diagFixTopUp.
   ///
@@ -2951,7 +2963,7 @@ abstract class AppLocalizations {
   /// **'Meal logged: {summary}'**
   String outcomeSavedMsg(String summary);
 
-  /// Snackbar after a photo was logged, in place of outcomeSavedMsg when the meal is not dated today: a photo's meal goes to the day the photo was taken, so last night's dinner logged this morning is not on Today. {day} is that day as History writes it (historyDayPattern: 'Sunday, Dec 20'; zh '12月20日 星期日'), {summary} the meal's name and calories (outcomeSavedSummary). Also in place of usualLoggedSnack, when My usual foods logged a food on another day than today: {summary} is then 'Oatmeal · 320 kcal', and the snackbar has Undo.
+  /// Snackbar after a photo was logged, in place of outcomeSavedMsg when the meal is not dated today: a photo's meal goes to the day the photo was taken, so last night's dinner logged this morning is not on Today. {day} is that day as History writes it (historyDayPattern: 'Sunday, Dec 20'; zh '12月20日周日'), {summary} the meal's name and calories (outcomeSavedSummary). Also in place of usualLoggedSnack, when My usual foods logged a food on another day than today: {summary} is then 'Oatmeal · 320 kcal', and the snackbar has Undo.
   ///
   /// In en, this message translates to:
   /// **'Meal logged for {day}: {summary}'**
@@ -4401,7 +4413,7 @@ abstract class AppLocalizations {
   /// **'📊 This meal: ~{kcal}'**
   String nlThisMeal(String kcal);
 
-  /// One macro, e.g. 'P: 25g' (Chinese '蛋 25g', with no colon): the chat's added-meal card, the macro chips of the meal cards on Today and Day detail, and the numbers of a My usual foods row. label is macroProteinShort / macroCarbsShort / macroFatShort; grams is the number as shown.
+  /// One macro, e.g. 'P: 25g' (Chinese '蛋白 25g', with no colon): the chat's added-meal card, the macro chips of the meal cards on Today and Day detail, and the numbers of a My usual foods row. label is macroProteinShort / macroCarbsShort / macroFatShort; grams is the number as shown.
   ///
   /// In en, this message translates to:
   /// **'{label}: {grams}g'**

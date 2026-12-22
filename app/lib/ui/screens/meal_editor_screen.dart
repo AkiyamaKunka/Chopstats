@@ -4424,12 +4424,16 @@ class _NumberFieldState extends State<_NumberField> {
         decoration: InputDecoration(
           labelText: widget.semanticsLabel == null ? widget.label : null,
           // The Text InputDecorator draws for a labelText, with the name a
-          // screen reader hears.
+          // screen reader hears. Where the field cannot hold it, it is drawn
+          // smaller: at a larger text size a third of the row cut '蛋白 g'
+          // to '蛋白…', and on a 320 pt phone an empty field did at any.
           label: widget.semanticsLabel == null
               ? null
-              : Text(widget.label,
-                  overflow: TextOverflow.ellipsis,
-                  semanticsLabel: widget.semanticsLabel),
+              : FittedBox(
+                  fit: BoxFit.scaleDown,
+                  child: Text(widget.label,
+                      semanticsLabel: widget.semanticsLabel),
+                ),
           suffixText: widget.suffixText,
           suffix: widget.suffix,
           border: const OutlineInputBorder(),
@@ -4818,7 +4822,7 @@ class _ItemRow extends StatelessWidget {
     // A screen reader hears which item the row's fields and Remove change,
     // by its name as it is typed or, with no name yet, by its place (as
     // _ItemToggle does): each row's were 'kcal', 'P g' … and 'Remove item'
-    // alike (C33), and zh 蛋 alone is 'egg' (C31).
+    // alike (C33).
     final n = index + 1;
     Widget named(Widget Function(String item) build) =>
         ValueListenableBuilder<TextEditingValue>(

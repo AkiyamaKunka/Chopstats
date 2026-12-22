@@ -240,8 +240,8 @@ double storedWeightKg(dynamic input, double kg, {bool bareInPounds = false}) {
 /// the item-sum warning were the English part of a Chinese reply.
 String formatFoodResult(Map<String, dynamic> analysis, AppLocalizations l) {
   if (!isTruthy(analysis['is_food'])) return l.nlNoFoodDetected;
-  // 'P: 25g | C: 40g | F: 10g' (zh '蛋 25g | 碳 40g | 脂 10g'); the totals
-  // line puts an emoji before each.
+  // 'P: 25g | C: 40g | F: 10g' (zh '蛋白 25g | 碳水 40g | 脂肪 10g'); the
+  // totals line puts an emoji before each.
   String macros(Object p, Object c, Object f,
           {List<String> marks = const ['', '', '']}) =>
       [
