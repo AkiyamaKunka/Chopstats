@@ -997,8 +997,8 @@ void main() {
             ? '蓝莓核桃燕麦粥配希腊酸奶和蜂蜜'
             : 'Overnight oats with blueberries';
         final longLine = lang == 'zh'
-            ? '$longFood：AI 1,320 → 你平时的 1,500 千卡'
-            : '$longFood: AI 1,320 → your usual 1,500 kcal';
+            ? '$longFood：AI 1,320 → 你平时的 1,500 千卡（350 克）'
+            : '$longFood: AI 1,320 → your usual 1,500 kcal (350 g)';
         for (final width in const [320.0, 390.0]) {
           for (final scale in const [1.0, 1.15, 1.35]) {
             testWidgets('$lang ${width.round()} pt ×$scale: the usual chip '
@@ -1024,6 +1024,9 @@ void main() {
                     mineAt: DateTime(2026, 11, 3),
                     fromMealId: 2,
                     fromDate: '2026-11-03',
+                    nameAtMine: lang == 'zh'
+                        ? '$longFood（约350克）'
+                        : '$longFood (~350 g)',
                   ),
                 ],
                 beforeKcal: 1320,

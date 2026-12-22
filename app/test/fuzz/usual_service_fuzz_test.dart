@@ -1109,6 +1109,7 @@ class World {
       final teach = oTeaching(meals, clock);
       final latest = oLatest(teach);
       final aliases = oAliases(teach);
+      oGiveAmounts(teach, latest, aliases);
       for (final m in meals) {
         final items = oItems(m.analysis);
         final want = <int, OPick>{

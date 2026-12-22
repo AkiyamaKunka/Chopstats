@@ -3655,6 +3655,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String usualItemLineAmount(String line, String amount) {
+    return '$line ($amount)';
+  }
+
+  @override
   String get usualUsedSnackSame => 'Used your usual numbers.';
 
   @override
