@@ -18,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/ai_consent.dart';
 import '../../core/app_locales.dart' show systemAppLanguage;
+import '../../core/meal_country.dart' show utcOffsetInUs;
 import '../../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../../core/server_transport.dart'
     show
@@ -1657,16 +1658,24 @@ class AppSettings extends ChangeNotifier {
   }
 
   /// The units a new install starts in, at its first launch: pounds and
-  /// inches on a phone set to the US ([region], the phone's) with the app
-  /// in English, metric on every other. An American who types 165 at the
-  /// first weigh-in means pounds, and nothing on the way there asks.
+  /// inches on an American phone with the app in English, metric on every
+  /// other. An American who types 165 at the first weigh-in means pounds,
+  /// and nothing on the way there asks.
+  ///
+  /// American is the phone's [region] and its time zone ([utcOffset], the
+  /// clock's offset from UTC). The region alone says too little: on Android
+  /// it is that of the language picked, and English (United States) is
+  /// picked in Shanghai and Berlin too, where a typed 75 is kilograms.
+  /// Phones take their time zone from the network by default
+  /// ([utcOffsetInUs]).
   ///
   /// It does nothing at any later launch, so an install updated to this
   /// version keeps what it shows. It is a step of its own because [load]
   /// writes no preference at a first launch
   /// (settleNotificationAskAtLaunch).
-  Future<void> startUnits(String? region) async {
-    if (!_firstLaunch || region != 'US' || repliesInChinese) return;
+  Future<void> startUnits(String? region, Duration utcOffset) async {
+    if (!_firstLaunch || repliesInChinese) return;
+    if (region != 'US' || !utcOffsetInUs(utcOffset)) return;
     await setUnits('imperial');
   }
 
