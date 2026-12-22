@@ -5702,10 +5702,12 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
         return jsonify({"ok": True,
                         "cancelled": claude_auth.cancel_session()})
 
-    def _api_come_back_later(reason):
+    def _api_come_back_later(reason, retry_after=None):
         """503 for a TEMPORARY refusal: the plan's closed usage window, a
         CLI timeout, a run that no model answered (AnalyzerUnavailable).
-        "retry": "later" is deliberately NOT a bool.
+        "retry": "later" is deliberately NOT a bool. [retry_after], when
+        known, goes out as the Retry-After header: until then the same
+        photo gets the same answer, without a run.
 
         The installed app's ServerAnalyzer.unavailableRetry accepts bools
         only, so a non-bool lands on its "no verdict" branch: the photo
@@ -5716,9 +5718,12 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
         burned the photo for good while its UI promised an automatic
         retry. Backward compatible with every shipped app build.
         """
-        return jsonify({"error": "claude_unavailable",
-                        "reason": reason,
-                        "retry": "later"}), 503
+        reply = jsonify({"error": "claude_unavailable",
+                         "reason": reason,
+                         "retry": "later"})
+        if retry_after is None:
+            return reply, 503
+        return reply, 503, {"Retry-After": str(retry_after)}
 
     def _api_plan_refused(refusal):
         """The plan itself said no. Credits (a model this plan does not
@@ -5730,7 +5735,7 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             return jsonify({"error": "claude_unavailable",
                             "reason": refusal.reason,
                             "retry": False}), 503
-        return _api_come_back_later(refusal.reason)
+        return _api_come_back_later(refusal.reason, refusal.retry_after)
 
     def _api_jpeg_bytes(data):
         """The bytes the analyzer may be shown, or None when unusable.

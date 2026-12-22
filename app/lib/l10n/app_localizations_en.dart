@@ -532,6 +532,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'Background scan is stuck — opening Chopstats once catches up.';
 
   @override
+  String backgroundScanHeldBack(String date) {
+    return 'No background scan since $date. Your phone may be holding Chopstats back: in App info, set battery use to Unrestricted, and allow auto-start if your phone has that switch.';
+  }
+
+  @override
   String get backgroundScanNotScheduled => 'Not scheduled';
 
   @override
@@ -4058,6 +4063,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'The export could not be saved. Try Share… instead.';
 
   @override
+  String get latePickPhoto =>
+      'Android closed Chopstats while you were choosing. Choose the photo again.';
+
+  @override
+  String get latePickFile =>
+      'Android closed Chopstats while you were choosing. Choose the file again.';
+
+  @override
   String get settingsHealthReminder =>
       'Chopstats does not give medical advice. For decisions about your health or diet, consult a healthcare professional.';
 
@@ -4814,6 +4827,27 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get mealNoteReloadFailed =>
       'Couldn\'t load the updated meal, so your note wasn\'t sent. Try again.';
+
+  @override
+  String errServerNotReady(String gap, String setting) {
+    String _temp0 = intl.Intl.selectLogic(gap, {
+      'off': 'AI analysis is switched off on it',
+      'cli': 'it has no claude command',
+      'npx': 'it has no npx command (part of Node.js)',
+      'other': '$setting is not set on it',
+    });
+    return 'Your server cannot run its AI: $_temp0.';
+  }
+
+  @override
+  String autoScanPausedServer(String time) {
+    return 'Watch Camera Roll is paused: your server cannot run its AI. Photos are kept — once that is fixed on the server, a passing Test This Provider resumes it now (next try: $time).';
+  }
+
+  @override
+  String autoScanWaiting(String reason, String time) {
+    return 'Watch Camera Roll is waiting ($reason). Photos are kept; next try: $time.';
+  }
 
   @override
   String get mealCheckTitle => 'Quick check';

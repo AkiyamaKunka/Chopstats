@@ -64,10 +64,15 @@ void main() {
       if (kind == AnalysisErrorKind.none || kind == AnalysisErrorKind.unknown) continue;
       // A terminal server refusal repeats the server's reason — realistic
       // here, since an arbitrary English reason is passed through verbatim.
-      final line = kind == AnalysisErrorKind.serverError
-          ? 'The server cannot analyze right now: the analysis ran but '
-              'produced no usable result.'
-          : 'raw english line';
+      final line = switch (kind) {
+        AnalysisErrorKind.serverError =>
+          'The server cannot analyze right now: the analysis ran but '
+              'produced no usable result.',
+        AnalysisErrorKind.serverNotReady =>
+          'The server cannot run its AI, so it cannot analyze right now: '
+              'off.',
+        _ => 'raw english line',
+      };
       final o = PhotoOutcome(PhotoOutcomeKind.failed, line,
           errorKind: kind, detail: line);
       var body = outcomeBody(zh, o);

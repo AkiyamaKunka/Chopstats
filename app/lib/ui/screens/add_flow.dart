@@ -8,6 +8,7 @@
 /// a day.
 library;
 
+import 'dart:async' show unawaited;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -22,7 +23,10 @@ import '../../core/outcome_kind.dart';
 import '../../services/analyzer/api_key_chars.dart'
     show isApiKeyUnsendableMessage;
 import '../../services/analyzer/platform_decode.dart';
+import '../../services/describe_draft.dart';
 import '../../services/photo/system_photo_picker.dart';
+import '../../services/report/notification_permission.dart'
+    show holdNotificationAsk;
 import '../ai_consent.dart';
 import '../ai_setup.dart';
 import '../outcome_text.dart';
@@ -154,13 +158,17 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
     // Android: the system Photo Picker (Play's photo policy); null on iOS.
     // A write that lands after Back (the undo of a wrong leftover verdict,
     // the deduction) comes after the reload below, so it reloads again.
-    await Navigator.of(context).push(MaterialPageRoute<void>(
+    final left = Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => AddPhotoScreen(
             services: services,
             onLogged: logged.add,
             systemPicker: platformSystemPhotoPicker(),
             onChangedAfterClose: onChanged,
             day: day)));
+    // The meal is saved, and its signal sent, before the result is on
+    // screen: Android's notifications question waits for Today, where the
+    // reload below sends the signal again.
+    await holdNotificationAsk(until: left);
   } else if (choice == 'leftover') {
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => LeftoverScreen(
@@ -175,6 +183,7 @@ Future<void> openAddFlow(BuildContext context, UiServices services,
             onLogged: logged.add,
             dao: services.dao,
             settings: services.settings,
+            draft: services.describeDraft,
             initialDate: day)));
   } else if (choice == 'usual') {
     // Logged again with saved numbers: no model, so no AI consent.
@@ -490,7 +499,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     _picking = true;
     final SystemPick pick;
     try {
-      pick = await system.pick(max: 1);
+      pick = await system.pick(max: 1, forLog: true);
     } finally {
       _picking = false;
     }
@@ -1222,19 +1231,25 @@ class AddTextScreen extends StatefulWidget {
   /// The day the preview opens on ('YYYY-MM-DD'); null is today. It is not
   /// part of what is sent.
   final String? initialDate;
+
+  /// Keeps what is typed while the user is in another app, where the phone
+  /// may close this one. Null keeps nothing (tests about something else).
+  final DescribeDraft? draft;
   const AddTextScreen(
       {super.key,
       required this.executor,
       this.onLogged,
       required this.dao,
       required this.settings,
-      this.initialDate});
+      this.initialDate,
+      this.draft});
 
   @override
   State<AddTextScreen> createState() => _AddTextScreenState();
 }
 
-class _AddTextScreenState extends State<AddTextScreen> {
+class _AddTextScreenState extends State<AddTextScreen>
+    with WidgetsBindingObserver {
   final TextEditingController _controller = TextEditingController();
   bool _sending = false;
   bool _askingConsent = false;
@@ -1254,10 +1269,33 @@ class _AddTextScreenState extends State<AddTextScreen> {
     _controller.addListener(() {
       if (mounted && _typed != _shownTyped) setState(() {});
     });
+    WidgetsBinding.instance.addObserver(this);
+    unawaited(_putBack());
+  }
+
+  /// The words kept when the phone closed the app, unless the user has
+  /// typed something since.
+  Future<void> _putBack() async {
+    final text = await widget.draft?.read();
+    if (text == null || !mounted || _controller.text.isNotEmpty) return;
+    _controller.value = TextEditingValue(
+        text: text, selection: TextSelection.collapsed(offset: text.length));
+  }
+
+  /// Out of view, the app can be closed at any moment. Both phones report
+  /// hidden on the way out, before paused.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.hidden) return;
+    // Popped: the meal is saved, or the words were discarded.
+    if (!_popped) unawaited(widget.draft?.keep(_controller.text));
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    // The user has left: saved, discarded or empty, nothing to put back.
+    unawaited(widget.draft?.delete());
     _controller.dispose();
     super.dispose();
   }

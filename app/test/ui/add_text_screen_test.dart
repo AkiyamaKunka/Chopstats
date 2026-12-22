@@ -1,12 +1,37 @@
 // Describe-a-meal screen: text → estimate → PREVIEW in the editor → save.
 // The preview step is the point: a text estimate is a guess about a meal the
 // model never saw, so nothing may reach the log unreviewed.
+import 'dart:async';
+
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/services/describe_draft.dart';
 import 'package:calorie_tracker/ui/screens/add_flow.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import 'fakes.dart';
+
+/// The kept words (services/describe_draft.dart), in memory.
+class _Draft implements DescribeDraft {
+  _Draft([this.kept]);
+  String? kept;
+
+  /// Holds a read until it completes.
+  Completer<void>? slowRead;
+
+  @override
+  Future<String?> read() async {
+    await slowRead?.future;
+    return kept;
+  }
+
+  @override
+  Future<void> keep(String text) async =>
+      kept = text.trim().isEmpty ? null : text;
+
+  @override
+  Future<void> delete() async => kept = null;
+}
 
 void main() {
   late FakeDao dao;
@@ -142,5 +167,129 @@ void main() {
     expect(dao.saved, isEmpty);
     // Still on the describe screen, text intact for another try.
     expect(find.byKey(const Key('addTextField')), findsOneWidget);
+  });
+
+  // The phone may close the app while the user is in another one, to read
+  // a menu, say. The words typed here were gone then.
+  group('the typed words outlive the app', () {
+    final field = find.byKey(const Key('addTextField'));
+    String shown(WidgetTester tester) =>
+        tester.widget<TextField>(field).controller!.text;
+
+    Future<void> open(WidgetTester tester, DescribeDraft draft) async {
+      await tester.pumpWidget(
+          const MaterialApp(home: Scaffold(body: Text('home'))));
+      unawaited(tester.state<NavigatorState>(find.byType(Navigator)).push(
+          MaterialPageRoute<void>(
+              builder: (_) => AddTextScreen(
+                  executor: executor,
+                  dao: dao,
+                  settings: FakeSettings(),
+                  draft: draft))));
+      await tester.pumpAndSettle();
+    }
+
+    /// To another app and back, as Flutter reports it.
+    Future<void> away(WidgetTester tester) async {
+      for (final state in const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pump();
+    }
+
+    Future<void> back(WidgetTester tester) async {
+      for (final state in const [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+    }
+
+    testWidgets('kept as the user leaves the app, and as they stand then',
+        (tester) async {
+      final draft = _Draft();
+      await open(tester, draft);
+      await tester.enterText(field, 'half a roast duck');
+      expect(draft.kept, isNull, reason: 'the app is still there');
+      await away(tester);
+      expect(draft.kept, 'half a roast duck');
+      await back(tester);
+      expect(shown(tester), 'half a roast duck');
+      await tester.enterText(field, 'half a roast duck, rice');
+      await away(tester);
+      expect(draft.kept, 'half a roast duck, rice');
+      await back(tester);
+      await tester.enterText(field, '');
+      await away(tester);
+      expect(draft.kept, isNull);
+      await back(tester);
+    });
+
+    testWidgets('put back when Describe opens, ready to go on; Discard '
+        'deletes them', (tester) async {
+      final draft = _Draft('half a roast duck');
+      await open(tester, draft);
+      expect(shown(tester), 'half a roast duck');
+      expect(tester.widget<TextField>(field).controller!.selection,
+          const TextSelection.collapsed(offset: 17));
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      // Words put back are words to lose, like typed ones.
+      await tester.tap(find.byKey(const Key('discardChangesDiscard')));
+      await tester.pumpAndSettle();
+      expect(find.text('home'), findsOneWidget);
+      expect(draft.kept, isNull);
+    });
+
+    testWidgets('kept while the estimate is open too; a saved meal deletes '
+        'them', (tester) async {
+      final draft = _Draft();
+      await open(tester, draft);
+      await tester.enterText(field, 'beef noodle soup');
+      await tester.tap(find.byKey(const Key('addTextSend')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('editorCalories')), findsOneWidget);
+      await away(tester);
+      expect(draft.kept, 'beef noodle soup');
+      await back(tester);
+      await tester.tap(find.byKey(const Key('saveMealButton')));
+      await tester.pumpAndSettle();
+      expect(find.text('home'), findsOneWidget);
+      expect(dao.saved, hasLength(1));
+      expect(draft.kept, isNull);
+    });
+
+    testWidgets('never put back over what is typed already', (tester) async {
+      final draft = _Draft('half a roast duck')..slowRead = Completer<void>();
+      await open(tester, draft);
+      await tester.enterText(field, 'eggs');
+      draft.slowRead!.complete();
+      await tester.pumpAndSettle();
+      expect(shown(tester), 'eggs');
+    });
+
+    testWidgets('openAddFlow hands Describe the app\'s', (tester) async {
+      final draft = _Draft('half a roast duck');
+      final services = makeServices(describeDraft: draft);
+      await tester.pumpWidget(MaterialApp(
+          home: Builder(
+              builder: (context) => Scaffold(
+                  body: TextButton(
+                      key: const Key('fab'),
+                      onPressed: () => openAddFlow(context, services),
+                      child: const Text('+'))))));
+      await tester.tap(find.byKey(const Key('fab')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('addFromText')));
+      await tester.pumpAndSettle();
+      expect(shown(tester), 'half a roast duck');
+    });
   });
 }

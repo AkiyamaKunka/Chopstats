@@ -11,8 +11,10 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart' show DateFormat;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'package:calorie_tracker/core/outcome_kind.dart' show AnalysisErrorKind;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/photo/background_restriction.dart'
@@ -355,6 +357,43 @@ void main() {
     changes.fire();
     await tester.pump();
     expect(find.textContaining('rejected the API key'), findsNothing);
+  });
+
+  testWidgets('the Photos footer says that photos wait while the AI service '
+      'cannot answer, why, and when the app looks again; switching the scan '
+      'on looks at once', (tester) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final now = DateTime.now();
+    final settings = FakeSettings(
+        apiKey: 'k', watcherEnabled: true, watcherDisclosureSeen: true)
+      ..autoScanRestKind = AnalysisErrorKind.serverBusy
+      ..autoScanRestUntil = DateTime(now.year, now.month, now.day, 23, 59);
+    final intake = FakeIntake();
+    await tester.pumpWidget(_wrap(SettingsScreen(
+      settings: settings,
+      analyzer: FakeAnalyzer(),
+      dao: FakeDao(),
+      photoIntake: intake,
+      requestPhotoPermission: () async => true,
+    )));
+    await tester.pumpAndSettle();
+    final waiting = find.textContaining(
+        'Watch Camera Roll is waiting (your server is busy with another '
+        'analysis). Photos are kept; next try:');
+    expect(waiting, findsOneWidget);
+
+    final toggle = find.byKey(const Key('watcherToggle'));
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(waiting, findsNothing, reason: 'nothing waits while it is off');
+    final scans = intake.backfillScans;
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(settings.autoScanRestUntil, isNull);
+    expect(intake.backfillScans, scans + 1);
+    expect(waiting, findsNothing);
   });
 
   testWidgets('a latched automatic scan says why — in the Photos footer, '
@@ -1380,6 +1419,107 @@ void planTuningTests() {
       expect(find.textContaining('app switcher'), findsNothing);
       expect(find.textContaining('background turn'), findsNothing);
     }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+    // The phone can hold the scan back with no Restricted setting to show
+    // for it: a maker's own launch switch, or Android's limits on an app
+    // that was not opened for days. The row then kept an old time in its
+    // usual colour, and the missing meals read as a fault of the app.
+    group('no background scan for a day', () {
+      const held = 'No background scan since';
+      final row = find.byKey(const Key('backgroundScanRow'));
+
+      DateTime daysAgo(int days) {
+        final now = DateTime.now();
+        return DateTime(now.year, now.month, now.day - days, 14, 2);
+      }
+
+      Future<void> open(
+        WidgetTester tester, {
+        required Future<DateTime?> Function() last,
+        bool watcher = true,
+        bool allowed = true,
+        Future<void> Function()? openSettings,
+      }) async {
+        tester.view.physicalSize = const Size(800, 3000);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        await tester.pumpWidget(_wrap(SettingsScreen(
+          key: UniqueKey(),
+          settings: FakeSettings(
+              apiKey: 'k',
+              watcherEnabled: watcher,
+              watcherDisclosureSeen: true),
+          analyzer: FakeAnalyzer(),
+          dao: FakeDao(),
+          requestPhotoPermission: () async => true,
+          lastBackgroundScan: last,
+          backgroundRefreshEnabled: () async => allowed,
+          openSystemSettings: openSettings ?? () async {},
+        )));
+        await tester.pumpAndSettle();
+      }
+
+      bool red(WidgetTester tester) =>
+          tester
+              .widget<RowBadge>(
+                  find.descendant(of: row, matching: find.byType(RowBadge)))
+              .color ==
+          Theme.of(tester.element(row)).colorScheme.error;
+
+      testWidgets('Android: the row is red, says what to allow, and opens '
+          'App info', (tester) async {
+        var opened = 0;
+        await open(tester,
+            last: () async => daysAgo(3), openSettings: () async => opened++);
+        expect(red(tester), isTrue);
+        final date = DateFormat.MMMd('en').format(daysAgo(3));
+        expect(
+            find.textContaining('$held $date. Your phone may be holding '
+                'Chopstats back: in App info, set battery use to '
+                'Unrestricted'),
+            findsOneWidget);
+        await tester.tap(row);
+        await tester.pump();
+        expect(opened, 1);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+      testWidgets('Android: not within a day, not before the first scan, not '
+          'over the Restricted remedy', (tester) async {
+        final recently = DateTime.now().subtract(const Duration(hours: 23));
+        for (final last in [recently, null]) {
+          await open(tester, last: () async => last);
+          expect(red(tester), isFalse, reason: '$last');
+          expect(find.textContaining(held), findsNothing, reason: '$last');
+        }
+        await open(tester, last: () async => daysAgo(3), allowed: false);
+        expect(find.text('Restricted'), findsOneWidget);
+        expect(find.textContaining(held), findsNothing);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+      // Off, no scan is due; the time of the last one is forgotten then
+      // (background_glue.dart syncBackgroundScan). The screen may have
+      // read it before.
+      testWidgets('Android: Watch Camera Roll just switched on is not blamed '
+          'on the phone', (tester) async {
+        DateTime? last = daysAgo(9);
+        await open(tester, last: () async => last, watcher: false);
+        expect(row, findsNothing);
+        expect(find.textContaining(held), findsNothing);
+        last = null;
+        await tester.tap(find.byKey(const Key('watcherToggle')));
+        await tester.pumpAndSettle();
+        expect(red(tester), isFalse);
+        expect(find.text('Not run yet'), findsOneWidget);
+        expect(find.textContaining(held), findsNothing);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.android));
+
+      testWidgets('iPhone: nothing new, its footer explains the gaps',
+          (tester) async {
+        await open(tester, last: () async => daysAgo(3));
+        expect(red(tester), isFalse);
+        expect(find.textContaining(held), findsNothing);
+      }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+    });
 
     // U21 (run 7): the background job records its launches whatever the
     // watcher is, so a fresh iPhone install showed 'Not run yet', a time
