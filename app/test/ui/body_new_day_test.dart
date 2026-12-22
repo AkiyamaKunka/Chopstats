@@ -7,6 +7,10 @@
 // and a second past each LOCAL midnight while the app is in front, the way
 // History does (history_midnight_test.dart).
 //
+// The Log sheet left open over it was handed the moment it opened at: the
+// next morning its calendar still ended on the day before, and the new
+// weight could only be saved over yesterday's.
+//
 // The clocks here run with the test's fake time, so the roll's timer fires
 // at the wall time it was armed for.
 import 'package:calorie_tracker/core/contracts.dart';
@@ -146,6 +150,45 @@ void main() {
       await tester.pump(const Duration(days: 1));
       expect(dao.reads, 3);
     });
+  });
+
+  testWidgets('the Log sheet left open overnight can be moved to the new day',
+      (tester) async {
+    var now = DateTime(2026, 12, 1, 21, 30);
+    final dao = _Dao()
+      ..weightsByDate['2026-12-01'] =
+          const WeightEntry('2026-12-01', 78, source: 'manual');
+    final key = GlobalKey<BodyScreenState>();
+    await pumpApp(tester, BodyScreen(key: key, dao: dao, clock: () => now));
+    await tester.tap(find.byKey(const Key('logBodyButton')));
+    await tester.pumpAndSettle();
+    expect(find.text('Edit Dec 1'), findsOneWidget);
+    _leave(tester);
+    now = DateTime(2026, 12, 2, 7, 5);
+    _comeBack(tester);
+    await key.currentState!.reload(); // the shell's
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const Key('bodySheetDateRow')));
+    await tester.pumpAndSettle();
+    final picker =
+        tester.widget<DatePickerDialog>(find.byType(DatePickerDialog));
+    expect(picker.initialDate, DateTime(2026, 12, 1),
+        reason: 'the day the sheet is open on');
+    expect(picker.currentDate, DateTime(2026, 12, 2));
+    expect(picker.lastDate, DateTime(2026, 12, 2), reason: 'today');
+    await tester.tap(find.text('2'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('OK'));
+    await tester.pumpAndSettle();
+    expect(find.text('Log body · Dec 2'), findsOneWidget);
+    await tester.enterText(find.byKey(const Key('bodyWeightField')), '77.5');
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('bodySheetSave')));
+    await tester.pumpAndSettle();
+    expect(dao.weightsByDate['2026-12-02']?.kg, 77.5);
+    expect(dao.weightsByDate['2026-12-01']?.kg, 78,
+        reason: "yesterday's weight stays");
   });
 
   group('midnight', () {
