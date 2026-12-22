@@ -79,7 +79,7 @@ const _zh = (
   limited: '目前只共享了部分选中的照片，新的食物照片不会被自动看到。'
       '请允许访问所有照片，才能自动记录。',
   fix: '去修复',
-  dialogTitle: '导入已导出的数据',
+  dialogTitle: '导入数据',
   dialogBody: '选择导出的文件，或粘贴文件的内容。已有的餐会保留，只会添加新的。',
   cancel: '取消',
   importBtn: '导入',

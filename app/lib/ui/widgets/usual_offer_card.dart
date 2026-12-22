@@ -33,9 +33,8 @@ String _macros(AppLocalizations l, UsualNumbers n) =>
 
 /// [_macros] as a screen reader hears them, by their full names: "Protein
 /// 10 g · Carbs 54 g · Fat 6 g" (zh 蛋白质 10 g …), as Today's macro trio
-/// reads. Read aloud, 'P 10g' named nothing, and in Chinese 蛋 alone is
-/// 'egg' and 碳 'carbon' (C31). My usual foods' rows read the same, with
-/// their own [grams].
+/// reads. Read aloud, 'P 10g' named nothing (C31). My usual foods' rows
+/// read the same, with their own [grams].
 String usualMacrosSpoken(AppLocalizations l, UsualNumbers n,
         {String Function(num) grams = formatOneDecimal}) =>
     '${l.macroProtein} ${grams(n.p)} g · '

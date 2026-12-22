@@ -74,9 +74,13 @@ List<({Rect field, Rect label, String text})> _fields(WidgetTester tester) {
   final out = <({Rect field, Rect label, String text})>[];
   for (final e in find.byType(InputDecorator).evaluate()) {
     // An item row's number field draws its label as a Text with its own
-    // screen-reader name (C33), the very Text a labelText would be.
+    // screen-reader name (C33), the very Text a labelText would be, made
+    // smaller where the field cannot hold it.
     final decoration = (e.widget as InputDecorator).decoration;
-    final drawn = decoration.label;
+    final drawn = switch (decoration.label) {
+      FittedBox(:final child) => child,
+      final label => label,
+    };
     final text = decoration.labelText ?? (drawn is Text ? drawn.data : null);
     if (text == null) continue;
     final label = find

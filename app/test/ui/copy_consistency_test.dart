@@ -185,8 +185,8 @@ void main() {
     expect(zh.covLoggedAsMeals(1), '已记录 1 餐');
     expect(zh.covLeftoverCount(1), '1 张剩菜照片（已从原餐扣除）');
     expect(zh.nlInvalidMealIndex('3', 1), '❌ 餐次编号无效（3）。你最近有 1 顿餐。');
-    expect(zh.nlDeleteAsk(1), '🗑️ 删除 1 顿餐？');
-    expect(zh.nlDeletedMeals(1), '🗑️ 已删除 1 顿餐：');
+    expect(zh.nlDeleteAsk(1), '🗑️ 删除 1 餐？');
+    expect(zh.nlDeletedMeals(1), '🗑️ 已删除 1 餐：');
     expect(zh.nlSomeActionsFailed(1, 2), '⚠️ 请求的 2 项操作中有 1 项失败——其余已生效。');
     expect(zh.assistChipApplied('Chipotle', 5),
         '已采用 Chipotle 公布的数值（5 项）');
@@ -244,7 +244,7 @@ void main() {
     expect(zh.covDoneFailures(zh.covProgRetrying, 1, 3),
         '重试完成 —— 3 张中有 1 张无法处理（已保留在「之前失败」列表中以便重试）。');
     expect(zh.covStoppedLast(zh.covProgReanalyzing, 2, 5, '原因'),
-        '重新分析在第 2/5 张后停止：原因');
+        '重新分析到第 2 张时停止了（共 5 张）：原因');
     expect(en.covFailedEarlier(3), startsWith('Failed earlier'));
     expect(en.covDoneFailures(en.covProgRetrying, 1, 3),
         'Retrying done — 1 of 3 could not be processed (kept in the Failed '

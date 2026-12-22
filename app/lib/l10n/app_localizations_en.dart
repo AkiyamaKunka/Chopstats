@@ -768,6 +768,12 @@ class AppLocalizationsEn extends AppLocalizations {
   String get modelFreeMark => 'FREE';
 
   @override
+  String modelNote(String note, String words) {
+    String _temp0 = intl.Intl.selectLogic(note, {'other': '$words'});
+    return '$_temp0';
+  }
+
+  @override
   String modelHelperDeepseek(String model) {
     return 'Default: $model — the only DeepSeek model that accepts photos.';
   }
@@ -1354,6 +1360,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get diagOutOfCredit =>
       'The key works, but the account cannot pay right now.';
+
+  @override
+  String get diagDailyQuotaUsed =>
+      'The key works, but today\'s quota is used up.';
 
   @override
   String get diagFixTopUp =>
