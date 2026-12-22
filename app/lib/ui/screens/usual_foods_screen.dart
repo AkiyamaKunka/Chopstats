@@ -410,15 +410,14 @@ class _UsualRow extends StatelessWidget {
     final colors = context.colors;
     final n = meal.numbers;
     // Each macro as the chat and the meal cards print it (nlMacroAmount):
-    // 'P: 10g', '蛋 10g' (no ASCII colon after a Chinese label).
+    // 'P: 10g', '蛋白 10g' (no ASCII colon after a Chinese label).
     final numbers = '${l.kcalAmount(formatKcal(n.kcal))} · '
         '${l.nlMacroAmount(l.macroProteinShort, formatGrams(n.p))} · '
         '${l.nlMacroAmount(l.macroCarbsShort, formatGrams(n.c))} · '
         '${l.nlMacroAmount(l.macroFatShort, formatGrams(n.f))}';
-    // The one-letter labels are for the eye: a screen reader hears each
+    // The short labels are for the eye: a screen reader hears each
     // macro's full name ('Protein 10 g'), as Today's macro trio reads.
-    // Read aloud, 'P: 10g' named nothing, and in Chinese 蛋 alone is 'egg'
-    // and 碳 'carbon' (C31).
+    // Read aloud, 'P: 10g' named nothing (C31).
     final spoken = '${l.kcalAmount(formatKcal(n.kcal))} · '
         '${usualMacrosSpoken(l, n, grams: formatGrams)}';
     final actions = Row(
@@ -477,7 +476,7 @@ class _UsualRow extends StatelessWidget {
                 style: theme.textTheme.bodyMedium
                     ?.copyWith(color: colors.secondaryLabel)),
           ),
-          Text(stats,
+          unitText(l, stats,
               style: theme.textTheme.bodySmall
                   ?.copyWith(color: colors.secondaryLabel)),
           if (stacked) actions,

@@ -8,11 +8,13 @@ library;
 import 'dart:io';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/ui/app.dart';
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
+import 'package:calorie_tracker/ui/unit_text.dart' show wordJoiner;
 
 import 'fakes.dart';
 
@@ -58,8 +60,16 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('历史'));
     await tester.pumpAndSettle();
-    // A zh user must see 星期X, never 'Saturday' — and 千卡, never 'kcal'.
-    expect(find.textContaining('星期'), findsWidgets);
+    // A zh user must see 周X, never 'Saturday' — and 千卡, never 'kcal'.
+    final dates = find.textContaining(RegExp('日周[一二三四五六日]'));
+    expect(dates, findsWidgets);
+    // Drawn so that no line breaks inside the date or the weekday
+    // (lib/ui/unit_text.dart).
+    for (final p in tester.renderObjectList<RenderParagraph>(
+        find.descendant(of: dates, matching: find.byType(RichText)))) {
+      expect(p.text.toPlainText(includeSemanticsLabels: false),
+          contains(RegExp('$wordJoiner日周$wordJoiner[一二三四五六日]')));
+    }
     expect(find.textContaining('千卡'), findsWidgets);
     expect(find.textContaining('kcal'), findsNothing);
     for (final en in const [

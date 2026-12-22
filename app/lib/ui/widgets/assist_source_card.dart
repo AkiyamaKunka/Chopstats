@@ -495,10 +495,9 @@ class _ItemLines extends StatelessWidget {
       if (item.fatG != null)
         '${l.macroFatShort} ${formatOneDecimal(item.fatG!)} g',
     ].join(' · ');
-    // The one-letter labels are for the eye: a screen reader hears each
+    // The short labels are for the eye: a screen reader hears each
     // macro's full name ('Protein 25 g'), as Today's macro trio reads.
-    // Read aloud, 'P 25 g' named nothing, and in Chinese 蛋 alone is 'egg'
-    // and 碳 'carbon' (C31).
+    // Read aloud, 'P 25 g' named nothing (C31).
     final spoken = [
       ?kcal,
       if (item.proteinG != null)

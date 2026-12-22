@@ -1690,7 +1690,7 @@ void main() {
     await _send(tester);
     expect(find.text('已按你的说明修改，尚未保存'), findsOneWidget);
     expect(find.text('你的说明：米饭只吃了一半'), findsOneWidget);
-    expect(find.text('合计：660 → 530 千卡'), findsOneWidget);
+    expect(find.text('总计：660 → 530 千卡'), findsOneWidget);
     expect(find.text('请核对上面的数字，然后点「保存」。'), findsOneWidget);
     // Undone, the note is back in the field: Save asks, in words true of
     // a note that went to the AI (it said 说明还没有发送).

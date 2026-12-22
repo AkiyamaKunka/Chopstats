@@ -1,10 +1,12 @@
-/// Chinese lines that keep a number with its unit (2026-11-25).
+/// Chinese lines that keep a number with its unit (2026-11-25), a macro's
+/// short name with its number, and a date and a weekday whole.
 ///
 /// The line breaker (ICU, on both phones) may break Chinese text between
 /// any two ideographs and after any space. A line that ends in a number
 /// and its unit wrapped as '…260 → 130 千' / '卡' (Edit meal's Correct
 /// with a note card on an iPhone 17 Pro Max), and could as '…130' / '千卡'
-/// or '米饭（约200' / '克）'.
+/// or '米饭（约200' / '克）'. So do '脂肪' / '25g' in My usual foods, and
+/// '12月20日周' / '日' in History at a larger text size.
 ///
 /// Only what is DRAWN changes. [keepUnitsTogether] puts a no-break space
 /// (U+00A0) where a space stood between a number and its unit, a word
@@ -32,16 +34,25 @@ const String wordJoiner = '⁠';
 
 /// A number (a digit, or '?', the unknown-kcal mark in '~? 千卡'), then a
 /// Chinese unit with or without a space, or a Latin unit the Chinese
-/// strings use ('蛋 25 g') after a space. Longer units first ('毫克'
+/// strings use ('蛋白 25 g') after a space. Longer units first ('毫克'
 /// before '克'). A Latin unit that runs on into a word ('5 grams') is not
 /// one; a Latin unit right after the digit ('20g') never breaks anyway.
 final RegExp _numberUnit = RegExp(
     r'([0-9?])( ?)(千卡|大卡|千克|毫克|公斤|毫升|公里|克|升)'
     r'|([0-9?]) (kcal|kg|mg|ml|mL|km|g)(?![A-Za-z])');
 
-/// [s] with each number held to its unit and 千卡 held together across a
-/// line break (see the library comment). Nothing else changes: the digits
-/// and words stay where they were, so the result reads the same.
+/// A macro's short name before its number ('蛋白 25g', '脂肪 4 g'). Not the
+/// end of a longer name: in 蛋白质 the number does not follow 蛋白.
+final RegExp _macroNumber = RegExp('(蛋白|碳水|脂肪) (?=[0-9?])');
+
+/// '12月20日', and a weekday ('周日').
+final RegExp _date = RegExp('([0-9]{1,2})月([0-9]{1,2})日');
+final RegExp _weekday = RegExp('周([一二三四五六日])');
+
+/// [s] with each number held to its unit and to the macro it counts, and
+/// 千卡, a date and a weekday held together, across a line break (see the
+/// library comment). Nothing else changes: the digits and words stay where
+/// they were, so the result reads the same.
 String keepUnitsTogether(String s) {
   final joined = s.replaceAllMapped(_numberUnit, (m) {
     final cjk = m[3];
@@ -51,8 +62,15 @@ String keepUnitsTogether(String s) {
     }
     return '${m[4]}$noBreakSpace${m[5]}';
   });
-  // 千卡 with no number before it ('千卡 / 天', '克与千卡。').
-  return joined.replaceAll('千卡', '千$wordJoiner卡');
+  return joined
+      // 千卡 with no number before it ('千卡 / 天', '克和千卡。').
+      .replaceAll('千卡', '千$wordJoiner卡')
+      .replaceAllMapped(_macroNumber,
+          (m) => '${m[1]!.split('').join(wordJoiner)}$noBreakSpace')
+      .replaceAllMapped(
+          _date,
+          (m) => '${m[1]}$wordJoiner月$wordJoiner${m[2]}$wordJoiner日')
+      .replaceAllMapped(_weekday, (m) => '周$wordJoiner${m[1]}');
 }
 
 /// [s] as [l]'s language draws it: [keepUnitsTogether] in Chinese, [s]

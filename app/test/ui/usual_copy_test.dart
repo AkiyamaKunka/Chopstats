@@ -302,7 +302,7 @@ void main() {
     expect(e, isNot(contains('Used')));
     expect(RegExp(r'\bused\b', caseSensitive: false).hasMatch(e), isFalse);
     expect(e, contains('Search again'));
-    expect(zh['assistFoundSaved'], contains('「重新查找」'));
+    expect(zh['assistFoundSaved'], contains('「重新查询」'));
   });
 
   test('the keys review added say it in the terms the app already uses',
@@ -351,8 +351,9 @@ void main() {
       'Oatmeal: AI P 10g · C 54g · F 6g → your usual P 25g · C 40g · F 10g',
     );
     expect(
-      z.usualItemLineMacros('燕麦粥', '蛋 10g · 碳 54g · 脂 6g', '蛋 25g · 碳 40g · 脂 10g'),
-      '燕麦粥：AI 蛋 10g · 碳 54g · 脂 6g → 你平时的 蛋 25g · 碳 40g · 脂 10g',
+      z.usualItemLineMacros(
+          '燕麦粥', '蛋白 10g · 碳水 54g · 脂肪 6g', '蛋白 25g · 碳水 40g · 脂肪 10g'),
+      '燕麦粥：AI 蛋白 10g · 碳水 54g · 脂肪 6g → 你平时的 蛋白 25g · 碳水 40g · 脂肪 10g',
     );
     expect(e.usualUsedSnackSame, 'Used your usual numbers.');
     expect(z.usualUsedSnackSame, '已采用你平时的数值。');
@@ -363,6 +364,6 @@ void main() {
       e.usualRowStats(9, 'Tuesday, Nov 4'),
       '9 of the last 90 days · last logged Tuesday, Nov 4',
     );
-    expect(z.usualRowStats(9, '11月4日 星期二'), '最近 90 天里有 9 天 · 上次 11月4日 星期二');
+    expect(z.usualRowStats(9, '11月4日周二'), '最近 90 天里有 9 天 · 上次 11月4日周二');
   });
 }
