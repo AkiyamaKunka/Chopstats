@@ -288,10 +288,10 @@ Export your data to a file at any time. The [privacy policy](docs/PRIVACY.md) ha
 
 ## Android
 
-Chopstats is not on Google Play. The newest Android version, 1.9.0, is on the [Releases page](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.9.0) as an APK, the Android install file: `Chopstats-v1.9.0-b218-arm64-v8a.apk`, about 23 MB. This repository's release workflow built and signed it from the commit tagged `v1.9.0`. It is the same version as the iPhone app in the App Store, which this page describes.
+Chopstats is not on Google Play. The newest Android version, 1.10.0, is on the [Releases page](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.10.0) as an APK, the Android install file: `Chopstats-v1.10.0-b220-arm64-v8a.apk`, about 11 MB. This repository's release workflow built and signed it from the commit tagged `v1.10.0`. It is newer than the iPhone app in the App Store, which this page describes: after you pick a photo, Quick check asks how much of the meal you ate; in Edit meal, each food has a Portion field; and History goes back to your first meal, has a search, and lets you add a meal to a past day.
 
 - **arm64 phones only.** A phone with a 32-bit processor refuses it.
-- **You install it yourself.** Android asks you to allow installs from your browser or file manager. The app does not update itself: install the next APK from the Releases page when one comes out.
+- **You install it yourself.** Android asks you to allow installs from your browser or file manager. The app does not update itself: **Settings › Version** opens the Releases page, and you install the next APK from there when one comes out.
 - **Coming from the 1.4.0 preview?** That August 2026 build is still named Bitewise. It sends photos with their embedded metadata, which includes the location if your camera recorded it, and it asks no permission first. Android cannot install this APK over it. Export your log in the old app, uninstall it, install this APK, then open **Settings › Your Data › Import Data…**.
 - **A few things differ from iPhone.** Restaurant nutrition looks up printed brands only and never reads where a photo was taken. Meta glasses photos are not checked for food on the phone, so Watch Camera Roll leaves them out until you turn on **Meta glasses photos** (Settings › Photos). There is no iCloud Backup: Android's own backup applies, and you can export a file. The screenshots on this page are from an iPhone.
 
