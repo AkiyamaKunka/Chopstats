@@ -461,8 +461,14 @@ void main() {
         _wired(
           r'final scanStatus = PhotoScanStatus\( ledgerStatus: \(hash\) '
           r'async => \(await dao\.photoStatus\(hash\)\)\?\.status, '
-          r'resting: \(\) => settings\.autoScanRestKind\);',
+          r'resting: \(\) => settings\.autoScanRestKind, '
+          r'held: \(\) => settings\.autoScanHeldKind\);',
         ),
+      );
+      // A pause armed or lifted while the photos wait: the row hears it.
+      expect(
+        init(),
+        _wired(r'settings\.addListener\(scanStatus\.refresh\);'),
       );
       expect(
         init(),

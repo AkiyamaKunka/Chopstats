@@ -396,6 +396,34 @@ void main() {
     expect(waiting, findsNothing);
   });
 
+  // The scan rests after a few photos without an answer, and one the user
+  // adds then meets the daily limit: the rest is over in a minute, and
+  // nothing is sent then.
+  testWidgets('the daily limit while the scan rests: the Photos footer gives '
+      'the limit and its end, not the next try of the rest', (tester) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final settings = FakeSettings(
+        apiKey: 'k', watcherEnabled: true, watcherDisclosureSeen: true)
+      ..autoScanRestKind = AnalysisErrorKind.network
+      ..autoScanRestUntil = DateTime(2026, 7, 31, 18, 5)
+      ..isQuotaPaused = true
+      ..quotaPauseUntil = DateTime(2026, 8, 1, 2, 5);
+    await tester.pumpWidget(_wrap(SettingsScreen(
+      settings: settings,
+      analyzer: FakeAnalyzer(),
+      dao: FakeDao(),
+      requestPhotoPermission: () async => true,
+    )));
+    await tester.pumpAndSettle();
+    expect(
+        find.textContaining('Watch Camera Roll is waiting (the daily quota '
+            'was hit). Photos are kept; next try: Aug 1'),
+        findsOneWidget);
+    expect(find.textContaining('next try: Jul 31'), findsNothing);
+  });
+
   testWidgets('a latched automatic scan says why — in the Photos footer, '
       'and on enable, without sweeping', (tester) async {
     // A rejected key / blocked region (perhaps found by a background run,

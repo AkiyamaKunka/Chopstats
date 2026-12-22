@@ -221,7 +221,11 @@ class AppServices {
     // photo it let go waiting is looked up in the ledger again (below).
     final scanStatus = PhotoScanStatus(
         ledgerStatus: (hash) async => (await dao.photoStatus(hash))?.status,
-        resting: () => settings.autoScanRestKind);
+        resting: () => settings.autoScanRestKind,
+        held: () => settings.autoScanHeldKind);
+    // A pause armed or lifted changes why they wait, and whether Retry can
+    // do anything.
+    settings.addListener(scanStatus.refresh);
     // A photo that was read before and has its verdict in the ledger is not
     // read again only to find that out: not by the scans, not by Photo
     // Coverage below.

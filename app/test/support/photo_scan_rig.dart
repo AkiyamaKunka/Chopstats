@@ -124,7 +124,7 @@ class PhotoScanRig {
   /// [checkedThrough]: the watermark the estimate compares with (null:
   /// none stored). [lateImports]: a change-history cursor, for the
   /// late-import pass. [dao]: an earlier session's ledger and meals.
-  /// [latch], [resting]: the automatic scan's pause and rest.
+  /// [latch], [resting], [held]: the automatic scan's pause and rest.
   PhotoScanRig(
       {this.lookbackDays = 3,
       DateTime Function()? clock,
@@ -134,6 +134,7 @@ class PhotoScanRig {
       ScriptedAnalyzer? analyzer,
       AutoScanLatch? latch,
       this.resting,
+      this.held,
       FakePhotoLibrary? library})
       : dao = dao ?? FakeDao(),
         analyzer = analyzer ?? ScriptedAnalyzer(),
@@ -161,6 +162,7 @@ class PhotoScanRig {
 
   final int lookbackDays;
   final AnalysisErrorKind? Function()? resting;
+  final AnalysisErrorKind? Function()? held;
   final FakePhotoLibrary library;
   final FakeDao dao;
   final ScriptedAnalyzer analyzer;
@@ -169,7 +171,8 @@ class PhotoScanRig {
   /// the ledger again ([PhotoScanStatus.recheckWaiting]).
   late final PhotoScanStatus status = PhotoScanStatus(
       ledgerStatus: (hash) async => (await dao.photoStatus(hash))?.status,
-      resting: resting);
+      resting: resting,
+      held: held);
   late final LibraryPhotoIntake intake;
   late final PhotoPipeline pipeline;
 

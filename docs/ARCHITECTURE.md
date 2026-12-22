@@ -486,8 +486,10 @@ it. While the automatic scan is sending photos that had no verdict yet, Today
 shows a row under the totals ("Checking photos: 3 of 12", "Keep Chopstats
 open."). When photos were let go because the analysis could not be had (the
 server unreachable or busy, a rate limit), the row says how many are not
-checked yet and why, with Retry, which starts the catch-up again. A photo that
-is not food is a photo checked and says nothing. The row is fed by
+checked yet and why, with Retry, which starts the catch-up again. While a pause
+holds every photo (the daily limit, a refused key, an empty balance), it gives
+the sentence Settings has for it and no Retry, which could send nothing. A photo
+that is not food is a photo checked and says nothing. The row is fed by
 `app/lib/services/photo/scan_status.dart`.
 
 When the AI service cannot answer one photo it will hardly answer the next,

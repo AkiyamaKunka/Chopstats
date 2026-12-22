@@ -2113,22 +2113,34 @@ class AppSettings extends ChangeNotifier {
   }
 
   /// [canAnalyze] for the AUTOMATIC scan (watcher, launch/resume catch-up,
-  /// background run): also false while the automatic-analysis latch below
-  /// is armed, while the scan rests because the AI service cannot answer
-  /// ([autoScanRests]), while [autoAnalysisNeedsHttps] or
-  /// [autoAnalysisBadAddress],
-  /// and while the upload key was saved for another address
-  /// ([serverKeyForOtherAddress]: each photo would be read only to be
-  /// refused, as for an http:// address). Deliberate adds (picker, share,
+  /// background run): also false while something holds it
+  /// ([autoScanHeldKind]) and while it rests because the AI service cannot
+  /// answer ([autoScanRests]). Deliberate adds (picker, share,
   /// 照片覆盖检查) keep using [canAnalyze] — a deliberate photo is how the
   /// user checks the fix, and it is told why.
-  bool get canAutoAnalyze =>
-      canAnalyze &&
-      !isAnalysisBlocked &&
-      !autoScanRests &&
-      !autoAnalysisNeedsHttps &&
-      !autoAnalysisBadAddress &&
-      !serverKeyForOtherAddress;
+  bool get canAutoAnalyze => autoScanHeldKind == null && !autoScanRests;
+
+  /// Why no automatic photo is sent until something changes, so that a
+  /// Retry could do nothing: the daily limit's pause, the
+  /// automatic-analysis latch below, or a setting to correct
+  /// ([AnalysisErrorKind.none], and Settings says which): no key,
+  /// [autoAnalysisNeedsHttps], [autoAnalysisBadAddress], or an upload key
+  /// that was saved for another address ([serverKeyForOtherAddress]: each
+  /// photo would be read only to be refused, as for an http:// address).
+  /// Null while nothing does; a rest is no hold ([endScanWait]).
+  AnalysisErrorKind? get autoScanHeldKind {
+    if (isQuotaPaused) return AnalysisErrorKind.quotaPaused;
+    if (isAnalysisBlocked) {
+      return AnalysisErrorKind.values.asNameMap()[analysisBlockedKind] ??
+          AnalysisErrorKind.none;
+    }
+    return canAnalyze &&
+            !autoAnalysisNeedsHttps &&
+            !autoAnalysisBadAddress &&
+            !serverKeyForOtherAddress
+        ? null
+        : AnalysisErrorKind.none;
+  }
 
   /// The own server is the provider and its saved address is one the app
   /// sends nothing to (core/server_transport.dart: not https:// while the
