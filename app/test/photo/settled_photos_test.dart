@@ -26,6 +26,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
 import '../support/dated_asset.dart';
+import '../support/meal_writes.dart';
 import '../support/photo_scan_rig.dart'
     show ScriptedAnalyzer, foodReply, serverBusyReply, shownOf;
 import 'watcher_test.dart' show FakePhotoLibrary;
