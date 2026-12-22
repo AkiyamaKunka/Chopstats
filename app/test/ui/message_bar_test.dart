@@ -109,8 +109,10 @@ void main() {
 
   testWidgets('at the standard text sizes a message is its text and nothing '
       'more', (tester) async {
+    // Not one of the longest: the test font's letters are twice as wide as
+    // the phone's.
     final l = lookupAppLocalizations(const Locale('en'));
-    final line = l.outcomeFailedFinalMsg(l.errProjectBlocked);
+    final line = l.outcomeFailedFinalMsg(l.errBadModel);
     for (final scale in [1.0, 23 / 17]) {
       await _pumpShell(tester, _iphoneSe, scale: scale);
       await _say(tester, line);

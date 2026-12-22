@@ -355,9 +355,9 @@ void main() {
               failed(AnalysisErrorKind.accountBlocked,
                   'Gemini does not let this project use the API: verify it.')),
           'Photo not logged. The key is fine, but Google does not let this '
-          'project use the API. Open AI Studio to verify it or turn on '
-          'billing; a new key in the same project does not help. Find the '
-          'photo in Settings › Photo Coverage.');
+          'project use the API. Verify it or turn on billing in AI Studio, or '
+          'enable the API in Google Cloud; a new key in the same project does '
+          'not help. Find the photo in Settings › Photo Coverage.');
       for (final kind in AnalysisErrorKind.values) {
         expect(outcomeSnackbar(en, failed(kind)), isNot(contains('enter it')),
             reason: '$kind');
