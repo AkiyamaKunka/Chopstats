@@ -1461,6 +1461,14 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// The own server was signed in to Claude again (Connect Claude). Nothing
+  /// saved here changes, but the account can be another one, with a plan of
+  /// its own: an edit like the server's plan or model.
+  Future<void> claudeSignedIn() async {
+    await _credentialsEdited();
+    notifyListeners();
+  }
+
   Future<void> _setProviderKey(
       String? value,
       String storeKey,
@@ -2618,12 +2626,13 @@ class AppSettings extends ChangeNotifier {
   }
 
   /// Every edit that can change whether a photo is accepted — a key, the
-  /// provider, a model, the server address, plan or model — lifts the
-  /// latch: the next automatic photo is the test of the new setup. Even a
-  /// same-value re-save counts (the user may have fixed the account at the
-  /// provider's console). The revision is bumped BEFORE the removal and
-  /// the removal is unconditional: the background engine may have armed
-  /// the pause on disk without this isolate's copy knowing.
+  /// provider, a model, the server address, plan or model, the server's
+  /// Claude sign-in — lifts the latch: the next automatic photo is the test
+  /// of the new setup. Even a same-value re-save counts (the user may have
+  /// fixed the account at the provider's console). The revision is bumped
+  /// BEFORE the removal and the removal is unconditional: the background
+  /// engine may have armed the pause on disk without this isolate's copy
+  /// knowing.
   ///
   /// The same goes for a daily-quota pause: the key, provider and setup
   /// edits lift it when this engine's copy holds one, and the background

@@ -5,7 +5,6 @@
 library;
 
 import 'dart:async' show Timer, unawaited;
-import 'dart:math' show max;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -208,13 +207,8 @@ class TodayScreenState extends State<TodayScreen>
   /// The app shell's + Log button floats over the end of the list, as tall
   /// as its label needs at the user's text size.
   @override
-  double get coveredBelow {
-    final label =
-        Theme.of(context).floatingActionButtonTheme.extendedTextStyle;
-    final size = MediaQuery.textScalerOf(context).scale(label?.fontSize ?? 0);
-    return kFloatingActionButtonMargin +
-        max(AppSpace.fabMinHeight, size * (label?.height ?? 1));
-  }
+  double get coveredBelow =>
+      kFloatingActionButtonMargin + AppSpace.fabHeightOf(context);
 
   /// Shows the meal [mealId] (the shared photo's View, a tap on a Logged
   /// meals card: ui/meal_reveal.dart): the list re-read, the meal's card
@@ -767,10 +761,12 @@ class TodayScreenState extends State<TodayScreen>
   /// setup.
   ///
   /// With no AI service set up, the photo and the description the usual hint
-  /// offers lead nowhere: this one says so, with the way to set one up. It
-  /// follows the settings, so it is right from the moment the user is back.
+  /// offers lead nowhere: this one says so, with the way to set one up. The
+  /// usual one advises turning on Watch Camera Roll only while that is off.
+  /// It follows the settings, so it is right from the moment the user is
+  /// back.
   Widget _empty(BuildContext context) {
-    EmptyState hint({required bool noAi}) {
+    EmptyState hint({bool noAi = false, bool watching = false}) {
       final l = context.l10n;
       return EmptyState(
         key: const Key('todayEmpty'),
@@ -780,19 +776,23 @@ class TodayScreenState extends State<TodayScreen>
             ? l.todayEmptyHintNoAi
             // The Play build has no Watch Camera Roll to point to
             // (core/app_channel.dart).
-            : photoLibraryInBuild
-                ? l.todayEmptyHint
-                : l.todayEmptyHintPlay,
+            : !photoLibraryInBuild
+                ? l.todayEmptyHintPlay
+                : watching
+                    ? l.todayEmptyHintWatching
+                    : l.todayEmptyHint,
         actionLabel: noAi ? l.setUpAi : null,
         onAction: noAi ? widget.onSetUpAi : null,
       );
     }
 
     final settings = widget.settings;
-    if (settings == null || widget.onSetUpAi == null) return hint(noAi: false);
+    if (settings == null) return hint();
     return ListenableBuilder(
       listenable: settings.changes,
-      builder: (_, _) => hint(noAi: !aiSetUp(settings)),
+      builder: (_, _) => hint(
+          noAi: widget.onSetUpAi != null && !aiSetUp(settings),
+          watching: settings.watcherEnabled),
     );
   }
 

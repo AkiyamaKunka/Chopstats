@@ -193,21 +193,21 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('confirmBulkAction')));
       await tester.pumpAndSettle();
-      final snack = tester
+      final note = tester
           .widget<Text>(
             find.descendant(
-              of: find.byType(SnackBar),
+              of: find.byKey(const Key('coverageStopped')),
               matching: find.byType(Text),
             ),
           )
           .data!;
-      expect(snack, startsWith(l.covStoppedLast(l.covProgLogging, 1, 1, '')));
+      expect(note, startsWith(l.covStoppedLast(l.covProgLogging, 1, 1, '')));
       if (lang == 'en') {
-        expect(snack, contains('rejected the API key'));
-        expect(snack, isNot(contains('remaining')));
-        expect(snack, isNot(contains('run this again')));
+        expect(note, contains('rejected the API key'));
+        expect(note, isNot(contains('remaining')));
+        expect(note, isNot(contains('run this again')));
       } else {
-        expect(snack, isNot(contains('剩下的')));
+        expect(note, isNot(contains('剩下的')));
       }
       // The failed photo is not a success either.
       expect(find.byIcon(Icons.check_circle_rounded), findsNothing);

@@ -1,8 +1,10 @@
 /// Log › My usual foods (usual foods §4): the meals the user logged on at
 /// least 2 of the last 90 days, the ones usually had around this time
-/// first. One tap logs that meal again, now, with the numbers it had (the
-/// user's own where they set them): zero AI calls, nothing sent, so no AI
-/// consent is asked, as for Enter manually. The snackbar has Undo.
+/// first. Between those and the rest are the other meals of yesterday and
+/// today, so last night's dinner, eaten once, can be logged again too. One
+/// tap logs that meal again, now, with the numbers it had (the user's own
+/// where they set them): zero AI calls, nothing sent, so no AI consent is
+/// asked, as for Enter manually. The snackbar has Undo.
 ///
 /// Opened for another day (the + of a day in History), the list is headed
 /// by that day and a tap logs on it, at the clock the food was last eaten.
@@ -20,19 +22,17 @@
 /// loading, failure and empty states, and the app's alert dialog.
 library;
 
-import 'dart:math' show max;
-
 import 'package:flutter/material.dart';
 
 import '../../core/coerce.dart' show isoDate, otherDay;
-import '../../core/contracts.dart';
 import '../../services/usual/usual_foods.dart';
 import '../format.dart' show formatGrams, formatKcal;
 import '../l10n.dart';
 import '../unit_text.dart';
 import '../large_text.dart';
-import '../theme/app_dialog.dart';
+import '../own_route.dart';
 import '../theme/tokens.dart';
+import '../usual_log.dart';
 import '../widgets/grouped.dart';
 import '../widgets/states.dart';
 import '../widgets/usual_offer_card.dart'
@@ -41,7 +41,6 @@ import '../widgets/usual_offer_card.dart'
         showUsualSnack,
         usualMacrosSpoken,
         usualUndoPersists;
-import '../write_failure_text.dart';
 import 'day_detail_screen.dart' show dayTitle;
 
 /// The Log sheet's row for this screen (in the first section, right after
@@ -78,7 +77,8 @@ class UsualFoodsScreen extends StatefulWidget {
   State<UsualFoodsScreen> createState() => _UsualFoodsScreenState();
 }
 
-class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
+class _UsualFoodsScreenState extends State<UsualFoodsScreen>
+    with IgnoresOpeningTap {
   UsualList? _list;
   bool _loading = true;
   bool _failed = false;
@@ -157,112 +157,20 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
   // ── One tap ──
 
   Future<void> _log(UsualMeal m) async {
-    if (_saving) return;
-    final usual = widget.usual;
-    final l = context.l10n;
-    final messenger = ScaffoldMessenger.of(context);
+    if (_saving || opening) return;
     setState(() => _saving = true);
     try {
-      Meal? recent;
-      try {
-        recent = await usual.loggedRecently(m, day: widget.day);
-      } catch (_) {
-        recent = null; // unsure: a failed read never blocks the log
+      final id = await logUsualFood(context, widget.usual, m,
+          day: widget.day, dayName: _dayName, onUndone: () {
+        if (mounted) setState(() => _logged.remove(m.key));
+      });
+      if (id != null) {
+        widget.onLogged?.call(id);
+        if (mounted) setState(() => _logged.add(m.key));
       }
-      if (!mounted) return;
-      // Backed out during the read: "Log it again?" would open over the
-      // screen below, and its Log again would find this screen gone and
-      // log nothing. Not asked, so not logged, as Cancel and as on a
-      // disposed screen. A tap with no similar meal still logs, with Undo.
-      if (recent != null &&
-          (_popped || await _confirmAgain(recent) != true)) {
-        return;
-      }
-      if (!mounted) return;
-      final day = _dayName();
-      final undoBelow = isLargeText(context);
-      final UsualLogResult? done;
-      try {
-        done = await usual.logAgain(m, day: widget.day);
-      } catch (e) {
-        showUsualSnack(
-            messenger,
-            SnackBar(
-                key: const Key('usualLogFailed'),
-                content: Text(writeFailedText(l, e, l.usualLogFailed))));
-        return;
-      }
-      if (done == null) return; // another log was still running
-      widget.onLogged?.call(done.mealId);
-      if (mounted) setState(() => _logged.add(m.key));
-      final said = day == null
-          ? l.usualLoggedSnack(done.title, formatKcal(done.kcal))
-          : l.outcomeSavedOnDayMsg(
-              day,
-              '${done.title} · '
-              '${l.kcalAmount(formatKcal(done.kcal))}');
-      final undo = SnackBarAction(
-        label: l.assistUndo,
-        onPressed: () async {
-          var undone = false;
-          try {
-            undone = await usual.undoLog(done!);
-          } catch (_) {}
-          if (undone) {
-            if (mounted) setState(() => _logged.remove(m.key));
-          } else {
-            showUsualSnack(
-                messenger,
-                SnackBar(
-                    key: const Key('usualUndoStale'),
-                    content: Text(l.usualUndoStale)));
-          }
-        },
-      );
-      showUsualSnack(messenger, SnackBar(
-        key: const Key('usualLoggedSnack'),
-        duration: kUsualUndoSnackDuration,
-        persist: usualUndoPersists(messenger),
-        content: undoBelow
-            ? _UndoBelow(
-                words: (lines) => unitText(l, said,
-                    maxLines: lines, overflow: TextOverflow.ellipsis),
-                undo: undo)
-            : unitText(l, said),
-        action: undoBelow ? null : undo,
-      ));
     } finally {
       if (mounted) setState(() => _saving = false);
     }
-  }
-
-  /// "Log it again?" over [recent], a similar meal of the last 3 h, or of
-  /// the other day a tap logs on. That day stands above it then: the clock
-  /// alone reads as today's.
-  Future<bool?> _confirmAgain(Meal recent) {
-    final day = _dayName();
-    return showDialog<bool>(
-      context: context,
-      builder: (ctx) => appAlertDialog(
-        key: const Key('usualAgainDialog'),
-        title: Text(ctx.l10n.usualAgainTitle),
-        content: Text([
-          ?day,
-          ctx.l10n.usualAgainBody(
-              usualMealTitle(recent.analysis), ctx.clock(recent.time)),
-        ].join('\n')),
-        actions: [
-          TextButton(
-              key: const Key('usualAgainCancel'),
-              onPressed: () => Navigator.of(ctx).pop(false),
-              child: Text(ctx.l10n.cancel)),
-          FilledButton(
-              key: const Key('usualAgainConfirm'),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text(ctx.l10n.usualAgainConfirm)),
-        ],
-      ),
-    );
   }
 
   // ── Hiding ──
@@ -401,6 +309,8 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
       for (final m in list.more)
         if (!_hidden.contains(m.key)) m,
     ];
+    final recent = list.recent;
+    final day = _dayName();
     final hiddenRow = _hiddenCount > 0
         ? GroupedSection(children: [
             GroupedRow(
@@ -412,7 +322,7 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
             ),
           ])
         : null;
-    if (around.isEmpty && more.isEmpty) {
+    if (around.isEmpty && recent.isEmpty && more.isEmpty) {
       final allHidden = _hiddenCount > 0;
       return ListView(
         padding: EdgeInsets.only(bottom: scrollEndInset(context)),
@@ -422,18 +332,19 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
             icon: allHidden
                 ? Icons.visibility_off_rounded
                 : Icons.history_rounded,
-            title: allHidden ? l.usualAllHidden : l.usualEmpty,
+            title: allHidden
+                ? l.usualAllHidden
+                : (day == null ? l.usualEmpty : l.usualEmptyDay),
           ),
           ?hiddenRow,
         ],
       );
     }
-    final day = _dayName();
-    Widget rows(List<UsualMeal> meals) => GroupedSection(
-          header: identical(meals, around)
-              ? l.usualNowHeader
-              : (around.isNotEmpty ? l.usualMoreHeader : day),
-          footer: identical(meals, more) || more.isEmpty
+    // The hint stands under the last section.
+    final last = [around, recent, more].lastWhere((s) => s.isNotEmpty);
+    Widget rows(List<UsualMeal> meals, String? header) => GroupedSection(
+          header: header,
+          footer: identical(meals, last)
               ? (day == null ? l.usualScreenHint : l.usualScreenHintDay(day))
               : null,
           separatorInset: AppSpace.separatorInset,
@@ -448,72 +359,32 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen> {
                 // the food were on that day.
                 stats: day == null && m.loggedTodayTime != null
                     ? l.usualLoggedToday(context.clock(m.loggedTodayTime!))
-                    : l.usualRowStats(m.days90, _lastDay(m)),
+                    : identical(meals, recent)
+                        ? l.timeYesterday(context.clock(m.lastTime))
+                        : l.usualRowStats(m.days90, _lastDay(m)),
                 onTap: () => _log(m),
-                onHide: () => _hide(m),
+                // The meals since yesterday leave the list by themselves.
+                onHide: identical(meals, recent) ? null : () => _hide(m),
               ),
           ],
         );
     return ListView(
       padding: EdgeInsets.only(bottom: scrollEndInset(context)),
       children: [
-        if (around.isNotEmpty) rows(around),
-        if (more.isNotEmpty) rows(more),
+        if (around.isNotEmpty) rows(around, l.usualNowHeader),
+        if (recent.isNotEmpty) rows(recent, l.usualRecentHeader),
+        if (more.isNotEmpty)
+          rows(more,
+              around.isEmpty && recent.isEmpty ? day : l.usualMoreHeader),
         ?hiddenRow,
       ],
     );
   }
 }
 
-/// The message on a logged meal at large text, where a line beside Undo
-/// holds a few letters: [undo] stands below the words.
-///
-/// A message taller than the screen loses its end, and Undo is there. So the
-/// words get the lines there is room for on the page of a day, above its +,
-/// where the message goes along when the user goes back. A longer food name
-/// ends in '…'; a screen reader still says all of it.
-class _UndoBelow extends StatelessWidget {
-  const _UndoBelow({required this.words, required this.undo});
-
-  /// The words, in at most this many lines.
-  final Widget Function(int maxLines) words;
-  final Widget undo;
-
-  /// What else takes height there: the + and its margin, the message's
-  /// margin and its padding.
-  static const double _rest = 56 + kFloatingActionButtonMargin + 12 + 2 * 14;
-
-  @override
-  Widget build(BuildContext context) {
-    final style = DefaultTextStyle.of(context).style;
-    final line = MediaQuery.textScalerOf(context).scale(style.fontSize!) *
-        style.height!;
-    return ConstrainedBox(
-      constraints: BoxConstraints(
-          maxHeight: max(
-              0,
-              MediaQuery.sizeOf(context).height -
-                  MediaQuery.viewPaddingOf(context).bottom -
-                  _rest)),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Flexible(
-            child: LayoutBuilder(
-                builder: (context, box) =>
-                    words(max(1, box.maxHeight ~/ line))),
-          ),
-          Align(alignment: AlignmentDirectional.centerEnd, child: undo),
-        ],
-      ),
-    );
-  }
-}
-
 /// One meal: its title, the numbers a log writes, how often and when it
-/// was last logged; ⋯ holds Hide from this list. A tap logs it (no
-/// chevron: nothing opens).
+/// was last logged; ⋯ holds Hide from this list, on a row that has
+/// [onHide]. A tap logs it (no chevron: nothing opens).
 class _UsualRow extends StatelessWidget {
   const _UsualRow({
     super.key,
@@ -530,7 +401,7 @@ class _UsualRow extends StatelessWidget {
   final bool logged;
   final String stats;
   final VoidCallback onTap;
-  final VoidCallback onHide;
+  final VoidCallback? onHide;
 
   @override
   Widget build(BuildContext context) {
@@ -558,26 +429,27 @@ class _UsualRow extends StatelessWidget {
               size: 20,
               color: colors.accent,
               semanticLabel: l.usualLoggedLabel),
-        PopupMenuButton<String>(
-          icon: const Icon(Icons.more_horiz),
-          // The theme's icon-button look (accent, dimmed while pressed
-          // on iOS), as the app's other icon buttons: the menu button
-          // hands its IconButton a colour of its own (black87 or white),
-          // which would win over the theme.
-          style: theme.iconButtonTheme.style,
-          // Named for its meal, as Edit meal's Remove is (C33): the same
-          // 'More actions' on every row said nothing reached by touch.
-          tooltip: l.usualMoreActionsNamed(meal.title),
-          enabled: enabled,
-          onSelected: (_) => onHide(),
-          itemBuilder: (_) => [
-            PopupMenuItem<String>(
-              key: const Key('usualHide'),
-              value: 'hide',
-              child: Text(l.usualHide),
-            ),
-          ],
-        ),
+        if (onHide case final hide?)
+          PopupMenuButton<String>(
+            icon: const Icon(Icons.more_horiz),
+            // The theme's icon-button look (accent, dimmed while pressed
+            // on iOS), as the app's other icon buttons: the menu button
+            // hands its IconButton a colour of its own (black87 or white),
+            // which would win over the theme.
+            style: theme.iconButtonTheme.style,
+            // Named for its meal, as Edit meal's Remove is (C33): the same
+            // 'More actions' on every row said nothing reached by touch.
+            tooltip: l.usualMoreActionsNamed(meal.title),
+            enabled: enabled,
+            onSelected: (_) => hide(),
+            itemBuilder: (_) => [
+              PopupMenuItem<String>(
+                key: const Key('usualHide'),
+                value: 'hide',
+                child: Text(l.usualHide),
+              ),
+            ],
+          ),
       ],
     );
     // At large text the check and ⋯ go under the words, as History's day

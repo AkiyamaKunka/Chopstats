@@ -229,6 +229,31 @@ void main() {
       expect(dao.updates, isEmpty);
     });
 
+    test('nothing is written when the user\'s amount changed under the same '
+        'numbers', () async {
+      int corrected(String name, String at) => seed([
+            item(name, 480, p: 16, c: 72, f: 12.8,
+                user: {
+                  ...mark([480, 16, 72, 12.8], at: at),
+                  'ai_name': 'Oatmeal (~250 g)',
+                })
+          ], date: '2026-11-03', source: MealSource.appPhoto, corrected: true);
+      corrected('Oatmeal (~400 g)', '2026-11-03T08:00:00.000Z');
+      final id = seed([item('Oatmeal (~260 g)', 300)]);
+      final shown = (await usual.offerFor(dao.byId(id)))!;
+      expect(shown.items.single.nameAtMine, 'Oatmeal (~400 g)');
+      corrected('Oatmeal (~420 g)', '2026-11-04T08:00:00.000Z');
+      signal.value++;
+      expect((await usual.accept(id, shown: shown)).status,
+          UsualAcceptStatus.conflict);
+      expect(dao.updates, isEmpty);
+      final again = (await usual.offerFor(dao.byId(id)))!;
+      expect((await usual.accept(id, shown: again)).status,
+          UsualAcceptStatus.written);
+      expect((dao.byId(id).analysis['food_items'] as List).single,
+          containsPair('name', 'Oatmeal (~420 g)'));
+    });
+
     test('nothing is written when the editor\'s raw text changed', () async {
       final id = learnedAndPhoto();
       final shown = (await usual.offerFor(dao.byId(id)))!;

@@ -82,6 +82,9 @@ class AppLocalizationsZh extends AppLocalizations {
       '点击下方「记录」，用照片、文字或手动输入添加一餐；也可以在设置里打开「监控相册」，新的食物照片会自动记录。';
 
   @override
+  String get todayEmptyHintWatching => '点击下方「记录」，用照片、文字或手动输入添加一餐。';
+
+  @override
   String get todayEmptyHintNoAi => '先设置一次 AI 服务，就能用照片或文字估算一餐。也可以点击下方「记录」手动输入。';
 
   @override
@@ -322,7 +325,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String settingsPhotosFooter(int days) {
-    return '监控会自动记录新的食物照片；回溯窗口决定补扫时往回看多少天（暂停期间漏掉的照片最多往回 30 天）。开启监控相册时，之后的新照片，以及最近 $days 天内的照片，都会发送给你选择的 AI 服务。';
+    return '监控相册会自动记录新的食物照片，也会检查之前几天的照片，检查几天可以在这里选择（暂停期间漏掉的照片最多往回 30 天）。开启监控相册时，之后的新照片，以及最近 $days 天内的照片，都会发送给你选择的 AI 服务。';
   }
 
   @override
@@ -1186,11 +1189,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorKcalSuffix => '千卡';
 
   @override
-  String get diagTitle => '测试 AI 服务';
+  String get diagTitle => '测试当前服务';
 
   @override
   String get diagIntro =>
-      '逐步检查你的 AI 配置，并准确指出问题所在：配置、网络（VPN）、Key、账户余额、返回格式和额度。运行测试会消耗两次小的 AI 调用。';
+      '逐步检查你的 AI 配置，并准确指出问题所在：配置、网络（VPN）、Key、账户余额、返回格式和额度。运行测试最多会用掉三次很小的 AI 请求。';
 
   @override
   String get diagRunning => '测试中…';
@@ -1202,7 +1205,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagRunChecks => '开始检查';
 
   @override
-  String get diagVerdictOk => '一切正常。如果某张照片仍然失败，那是这张照片的问题 —— 对它试试「重新分析」。';
+  String get diagVerdictOk => '一切正常。如果某张照片仍然失败，问题在那张照片：可以重新添加它，或手动记录这一餐。';
 
   @override
   String diagVerdictProblems(int count) {
@@ -1310,6 +1313,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get diagFixWaitRateLimit => '等一分钟再试；期间照片会被保留并自动重试。';
+
+  @override
+  String get diagKeyNotChecked => '无法检查 Key：没有从服务商得到可用的回应。';
 
   @override
   String get diagKeyRejected => 'Key 未被接受。';
@@ -1775,6 +1781,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String outcomeFailedFinalMsg(String reason) {
+    return '照片没能记录。$reason可在 设置 › 照片覆盖检查 里重试或手动记录。';
+  }
+
+  @override
   String get backlogTruncatedWarning => '相册里待处理的照片太多 —— 一些较早的照片可能需要手动添加。';
 
   @override
@@ -1836,7 +1847,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get errBillingText => '账户余额或额度已用完，或已达到消费上限 —— 请到服务商控制台充值或调高上限。';
 
   @override
-  String get errBadResponse => 'AI 返回的内容应用无法使用。';
+  String errQuotaPausedText(String time) {
+    return 'Gemini 今天的额度已用完，暂停到$time。想现在继续，可以在设置里更换 Key 或服务。';
+  }
+
+  @override
+  String get errBadResponse => 'AI 的回答无法使用。';
 
   @override
   String get errAnswerCutOff => 'AI 的回答太长，被截断了。请一次少记几样食物。';
@@ -1845,11 +1861,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get errDeclinedText => '服务拒绝回答，请换个说法。';
 
   @override
-  String get errBadPhoto => '无法处理这张照片（解码失败）。';
+  String get errBadPhoto => '这张照片无法读取。';
 
   @override
   String get errLeftoverUnsure =>
-      '这张像是之前某一餐的剩菜，但 AI 不确定是哪一餐，所以没有记录，也没有扣除。可以用「扣除剩菜」手动扣除。';
+      '这张照片像是之前某一餐的剩菜，但 AI 不确定是哪一餐，所以没有记录，也没有扣除。可以用「扣除剩菜」手动扣除。';
 
   @override
   String get errServerBusy => '你的服务器正在处理另一张照片 —— 照片已保留，稍后会自动重试。';
@@ -1937,7 +1953,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '说出要改或要删的内容 —— 用你习惯的方式描述那一餐（「那碗面」、「早餐」、「600 千卡那个」），任何语言都可以。要把某餐挪到别的日期或时间，请在「今天」或「历史」里点开那一餐，修改日期或时间。';
 
   @override
-  String get fixNamingTip => '最稳妥的是说出食物名 —— 餐次编号是按最近 7 天算的，不只是今天。';
+  String get fixNamingTip => '最近 7 天的餐都可以修改或删除。说出食物名最稳妥。';
 
   @override
   String get fixLabel => '要改什么？';
@@ -2122,7 +2138,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get covCheckFailed => '没能检查照片，请再试一次。';
 
   @override
-  String get covNoAnalysis => '现在无法分析 —— 请为当前服务添加 Key，或等待额度暂停结束。';
+  String get covNoAnalysis => '现在无法使用 AI。请在 设置 › AI 服务 里完成设置，或等额度恢复后再试。';
 
   @override
   String covBulkTitle(String verb, int count) {
@@ -2144,7 +2160,7 @@ class AppLocalizationsZh extends AppLocalizations {
     String _temp1 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count 次模型调用',
+      other: '$count 次 AI 请求',
     );
     return '每张照片会依次单独分析 —— 预计约 $_temp0、$_temp1。你可以离开此页面，处理会继续。';
   }
@@ -2157,7 +2173,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String covIntro(int days) {
-    return '检查最近 $days 天的每张照片是否已记录：只做指纹比对 —— 检查本身不会把任何照片发给 AI。';
+    return '检查最近 $days 天的每张照片是否已记录。检查本身不会把照片发给 AI。';
   }
 
   @override
@@ -2188,8 +2204,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get covAnalyzeAgain => '重新分析';
 
   @override
-  String get covNotFoodHelp =>
-      '饮品、订单截图和少见的菜会落在这里。「重新分析」会再问一次 AI（规则改进后很有用）；点某一行可以手动录入。';
+  String get covNotFoodHelp => 'AI 认为这些照片里没有食物。如果其中有一餐，点它手动记录，或用「重新分析」再问一次 AI。';
 
   @override
   String covFailedEarlier(int count) {
@@ -2229,7 +2244,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '注意：筷拍只有部分照片的权限，只能检查你选中的照片。在系统设置里允许访问所有照片，才能得到完整结果。';
 
   @override
-  String get covTruncated => '注意：这个窗口内超过 2000 张照片 —— 更早的没有检查。缩短窗口可得到完整结果。';
+  String get covTruncated => '这几天的照片超过 2000 张，最早的那些没有检查。把天数选少一些，就能全部检查。';
 
   @override
   String get covVerbLog => '记录';
@@ -2540,10 +2555,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get watcherPermissionDenied => '自动记录需要相册访问权限。';
 
   @override
-  String get watcherOnQuotaPaused => '监控已打开，但分析因当日额度已暂停 —— 新照片会先保留。';
+  String get watcherOnQuotaPaused => '监控相册已打开，但 AI 今天的额度已用完。新照片会等额度恢复后再分析。';
 
   @override
-  String get watcherOnNoKey => '监控已打开，但要等上方设置好可用的 API Key 后，照片才会被分析。';
+  String get watcherOnNoKey => '监控相册已打开，但上方的「AI 服务」设置好之前，照片不会被记录。';
 
   @override
   String autoScanPausedKey(String time) {
@@ -2620,19 +2635,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get exportShareSubject => '筷拍数据导出';
 
   @override
-  String get importErrNotJson => '这个文件不是 JSON。';
+  String get importErrNotJson => '筷拍无法读取这些内容。请选择「导出数据」保存的文件；如果是粘贴的，请粘贴完整。';
 
   @override
   String get importErrNotExport => '这个文件不是筷拍的导出文件。';
 
   @override
-  String get importErrWrongFormatTag => '这个文件不是筷拍的导出文件（格式标记不对）。';
-
-  @override
-  String get importErrBadVersion => '这份导出文件的版本标记无法使用。';
-
-  @override
-  String get importErrNoTables => '这份导出文件没有 tables 部分。';
+  String get importErrDamaged => '这份导出文件已损坏。请用「导出数据」重新导出一份，再导入。';
 
   @override
   String get importFromClipboard => '从剪贴板导入';
@@ -2669,14 +2678,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get nlNoFoodDetected => '🚫 这段描述里没有识别出食物。';
 
   @override
-  String nlInvalidMealIndex(String shown, int count) {
-    return '❌ 餐次编号无效（$shown）。你最近有 $count 顿餐。';
-  }
+  String get nlInvalidMealIndex => '❌ 没弄清你说的是哪一餐。请说出食物名，例如「那碗面」。';
 
   @override
-  String nlCorrectedMeal(int n) {
-    return '✏️ 已修正第 $n 顿餐！';
-  }
+  String get nlCorrectedMeal => '✏️ 已修正这一餐！';
 
   @override
   String nlKcalChange(String oldKcal, String newKcal, String diff) {
@@ -2764,14 +2769,14 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get nlCannotCorrectNoMeals => '❌ 最近没有记录任何餐，无法修正。';
+  String get nlCannotCorrectNoMeals => '❌ 最近 7 天没有可以修改的餐。';
 
   @override
   String get nlCorrectionUnusable =>
-      '❌ 这次修正没有给出可用的新分析，所以这顿餐保持不变。请换个说法，比如「那碗面其实是烧鸭饭，大约 780 千卡」。';
+      '❌ AI 的回答无法使用，所以这一餐没有修改。请换个说法，比如「那碗面其实是烧鸭饭，大约 780 千卡」。';
 
   @override
-  String get nlCannotDeleteNoMeals => '❌ 最近没有记录任何餐，无法删除。';
+  String get nlCannotDeleteNoMeals => '❌ 最近 7 天没有可以删除的餐。';
 
   @override
   String get nlDeleteWhich => '❌ 没弄清要删除哪几餐，请说得具体一点。';
@@ -3283,6 +3288,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get usualNowHeader => '这个时间常吃的';
 
   @override
+  String get usualRecentHeader => '昨天和今天';
+
+  @override
   String get usualMoreHeader => '其他';
 
   @override
@@ -3329,7 +3337,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get usualUnhide => '重新显示';
 
   @override
-  String get usualEmpty => '最近 90 天里至少有 2 天记过的食物会出现在这里。照常记录就好。';
+  String get usualEmpty => '昨天和今天记的餐，以及最近 90 天里至少有 2 天记过的食物，会出现在这里。照常记录就好。';
+
+  @override
+  String get usualEmptyDay => '最近 90 天里至少有 2 天记过的食物会出现在这里。照常记录就好。';
 
   @override
   String get usualAllHidden => '你常吃的食物都已隐藏。';
@@ -3348,6 +3359,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String usualItemLineMacros(String name, String ai, String mine) {
     return '$name：AI $ai → 你平时的 $mine';
+  }
+
+  @override
+  String usualItemLineAmount(String line, String amount) {
+    return '$line（$amount）';
   }
 
   @override
@@ -3881,7 +3897,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String outcomeFailedKeptMsgPlay(String reason) {
-    return '照片分析失败。$reason';
+    return '照片没能记录。$reason可以重新添加这张照片，或手动记录这一餐。';
   }
 
   @override
