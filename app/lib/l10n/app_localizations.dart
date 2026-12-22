@@ -537,7 +537,7 @@ abstract class AppLocalizations {
   /// Photos section footer. {days} is the current lookback window: turning the watcher on sweeps it right away, so photos taken before the user agreed are sent too.
   ///
   /// In en, this message translates to:
-  /// **'The watcher logs new food photos automatically; the lookback window decides how far back catch-up scans reach. While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last {days, plural, =1{day} other{{days} days}} — are sent to the AI service you chose.'**
+  /// **'Watch Camera Roll logs new food photos by itself. It also checks earlier photos, as many days back as you choose here. While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last {days, plural, =1{day} other{{days} days}} — are sent to the AI service you chose.'**
   String settingsPhotosFooter(int days);
 
   /// No description provided for @settingsRowWatch.
@@ -3411,7 +3411,7 @@ abstract class AppLocalizations {
   /// No description provided for @covNoAnalysis.
   ///
   /// In en, this message translates to:
-  /// **'No analysis is possible right now — add a key for the selected provider, or wait for the quota pause to end.'**
+  /// **'The AI can\'t be used right now. Finish its setup in Settings › AI Provider, or wait until the daily limit resets.'**
   String get covNoAnalysis;
 
   /// No description provided for @covBulkTitle.
@@ -3423,7 +3423,7 @@ abstract class AppLocalizations {
   /// No description provided for @covBulkBody.
   ///
   /// In en, this message translates to:
-  /// **'Each photo is analyzed separately, one after another — expect roughly {minutes, plural, =1{1 minute} other{{minutes} minutes}} and {count, plural, =1{1 model call} other{{count} model calls}}. You can leave this screen; the work continues.'**
+  /// **'Each photo is analyzed separately, one after another — expect roughly {minutes, plural, =1{1 minute} other{{minutes} minutes}} and {count, plural, =1{1 AI request} other{{count} AI requests}}. You can leave this screen; the work continues.'**
   String covBulkBody(int minutes, int count);
 
   /// No description provided for @covPhotoUnreadable.
@@ -3441,7 +3441,7 @@ abstract class AppLocalizations {
   /// No description provided for @covIntro.
   ///
   /// In en, this message translates to:
-  /// **'Checks every photo of the last {days, plural, =1{day} other{{days} days}} against the log: each one is fingerprinted and looked up — nothing is sent to the AI by the check itself.'**
+  /// **'Checks every photo of the last {days, plural, =1{day} other{{days} days}} against your log. The check itself sends nothing to the AI.'**
   String covIntro(int days);
 
   /// No description provided for @covChecking.
@@ -3489,7 +3489,7 @@ abstract class AppLocalizations {
   /// No description provided for @covNotFoodHelp.
   ///
   /// In en, this message translates to:
-  /// **'Drinks, order screenshots and unusual dishes land here. \"Analyze again\" re-asks the AI (useful after the rules improve); tap a row to enter it yourself.'**
+  /// **'The AI saw no food in these photos. If one was a meal, tap it to enter it yourself, or use \"Analyze again\" to ask the AI again.'**
   String get covNotFoodHelp;
 
   /// No description provided for @covFailedEarlier.
@@ -3537,7 +3537,7 @@ abstract class AppLocalizations {
   /// No description provided for @covTruncated.
   ///
   /// In en, this message translates to:
-  /// **'Note: over 2000 photos in this window — older ones were not checked. Shorten the window for a complete answer.'**
+  /// **'There are more than 2,000 photos in these days, so the oldest were not checked. Choose fewer days for a complete check.'**
   String get covTruncated;
 
   /// No description provided for @covVerbLog.
@@ -3943,19 +3943,19 @@ abstract class AppLocalizations {
   /// No description provided for @watcherPermissionDenied.
   ///
   /// In en, this message translates to:
-  /// **'Photo library permission is required for automatic intake.'**
+  /// **'Chopstats needs access to your photos to log them automatically.'**
   String get watcherPermissionDenied;
 
   /// No description provided for @watcherOnQuotaPaused.
   ///
   /// In en, this message translates to:
-  /// **'Watching is on, but analyses are paused by the daily quota — new photos will wait.'**
+  /// **'Watch Camera Roll is on, but the AI\'s daily limit is used up. New photos wait until it resets.'**
   String get watcherOnQuotaPaused;
 
   /// No description provided for @watcherOnNoKey.
   ///
   /// In en, this message translates to:
-  /// **'Watching is on, but photos won\'t be analyzed until a working API key is set above.'**
+  /// **'Watch Camera Roll is on, but nothing is logged until AI Provider above is set up.'**
   String get watcherOnNoKey;
 
   /// No description provided for @autoScanPausedKey.

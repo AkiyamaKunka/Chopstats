@@ -288,7 +288,7 @@ class AppLocalizationsEn extends AppLocalizations {
       other: '$days days',
       one: 'day',
     );
-    return 'The watcher logs new food photos automatically; the lookback window decides how far back catch-up scans reach. While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last $_temp0 — are sent to the AI service you chose.';
+    return 'Watch Camera Roll logs new food photos by itself. It also checks earlier photos, as many days back as you choose here. While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last $_temp0 — are sent to the AI service you chose.';
   }
 
   @override
@@ -2133,7 +2133,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get covNoAnalysis =>
-      'No analysis is possible right now — add a key for the selected provider, or wait for the quota pause to end.';
+      'The AI can\'t be used right now. Finish its setup in Settings › AI Provider, or wait until the daily limit resets.';
 
   @override
   String covBulkTitle(String verb, int count) {
@@ -2157,8 +2157,8 @@ class AppLocalizationsEn extends AppLocalizations {
     String _temp1 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count model calls',
-      one: '1 model call',
+      other: '$count AI requests',
+      one: '1 AI request',
     );
     return 'Each photo is analyzed separately, one after another — expect roughly $_temp0 and $_temp1. You can leave this screen; the work continues.';
   }
@@ -2177,7 +2177,7 @@ class AppLocalizationsEn extends AppLocalizations {
       other: '$days days',
       one: 'day',
     );
-    return 'Checks every photo of the last $_temp0 against the log: each one is fingerprinted and looked up — nothing is sent to the AI by the check itself.';
+    return 'Checks every photo of the last $_temp0 against your log. The check itself sends nothing to the AI.';
   }
 
   @override
@@ -2209,7 +2209,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get covNotFoodHelp =>
-      'Drinks, order screenshots and unusual dishes land here. \"Analyze again\" re-asks the AI (useful after the rules improve); tap a row to enter it yourself.';
+      'The AI saw no food in these photos. If one was a meal, tap it to enter it yourself, or use \"Analyze again\" to ask the AI again.';
 
   @override
   String covFailedEarlier(int count) {
@@ -2257,7 +2257,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get covTruncated =>
-      'Note: over 2000 photos in this window — older ones were not checked. Shorten the window for a complete answer.';
+      'There are more than 2,000 photos in these days, so the oldest were not checked. Choose fewer days for a complete check.';
 
   @override
   String get covVerbLog => 'Log';
@@ -2595,15 +2595,15 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get watcherPermissionDenied =>
-      'Photo library permission is required for automatic intake.';
+      'Chopstats needs access to your photos to log them automatically.';
 
   @override
   String get watcherOnQuotaPaused =>
-      'Watching is on, but analyses are paused by the daily quota — new photos will wait.';
+      'Watch Camera Roll is on, but the AI\'s daily limit is used up. New photos wait until it resets.';
 
   @override
   String get watcherOnNoKey =>
-      'Watching is on, but photos won\'t be analyzed until a working API key is set above.';
+      'Watch Camera Roll is on, but nothing is logged until AI Provider above is set up.';
 
   @override
   String autoScanPausedKey(String time) {

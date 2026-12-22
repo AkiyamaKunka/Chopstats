@@ -258,7 +258,7 @@ void main() {
       await tester.tap(find.byKey(const Key('editorLogSimilar')));
       await tester.pumpAndSettle();
       expect(noKey.sent, isEmpty);
-      expect(find.textContaining('No analysis is possible right now'),
+      expect(find.textContaining("The AI can't be used right now"),
           findsOneWidget);
 
       final declined = similarFor(dao, consent: false);

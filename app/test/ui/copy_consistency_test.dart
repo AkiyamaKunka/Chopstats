@@ -24,6 +24,8 @@ library;
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:calorie_tracker/core/shared_generated.dart'
+    show sharedFoodDetectionPrompt;
 import 'package:calorie_tracker/data/db.dart' show kExportTables;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
@@ -134,6 +136,19 @@ void main() {
     }
     expect(en.todayEmptyHint, contains('by hand'));
     expect(zh.todayEmptyHint, contains('手动输入'));
+  });
+
+  // The help said that drinks and order screenshots land under "Judged not
+  // food", long after the prompt counted both as food.
+  test('the help of Judged not food names nothing the AI counts as food', () {
+    expect(sharedFoodDetectionPrompt, contains('Beverages COUNT as food'));
+    expect(sharedFoodDetectionPrompt, contains('takeout/delivery ORDER'));
+    expect(en.covNotFoodHelp.toLowerCase(),
+        isNot(matches('drink|beverage|order|receipt|screenshot')));
+    expect(zh.covNotFoodHelp, isNot(matches('饮|订单|外卖|小票|截图')));
+    // What it advises is on the page: Analyze again, or a tap on a photo.
+    expect(en.covNotFoodHelp, contains('"${en.covAnalyzeAgain}"'));
+    expect(zh.covNotFoodHelp, contains('「${zh.covAnalyzeAgain}」'));
   });
 
   // Review r171: Log all on one never-scanned photo asked "Log 1 photo?",

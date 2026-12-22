@@ -46,12 +46,12 @@ typedef _Copy = ({
 
 const _en = (
   locale: Locale('en'),
-  denied: 'Photo library permission is required for automatic intake.',
+  denied: 'Chopstats needs access to your photos to log them automatically.',
   openSettings: 'Open system settings',
-  noKey: "Watching is on, but photos won't be analyzed until a working API "
-      'key is set above.',
-  paused: 'Watching is on, but analyses are paused by the daily quota — '
-      'new photos will wait.',
+  noKey: 'Watch Camera Roll is on, but nothing is logged until AI Provider '
+      'above is set up.',
+  paused: "Watch Camera Roll is on, but the AI's daily limit is used up. New "
+      'photos wait until it resets.',
   limited: "Only selected photos are shared, so new food photos won't be "
       'seen automatically. Allow access to all photos for automatic '
       'logging.',
@@ -74,8 +74,8 @@ const _zh = (
   locale: Locale('zh'),
   denied: '自动记录需要相册访问权限。',
   openSettings: '打开系统设置',
-  noKey: '监控已打开，但要等上方设置好可用的 API Key 后，照片才会被分析。',
-  paused: '监控已打开，但分析因当日额度已暂停 —— 新照片会先保留。',
+  noKey: '监控相册已打开，但上方的「AI 服务」设置好之前，照片不会被记录。',
+  paused: '监控相册已打开，但 AI 今天的额度已用完。新照片会等额度恢复后再分析。',
   limited: '目前只共享了部分选中的照片，新的食物照片不会被自动看到。'
       '请允许访问所有照片，才能自动记录。',
   fix: '去修复',

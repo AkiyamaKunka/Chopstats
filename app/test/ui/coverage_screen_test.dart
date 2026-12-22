@@ -128,7 +128,7 @@ void main() {
       FakeAsset('a2', 'IMG_2.jpg', DateTime(2026, 7, 26, 9), bytesOf(2)),
     ];
     await tester.pumpWidget(host());
-    expect(find.textContaining('of the last 2 days against the log'),
+    expect(find.textContaining('of the last 2 days against your log'),
         findsOneWidget);
     expect(find.textContaining('day(s)'), findsNothing);
     await tester.tap(find.byKey(const Key('runCoverageCheck')));
@@ -180,7 +180,8 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const Key('confirmBulkAction')), findsNothing);
-    expect(find.textContaining('No analysis is possible'), findsOneWidget);
+    expect(find.textContaining("The AI can't be used right now"),
+        findsOneWidget);
     expect(processed, isEmpty);
     expect(dao.ledger['h9'], IngestionStatus.skipped,
         reason: 'the tombstone must survive a refused run');
@@ -701,8 +702,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('logAllMissing')));
     await tester.pumpAndSettle();
-    // 20 photos ≈ 8 minutes of model calls: the user must be able to escape.
-    expect(find.textContaining('model call'), findsOneWidget);
+    // 20 photos ≈ 8 minutes of AI requests: the user must be able to escape.
+    expect(find.textContaining('1 AI request.'), findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(processed, isEmpty);

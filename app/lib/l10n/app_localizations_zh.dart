@@ -272,7 +272,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String settingsPhotosFooter(int days) {
-    return '监控会自动记录新的食物照片；回溯窗口决定补扫时往回看多少天。开启监控相册时，之后的新照片，以及最近 $days 天内的照片，都会发送给你选择的 AI 服务。';
+    return '监控相册会自动记录新的食物照片，也会检查之前几天的照片，检查几天可以在这里选择。开启监控相册时，之后的新照片，以及最近 $days 天内的照片，都会发送给你选择的 AI 服务。';
   }
 
   @override
@@ -1974,7 +1974,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get covCheckFailed => '没能检查照片，请再试一次。';
 
   @override
-  String get covNoAnalysis => '现在无法分析 —— 请为当前服务添加 Key，或等待额度暂停结束。';
+  String get covNoAnalysis => '现在无法使用 AI。请在 设置 › AI 服务 里完成设置，或等额度恢复后再试。';
 
   @override
   String covBulkTitle(String verb, int count) {
@@ -1996,7 +1996,7 @@ class AppLocalizationsZh extends AppLocalizations {
     String _temp1 = intl.Intl.pluralLogic(
       count,
       locale: localeName,
-      other: '$count 次模型调用',
+      other: '$count 次 AI 请求',
     );
     return '每张照片会依次单独分析 —— 预计约 $_temp0、$_temp1。你可以离开此页面，处理会继续。';
   }
@@ -2009,7 +2009,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String covIntro(int days) {
-    return '检查最近 $days 天的每张照片是否已记录：只做指纹比对 —— 检查本身不会把任何照片发给 AI。';
+    return '检查最近 $days 天的每张照片是否已记录。检查本身不会把照片发给 AI。';
   }
 
   @override
@@ -2040,8 +2040,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get covAnalyzeAgain => '重新分析';
 
   @override
-  String get covNotFoodHelp =>
-      '饮品、订单截图和少见的菜会落在这里。「重新分析」会再问一次 AI（规则改进后很有用）；点某一行可以手动录入。';
+  String get covNotFoodHelp => 'AI 认为这些照片里没有食物。如果其中有一餐，点它手动记录，或用「重新分析」再问一次 AI。';
 
   @override
   String covFailedEarlier(int count) {
@@ -2080,7 +2079,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '注意：应用只有部分照片权限 —— 只能检查被选中的照片。在系统设置里授予完全访问才能得到完整结果。';
 
   @override
-  String get covTruncated => '注意：这个窗口内超过 2000 张照片 —— 更早的没有检查。缩短窗口可得到完整结果。';
+  String get covTruncated => '这几天的照片超过 2000 张，最早的那些没有检查。把天数选少一些，就能全部检查。';
 
   @override
   String get covVerbLog => '记录';
@@ -2374,10 +2373,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get watcherPermissionDenied => '自动记录需要相册访问权限。';
 
   @override
-  String get watcherOnQuotaPaused => '监控已打开，但分析因当日额度已暂停 —— 新照片会先保留。';
+  String get watcherOnQuotaPaused => '监控相册已打开，但 AI 今天的额度已用完。新照片会等额度恢复后再分析。';
 
   @override
-  String get watcherOnNoKey => '监控已打开，但要等上方设置好可用的 API Key 后，照片才会被分析。';
+  String get watcherOnNoKey => '监控相册已打开，但上方的「AI 服务」设置好之前，照片不会被记录。';
 
   @override
   String autoScanPausedKey(String time) {
