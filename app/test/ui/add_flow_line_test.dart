@@ -16,6 +16,7 @@ import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/photo/glasses.dart'
     show captureMetaFor;
+import 'package:calorie_tracker/services/photo/system_photo_picker.dart';
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/meal_reveal.dart';
 import 'package:calorie_tracker/ui/outcome_text.dart';
@@ -71,6 +72,20 @@ class _Roll extends FakePicker {
   }
 }
 
+/// Android's system picker on a phone that shows the app all photos: the grid
+/// is there too. It gives one photo, with no id in the library.
+class _SystemPicker implements SystemPhotoPicker {
+  @override
+  Future<bool> hasBroadAccess() async => true;
+
+  @override
+  Future<SystemPick> pick({int max = 1}) async =>
+      SystemPick(SystemPickStatus.ok, photos: [
+        IntakePhoto(Uint8List.fromList(List.filled(8, 9)), '', 'picked.jpg',
+            deliberate: true),
+      ]);
+}
+
 /// The photo screen, whose photos wait for the answers the test gives.
 class _World {
   _World({int photos = 5, FakeSettings? settings, FakeDao? store})
@@ -118,8 +133,13 @@ class _World {
   List<String> get sentIds => [for (final p in sent) p.assetId];
 
   Future<void> answer(
-      WidgetTester tester, int photo, PhotoOutcome outcome) async {
-    _turns.remove('a$photo')!.complete(outcome);
+          WidgetTester tester, int photo, PhotoOutcome outcome) =>
+      answerTo(tester, 'a$photo', outcome);
+
+  /// The system picker's photo has the id ''.
+  Future<void> answerTo(
+      WidgetTester tester, String id, PhotoOutcome outcome) async {
+    _turns.remove(id)!.complete(outcome);
     await _frames(tester);
   }
 }
@@ -155,20 +175,25 @@ Future<void> _open(WidgetTester tester, _World w,
     Locale locale = const Locale('en'),
     double scale = 1,
     Brightness brightness = Brightness.light,
-    EdgeInsets padding = EdgeInsets.zero}) async {
+    EdgeInsets padding = EdgeInsets.zero,
+    SystemPhotoPicker? system}) async {
   await pumpApp(tester, const Scaffold(body: Center(child: Text('home'))),
       size: size,
       locale: locale,
       scale: scale,
       brightness: brightness,
       padding: padding);
-  await _push(tester, w);
+  await _push(tester, w, system: system);
 }
 
-Future<void> _push(WidgetTester tester, _World w) async {
+Future<void> _push(WidgetTester tester, _World w,
+    {SystemPhotoPicker? system}) async {
   unawaited(tester.state<NavigatorState>(find.byType(Navigator).first).push(
       MaterialPageRoute<void>(
-          builder: (_) => AddPhotoScreen(services: w.services))));
+          builder: (_) => AddPhotoScreen(
+              services: w.services,
+              systemPicker: system,
+              clock: () => DateTime(2026, 8, 1, 9)))));
   await _frames(tester);
 }
 
@@ -300,6 +325,85 @@ void main() {
       expect(_barSays(tester).first, 'Checking photos: 2 of 2');
       await w.answer(tester, 2, _notFood);
       expect(_barSays(tester).first, '2 photos checked.');
+    });
+  });
+
+  // It is still in iCloud, and the download has stalled.
+  group('an original that does not arrive', () {
+    Future<_World> stall(WidgetTester tester) async {
+      final w = _World()..picker.hold = Completer<void>();
+      await _open(tester, w);
+      // The second tap of a double tap takes nothing out.
+      await tester.tap(_tile(0));
+      await tester.pump(const Duration(milliseconds: 150));
+      await tester.tap(_tile(0), warnIfMissed: false);
+      await _frames(tester);
+      expect(_on(tester, 0), 'checking');
+      expect(_barSays(tester).first, 'Checking 1 photo');
+      return w;
+    }
+
+    testWidgets('after a moment its tile has its number, and a tap takes it '
+        'out: the next one is read and sent', (tester) async {
+      final handle = tester.ensureSemantics();
+      final w = await stall(tester);
+      await _tap(tester, _tile(1));
+      await tester.pump(PickedPhotoQueue.slowRead);
+      final place =
+          find.descendant(of: _tile(0), matching: find.byType(PhotoPlaceBadge));
+      expect(tester.widget<PhotoPlaceBadge>(place).place, 1);
+      expect(find.descendant(
+              of: _tile(0), matching: find.byType(PhotoCheckingVeil)),
+          findsOneWidget);
+      expect(
+          tester
+              .getSemantics(find
+                  .descendant(of: _tile(0), matching: find.byType(Semantics))
+                  .first)
+              .label,
+          'Photo 1 of 5, Thursday, Jul 30 12:05 PM, Waiting');
+
+      final stalled = w.picker.hold!;
+      w.picker.hold = null;
+      await _tap(tester, _tile(0));
+      expect([for (var i = 0; i < 2; i++) _on(tester, i)], [null, 'checking']);
+      expect(_barSays(tester).first, 'Checking 1 photo');
+      expect(w.sentIds, ['a1']);
+      // It arrives after all: it is not wanted any more.
+      stalled.complete();
+      await _frames(tester);
+      await w.answer(tester, 1, _notFood);
+      expect(w.sentIds, ['a1']);
+      expect(find.byType(SnackBar), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets('it was the only one: the bar goes, also on a screen opened '
+        'again', (tester) async {
+      final w = await stall(tester);
+      await _tap(tester, find.byType(BackButton));
+      await _push(tester, w);
+      await tester.pump(PickedPhotoQueue.slowRead);
+      await _tap(tester, _tile(0));
+      expect(_bar, findsNothing);
+      expect(_on(tester, 0), isNull);
+      w.picker.hold = null;
+      await _tap(tester, _tile(0));
+      expect(w.sentIds, ['a0'], reason: 'picked again');
+      await w.answer(tester, 0, _notFood);
+    });
+
+    testWidgets('nobody takes it out: in the end the line goes on without it, '
+        'and says so', (tester) async {
+      final w = await stall(tester);
+      await _tap(tester, _tile(1));
+      w.picker.hold = null;
+      await tester.pump(PickedPhotoQueue.longestRead);
+      await _frames(tester);
+      expect(find.text(_en.addPhotoUnreadable), findsOneWidget);
+      expect(w.sentIds, ['a1']);
+      await w.answer(tester, 1, _notFood);
+      expect(_barSays(tester).first, '1 photo checked.');
     });
   });
 
@@ -746,6 +850,49 @@ void main() {
       await w.answer(tester, 2, _notFood);
       expect(_barSays(tester).first, '2 photos checked.');
     });
+
+    // Android with access to all photos: the grid, and the system picker
+    // over it. A photo from there closes this screen once it is done with.
+    for (final (what, outcome, close) in [
+      ('its meal', _toast, _done),
+      (
+        'its dialog, when the meal cannot be read back',
+        _saved(99, 'Toast', '250'),
+        find.text(_en.okButton)
+      ),
+      (
+        'leftovers',
+        const PhotoOutcome(
+            PhotoOutcomeKind.leftoverApplied, 'Leftovers deducted: Ramen',
+            mealId: 11, mealDate: '2026-07-31'),
+        find.text(_en.okButton)
+      ),
+    ]) {
+      testWidgets('a photo from the system picker is answered meanwhile '
+          '($what): the ones in line still wait, so this screen stays',
+          (tester) async {
+        final w = _World();
+        await _open(tester, w, system: _SystemPicker());
+        for (final i in [0, 1, 2]) {
+          await _tap(tester, _tile(i));
+        }
+        await w.answer(tester, 0, _offline);
+        await _tap(tester, find.text(_en.okButton));
+        await _tap(tester, find.byKey(const Key('addChooseAllPhotos')));
+        expect(w.sentIds, ['a0', '']);
+        await w.answerTo(tester, '', outcome);
+        await _tap(tester, close);
+        expect(find.byType(AddPhotoScreen), findsOneWidget);
+        expect(w.reveals.waiting, isNull);
+        expect([for (var i = 0; i < 3; i++) _on(tester, i)],
+            [Icons.error_outline_rounded, 2, 3]);
+        await _tap(tester, _retry);
+        await w.answer(tester, 0, _notFood);
+        await w.answer(tester, 1, _notFood);
+        await w.answer(tester, 2, _notFood);
+        expect(w.sentIds, ['a0', '', 'a0', 'a1', 'a2']);
+      });
+    }
 
     testWidgets('it was the last one: logged by hand, this screen closes',
         (tester) async {

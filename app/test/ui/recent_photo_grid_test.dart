@@ -25,23 +25,33 @@ class _Roll extends FakePicker {
   bool breaks = false;
   Completer<void>? hold;
 
+  /// Entries whose file is gone. Android counts them, and leaves them out.
+  final gone = <String>{};
+
   @override
   Future<List<RecentAsset>> recentAssets({int limit = 30}) async {
     limits.add(limit);
     final listed = await super.recentAssets(limit: limit);
     await hold?.future;
     if (breaks) throw PlatformException(code: 'PHPhotosErrorDomain');
-    return listed;
+    return [
+      for (final asset in listed)
+        if (!gone.contains(asset.id)) asset,
+    ];
   }
 }
 
 class _Log extends FakeDao implements PhotoMarkStore {
   final asked = <int>[];
 
+  /// The photos asked about last, in the order they stand on the grid.
+  List<String> ids = [];
+
   @override
   Future<Map<String, PhotoMark>> photoMarks(
       Map<String, DateTime> takenAtById) async {
     asked.add(takenAtById.length);
+    ids = [...takenAtById.keys];
     return {for (final id in takenAtById.keys) id: const PhotoMark(PhotoMarkKind.noFood)};
   }
 }
@@ -94,20 +104,27 @@ void main() {
       _photo('a6', DateTime(2025, 12, 24, 18)),
     ];
 
-    for (final (locale, days) in [
+    for (final (locale, days, lastPhoto) in [
       (
         const Locale('en'),
-        ['Friday, Jul 31', 'Thursday, Jul 30', 'Wednesday, Dec 24']
+        ['Friday, Jul 31', 'Thursday, Jul 30', 'Wed, Dec 24, 2025'],
+        'Photo 7 of 7, Wed, Dec 24, 2025 6:00 PM'
       ),
-      (const Locale('zh'), ['7月31日 星期五', '7月30日 星期四', '12月24日 星期三']),
+      (
+        const Locale('zh'),
+        ['7月31日 星期五', '7月30日 星期四', '2025年12月24日周三'],
+        '第 7/7 张照片，2025年12月24日周三 18:00'
+      ),
     ]) {
       testWidgets('each photo stands under the day it was taken, three to a '
-          'row (${locale.languageCode})', (tester) async {
+          'row, and a day of another year has its year '
+          '(${locale.languageCode})', (tester) async {
         final handle = tester.ensureSemantics();
         await pumpApp(
             tester,
             AddPhotoScreen(
-                services: makeServices(picker: _Roll()..photos = midnight)),
+                services: makeServices(picker: _Roll()..photos = midnight),
+                clock: () => DateTime(2026, 8, 1, 9)),
             locale: locale);
         for (final (key, day) in [
           ('2026-07-31', days[0]),
@@ -144,6 +161,7 @@ void main() {
             .toList();
         expect(spoken,
             [days[0], '1', '2', days[1], '3', '4', '5', '6', days[2], '7']);
+        expect(spokenLabels(tester), contains(lastPhoto));
         handle.dispose();
       });
     }
@@ -207,14 +225,66 @@ void main() {
       expect(picker.limits, [30, 90, 150]);
     });
 
-    testWidgets('a listing that is not full was the last one', (tester) async {
+    testWidgets('a listing that brings nothing more was the last one',
+        (tester) async {
       final (picker, _) = await open(tester, 45);
       await _toEnd(tester);
       expect(picker.limits, [30, 90]);
       expect(_total(tester), 45);
       await _toEnd(tester);
       await _toEnd(tester);
-      expect(picker.limits, [30, 90]);
+      await _toEnd(tester);
+      expect(picker.limits, [30, 90, 150]);
+      expect(_total(tester), 45);
+    });
+
+    testWidgets('an entry whose file is gone does not end them',
+        (tester) async {
+      final (picker, _) = await open(tester, 0);
+      picker
+        ..photos = _hourly(200, now)
+        ..gone.addAll(['a3', 'a40']);
+      await pumpApp(tester,
+          AddPhotoScreen(key: UniqueKey(), services: makeServices(picker: picker)));
+      expect(_total(tester), 29);
+      await _toEnd(tester);
+      expect(_total(tester), 88);
+      for (var i = 0; i < 4; i++) {
+        await _toEnd(tester);
+      }
+      expect(_total(tester), 198);
+    });
+
+    // Android lists photos by the day they joined the phone, and dates them
+    // by the day they were taken.
+    testWidgets('they follow in the order of the library, whatever their '
+        'dates', (tester) async {
+      final roll = [
+        // Taken on this phone, but for one that somebody sent.
+        for (var i = 0; i < 40; i++)
+          _photo(
+              'n$i',
+              i == 29
+                  ? DateTime(2019, 3, 2, 18)
+                  : now.subtract(Duration(hours: 6 * i))),
+        // Copied from the phone before, a folder at a time, each of them
+        // newest first.
+        for (var folder = 0; folder < 3; folder++)
+          for (var i = 0; i < 100; i++)
+            _photo('o$folder-$i',
+                now.subtract(Duration(days: 20 + 4 * i + folder))),
+      ];
+      final dao = _Log();
+      await pumpApp(
+          tester,
+          AddPhotoScreen(
+              services: makeServices(
+                  picker: _Roll()..photos = roll, dao: dao)));
+      for (var i = 0; i < 12; i++) {
+        await _toEnd(tester);
+      }
+      expect(_total(tester), 340);
+      expect(dao.ids, [for (final p in roll) p.assetId]);
     });
 
     testWidgets('a roll of a few photos is listed once', (tester) async {

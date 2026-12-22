@@ -11,7 +11,7 @@
 /// answer again at each photo's turn (photo_pipeline.dart AiSendGate).
 library;
 
-import 'dart:async' show unawaited;
+import 'dart:async' show Completer, Timer, unawaited;
 
 import 'package:flutter/foundation.dart' show ChangeNotifier, VoidCallback;
 
@@ -38,6 +38,11 @@ class PickedPhotoAnswer {
 enum PickedPhotoState {
   /// It has its turn.
   checking,
+
+  /// It has its turn, but its original has not arrived yet, which takes long
+  /// for one that is still in iCloud. Nothing of it has been sent, so it can
+  /// be taken out of the line like one that waits.
+  arriving,
 
   /// Its turn is still to come.
   waiting,
@@ -78,6 +83,18 @@ class PickedPhotoQueue extends ChangeNotifier {
   /// Says an answer that no screen has taken (UiServices.announceOutcome).
   final void Function(PhotoOutcome outcome)? announce;
 
+  /// How long the read of an original goes on before its photo can be taken
+  /// out of the line ([PickedPhotoState.arriving]). An original that is on
+  /// the phone is read sooner, and the second tap of a double tap does not
+  /// take out what the first one picked.
+  static const slowRead = Duration(seconds: 2);
+
+  /// How long the line waits for an original. A download from iCloud that has
+  /// stalled may never end, and the photos behind it wait as well: after this
+  /// the line goes on without that photo, as when it cannot be read. It is
+  /// enough for a photo of several MB on a slow connection.
+  static const longestRead = Duration(minutes: 2);
+
   /// Android: a run is one request kept alive from its first photo to its
   /// last, as Photo Coverage's is (coverage_screen.dart). Between two photos,
   /// while the next original is read, nothing else would be in flight.
@@ -92,6 +109,11 @@ class PickedPhotoQueue extends ChangeNotifier {
   PickedPhotoAnswer? _stopped;
   bool Function(PickedPhotoAnswer answer)? _screen;
   final Set<VoidCallback> _whenOver = {};
+
+  /// Set while the original of the first photo in line is read; completing it
+  /// ends the wait ([remove]). [_slow]: it takes longer than [slowRead].
+  Completer<IntakePhoto?>? _reading;
+  bool _slow = false;
 
   /// A photo has its turn: number [current] of [total].
   bool get checking => _line.isNotEmpty && _stopped == null;
@@ -112,7 +134,9 @@ class PickedPhotoQueue extends ChangeNotifier {
   PickedPhotoState? stateOf(String assetId) {
     final at = _placeInLine(assetId);
     if (at < 0) return null;
-    if (_stopped == null && at == 0) return PickedPhotoState.checking;
+    if (_stopped == null && at == 0) {
+      return _slow ? PickedPhotoState.arriving : PickedPhotoState.checking;
+    }
     return _stopped?.asset.id == assetId
         ? PickedPhotoState.stopped
         : PickedPhotoState.waiting;
@@ -145,12 +169,18 @@ class PickedPhotoQueue extends ChangeNotifier {
     retry();
   }
 
-  /// Takes a photo out of the line: one that is waiting, or the one the line
-  /// ended at. The one that has its turn stays.
+  /// Takes a photo out of the line: one that is waiting, the one the line
+  /// ended at, or one whose original takes long to arrive. Any other that has
+  /// its turn stays.
   void remove(String assetId) {
-    if (stateOf(assetId) == PickedPhotoState.checking) return;
+    final state = stateOf(assetId);
+    if (state == PickedPhotoState.checking) return;
     _line.removeWhere((p) => p.asset.id == assetId);
     if (_line.isEmpty) _stopped = null;
+    if (state == PickedPhotoState.arriving) {
+      _slow = false;
+      _reading?.complete(); // the line goes on without it
+    }
     notifyListeners();
   }
 
@@ -213,6 +243,8 @@ class PickedPhotoQueue extends ChangeNotifier {
         final answer = first || settings.canAnalyze
             ? await _turnOf(picked)
             : PickedPhotoAnswer(picked.asset, _notSendable());
+        // Taken out while its original was on the way.
+        if (!_line.contains(picked)) continue;
         first = false;
         if (answer == null) {
           _line.remove(picked);
@@ -246,19 +278,38 @@ class PickedPhotoQueue extends ChangeNotifier {
     }
   }
 
-  /// Null when the original cannot be read.
+  /// Null when the original cannot be read, and for a photo that was taken
+  /// out of the line meanwhile: it is not sent.
   Future<PickedPhotoAnswer?> _turnOf(_Picked picked) async {
     var photo = picked.photo;
     if (photo == null) {
-      try {
-        photo = await loadOriginal(picked.asset);
-      } catch (_) {}
-      if (photo == null) return null;
+      photo = await _originalOf(picked.asset);
+      if (photo == null || !_line.contains(picked)) return null;
       if (picked.apart) photo = photo.asSeparateMeal();
       // Its answer is given here, so the pipeline does not say it as well.
       photo = picked.photo = photo.withCallerAnnouncing();
     }
     return PickedPhotoAnswer(picked.asset, await process(photo), photo: photo);
+  }
+
+  /// Null when it cannot be read, does not arrive within [longestRead], or
+  /// is not wanted any more ([remove]).
+  Future<IntakePhoto?> _originalOf(RecentAsset asset) async {
+    final unwanted = _reading = Completer<IntakePhoto?>();
+    final slow = Timer(slowRead, () {
+      _slow = true;
+      notifyListeners();
+    });
+    try {
+      return await Future.any([loadOriginal(asset), unwanted.future])
+          .timeout(longestRead);
+    } catch (_) {
+      return null;
+    } finally {
+      slow.cancel();
+      _slow = false;
+      _reading = null;
+    }
   }
 
   /// What the pipeline would answer a photo while nothing can be sent (no

@@ -743,6 +743,7 @@ void main() {
               ? const [Locale('en', 'US')]
               : AppLocalizations.supportedLocales,
           home: AddPhotoScreen(
+              clock: () => DateTime(2026, 8, 1, 9),
               services: makeServices(
                   picker: picker,
                   processPhoto: process ??

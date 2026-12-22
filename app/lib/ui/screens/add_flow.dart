@@ -195,11 +195,16 @@ class AddPhotoScreen extends StatefulWidget {
   /// undo has changed the meal on a screen that was left; nothing is
   /// shown. Null: nothing to tell.
   final Future<void> Function()? onChangedAfterClose;
+
+  /// Which day is today, and which year is this one, for the days the photos
+  /// stand under. Null: the phone's clock.
+  final DateTime Function()? clock;
   const AddPhotoScreen(
       {super.key,
       required this.services,
       this.systemPicker,
-      this.onChangedAfterClose});
+      this.onChangedAfterClose,
+      this.clock});
 
   @override
   State<AddPhotoScreen> createState() => _AddPhotoScreenState();
@@ -219,8 +224,8 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
   static const int _olderPhotos = 60;
   static const int _mostPhotos = 600;
 
-  /// How many photos the last listing was asked for, and whether it gave as
-  /// many: then there may be older ones.
+  /// How many photos the last listing was asked for, and whether there may be
+  /// older ones ([_listOlder]).
   int _listed = 0;
   bool _mayHaveOlder = false;
   bool _listingOlder = false;
@@ -321,6 +326,8 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
 
   void _onLine() => setState(() {});
 
+  DateTime get _now => (widget.clock ?? DateTime.now)();
+
   Future<List<RecentAsset>> _load() async {
     final system = widget.systemPicker;
     if (system == null) return _loadGrid();
@@ -381,7 +388,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         await widget.services.picker.recentAssets(limit: _firstPhotos);
     _photos = photos;
     _listed = _firstPhotos;
-    _mayHaveOlder = photos.length >= _firstPhotos;
+    _mayHaveOlder = photos.isNotEmpty;
     unawaited(_readMarks());
     return photos;
   }
@@ -389,6 +396,11 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
   /// Older photos, put after the ones on the grid. The library lists the
   /// newest ones each time, so a photo taken meanwhile comes along: it is
   /// left out, because its place is not at the end.
+  ///
+  /// The place in the listing says which photos are older, not their dates:
+  /// Android lists a photo by the day it joined the phone and dates it by the
+  /// day it was taken, so one that was received or copied there can be years
+  /// older than the photos after it.
   Future<void> _listOlder() async {
     if (!_mayHaveOlder || _listingOlder || _olderFailed) return;
     _listingOlder = true;
@@ -397,15 +409,16 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
       final listed = await widget.services.picker.recentAssets(limit: limit);
       if (!mounted) return;
       final shown = {for (final p in _photos) p.id};
-      final last = _photos.last.createdAt;
+      final older = listed
+          .sublist(listed.lastIndexWhere((p) => shown.contains(p.id)) + 1);
       setState(() {
-        _photos = [
-          ..._photos,
-          for (final p in listed)
-            if (!shown.contains(p.id) && !p.createdAt.isAfter(last)) p,
-        ];
+        _photos = [..._photos, ...older];
         _listed = limit;
-        _mayHaveOlder = listed.length >= limit && limit < _mostPhotos;
+        // Fewer photos than asked for do not mean the end: Android counts an
+        // entry whose file is gone, and leaves it out. A listing that is not
+        // full and brings nothing more does.
+        _mayHaveOlder = limit < _mostPhotos &&
+            (older.isNotEmpty || listed.length >= limit);
       });
       unawaited(_readMarks());
       // The end looks near until they are laid out.
@@ -519,7 +532,8 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
   }
 
   /// A tap on [asset]. One that waits its turn is taken out of the line, and
-  /// nothing stops the one that has it. What became of any other photo is
+  /// so is one whose original is long in coming. Nothing stops any other that
+  /// has its turn. What became of a photo that is not in the line is
   /// its answer where that is settled: nothing is read or sent for it then.
   /// The rest are picked. So is one of leftovers that this screen has no
   /// answer for: its answer comes from the pipeline again, and that one can
@@ -529,6 +543,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     switch (_line.stateOf(asset.id)) {
       case PickedPhotoState.checking:
         return;
+      case PickedPhotoState.arriving:
       case PickedPhotoState.waiting:
         _line.remove(asset.id);
         return;
@@ -642,10 +657,14 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     ));
     if (saved != true || !mounted) return false;
     _line.remove(photo.assetId); // the one it ended at
-    if (_line.checking || _line.stopped != null) return true;
-    _closeThis();
+    if (!_hasUnsent) _closeThis();
     return true;
   }
+
+  /// Whether photos of the grid are still in line, waiting for Retry perhaps.
+  /// They would be dropped with this screen, so it stays open for them,
+  /// whatever became of another photo.
+  bool get _hasUnsent => _line.checking || _line.stopped != null;
 
   /// A photo of the grid for the line. [apart]: as a meal of its own
   /// (IntakePhoto.separateMeal).
@@ -1104,7 +1123,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
       if (photo == null) return _readAndLogByHand(asset!);
       if (await _logByHand(photo)) return;
     }
-    if (!alone) return;
+    if (!alone || _hasUnsent) return;
     if (outcome.kind == PhotoOutcomeKind.saved) _closeThis();
     // Deducted, and not taken back: done here too. After "Not leftovers"
     // the photo is not logged yet, and this screen stays.
@@ -1116,7 +1135,8 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
   }
 
   /// The meal the photo was logged as, on the result sheet. Once that has
-  /// closed, whichever way, this screen closes as well.
+  /// closed, whichever way, this screen closes as well, unless photos of the
+  /// grid are still in line.
   Future<void> _showResult(
       MealSnapshot stored, IntakePhoto photo, PhotoOutcome outcome) async {
     setState(() => _analyzing = false);
@@ -1125,7 +1145,8 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
         stored: stored,
         photo: photo,
         note: _oldPhotoNote(photo, outcome));
-    _leaveFor(MealReveal(stored.meal.id));
+    _answering = false;
+    if (!_hasUnsent) _leaveFor(MealReveal(stored.meal.id));
   }
 
   /// Closes this screen, and the app goes to [meal]'s card, as it does for
@@ -1347,6 +1368,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
                           8, 8, 8, scrollEndInset(context, 8)),
                       sliver: SliverPhotoDays(
                         takenAt: [for (final p in photos) p.createdAt],
+                        now: _now,
                         photo: _photoTile,
                       ),
                     ),
@@ -1381,9 +1403,10 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
     final mark = state == PickedPhotoState.stopped
         ? PhotoMarkKind.failed
         : _markOf(photo.id)?.kind;
+    // A number on it: a tap takes it out of the line.
     final (badge, said) = switch (state) {
       PickedPhotoState.checking => (null, l.analyzing),
-      PickedPhotoState.waiting => (
+      PickedPhotoState.arriving || PickedPhotoState.waiting => (
           PhotoPlaceBadge(_line.placeOf(photo.id)),
           l.pickedPhotoWaiting
         ),
@@ -1392,6 +1415,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
           : (PhotoMarkBadge(mark), photoMarkLabel(l, mark)),
     };
     final checking = state == PickedPhotoState.checking;
+    final hasTurn = checking || state == PickedPhotoState.arriving;
     return GestureDetector(
       key: Key('recentPhoto$i'),
       onTap: _analyzing || checking ? null : () => _tap(photo),
@@ -1405,6 +1429,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
             index: i,
             total: _photos.length,
             takenAt: photo.createdAt,
+            now: _now,
             state: said),
         child: ExcludeSemantics(
           child: Stack(
@@ -1426,7 +1451,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen> {
                       errorBuilder: (_, _, _) => placeholder);
                 },
               ),
-              if (checking) const PhotoCheckingVeil(),
+              if (hasTurn) const PhotoCheckingVeil(),
               if (badge != null)
                 Positioned(
                   right: AppSpace.s4,

@@ -4,7 +4,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../core/coerce.dart' show isoDate;
-import '../l10n.dart';
+import '../screens/day_detail_screen.dart' show dayTitle;
 import '../theme/tokens.dart';
 
 /// One list of rows for all days, a day's name being a row too, and not one
@@ -12,11 +12,19 @@ import '../theme/tokens.dart';
 /// below the screen, so with a grid for each day the first photo of every
 /// day would be read at once.
 class SliverPhotoDays extends StatelessWidget {
-  const SliverPhotoDays({super.key, required this.takenAt, required this.photo});
+  const SliverPhotoDays(
+      {super.key,
+      required this.takenAt,
+      required this.now,
+      required this.photo});
 
   /// When each photo was taken, in the order they are shown. Photos of one
   /// day stand together when they follow one another.
   final List<DateTime> takenAt;
+
+  /// Today's photos stand under Today, and those of another year under a day
+  /// that has its year: the photos can go back past more than one New Year.
+  final DateTime now;
 
   /// The photo at an index of [takenAt], for a square box.
   final IndexedWidgetBuilder photo;
@@ -84,7 +92,7 @@ class SliverPhotoDays extends StatelessWidget {
           header: true,
           container: true,
           child: Text(
-            context.friendlyDay(day),
+            dayTitle(context, day, now),
             style: Theme.of(context)
                 .textTheme
                 .titleSmall

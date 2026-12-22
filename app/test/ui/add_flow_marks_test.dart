@@ -123,7 +123,8 @@ Future<void> _open(WidgetTester tester, _World w,
       size: size, locale: locale, scale: scale, brightness: brightness);
   unawaited(tester.state<NavigatorState>(find.byType(Navigator).first).push(
       MaterialPageRoute<void>(
-          builder: (_) => AddPhotoScreen(services: w.services))));
+          builder: (_) => AddPhotoScreen(
+              services: w.services, clock: () => DateTime(2026, 8, 1, 9)))));
   await tester.pumpAndSettle();
 }
 

@@ -5,8 +5,11 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../core/coerce.dart' show isoDate;
 import '../../core/photo_marks.dart';
 import '../l10n.dart';
+import '../meal_edit_logic.dart' show formatClock;
+import '../screens/day_detail_screen.dart' show dayTitle;
 import '../theme/tokens.dart';
 import 'small_spinner.dart';
 
@@ -119,15 +122,19 @@ String photoMarkLabel(AppLocalizations l, PhotoMarkKind kind) =>
     };
 
 /// What a screen reader says for photo [index] of [total]: its place, when
-/// it was taken, and [state], what lies on it in words. Null says nothing
-/// more: the app does not know that a photo is not logged.
+/// it was taken (its day as the grid heads it, with the year when that is not
+/// [now]'s), and [state], what lies on it in words. Null says nothing more:
+/// the app does not know that a photo is not logged.
 String photoTileLabel(BuildContext context,
     {required int index,
     required int total,
     required DateTime takenAt,
+    required DateTime now,
     String? state}) {
   final l = context.l10n;
-  final when = context.photoTakenAt(takenAt);
+  final taken = takenAt.toLocal();
+  final when = '${dayTitle(context, isoDate(taken), now)} '
+      '${context.clock(formatClock(taken))}';
   if (state == null) return l.photoCellLabel(index + 1, total, when);
   final comma = l.localeName.startsWith('zh') ? '，' : ', ';
   return l.photoCellLabel(index + 1, total, '$when$comma$state');

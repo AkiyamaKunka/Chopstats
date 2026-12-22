@@ -28,6 +28,16 @@ import '../widgets/reveal_highlight.dart';
 import '../widgets/states.dart';
 import '../similar_photos.dart' show SimilarPhotos;
 
+/// The title of [date]'s page: the day as its row in History names it. A
+/// day of another year has the year too, as on the shared day image ('Sat,
+/// Dec 20, 2025'): any day ever logged opens there, and nothing else on
+/// the page says which year. What logs on that day names it the same way.
+String dayTitle(BuildContext context, String date, DateTime now) =>
+    DateTime.tryParse(date)?.year == now.year
+        ? context.friendlyDay(date, now: now)
+        : reportDateLabel(date,
+            localeName: Localizations.maybeLocaleOf(context)?.toString());
+
 class DayDetailScreen extends StatefulWidget {
   const DayDetailScreen({
     super.key,
@@ -152,17 +162,6 @@ class _DayDetailScreenState extends State<DayDetailScreen>
     }
   }
 
-  /// The day as its row in History names it. A day of another year has the
-  /// year too, as on the shared day image ('Sat, Dec 20, 2025'): any day
-  /// ever logged opens here, and nothing else on the page says which year.
-  String _title(BuildContext context) {
-    final now = (widget.now ?? DateTime.now)();
-    return DateTime.tryParse(widget.date)?.year == now.year
-        ? context.friendlyDay(widget.date, now: now)
-        : reportDateLabel(widget.date,
-            localeName: Localizations.maybeLocaleOf(context)?.toString());
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -174,7 +173,8 @@ class _DayDetailScreenState extends State<DayDetailScreen>
       onPopInvokedWithResult: (didPop, _) {},
       child: Scaffold(
         appBar: AppBar(
-          title: Text(_title(context)),
+          title: Text(dayTitle(
+              context, widget.date, (widget.now ?? DateTime.now)())),
         ),
         body: _loading
             ? const Center(child: CircularProgressIndicator())

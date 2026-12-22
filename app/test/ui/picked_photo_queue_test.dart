@@ -244,7 +244,7 @@ void main() {
       expect(w.queue.checked, 2);
     });
 
-    test('while its original is read the first photo has its turn already',
+    test('as soon as its original is read, the first photo has its turn',
         () async {
       final w = _World()..holdLoad = Completer<void>();
       w.pick('a');
@@ -292,6 +292,102 @@ void main() {
       expect(w.queue.checked, 0);
       expect(w.queue.checking, isFalse);
       expect(w.taken, isEmpty);
+    });
+  });
+
+  group('an original that is long in coming', () {
+    testWidgets('its photo can be taken out after a moment: the line goes on, '
+        'and what arrives later is not sent', (tester) async {
+      final w = _World();
+      final stalled = w.holdLoad = Completer<void>();
+      w.answers['b'] = [_notFood];
+      w
+        ..pick('a')
+        ..pick('b');
+      await tester.pump(PickedPhotoQueue.slowRead ~/ 2);
+      w.queue.remove('a');
+      expect(w.queue.stateOf('a'), PickedPhotoState.checking,
+          reason: 'too soon: the second tap of a double tap');
+      await tester.pump(PickedPhotoQueue.slowRead ~/ 2);
+      expect(w.queue.stateOf('a'), PickedPhotoState.arriving);
+      expect(w.queue.stateOf('b'), PickedPhotoState.waiting);
+      expect(w.queue.checking, isTrue);
+      expect(w.count, '1 of 2');
+
+      w.holdLoad = null;
+      w.queue.remove('a');
+      expect(w.queue.stateOf('a'), isNull);
+      expect(w.queue.stateOf('b'), PickedPhotoState.checking);
+      expect(w.count, '1 of 1');
+      await tester.pump();
+      expect(w.sentIds, ['b']);
+      expect(w.queue.checked, 1);
+      stalled.complete();
+      await tester.pump();
+      expect(w.sentIds, ['b']);
+      expect(w.queue.checking, isFalse);
+      expect(w.notRead, isEmpty, reason: 'the user took it out');
+    });
+
+    testWidgets('one that fails after it was taken out harms nothing, and a '
+        'photo picked in that moment is sent', (tester) async {
+      // No key: the first photo that is sent names what is missing.
+      final w = _World(settings: FakeSettings(apiKey: ''));
+      final stalled = w.holdLoad = Completer<void>();
+      w.unreadable.add('a');
+      w.pick('a');
+      await tester.pump(PickedPhotoQueue.slowRead);
+      w.holdLoad = null;
+      w.queue.remove('a');
+      expect(w.queue.checking, isFalse);
+      w.answers['b'] = [_notFood];
+      w.pick('b');
+      await tester.pump();
+      expect(w.sentIds, ['b']);
+      stalled.complete();
+      await tester.pump();
+      expect(tester.takeException(), isNull);
+      expect(w.notRead, isEmpty);
+    });
+
+    testWidgets('it is not waited for without end, also when nobody is there',
+        (tester) async {
+      final w = _World();
+      w.holdLoad = Completer<void>();
+      w.answers['b'] = [_saved(12)];
+      w
+        ..pick('a')
+        ..pick('b')
+        ..leave();
+      await tester.pump(PickedPhotoQueue.longestRead -
+          const Duration(seconds: 1));
+      expect(w.notRead, isEmpty);
+      w.holdLoad = null;
+      await tester.pump(const Duration(seconds: 1));
+      expect(w.notRead, ['a']);
+      await tester.pump();
+      expect(w.sentIds, ['b']);
+      expect([for (final o in w.said) o.mealId], [12]);
+      expect(w.queue.checking, isFalse);
+    });
+
+    testWidgets('a photo that arrives in time is sent, and has its turn to '
+        'the end', (tester) async {
+      final w = _World();
+      final late = w.holdLoad = Completer<void>();
+      w.pick('a');
+      await tester.pump(PickedPhotoQueue.slowRead);
+      expect(w.queue.stateOf('a'), PickedPhotoState.arriving);
+      late.complete();
+      await tester.pump();
+      expect(w.sentIds, ['a']);
+      expect(w.queue.stateOf('a'), PickedPhotoState.checking);
+      w.queue.remove('a');
+      expect(w.queue.stateOf('a'), PickedPhotoState.checking,
+          reason: 'it has been sent');
+      w.turns.remove('a')!.complete(_notFood);
+      await tester.pump();
+      expect(w.queue.checked, 1);
     });
   });
 
