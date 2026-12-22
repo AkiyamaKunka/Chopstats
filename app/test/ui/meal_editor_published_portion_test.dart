@@ -133,6 +133,7 @@ void main() {
       ('Fries (1 medium, ~117 g)', _large, '150', '480'),
       ('Iced latte (~350 mL)', _grande, '473', '130'),
       ('麦乐鸡（约8块）', _tenPiece, '10', '410'),
+      ('披萨（2片）', ('Regular', '1 slice (107 g)', 285, 12, 36, 10), '1', '285'),
       // Only the label says how many.
       (nuggets, ('10 pc', '', 410, 23, 25, 24), '10', '410'),
       (nuggets, ('Regular', '10 pieces (162 g)', 410, 23, 25, 24), '10', '410'),
@@ -155,6 +156,15 @@ void main() {
           _typed(_published(nuggets, ('Box', '1 piece', 410, 23, 25, 24)), '4')
               .$2,
           '205');
+      // A serving or a box is no piece.
+      for (final name in ['麦乐鸡（1份）', '麦乐鸡（1盒）', 'McNuggets (1 box)']) {
+        expect(
+            _typed(_published(name, ('4 piece', '4 pieces', 170, 9, 10, 10)),
+                    '2')
+                .$2,
+            '340',
+            reason: name);
+      }
       // Two of a size: the name may state the amount of one.
       expect(_typed(_published(nuggets, _tenPiece, qty: 2), '4').$2, '410');
     });
