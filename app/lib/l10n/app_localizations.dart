@@ -5847,6 +5847,24 @@ abstract class AppLocalizations {
   /// **'Couldn\'t delete. Try again.'**
   String get bodyDeleteFailed;
 
+  /// In the place of a failed write's own sentence (editorSaveFailed, editorDeleteFailed, bodySaveFailed, bodyDeleteFailed, leftoverSaveFailed, usualLogFailed, importFailed, errPhotoNotSaved) when the phone's storage is full: until there is room, trying again ends the same way. Also after outcomeFailedKeptMsg and inside covStoppedBecause and covStoppedLast.
+  ///
+  /// In en, this message translates to:
+  /// **'Your phone\'s storage is full. Free some space, then try again.'**
+  String get errStorageFull;
+
+  /// The short why of errStorageFull, inside the parentheses of outcomeRetryLaterMsg, outcomeShareRetryMsg and outcomePickRetryMsg, as reasonPhotoNotSaved is for any other failure on the phone. Lower case, no full stop.
+  ///
+  /// In en, this message translates to:
+  /// **'your phone\'s storage is full'**
+  String get reasonStorageFull;
+
+  /// The startup error screen, under its headline and in the place of the raw error, when the food log cannot be opened because the phone's storage is full. The screen has a Retry button and also tries again when the user comes back to the app.
+  ///
+  /// In en, this message translates to:
+  /// **'Your phone\'s storage is full, so Chopstats can\'t open your food log. Your meals are still on this phone. Free some space, then tap Retry.'**
+  String get startStorageFull;
+
   /// AI consent dialog, own server only, added after the consent text when the https switch is OFF (core/server_transport.dart kRequireHttpsServer = false) and the saved server address starts with http://. Not shown while the switch is on.
   ///
   /// In en, this message translates to:

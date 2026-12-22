@@ -1353,7 +1353,7 @@ void main() {
         _wired(
           r'final settings = await AppSettings\.load\(\);\s*'
           r'(//[^\n]*\n\s*)*await settleNotificationAskAtLaunch\(\);\s*'
-          r'final MealsDao dao = await createMealsDao\(\);',
+          r'(//[^\n]*\n\s*)*final MealsDao dao = await openFoodLog\(\);',
         ),
       );
       final glue = _source('lib/ui/background_glue.dart');
@@ -1879,7 +1879,7 @@ void main() {
       expect(
         body,
         _wired(
-          r'await dao\.reclaimStaleProcessing\(\);\s*'
+          r'final MealsDao dao = await openFoodLog\(\);\s*'
           r'(//[^\n]*\n\s*)*'
           r'final prefs = await SharedPreferences\.getInstance\(\);\s*'
           r'try \{ await retireWatchCameraRoll\(settings, prefs\); \}',

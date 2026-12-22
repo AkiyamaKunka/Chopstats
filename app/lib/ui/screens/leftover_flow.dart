@@ -57,6 +57,7 @@ import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart';
 import '../widgets/states.dart';
+import '../write_failure_text.dart';
 
 class LeftoverScreen extends StatefulWidget {
   const LeftoverScreen(
@@ -373,7 +374,7 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
       // log gets the error's type only: sqflite's text carries the
       // statement's arguments, here the meal's analysis.
       debugPrint('Leftovers: deduction failed (${e.runtimeType})');
-      _snack(l.leftoverSaveFailed);
+      _snack(writeFailedText(l, e, l.leftoverSaveFailed));
     } finally {
       _busy = false;
       if (mounted) setState(() => _analyzing = false);

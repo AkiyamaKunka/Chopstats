@@ -6,6 +6,9 @@
 /// journal mode and foreign keys ON match database.py:16/25.
 library;
 
+import 'dart:io' show File, FileSystemException;
+import 'dart:typed_data' show Uint8List;
+
 import 'package:sqflite/sqflite.dart';
 
 /// v1: the full spec §2.1 table set. v2: meal_thumbs (app-only, spec §9 —
@@ -227,7 +230,7 @@ const List<String> kExportTables = [
 /// on-device location when null. Exposed with an explicit path so tests and
 /// tools can target a temp file.
 Future<Database> openAppDatabase({String? path}) async {
-  final dbPath = path ?? '${await getDatabasesPath()}/$kDatabaseFileName';
+  final dbPath = path ?? await _appDatabasePath();
   return databaseFactory.openDatabase(
     dbPath,
     options: OpenDatabaseOptions(
@@ -262,11 +265,70 @@ Future<Database> openAppDatabase({String? path}) async {
   );
 }
 
+Future<String> _appDatabasePath() async =>
+    '${await getDatabasesPath()}/$kDatabaseFileName';
+
 Future<Database>? _singleton;
 
 /// Process-wide singleton database handle; the memoized future prevents a
-/// double-open when two callers race the first access.
-Future<Database> appDatabase() => _singleton ??= openAppDatabase();
+/// double-open when two callers race the first access. An open that failed
+/// is not kept: the next call opens the file anew, so a phone that had no
+/// room for it needs no force-quit once it has.
+Future<Database> appDatabase() => _singleton ??= _openSingleton();
+
+Future<Database> _openSingleton() async {
+  try {
+    return await openAppDatabase();
+  } catch (_) {
+    _singleton = null;
+    rethrow;
+  }
+}
+
+/// Whether [error] says that the phone's storage is full: SQLite's
+/// SQLITE_FULL (13) for the log, the system's ENOSPC (28) for a file.
+bool isStorageFull(Object error) => switch (error) {
+      DatabaseException() => error.getResultCode() == 13,
+      FileSystemException() => error.osError?.errorCode == 28,
+      _ => false,
+    };
+
+/// The app's start could not open the food log (openFoodLog in
+/// meals_dao_impl.dart). Its text is the [cause]'s.
+class FoodLogNotOpened implements Exception {
+  const FoodLogNotOpened(this.cause, {required this.storageFull});
+
+  /// What the database threw.
+  final Object cause;
+
+  /// The phone's storage is full, so the log opens once there is room.
+  final bool storageFull;
+
+  @override
+  String toString() => '$cause';
+}
+
+/// Whether [error], which ended the opening of the log, is for want of
+/// room. SQLite says so only for a write; when it finds no 32 KB for its
+/// -shm file it says "disk I/O error". So 64 KB are written beside the log
+/// and deleted again. Never throws.
+Future<bool> noRoomForLog(Object error) async {
+  if (isStorageFull(error)) return true;
+  File? probe;
+  try {
+    probe = File('${await _appDatabasePath()}.probe');
+    await probe.writeAsBytes(Uint8List(64 * 1024), flush: true);
+    return false;
+  } catch (e) {
+    return isStorageFull(e);
+  } finally {
+    try {
+      await probe?.delete();
+    } catch (_) {
+      // Never written.
+    }
+  }
+}
 
 // (No reset hook: tests open temp/in-memory databases through
 // openAppDatabase(path:) instead of touching the singleton. A hook whose

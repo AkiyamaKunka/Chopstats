@@ -208,6 +208,10 @@ DDL is created idempotently on startup (`database.py:20-156`), WAL journal mode
 in every table for multi-user safety on the server; the app keeps the column and uses one constant
 local user id (e.g. `1`) everywhere.
 
+The app's SQL runs on the phone's own SQLite, which is 3.9 on Android 7, so it uses nothing newer:
+where the server says `ON CONFLICT … DO UPDATE` (SQLite 3.24), the app runs an UPDATE and, if no row
+changed, an INSERT. `old_sqlite_test` reads every SQL text of the app for this.
+
 ### 2.1 Tables
 
 ```sql

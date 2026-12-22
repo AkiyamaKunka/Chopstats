@@ -103,6 +103,70 @@ void main() {
     });
   });
 
+  // A day saved again is the same row with new numbers. An import can bring
+  // a note, which nothing in the app edits.
+  group('a day saved again', () {
+    Future<int> changes() async =>
+        (await db.query('data_changes')).single['records']! as int;
+
+    for (final (table, first, save, saved) in [
+      (
+        'body_weight',
+        {'weight_kg': 82.0, 'source': 'nl'},
+        () => dao.saveBodyWeight('2026-08-01', 81.6, source: 'manual'),
+        {'weight_kg': 81.6, 'source': 'manual'},
+      ),
+      (
+        'body_measurements',
+        {'waist_cm': 84.0, 'chest_cm': 100.0, 'hip_cm': 98.0},
+        () => dao.saveBodyMeasurements('2026-08-01', waistCm: 83.5),
+        {'waist_cm': 83.5, 'chest_cm': null, 'hip_cm': null},
+      ),
+    ]) {
+      test('$table: keeps its id and note, and is one change', () async {
+        final id = await db.insert(table, {
+          'chat_id': 1,
+          'date': '2026-08-01',
+          'note': 'after the holiday',
+          'logged_at': '2026-08-01T08:00:00',
+          ...first,
+        });
+        final before = await changes();
+        await save();
+        expect(await db.query(table), [
+          {
+            'id': id,
+            'chat_id': 1,
+            'date': '2026-08-01',
+            'note': 'after the holiday',
+            'logged_at': now.toIso8601String(),
+            ...saved,
+          }
+        ]);
+        expect(await changes(), before + 1, reason: 'the backup counts it');
+      });
+
+      test('$table: a new day is one row and one change, also when it is '
+          'saved twice at once', () async {
+        final before = await changes();
+        await save();
+        final row = (await db.query(table)).single;
+        expect(row, {
+          'id': isA<int>(),
+          'chat_id': 1,
+          'date': '2026-08-01',
+          'note': '',
+          'logged_at': now.toIso8601String(),
+          ...saved,
+        });
+        expect(await changes(), before + 1);
+        await db.delete(table);
+        await Future.wait([save(), save()]);
+        expect(await db.query(table), hasLength(1));
+      });
+    }
+  });
+
   // An import before 2026-12-12 could store text that is not a number in
   // these REAL columns (SQLite keeps it as text), and the readers' casts
   // threw for the whole range: the Body tab showed only its load error.
