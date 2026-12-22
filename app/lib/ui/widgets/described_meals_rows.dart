@@ -16,6 +16,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show OrdinalSortKey;
 
 import '../ai_consent.dart' show ensureAiConsent;
 import '../described_meals.dart';
@@ -282,23 +283,36 @@ class _DescribedRowState extends State<_DescribedRow> {
       // The x is as large as a finger needs: its own space stands in for the
       // cell's padding on its sides.
       padding: const EdgeInsets.fromLTRB(AppSpace.cardPadding, 4, 4, 4),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                  vertical: AppSpace.cardPadding - 4),
-              child: line,
+      // A screen reader comes to the x last, though it stands at the top.
+      child: Semantics(
+        container: true,
+        explicitChildNodes: true,
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Expanded(
+              child: Semantics(
+                container: true,
+                explicitChildNodes: true,
+                sortKey: const OrdinalSortKey(0),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                      vertical: AppSpace.cardPadding - 4),
+                  child: line,
+                ),
+              ),
             ),
-          ),
-          IconButton(
-            key: const Key('describedRemove'),
-            tooltip: l.describedRemove,
-            icon: const Icon(Icons.close),
-            onPressed: _remove,
-          ),
-        ],
+            Semantics(
+              sortKey: const OrdinalSortKey(1),
+              child: IconButton(
+                key: const Key('describedRemove'),
+                tooltip: l.describedRemove,
+                icon: const Icon(Icons.close),
+                onPressed: _remove,
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

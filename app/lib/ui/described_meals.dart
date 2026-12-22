@@ -35,7 +35,7 @@ import 'format.dart' show displayTotalCalories, formatKcal, mealDescription;
 import 'l10n.dart' show AppLocalizations;
 import 'meal_edit_logic.dart'
     show MealDraft, isRealIsoDate, maxDescriptionChars;
-import 'outcome_text.dart' show savedLine;
+import 'outcome_text.dart' show savedLine, savedOnDay;
 import 'refresh_signal.dart' show signalMealsChanged;
 import 'services.dart' show SettingsStore;
 import 'write_failure_text.dart';
@@ -637,7 +637,10 @@ String describedLoggedLine(AppLocalizations l, DescribedMeal entry,
   if (meals.length > 1) {
     final kcal = meals.fold<num>(
         0, (sum, meal) => sum + safeNumber(meal.analysis['total_calories']));
-    return l.describedLoggedMany(meals.length, formatKcal(kcal));
+    final other = savedOnDay(l, entry.day, now: now);
+    return other == null
+        ? l.describedLoggedMany(meals.length, formatKcal(kcal))
+        : l.describedLoggedManyOnDay(meals.length, other, formatKcal(kcal));
   }
   final analysis = meals.isEmpty ? const <String, dynamic>{} : meals[0].analysis;
   return savedLine(

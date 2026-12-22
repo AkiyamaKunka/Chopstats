@@ -22,6 +22,8 @@ import 'package:calorie_tracker/ui/widgets/meal_card.dart';
 import 'package:calorie_tracker/ui/widgets/reveal_highlight.dart';
 import 'package:calorie_tracker/ui/widgets/small_spinner.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show DebugSemanticsDumpOrder;
+import 'package:flutter/semantics.dart' show SemanticsNode;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/app_theme_harness.dart';
@@ -417,6 +419,18 @@ void main() {
           isSemantics(
               label: "I couldn't detect food in that description.",
               isLiveRegion: true));
+      // The words, what became of them, the day, the buttons, and the x.
+      List<String> inOrder(SemanticsNode node) => [
+            if (node.label.isNotEmpty || node.tooltip.isNotEmpty)
+              '${node.label}${node.tooltip}'.split(' ').first,
+            for (final child in node.debugListChildrenInOrder(
+                DebugSemanticsDumpOrder.traversalOrder))
+              ...inOrder(child),
+          ];
+      expect(
+          inOrder(tester
+              .binding.renderViews.single.owner!.semanticsOwner!.rootSemanticsNode!),
+          ['half', 'I', 'Will', 'Retry', 'Edit', 'Remove']);
       executor.nextDescribe = FakeExecutor().nextDescribe;
       line.retry(line.entries.single);
       await _frames(tester);

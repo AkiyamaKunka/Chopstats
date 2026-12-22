@@ -1564,6 +1564,21 @@
       }
     }
   },
+  "describedLoggedManyOnDay": "{count} meals logged for {day} — ~{kcal} kcal",
+  "@describedLoggedManyOnDay": {
+    "description": "describedLoggedMany for another day than today. {day} as in outcomeSavedOnDayMsg.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "day": {
+        "type": "String"
+      },
+      "kcal": {
+        "type": "String"
+      }
+    }
+  },
   "notificationsOffHint": "Notifications are off — the daily summary can't be delivered.",
   "outcomeSavedMsg": "Meal logged: {summary}",
   "@outcomeSavedMsg": {

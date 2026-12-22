@@ -505,6 +505,7 @@
   "describedRemoved": "已移除这条描述。",
   "describedNotEstimated": "你描述的那一餐没有估算成功。",
   "describedLoggedMany": "已记录 {count} 餐 —— 共约 {kcal} 千卡",
+  "describedLoggedManyOnDay": "已记到{day}：{count} 餐 —— 共约 {kcal} 千卡",
   "notificationsOffHint": "通知已关闭 —— 每日总结无法送达。",
   "outcomeSavedMsg": "已记录：{summary}",
   "outcomeSavedOnDayMsg": "已记到{day}：{summary}",

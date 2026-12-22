@@ -1876,6 +1876,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String describedLoggedManyOnDay(int count, String day, String kcal) {
+    return '$count meals logged for $day — ~$kcal kcal';
+  }
+
+  @override
   String get notificationsOffHint =>
       'Notifications are off — the daily summary can\'t be delivered.';
 

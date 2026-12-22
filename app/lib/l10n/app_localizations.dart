@@ -3017,6 +3017,12 @@ abstract class AppLocalizations {
   /// **'{count} meals logged — ~{kcal} kcal'**
   String describedLoggedMany(int count, String kcal);
 
+  /// describedLoggedMany for another day than today. {day} as in outcomeSavedOnDayMsg.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} meals logged for {day} — ~{kcal} kcal'**
+  String describedLoggedManyOnDay(int count, String day, String kcal);
+
   /// No description provided for @notificationsOffHint.
   ///
   /// In en, this message translates to:

@@ -1779,6 +1779,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String describedLoggedManyOnDay(int count, String day, String kcal) {
+    return '已记到$day：$count 餐 —— 共约 $kcal 千卡';
+  }
+
+  @override
   String get notificationsOffHint => '通知已关闭 —— 每日总结无法送达。';
 
   @override

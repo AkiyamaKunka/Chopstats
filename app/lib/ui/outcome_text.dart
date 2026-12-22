@@ -249,22 +249,28 @@ String outcomeSavedLine(AppLocalizations l, PhotoOutcome o, {DateTime? now}) {
 /// for it; nor is a meal described for another day.
 String savedLine(AppLocalizations l, String summary,
     {String? day, DateTime? now}) {
+  final other = savedOnDay(l, day, now: now);
+  return other == null
+      ? l.outcomeSavedMsg(summary)
+      : l.outcomeSavedOnDayMsg(other, summary);
+}
+
+/// [day] as History writes it, for the line that says what was logged on it.
+/// Null when it is [now]'s, which needs no name.
+String? savedOnDay(AppLocalizations l, String? day, {DateTime? now}) {
   final at = now ?? DateTime.now();
-  if (day != null && day != isoDate(at)) {
-    try {
-      return l.outcomeSavedOnDayMsg(
-          friendlyHistoryDay(day,
-              now: at,
-              localeName: l.localeName,
-              pattern: l.historyDayPattern,
-              todayLabel: l.tabToday),
-          summary);
-    } catch (_) {
-      // The names of the days are loaded with the app's first frame. Before
-      // it the meal is said without its day, rather than not at all.
-    }
+  if (day == null || day == isoDate(at)) return null;
+  try {
+    return friendlyHistoryDay(day,
+        now: at,
+        localeName: l.localeName,
+        pattern: l.historyDayPattern,
+        todayLabel: l.tabToday);
+  } catch (_) {
+    // The names of the days are loaded with the app's first frame. Before
+    // it the meal is said without its day, rather than not at all.
+    return null;
   }
-  return l.outcomeSavedMsg(summary);
 }
 
 /// The snackbar line for a pipeline `notify`: a save ([outcomeSavedLine]),

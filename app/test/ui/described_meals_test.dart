@@ -17,6 +17,7 @@ import 'package:intl/date_symbol_data_local.dart';
 import 'fakes.dart';
 
 final _en = AppLocalizationsEn();
+final _zh = AppLocalizationsZh();
 
 /// The phone's store, in memory: it outlives a line, as a file outlives the
 /// app. A document comes back as JSON gives it.
@@ -771,6 +772,14 @@ void main() {
           'Meal logged: Beef noodle soup — ~650 kcal');
       expect(describedLoggedLine(_en, past, now: now),
           'Meal logged for Sunday, Dec 20: Beef noodle soup — ~650 kcal');
+      // Also when the words were several meals.
+      ai.nextDescribe = _meal('Eggs', 200, [('Salad', 300)]);
+      final several = line.add('eggs and a salad', day: '2026-12-20');
+      await tester.pump();
+      expect(describedLoggedLine(_en, several, now: now),
+          '2 meals logged for Sunday, Dec 20 — ~500 kcal');
+      expect(describedLoggedLine(_zh, several, now: now),
+          '已记到12月20日周日：2 餐 —— 共约 500 千卡');
     });
   });
 
