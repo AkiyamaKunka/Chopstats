@@ -419,7 +419,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
 
   /// Whether [actions], read from the reply [result], are short of a meal
   /// that is in it: one in the list that is no object, or one beside a single
-  /// action, which alone is read. Its own meal, once more, is not one.
+  /// action, which alone is read. Its own meal, written alike, is not one.
   static bool _leavesMealsOut(Map<String, dynamic> result, List<Map> actions) {
     final listed = result['actions'];
     if (listed is! List) return false;
@@ -694,10 +694,11 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     return NlReply(lines.join('\n'), applied: true);
   }
 
-  /// Whether two stored analyses hold the same JSON. Both come decoded
-  /// from the meal's text, so an unchanged row reads identically;
-  /// finiteAnalysis, because jsonEncode refuses the Infinity an imported
-  /// row's 1e999 decodes to.
+  /// Whether two analyses hold the same JSON, keys in the same order. A stored
+  /// meal that nobody changed does. So does a meal that the AI wrote twice
+  /// alike ([_leavesMealsOut]); a copy it wrote another way counts as another
+  /// meal, the safe side when nobody looks. finiteAnalysis, because jsonEncode
+  /// refuses the Infinity that 1e999 decodes to.
   static bool _sameAnalysis(Map a, Map b) =>
       jsonEncode(finiteAnalysis(a)) == jsonEncode(finiteAnalysis(b));
 

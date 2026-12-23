@@ -250,7 +250,7 @@ Rules for this file:
 
 ## Android
 
-筷拍没有上架 Google Play。最新的 Android 版本 1.10.0 放在 [Releases 页面](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.10.0)上，是一个 APK（Android 的安装文件）：`Chopstats-v1.10.0-b220-arm64-v8a.apk`，约 11 MB。它由本仓库的发布流程从打上 `v1.10.0` 标签的提交构建并签名，和本页介绍的 App Store 上的 iPhone 版是同一个版本。
+筷拍没有上架 Google Play。最新的 Android 版本 1.11.0 放在 [Releases 页面](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.11.0)上，是一个 APK（Android 的安装文件）：`Chopstats-v1.11.0-b221-arm64-v8a.apk`，约 11.5 MB。它由本仓库的发布流程从打上 `v1.11.0` 标签的提交构建并签名，比本页介绍的 App Store 上的 iPhone 版更新：用文字描述一餐时不用再等，估算好以后，这一餐会自动出现在列表里。
 
 - **只适用于 arm64 手机**：32 位处理器的手机会拒绝安装。
 - **需要你自己安装**：Android 会要求你允许从浏览器或文件管理器安装应用。应用不会自动更新：点「设置 › 版本」会打开 Releases 页面，有新版本时，从那里安装新的 APK。

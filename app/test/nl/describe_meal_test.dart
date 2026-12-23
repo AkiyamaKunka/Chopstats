@@ -258,7 +258,9 @@ void main() {
           'the meal, and it alone in a list',
           {
             ...meal,
-            'actions': [meal],
+            'actions': [
+              {'intent': 'new_meal', 'analysis': foodAnalysis()},
+            ],
           }
         ),
         (
@@ -266,11 +268,7 @@ void main() {
           {
             ...meal,
             'actions': [
-              {
-                'intent': 'log_weight',
-                'weight_kg': 70,
-                'analysis': {'is_food': false, 'food_items': []},
-              },
+              {'intent': 'log_weight', 'weight_kg': 70, 'analysis': {}},
             ],
           }
         ),
