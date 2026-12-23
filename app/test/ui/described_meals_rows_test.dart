@@ -735,7 +735,10 @@ void main() {
           expect(box.right, lessThanOrEqualTo(320));
         }
         executor.nextDescribe = FakeExecutor().nextDescribe;
+        held = null;
         line.retry(line.entries.single);
+        await _frames(tester); // "Estimating…" is in view, or the row goes
+        answer().complete();
         await _frames(tester);
         expect(tester.takeException(), isNull);
         expect(line.entries.single.state, DescribedState.logged);
