@@ -1732,9 +1732,9 @@ class AppSettings extends ChangeNotifier {
   /// provider/plan change while it is on, and a setup link all ask first.
   /// The photo pipeline reads it once more at each send (AiSendGate), so a
   /// photo already queued never goes to a recipient stopped or switched to
-  /// meanwhile; it also reads [previousDayLeftoverContext]. So does the line
-  /// of described meals (ui/described_meals.dart), which may send one again
-  /// by itself.
+  /// meanwhile. So does the line of described meals
+  /// (ui/described_meals.dart), which may send one again by itself. The
+  /// photo pipeline also reads [previousDayLeftoverContext].
   Set<String> _aiConsentRoutes = const {};
 
   /// The route the current provider choice sends to.

@@ -294,7 +294,7 @@ Export your data to a file at any time. The [privacy policy](docs/PRIVACY.md) ha
 
 ## Android
 
-Chopstats is not on Google Play. The newest Android version, 1.10.0, is on the [Releases page](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.10.0) as an APK, the Android install file: `Chopstats-v1.10.0-b220-arm64-v8a.apk`, about 11 MB. This repository's release workflow built and signed it from the commit tagged `v1.10.0`. It is the same version as the iPhone app in the App Store, which this page describes.
+Chopstats is not on Google Play. The newest Android version, 1.11.0, is on the [Releases page](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.11.0) as an APK, the Android install file: `Chopstats-v1.11.0-b221-arm64-v8a.apk`, about 11.5 MB. This repository's release workflow built and signed it from the commit tagged `v1.11.0`. It is newer than the iPhone app in the App Store, which this page describes: *Describe a meal* no longer keeps you waiting, and the meal appears in your list by itself once it is estimated.
 
 - **arm64 phones only.** A phone with a 32-bit processor refuses it.
 - **You install it yourself.** Android asks you to allow installs from your browser or file manager. The app does not update itself: **Settings › Version** opens the Releases page, and you install the next APK from there when one comes out.
