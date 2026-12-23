@@ -1,6 +1,6 @@
 # Chopstats · 筷拍 — Privacy Policy
 
-Effective date: 2026-12-21
+Effective date: 2026-12-22
 
 [English](#english) · [中文](#中文)
 
@@ -102,13 +102,21 @@ children.
   meal's next note (see "What is sent, and to whom"), and included in your
   exports and your phone's backups (and in iCloud Backup on iPhone), until
   you remove them in Edit meal or delete the meal.
-- Words you typed in **Describe a meal** and have not saved are kept for up
+- Words you typed in **Describe a meal** and have not sent are kept for up
   to a day while you are in another app, so that they are still there if
-  the phone closes Chopstats meanwhile. They are deleted when you save the
-  meal or leave that screen. After a day, or once you have logged another
+  the phone closes Chopstats meanwhile. They are deleted when you send them
+  or leave that screen. After a day, or once you have logged another
   meal, they are not put back, and the app deletes them the next time it
-  starts. They are kept outside your phone's backups and are never
+  starts; while an earlier description is still waiting to be logged, only
+  the day counts. They are kept outside your phone's backups and are never
   exported.
+- A description you sent from **Describe a meal** is kept, with the day and
+  time of its meal, until that meal is logged, so that it is not lost if
+  the phone closes Chopstats first. One that got no usable estimate stays
+  in the app, with the reason, until you have it estimated or remove it. If
+  the phone closes the app while you are changing its words, the changed
+  words are kept in its place. These too are kept outside your phone's
+  backups and are never exported.
 
 The app contains no analytics, no crash reporting, no advertising and no
 tracking SDK, and it does not use your data to track you across apps or
@@ -195,7 +203,11 @@ HTTPS connection.
 **What is sent with a text request:**
 
 - *Describe a meal* (for example "I had a bowl of noodles"): your text and
-  today's date. No other meals are sent.
+  today's date. No other meals are sent. If the AI service could not be
+  reached or was busy, or Chopstats was closed before the meal was logged,
+  the app sends them again by itself, at most three times in all (your own
+  server, while it is busy, is asked more often); after that only when you
+  tap **Retry** or send them from **Edit text**.
 - *Fix or delete a meal* (for example "the noodles were roast duck rice",
   "delete lunch", "I weigh 72 kg" or "burned 450 calories on my 5 km run";
   the last two log a weight or an activity): your text, today's date, and
@@ -354,12 +366,12 @@ server holding it, Chopstats copies it to **your own iCloud Drive**.
 - Your phone's own backup can include the app's data: iCloud or computer
   backups on iPhone, and Android's system backup, which may keep a copy
   in your own Google account. The records described above as kept outside
-  backups (the Meta glasses record and the restaurant lookup files) are
-  not included, and neither are they in iCloud Backup. From version 1.7.0,
-  on Android, API keys and your own server's upload key are also left out
-  of Android's backup and of a transfer to a new phone, so you enter them
-  again on the new phone. (Earlier versions copied the encrypted key files
-  as well; a copy cannot be decrypted on another phone.)
+  backups are not included, and neither are they in iCloud Backup. From
+  version 1.7.0, on Android, API keys and your own server's upload key are
+  also left out of Android's backup and of a transfer to a new phone, so
+  you enter them again on the new phone. (Earlier versions copied the
+  encrypted key files as well; a copy cannot be decrypted on another
+  phone.)
   <!-- gated: release_decisions_test checks the FlutterSecureStorage exclusions in res/xml/data_extraction_rules.xml and backup_rules.xml -->
   From version 1.7.1, on Android, the app's data goes into the backup in
   your Google account only when it is end-to-end encrypted, which Android
@@ -487,7 +499,8 @@ date. Questions: see *Who we are* above, or open an issue at
 - 仅当你开启「**餐厅营养**」查询时：你确认过或标记为不对的餐厅，以及你用「不是餐厅的」标记过的地点（每个都按约 100 米的范围保存，最长 180 天；只在会使用照片位置的 iPhone 上才有）、还在等待结果的查询、保存的查询结果（找到连锁店公布数值的最长保存一年，其他的最长 30 天；每条都记录最后一次使用的时间，空间不够时先删除最久没用的；你拒绝过的会被标记，之后只作为建议）、哪些被更新的餐你还没有打开过，以及最近 20 次查询决定的记录（只有结果代码和热量数字）。这些不会进入手机的备份，也不会被导出。设置中的「**清除已记住的地点**」会删除这些地点、保存的查询结果和还在等待的查询。在不保存地点的 Android 上，「**清除保存的查询结果**」会删除保存的查询结果和还在等待的查询。
 - 「**我常吃的**」和「**你平时的数值**」都是在手机上根据你最近 90 天记录的餐食算出来的：哪些食物你常吃，以及你自己为某种食物设定的数值（在编辑页里，或点按「**采用**」）。这一餐会在该食物上保存一个小标记，说明数值是你设定的，以及你改过名的食物最初由 AI 给出的名称。算出这些内容不会发送任何东西：不调用 AI，也不查询。用它们记录或修改的餐食之后和其他餐食一样：当天你再记录照片时（第二天凌晨 4 点前拍的照片也一样），它的简短摘要会一起发送，见「发送了什么、发给谁」。你在「我常吃的」里隐藏了哪些食物、拒绝过哪些建议，会以简短代码（不是食物名称）和设置一起保存。
 - 你在「**编辑这一餐**」里用说明修正过的餐食（「**用一句话修正**」），会保存你为它发送过的说明，以及每条的发送时间。这些说明是餐食的一部分：会显示在编辑页里，在这一餐下一次发送说明时一起发送（见「发送了什么、发给谁」），并包含在导出文件和手机的备份中（iPhone 上也包括「iCloud 备份」），直到你在编辑页里删除它们，或删除这一餐。
-- 你在「**文字描述一餐**」里输入、还没有保存的文字：你切换到其他应用时，会在手机上保留最长一天，这样即使手机在此期间关闭了应用，这些文字也还在。你保存这一餐或离开那个页面时，它们会被删除。超过一天，或者你又记录了别的餐食之后，它们不会再放回输入框，应用会在下次启动时删除它们。这些文字不会进入手机的备份，也不会被导出。
+- 你在「**文字描述一餐**」里输入、还没有发送的文字：你切换到其他应用时，会在手机上保留最长一天，这样即使手机在此期间关闭了应用，这些文字也还在。你发送它们或离开那个页面时，它们会被删除。超过一天，或者你又记录了别的餐食之后，它们不会再放回输入框，应用会在下次启动时删除它们；如果之前发送的描述还在等待记录，则只看是否超过一天。这些文字不会进入手机的备份，也不会被导出。
+- 你从「**文字描述一餐**」发送的描述：会连同这一餐的日期和时间保留在手机上，直到这一餐记录完成，这样即使手机先关闭了应用，描述也不会丢失。没有得到可用估算的描述会带着原因留在应用里，直到你让它重新估算成功或把它移除。如果你正在修改它的文字时手机关闭了应用，保留的就是修改后的文字。这些描述同样不会进入手机的备份，也不会被导出。
 
 应用不包含任何统计分析、崩溃上报、广告或追踪 SDK，也不会利用你的数据在其他应用或网站之间追踪你。
 
@@ -515,7 +528,7 @@ date. Questions: see *Who we are* above, or open an issue at
 
 **随文字请求一起发送的内容：**
 
-- *文字描述一餐*（例如「我吃了一碗面」）：你输入的文字和今天的日期，不发送其他餐食。
+- *文字描述一餐*（例如「我吃了一碗面」）：你输入的文字和今天的日期，不发送其他餐食。如果 AI 服务连接不上或正忙，或者应用在这一餐记录完成之前被关闭，应用会自动重新发送，总共最多三次（你自己的服务器正忙时，询问的次数会更多）；之后只有你点「**重试**」，或在「**修改文字**」里再次提交，才会再发送。
 - *修改或删除某餐*（例如「那碗面其实是烧鸭饭」、「删掉午饭」、「我体重 72 公斤」或「跑 5 公里消耗了 450 千卡」；后两句会记录一次体重或一项活动）：你输入的文字、今天的日期，以及最近 7 天餐食的描述、食物、日期、时间和热量估算，便于 AI 找到你指的那一餐。
 - *在「编辑这一餐」里用一句话修正*（例如「米饭只吃了一半」或「加一个煎蛋」）：你写的说明、你以前为这一餐发送过的说明（标明已经应用，不会再次应用），以及编辑页上显示的这一餐的描述、食物和各自的热量、蛋白质、碳水、脂肪估算。不发送照片、日期或时间，也不发送其他餐食。AI 的结果会填进编辑页，你点「**保存**」之前不会保存。给一种食物改名后，点它下面的「**重新估算**」会发送同样的内容，其中的说明由应用根据新旧两个名称写成。
 
@@ -556,7 +569,7 @@ date. Questions: see *Who we are* above, or open an issue at
 ### 导出、导入与备份
 
 - 只有在你点击时才会导出或导入。导出的是一份记录文件（餐食、体重、身体围度、运动记录、活动、健身档案和已处理照片列表；不包含 API Key）和餐食图片（相机可能写入其中的数据会被删除），由你通过系统分享面板发送到你选择的地方。导入会把你选择的文件或粘贴的文字合并进手机。
-- 手机自身的备份可能包含应用数据：iPhone 上的 iCloud 或电脑备份，以及 Android 的系统备份（可能会在你自己的 Google 账户中保存一份副本）。上文说明不会进入备份的记录（Meta 眼镜记录和餐厅查询的文件）不在其中，也不在「iCloud 备份」里。从 1.7.0 版本起，在 Android 上，API Key 和你自己服务器的上传密钥也不会进入 Android 的备份，也不会在换新手机时转移过去，所以在新手机上需要重新填写。（更早的版本也会复制加密后的密钥文件；这份副本在另一台手机上无法解密。）
+- 手机自身的备份可能包含应用数据：iPhone 上的 iCloud 或电脑备份，以及 Android 的系统备份（可能会在你自己的 Google 账户中保存一份副本）。上文说明不会进入备份的记录不在其中，也不在「iCloud 备份」里。从 1.7.0 版本起，在 Android 上，API Key 和你自己服务器的上传密钥也不会进入 Android 的备份，也不会在换新手机时转移过去，所以在新手机上需要重新填写。（更早的版本也会复制加密后的密钥文件；这份副本在另一台手机上无法解密。）
   <!-- gated: release_decisions_test checks the FlutterSecureStorage exclusions in res/xml/data_extraction_rules.xml and backup_rules.xml -->
   从 1.7.1 版本起，在 Android 上，只有在端到端加密时，应用数据才会进入你 Google 账户中的备份；Android 9 及以上版本会用手机的屏幕锁定（PIN 码、图案或密码）进行这种加密：没有设置屏幕锁定时，应用数据不会备份到你的 Google 账户。在 Android 9 及以上版本上，直接转移到新手机不受影响。Android 8.1 及更早的版本无法对备份进行端到端加密，在这些版本上，应用数据既不会备份到你的 Google 账户，也不会在转移时带到新手机。无论哪种情况，导出的文件仍可保留一份副本。（更早的版本无论是否端到端加密都会备份应用数据，在所有 Android 版本上转移时也会带上。）
   <!-- gated: release_decisions_test (disableIfNoEncryptionCapabilities in res/xml, requireFlags in res/xml-v28, nothing included for Android 8.1 and earlier) -->

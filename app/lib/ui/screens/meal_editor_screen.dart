@@ -5,7 +5,7 @@
 /// meal rewrites its row (keeps the row id, the photo's ledger
 /// provenance, and marks corrected=1). A NEW meal's provenance depends on
 /// how it arrived: MealSource.appManual (typed numbers, no photo, no hash),
-/// MealSource.manualText (describe-a-meal preview, no hash), or
+/// MealSource.manualText (a describe preview, no hash), or
 /// MealSource.appManualPhoto WITH the photo's md5 when the user hand-enters
 /// a photo the model refused.
 ///
@@ -271,10 +271,12 @@ class MealEditorScreen extends StatefulWidget {
   /// Injectable clock for tests.
   final DateTime Function()? now;
 
-  /// Pre-fill for a NEW meal (describe-by-text preview): the model's
-  /// analysis lands in the form so the user can check and correct the
-  /// numbers BEFORE anything is written. [meal] stays null, so this is
-  /// still an insert, not an in-place edit.
+  /// Pre-fill for a NEW meal (a describe preview): the model's analysis
+  /// lands in the form so the user can check and correct the numbers BEFORE
+  /// anything is written. [meal] stays null, so this is still an insert, not
+  /// an in-place edit. No screen opens one any more: a described meal is
+  /// logged as soon as it is estimated (described_meals.dart), and edited
+  /// from the list like any other.
   final Map<String, dynamic>? initialAnalysis;
 
   /// source column for the inserted row — 'manual_text' for describe-by-text

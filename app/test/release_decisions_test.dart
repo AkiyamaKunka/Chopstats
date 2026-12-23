@@ -217,7 +217,7 @@ bool _githubTagMatches(String pattern, String tag) {
 /// "Effective date:" line must say the same. Whoever merges a branch that
 /// changes the policy sets both to the merge date (docs/RELEASING.md § 6.8);
 /// this pin can only check that they agree, not that the date is new.
-const kPolicyEffectiveDate = '2026-12-21';
+const kPolicyEffectiveDate = '2026-12-22';
 
 /// x.y.z against x.y.z, number by number (1.10.0 is above 1.9.0).
 int _compareVersions(String a, String b) {
@@ -994,8 +994,8 @@ void main() {
 
     // android-v1.7.0 (b207) carries the name 1.7.0, and the policy dates
     // two Android changes from 1.7.1, so main was 1.7.1 from PR #77 on
-    // (decided on 2026-11-20). The bumps to 1.7.2, 1.8.0, 1.9.0 and
-    // 1.10.0 (2026-11-23 to 2026-12-22, docs/RELEASING.md § 6.6) came with
+    // (decided on 2026-11-20). The bumps to 1.7.2, 1.8.0, 1.9.0, 1.10.0 and
+    // 1.11.0 (2026-11-23 to 2026-12-22, docs/RELEASING.md § 6.6) came with
     // no version of their own in the policy: 1.7.1 is still the newest one
     // it names.
     // Whatever version the policy names last must be the next build's:

@@ -9,8 +9,8 @@
 //   teaches                              teaches nothing
 //   ─────────────────────────────────    ─────────────────────────────────
 //   a number changed in the editor       a rename alone (and it is an alias
-//   a number changed in the describe       only once two meals repeat it)
-//     preview                            an unedited describe-preview row
+//   a number changed on a described        only once two meals repeat it)
+//     meal                               an unedited row of a described meal
 //   a meal typed in by hand              a correction on the Fix screen
 //   Use                                  a model reply that claims a mark
 //   a number changed after a note's      a name given to the model's totals
@@ -34,7 +34,9 @@ import 'dart:convert';
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/usual_foods_logic.dart';
 import 'package:calorie_tracker/data/meals_dao_impl.dart';
+import 'package:calorie_tracker/ui/described_meals.dart';
 import 'package:calorie_tracker/ui/refresh_signal.dart';
+import 'package:calorie_tracker/ui/screens/add_flow.dart' show AddTextScreen;
 import 'package:calorie_tracker/ui/screens/fix_meal_screen.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/screens/usual_foods_screen.dart';
@@ -163,7 +165,7 @@ void main() {
         {'qty': 1, 'ai_name': 'Toast'});
 
     // 12:30 Described in words. The model's reply claims marks and a
-    // published flag for itself; the preview opens without them. The owner
+    // published flag for itself; the meal is logged without them. The owner
     // corrects the pho and leaves the spring roll as estimated.
     await at(DateTime(2026, 10, 5, 12, 30));
     phone.ai.nextText = {
@@ -199,27 +201,28 @@ void main() {
         ],
       },
     };
-    final described =
-        await phone.executor.describeMeal('a bowl of beef pho, a spring roll');
-    expect(described.ok, isTrue);
-    expect(phone.ai.textCalls, 1);
-    // The preview, as the describe screen pushes it (that screen reads the
-    // device clock; the story hands the editor its own).
     await pushFromLog(
         tester,
-        MealEditorScreen(
-          dao: phone.dao,
-          initialAnalysis: described.analysis,
-          newMealSource: MealSource.manualText,
-          now: phone.clock,
-        ));
-    // 600 → 650 kcal: the pho's 32, 70 and 20 g scale by 650 / 600.
-    await tester.enterText(find.byKey(const Key('itemCal0')), '650');
-    await tester.pump();
-    await save();
+        AddTextScreen(
+            line: phone.described, settings: phone.store, now: phone.clock));
+    await tester.enterText(find.byKey(const Key('addTextField')),
+        'a bowl of beef pho, a spring roll');
+    await tester.tap(find.byKey(const Key('addTextSend')));
+    await tester.pumpAndSettle();
+    expect(find.byType(AddTextScreen), findsNothing);
+    expect(phone.ai.textCalls, 1);
     final pho = await phone.lastMealId();
     expect((await phone.row(pho))['source'], MealSource.manualText);
     expect((await phone.analysis(pho)).containsKey('assist'), isFalse);
+    expect(await phone.item(pho, 0), foodItem('Beef pho', 600, p: 32, c: 70, f: 20),
+        reason: "no mark and no published flag of the model's own");
+    await tester.pump(DescribedMeals.loggedFor);
+    await tester.pumpAndSettle();
+    // 600 → 650 kcal: the pho's 32, 70 and 20 g scale by 650 / 600.
+    await openEditor(pho, 'Pho lunch');
+    await tester.enterText(find.byKey(const Key('itemCal0')), '650');
+    await tester.pump();
+    await save();
     expect(await phone.item(pho, 0), {
       'name': 'Beef pho',
       'estimated_calories': 650,

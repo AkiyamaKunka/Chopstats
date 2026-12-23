@@ -1,8 +1,9 @@
 /// Add flow (FAB): pick recent photos (grid → a line of photos checked one
 /// after another → meal cards, spec §2.3/§3/§6 pipeline with
 /// deliberate=true), or DESCRIBE a meal
-/// in free text (NlExecutor.describeMeal → estimate → the meal editor as a
-/// preview → insert), enter numbers manually, or FIX/delete a logged meal
+/// in free text (into the line of ui/described_meals.dart, which estimates
+/// and logs it while the user goes on), enter numbers manually, or
+/// FIX/delete a logged meal
 /// (FixMealScreen → handleText, spec §4). Since 2026-07-31 this sheet is
 /// the ONE owner of every meal action — the Today chat bar is gone. The +
 /// of a day in History opens it for that day, with the ways in that log on
@@ -17,7 +18,8 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart' show DateFormat;
 
 import '../../core/app_channel.dart' show photoLibraryInBuild;
-import '../../core/coerce.dart' show isoDate, otherDay, safeNumber;
+import '../../core/coerce.dart'
+    show formatClock, isoDate, otherDay, safeNumber;
 import '../../core/contracts.dart';
 import '../../core/photo_marks.dart';
 import '../../core/shared_generated.dart' show SharedConstants;
@@ -33,6 +35,7 @@ import '../../services/report/notification_permission.dart'
     show holdNotificationAsk;
 import '../ai_consent.dart';
 import '../ai_setup.dart';
+import '../described_meals.dart';
 import '../outcome_text.dart';
 import '../overflow_scroll_physics.dart';
 import '../own_route.dart';
@@ -64,7 +67,6 @@ import 'leftover_flow.dart';
 import 'meal_editor_screen.dart';
 import 'usual_foods_screen.dart';
 import '../services.dart';
-import '../widgets/small_spinner.dart';
 
 /// Entry point wired to the FAB. [onChanged] refreshes the Today screen.
 /// The app ends on the meal that was logged, or whose leftovers were
@@ -79,7 +81,9 @@ import '../widgets/small_spinner.dart';
 ///
 /// Returns the ids of the meals logged from here, or cut by leftovers, in
 /// order: the page of [day] rings the last one it has. Without a photo's
-/// meal of another day, which the app goes to by itself.
+/// meal of another day, which the app goes to by itself, and without a
+/// described one: that is logged later, wherever the user is by then, and
+/// its row says so (widgets/described_meals_rows.dart).
 Future<List<int>> openAddFlow(BuildContext context, UiServices services,
     {String? day,
     DateTime Function()? now,
@@ -202,9 +206,11 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
   } else if (choice == 'text') {
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => AddTextScreen(
-            executor: services.executor,
-            onLogged: logged.add,
-            dao: services.dao,
+            line: services.describedMeals ??
+                DescribedMeals(
+                    executor: services.executor,
+                    dao: services.dao,
+                    settings: services.settings),
             settings: services.settings,
             draft: services.describeDraft,
             initialDate: day,
@@ -1671,28 +1677,24 @@ typedef _Answer = ({PhotoOutcome outcome, String? note, bool apart});
 double _topInset(BuildContext context) =>
     isLargeText(context) ? AppSpace.s24 : AppSpace.gutter;
 
-/// Describe-a-meal entry: free text (any language) → describeMeal's
-/// new-meal-only estimate → the meal editor as a PREVIEW → insert with
-/// source 'manual_text' (spec §4.6 parity). Nothing is written until the
-/// user saves from the editor, so a model guess about food it never saw
-/// cannot silently enter the day's totals.
+/// Describe-a-meal entry: free text (any language), put in the line of
+/// described meals (ui/described_meals.dart). The page closes at once: the
+/// estimate goes on behind it, and the meal comes into the day's list by
+/// itself (owner, 2026-12-22; until then the user waited here and saw the
+/// estimate before it was saved).
 class AddTextScreen extends StatefulWidget {
-  final NlExecutor executor;
-  final MealsDao dao;
-
-  /// Told the id of the meal once it is logged.
-  final void Function(int mealId)? onLogged;
+  final DescribedMeals line;
 
   /// For the AI consent before the text leaves the phone (with today's
-  /// date only: describeMeal sends no other meals). Required, so a call site cannot drop the question
-  /// silently (a merge keeping another branch's constructor call fails to
-  /// compile instead); tests that are about something else pass a
-  /// FakeSettings, which allows every recipient.
+  /// date only: describeMeal sends no other meals). Required, so a call site
+  /// cannot drop the question silently (a merge keeping another branch's
+  /// constructor call fails to compile instead); tests that are about
+  /// something else pass a FakeSettings, which allows every recipient.
   final SettingsStore settings;
 
-  /// The day of the page this was opened from ('YYYY-MM-DD'), which the
-  /// preview opens on; null from Today's button: today, or the day of the
-  /// words put back. It is not part of what is sent.
+  /// The day of the page this was opened from ('YYYY-MM-DD'), which the meal
+  /// is logged on; null from Today's button: today, or the day of the words
+  /// put back. It is not part of what is sent.
   final String? initialDate;
 
   /// The clock that says which day is today; null is the device's (tests
@@ -1702,39 +1704,59 @@ class AddTextScreen extends StatefulWidget {
   /// Keeps what is typed while the user is in another app, where the phone
   /// may close this one. Null keeps nothing (tests about something else).
   final DescribeDraft? draft;
+
+  /// A description of [line] that could not be estimated, to change its words
+  /// and send it again ([editDescription]). It keeps its day and time. Null:
+  /// a new one.
+  final DescribedMeal? edit;
   const AddTextScreen(
       {super.key,
-      required this.executor,
-      this.onLogged,
-      required this.dao,
+      required this.line,
       required this.settings,
       this.initialDate,
       this.now,
-      this.draft});
+      this.draft,
+      this.edit});
 
   @override
   State<AddTextScreen> createState() => _AddTextScreenState();
 }
 
+/// Opens the words of [entry], which could not be estimated, to be changed
+/// and sent again. Back leaves it in [line] as it is.
+Future<void> editDescription(
+        BuildContext context, DescribedMeals line, DescribedMeal entry,
+        {DateTime Function()? now}) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => AddTextScreen(
+            line: line, settings: line.settings, edit: entry, now: now)));
+
 class _AddTextScreenState extends State<AddTextScreen>
     with WidgetsBindingObserver {
-  final TextEditingController _controller = TextEditingController();
-  bool _sending = false;
+  late final TextEditingController _controller =
+      TextEditingController(text: widget.edit?.text);
+
+  /// The text is in line: the page is on its way out.
+  bool _sent = false;
   bool _askingConsent = false;
   String? _error;
 
   /// On the error note, to scroll it into view (A15).
   final GlobalKey _errorKey = GlobalKey();
 
-  /// Text typed and not on its way (Android push): back asks before it
-  /// drops it. While it is sent, or once the preview is saved, back leaves.
-  bool get _typed => !_sending && _controller.text.trim().isNotEmpty;
+  /// Text typed and not sent (Android push): back asks before it drops it.
+  bool get _typed {
+    final text = _controller.text.trim();
+    return !_sent && text.isNotEmpty && text != widget.edit?.text;
+  }
+
   bool _shownTyped = false;
 
-  /// The day of the words in the field, from when the user first left the
-  /// app over them: last night's are still last night's in the morning.
-  /// Null for words typed since.
+  /// The day and the clock of the words in the field, from when the user
+  /// first left the app over them: last night's are still last night's in
+  /// the morning. Null for words typed since.
   String? _wordsDay;
+  String? _wordsTime;
 
   /// The field before its last change.
   TextEditingValue _before = TextEditingValue.empty;
@@ -1742,6 +1764,8 @@ class _AddTextScreenState extends State<AddTextScreen>
   /// Words of another day are kept, which this page does not show: they
   /// stay for that day's page and for Today's button.
   bool _othersKept = false;
+
+  DateTime _now() => (widget.now ?? DateTime.now)();
 
   @override
   void initState() {
@@ -1759,11 +1783,13 @@ class _AddTextScreenState extends State<AddTextScreen>
   void _letGoOfDay() {
     final before = _before;
     final now = _before = _controller.value;
+    if (_wordsDay == null) return;
     if (now.text.trim().isEmpty ||
         (now.text != before.text &&
             before.selection.isValid &&
             before.selection.textInside(before.text) == before.text)) {
-      _wordsDay = null;
+      _wordsDay = _wordsTime = null;
+      setState(() {}); // the line that names the day
     }
   }
 
@@ -1781,31 +1807,41 @@ class _AddTextScreenState extends State<AddTextScreen>
     _controller.value = TextEditingValue(
         text: kept.text,
         selection: TextSelection.collapsed(offset: kept.text.length));
-    _wordsDay = kept.day;
+    setState(() {
+      _wordsDay = kept.day;
+      _wordsTime = kept.time;
+    });
   }
 
   /// Out of view, the app can be closed at any moment. Both phones report
   /// hidden on the way out, before paused.
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      setState(() {}); // it may be another day: the line that names the meal's
+    }
     if (state != AppLifecycleState.hidden) return;
-    // Popped: the meal is saved, or the words were discarded.
+    // Popped: the words are in line, or were discarded.
     if (_popped) return;
     final text = _controller.text;
+    final edit = widget.edit;
+    if (edit != null) return widget.line.keepEdit(edit, text);
     if (text.trim().isNotEmpty) {
       _othersKept = false; // these take their place
-      _wordsDay ??=
-          widget.initialDate ?? isoDate((widget.now ?? DateTime.now)());
+      final now = _now();
+      _wordsDay ??= widget.initialDate ?? isoDate(now);
+      _wordsTime ??= formatClock(now);
     } else if (_othersKept) {
       return;
     }
-    unawaited(widget.draft?.keep(text, day: _wordsDay));
+    unawaited(widget.draft?.keep(text, day: _wordsDay, time: _wordsTime));
   }
 
   @override
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
-    // The user has left: saved, discarded or empty, nothing to put back.
+    // The user has left: sent, discarded or empty, nothing to put back.
+    if (widget.edit case final edit?) widget.line.keepEdit(edit, null);
     if (!_othersKept) unawaited(widget.draft?.delete());
     _controller.dispose();
     super.dispose();
@@ -1827,62 +1863,55 @@ class _AddTextScreenState extends State<AddTextScreen>
   }
 
   /// Popped and still mounted for its exit transition (300–500 ms): the
-  /// user has left, and an editor pushed from here lands over the screen
-  /// below (h1213 r3life-2, AddPhotoScreen's twin). Read only while
+  /// user has left (h1213 r3life-2, AddPhotoScreen's twin). Read only while
   /// [mounted].
   bool get _popped => !(ModalRoute.of(context)?.isActive ?? true);
 
-  /// Describe → PREVIEW → save. The analysis opens in the meal editor
-  /// instead of being written straight to the log: a text estimate is the
-  /// model's guess about a meal it never saw, so the numbers deserve a look
-  /// before they enter the day's totals (and the editor already owns all the
-  /// validation).
-  Future<void> _describe() async {
+  /// The day the meal is logged on, when that is not today.
+  String? get _otherDay =>
+      otherDay(widget.edit?.day ?? widget.initialDate ?? _wordsDay, _now());
+
+  /// Puts the words in line and closes the page: nothing is waited for here.
+  Future<void> _send() async {
     final text = _controller.text.trim();
-    if (text.isEmpty || _sending || _askingConsent) return;
+    if (text.isEmpty || _sent || _askingConsent) return;
+    // With no key, or past the day's limit, nothing could be sent: said
+    // here, while the words are still in front of the user.
+    final refusal = widget.line.refusal();
+    if (refusal != null) {
+      setState(() => _error = refusal);
+      _revealError();
+      return;
+    }
     // App Store 5.1.2(i): the description (and today's date — describeMeal
     // sends no other meals) goes to the AI — permission for this recipient
     // first.
     _askingConsent = true;
     final allowed = await ensureAiConsent(context, widget.settings);
     _askingConsent = false;
-    if (!allowed || !mounted || _popped || _sending) return;
+    if (!allowed || !mounted || _popped || _sent) return;
     setState(() {
-      _sending = true;
+      _sent = true;
       _error = null;
     });
-    final outcome = await widget.executor.describeMeal(text);
-    // Back stays free while the text is on its way: a reply for a screen
-    // the user has left is dropped, also one still mounted for its exit
-    // transition, whose editor came up over Today.
-    if (!mounted || _popped) return;
-    setState(() => _sending = false);
-    if (!outcome.ok) {
-      setState(() => _error = outcome.error);
-      _revealError();
-      return;
+    final edit = widget.edit;
+    if (edit == null) {
+      widget.line.add(text,
+          day: widget.initialDate ?? _wordsDay ?? isoDate(_now()),
+          time: _wordsTime ?? formatClock(_now()));
+    } else {
+      widget.line.replace(edit, text);
     }
-    final warning = outcome.warning;
-    if (warning != null) {
-      ScaffoldMessenger.of(context).showSnackBar(messageBar(warning));
-    }
-    final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
-      builder: (_) => MealEditorScreen(
-        dao: widget.dao,
-        initialAnalysis: outcome.analysis,
-        initialDate: widget.initialDate ?? _wordsDay,
-        now: widget.now,
-        newMealSource: MealSource.manualText, // spec §4.6 parity
-        onLogged: widget.onLogged,
-      ),
-    ));
-    if (saved == true && mounted) closeOwnRoute(context);
+    closeOwnRoute(context);
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final error = _error;
+    final day = _otherDay;
+    final small = theme.textTheme.bodySmall
+        ?.copyWith(color: context.colors.secondaryLabel);
     _shownTyped = _typed;
     return Scaffold(
       appBar: AppBar(title: PageTitle(context.l10n.describeTitle)),
@@ -1917,10 +1946,20 @@ class _AddTextScreenState extends State<AddTextScreen>
             ),
             const SizedBox(height: AppSpace.s8),
             Text(
-              context.l10n.describeHelp,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: context.colors.secondaryLabel),
-            ),
+                day == null
+                    ? context.l10n.describeHelp
+                    : context.l10n.describeHelpOtherDay,
+                key: const Key('addTextHelp'),
+                style: small),
+            if (day != null) ...[
+              const SizedBox(height: AppSpace.s8),
+              unitText(
+                  context.l10n,
+                  context.l10n
+                      .describeOnDay(dayTitle(context, day, _now())),
+                  key: const Key('addTextDay'),
+                  style: small),
+            ],
             if (error != null) ...[
               const SizedBox(height: AppSpace.s12),
               ReplyNote(
@@ -1932,13 +1971,9 @@ class _AddTextScreenState extends State<AddTextScreen>
             const SizedBox(height: AppSpace.s16),
             FilledButton.icon(
               key: const Key('addTextSend'),
-              onPressed: _sending ? null : _describe,
-              icon: _sending
-                  ? const SmallSpinner()
-                  : const Icon(Icons.auto_awesome),
-              label: Text(_sending
-                  ? context.l10n.describeEstimating
-                  : context.l10n.describeEstimate),
+              onPressed: _sent ? null : _send,
+              icon: const Icon(Icons.auto_awesome),
+              label: Text(context.l10n.describeEstimate),
             ),
           ],
         ),

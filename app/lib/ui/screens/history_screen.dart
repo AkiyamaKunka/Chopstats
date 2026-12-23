@@ -14,6 +14,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import '../../core/coerce.dart' show addCalendarDays;
 import '../../core/contracts.dart';
 import '../../core/history_logic.dart';
+import '../described_meals.dart' show DescribedMeals;
 import '../meal_in_use.dart';
 import '../meal_thumbs.dart';
 import '../refresh_signal.dart';
@@ -64,6 +65,7 @@ class HistoryScreen extends StatefulWidget {
       this.noteCorrector,
       this.similarPhotos,
       this.onAddMeal,
+      this.described,
       this.clock});
 
   /// Handed to Day detail's editor: the meal's near-copies
@@ -72,6 +74,10 @@ class HistoryScreen extends StatefulWidget {
 
   /// Handed to Day detail: what its + opens; null is the blank editor.
   final AddMealToDay? onAddMeal;
+
+  /// Handed to Day detail: its described meals that are no meals yet; null
+  /// shows none.
+  final DescribedMeals? described;
 
   @override
   State<HistoryScreen> createState() => HistoryScreenState();
@@ -215,6 +221,7 @@ class HistoryScreenState extends State<HistoryScreen> {
               noteCorrector: widget.noteCorrector,
               similarPhotos: widget.similarPhotos,
               onAddMeal: widget.onAddMeal,
+              described: widget.described,
               revealMealId: revealMealId),
     ));
     // Same reason for the signal: today's meals edited from here must

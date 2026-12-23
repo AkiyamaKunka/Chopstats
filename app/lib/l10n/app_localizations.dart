@@ -2951,11 +2951,17 @@ abstract class AppLocalizations {
   /// **'e.g. \"two eggs and toast with butter\"\nor \"a bowl of beef noodle soup with an egg\"'**
   String get describeHint;
 
-  /// No description provided for @describeHelp.
+  /// On the Describe page, for a meal of today. The words may name another day ('last night: dumplings'), which the app does not read: the meal is logged on today.
   ///
   /// In en, this message translates to:
-  /// **'Any language works. You will see the estimate and can fix it before it is saved.'**
+  /// **'Any language works. The meal goes on today\'s list once it is estimated. You can change it there, its day too.'**
   String get describeHelp;
+
+  /// In place of describeHelp when the meal goes on another day than today; describeOnDay under it names the day.
+  ///
+  /// In en, this message translates to:
+  /// **'Any language works. The meal goes on the list once it is estimated. You can change it there.'**
+  String get describeHelpOtherDay;
 
   /// No description provided for @describeEstimating.
   ///
@@ -2966,8 +2972,68 @@ abstract class AppLocalizations {
   /// No description provided for @describeEstimate.
   ///
   /// In en, this message translates to:
-  /// **'Estimate this meal'**
+  /// **'Estimate and log'**
   String get describeEstimate;
+
+  /// On the Describe page, and on the row of a description that is still being estimated, when its meal goes on another day than today.
+  ///
+  /// In en, this message translates to:
+  /// **'Will be logged on {day}.'**
+  String describeOnDay(String day);
+
+  /// In place of describeOnDay on the row of a description that could not be estimated: nothing is logged of it until the user sends it again.
+  ///
+  /// In en, this message translates to:
+  /// **'For {day}'**
+  String describedForDay(String day);
+
+  /// Row of a description that could not be estimated, when the app has no reason to show for it.
+  ///
+  /// In en, this message translates to:
+  /// **'Not estimated yet.'**
+  String get describedFailed;
+
+  /// No description provided for @describedUnusable.
+  ///
+  /// In en, this message translates to:
+  /// **'The AI\'s answer could not be used. Try again, or say it another way.'**
+  String get describedUnusable;
+
+  /// No description provided for @describedEdit.
+  ///
+  /// In en, this message translates to:
+  /// **'Edit text'**
+  String get describedEdit;
+
+  /// Tooltip of the x on the row of a description that is not a meal yet.
+  ///
+  /// In en, this message translates to:
+  /// **'Remove this description'**
+  String get describedRemove;
+
+  /// No description provided for @describedRemoved.
+  ///
+  /// In en, this message translates to:
+  /// **'Description removed.'**
+  String get describedRemoved;
+
+  /// Snackbar, when the row that says why is not on screen. True of every reason: no estimate, or one that could not be saved.
+  ///
+  /// In en, this message translates to:
+  /// **'The meal you described wasn\'t logged.'**
+  String get describedNotLogged;
+
+  /// One description that held several meals. count is 2 or more.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} meals logged — ~{kcal} kcal'**
+  String describedLoggedMany(int count, String kcal);
+
+  /// describedLoggedMany for another day than today. {day} as in outcomeSavedOnDayMsg.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} meals logged for {day} — ~{kcal} kcal'**
+  String describedLoggedManyOnDay(int count, String day, String kcal);
 
   /// No description provided for @notificationsOffHint.
   ///
@@ -3131,7 +3197,7 @@ abstract class AppLocalizations {
   /// **'The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider\'s console.'**
   String get errBillingText;
 
-  /// A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that met Gemini's daily limit and so started the pause, in place of nlErrorContactingAi. It was sent, so this must not say that nothing was sent: nlQuotaPaused says that of the requests after it. {time} names the day and the clock, such as Tomorrow 2:05 AM.
+  /// A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that met Gemini's daily limit and so started the pause, in place of nlErrorContactingAi. It was sent, so this must not say that nothing was sent: nlQuotaPaused says that of the requests after it. Also the row of every described meal that waits for the limit to end, sent or not. {time} names the day and the clock, such as Tomorrow 2:05 AM.
   ///
   /// In en, this message translates to:
   /// **'Gemini\'s daily limit was reached, so requests are paused until {time}. To go on now, change the key or provider in Settings.'**
@@ -4525,12 +4591,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'❌ Couldn\'t match those meals to the recent list.'**
   String get nlDeleteNoMatch;
-
-  /// No description provided for @nlDescribedMultiple.
-  ///
-  /// In en, this message translates to:
-  /// **'That described {count} meals — only the first is shown. Describe the others one at a time.'**
-  String nlDescribedMultiple(int count);
 
   /// No description provided for @nlWeightUnreadable.
   ///

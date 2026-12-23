@@ -176,6 +176,21 @@ void main() {
     });
   }
 
+  // A described meal waits in the list while the own server is busy; the x
+  // of its row takes it out.
+  test('server: words nobody waits for any more are not sent again',
+      () async {
+    var left = false;
+    final (error, sent) = await ask(
+        AiProvider.server,
+        (a) async =>
+            (await askTextIntent(a, 'two eggs', stillWanted: () => !left))
+                .error,
+        onWait: (_) async => left = true);
+    expect(sent, 1);
+    expect(classifyAnalysisError(error), isNot(AnalysisErrorKind.unknown));
+  });
+
   test('a photo Gemini asks for once more: not after Stop Sharing, and it is '
       'kept, not failed', () async {
     final s = await _settings(AiProvider.gemini);

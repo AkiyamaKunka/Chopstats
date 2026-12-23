@@ -438,6 +438,32 @@ void main() {
     });
   });
 
+  test('saveMeals: one row each, their ids in order, no photo ledger',
+      () async {
+    await insert(date: '2026-07-17');
+    Meal meal(String at, num cal) => Meal(
+        id: 0,
+        date: '2026-07-16',
+        time: '07:05 PM',
+        timestamp: '2026-07-17T20:00:00.$at',
+        source: MealSource.manualText,
+        analysis: {'is_food': true, 'total_calories': cal});
+    final ids = await dao.saveMeals([meal('000', 200), meal('001', 95)]);
+    final rows = await dao.mealsBetween('2026-07-16', '2026-07-16');
+    expect([
+      for (final m in rows)
+        (m.id, m.timestamp, m.time, m.source, m.analysis['total_calories'],
+            m.corrected),
+    ], [
+      (ids[0], '2026-07-17T20:00:00.000', '07:05 PM', MealSource.manualText,
+          200, false),
+      (ids[1], '2026-07-17T20:00:00.001', '07:05 PM', MealSource.manualText,
+          95, false),
+    ]);
+    expect(await db.query('photo_ingestions'), isEmpty);
+    expect(await dao.saveMeals(const []), isEmpty);
+  });
+
   group('fitness writes (never executed by any prior test)', () {
     test('saveBodyWeight upserts: one row per day, last value wins', () async {
       await dao.saveBodyWeight('2026-07-17', 72.5);

@@ -672,9 +672,11 @@ class GeminiAnalyzer
       (await textIntentOutcome(prompt)).json;
 
   /// [textIntent] plus the photo path's wording for the failure
-  /// ([_userMessageFor]), so the chat can name a rejected key or model.
+  /// ([_userMessageFor]), so the chat can name a rejected key or model. It
+  /// is sent once: nothing to ask [stillWanted] about.
   @override
-  Future<TextIntentOutcome> textIntentOutcome(String prompt) async {
+  Future<TextIntentOutcome> textIntentOutcome(String prompt,
+      {bool Function()? stillWanted}) async {
     // Single attempt: spec §3.3's retry loop is the photo path; the text
     // handler surfaces transport errors to the user directly (spec §4 step 4).
     final revision = _settings.credentialRevision; // as analyzePhoto's

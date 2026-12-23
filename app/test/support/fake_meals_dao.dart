@@ -133,6 +133,12 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
     return (id: id, inserted: true);
   }
 
+  @override
+  Future<List<int>> saveMeals(List<Meal> meals) async {
+    saved.addAll(meals);
+    return [for (final meal in meals) put(meal)];
+  }
+
   void _patch(int mealId,
       {Map<String, dynamic>? analysis,
       String? date,

@@ -75,6 +75,7 @@ import '../services/settings/app_language_sync.dart';
 import '../services/settings/app_settings.dart';
 import 'ai_consent.dart' show SharedPhotoConsentGate, ensureAiConsent;
 import 'background_glue.dart';
+import 'described_meals.dart';
 import 'migrations.dart';
 import 'outcome_text.dart'
     show assistAppliedSnackbar, assistUndoAction, outcomeSnackbar;
@@ -138,7 +139,8 @@ class AppServices {
       void Function(String message, String action, void Function() onAction)?
           notifyAction,
       void Function(String message, String action, void Function() onAction,
-              bool Function() available, Listenable changes)?
+              bool Function() available, Listenable changes,
+              {bool Function()? holds})?
           notifyView}) async {
     if (_instance != null) return _instance!;
 
@@ -390,12 +392,6 @@ class AppServices {
         OtherEngineMeals(store: LocalNoBackupStore.platform());
     await otherEngineMeals.prime();
 
-    // The words typed in Describe while the user is in another app
-    // (describe_draft.dart). The look deletes those of an earlier day.
-    final describeDraft = DescribeDraft(LocalNoBackupStore.platform(),
-        meals: dao.mealsLoggedByUser);
-    unawaited(describeDraft.read());
-
     // Photo pipeline glue (spec §2.3/§3/§6): intake streams → md5 → reserve
     // → analyze → save/skip/fail, notification-style snackbar on save.
     // Worded HERE, in the app language read live at each call, so a
@@ -636,6 +632,36 @@ class AppServices {
         settings: store,
         announce: announcePicked,
         keepAlive: keepAlive);
+    // The meals described in words, estimated and logged one after another
+    // while the user goes on. One line for the app: what was in it when the
+    // phone closed the app goes on at the next start ([startWatching]).
+    final describedMeals = DescribedMeals(
+        executor: executor,
+        dao: dao,
+        settings: store,
+        store: LocalNoBackupStore.platform(),
+        guard: (run) => keepAlive == null
+            ? const BackgroundTime().guard<void>('describe', run)
+            : keepAlive.guard<void>(run),
+        // The shell arms it too, at every meal logged, but nothing waits for
+        // that: the phone stops the app once the line's own time is over.
+        afterLog: osSchedulesSummary ? armOsSummary : null,
+        announce: notify == null
+            ? null
+            : describedAnnouncer(
+                l10n: () => localizationsFor(settings.appLanguage),
+                notify: notify,
+                reveals: mealReveals,
+                notifyView: notifyView));
+    // The words typed in Describe while the user is in another app
+    // (describe_draft.dart). The look deletes those of an earlier day. No
+    // count with a description in line: its meals, one or several, are no
+    // newer than the words typed after it.
+    final describeDraft = DescribeDraft(LocalNoBackupStore.platform(),
+        meals: () async => describedMeals.waiting == 0
+            ? await dao.mealsLoggedByUser()
+            : null);
+    unawaited(describeDraft.read());
     // The Play build reads no photo library (core/app_channel.dart): a meal
     // logged without a thumbnail keeps its placeholder there.
     final thumbs = MealThumbResolver(
@@ -845,6 +871,7 @@ class AppServices {
               announce: announce)
           : null,
       pickedPhotos: pickedPhotos,
+      describedMeals: describedMeals,
     );
     pipeline.bind(photoIntake); // automated watch (deliberate=false)
     // Share sheet (deliberate), each photo held until its AI recipient is
@@ -928,6 +955,7 @@ class AppServices {
     }
 
     Future<void> startWatching() async {
+      unawaited(describedMeals.resume());
       // Photos' question can wait for its answer as long as the user likes,
       // and a launch iOS makes in the background cannot even show it. The
       // job below is how most photos are logged, so it does not wait with
@@ -1002,6 +1030,71 @@ void Function(PhotoOutcome o) outcomeAnnouncer({
       }
       notify(line);
     };
+
+/// Descriptions that fail within this time are said once: as long as the
+/// message about the first one is up (main.dart kAppActionSnackDuration).
+@visibleForTesting
+const Duration describedFailuresTogether = Duration(seconds: 8);
+
+/// What became of a meal described in words ([DescribedMeals.announce]), in
+/// the app language of the moment ([l10n]), with a View that goes to the
+/// meal, or to the row that says why there is none. The View is offered as
+/// that of [outcomeAnnouncer]; one to a row also goes with the row's reason,
+/// once the description is sent again or taken out, and a message that has
+/// waited behind others until then is not shown at all.
+///
+/// Descriptions that fail together (no network) are said once, as long as
+/// one that was said still waits for the user: one that fails again after
+/// Retry is news.
+@visibleForTesting
+void Function(DescribedMeals line, DescribedMeal entry) describedAnnouncer({
+  required AppLocalizations Function() l10n,
+  required void Function(String message) notify,
+  required MealReveals reveals,
+  void Function(String message, String action, void Function() onAction,
+          bool Function() available, Listenable changes,
+          {bool Function()? holds})?
+      notifyView,
+  DateTime Function() clock = DateTime.now,
+}) {
+  // The failures that the last message about one stands for.
+  var together = <DescribedMeal>[];
+  DateTime? failureSaid;
+  return (line, entry) {
+    final l = l10n();
+    if (entry.state == DescribedState.logged) {
+      final said = describedLoggedLine(l, entry);
+      if (notifyView == null) return notify(said);
+      return notifyView(
+          said,
+          l.mealViewAction,
+          () => reveals.request(MealReveal(entry.meals.first.id)),
+          () => reveals.canShowNow,
+          reveals.availability);
+    }
+    bool waits(DescribedMeal one) =>
+        one.state == DescribedState.failed && line.entries.contains(one);
+    final now = clock(), last = failureSaid;
+    if (last != null &&
+        now.difference(last).abs() < describedFailuresTogether &&
+        !together.contains(entry) &&
+        together.any(waits)) {
+      together.add(entry);
+      return;
+    }
+    failureSaid = now;
+    final said = together = [entry];
+    if (notifyView == null) return notify(l.describedNotLogged);
+    notifyView(l.describedNotLogged, l.mealViewAction, () {
+      final one = said.firstWhere(waits, orElse: () => entry);
+      reveals.request(MealReveal.day(one.day));
+      line.look(one);
+    },
+        () => reveals.canShowNow && said.any(waits),
+        Listenable.merge([reveals.availability, line]),
+        holds: () => said.any(waits));
+  };
+}
 
 /// The shell's look at what a background run did while the app is open
 /// ([UiServices.mealsChangedElsewhere]): at each return to the app and

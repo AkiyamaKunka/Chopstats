@@ -28,6 +28,7 @@ import '../services/photo/photo_library.dart';
 import '../services/photo/scan_status.dart' show PhotoScanStatus;
 import '../services/usual/usual_foods.dart' show UsualFoods;
 import 'ai_consent.dart' show SharedPhotoConsentGate;
+import 'described_meals.dart' show DescribedMeals;
 import 'meal_in_use.dart';
 import 'meal_reveal.dart' show MealReveals;
 import 'meal_thumbs.dart';
@@ -575,6 +576,11 @@ class UiServices {
   /// of its own.
   final PickedPhotoQueue? pickedPhotos;
 
+  /// The meals described in words, estimated and logged one after another
+  /// while the user goes on (described_meals.dart). The app has one such
+  /// line. Null in some tests: Describe makes a line of its own.
+  final DescribedMeals? describedMeals;
+
   const UiServices({
     required this.dao,
     required this.analyzer,
@@ -623,5 +629,6 @@ class UiServices {
     this.hashPhoto = _md5OffTheUiIsolate,
     this.similarPhotos,
     this.pickedPhotos,
+    this.describedMeals,
   });
 }

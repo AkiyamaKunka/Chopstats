@@ -1325,6 +1325,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 mealChecksDone: s.mealChecksDone,
                 onMealCheck: (context, stored) => showMealCheckSheet(context,
                     services: s, stored: stored),
+                described: s.describedMeals,
+                onShowMeal: (id) => s.mealReveals?.request(MealReveal(id)),
                 usual: s.usualFoods),
             HistoryScreen(
                 key: _historyKey,
@@ -1338,6 +1340,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 // for that day.
                 onAddMeal: (context, day) => openAddFlow(context, s,
                     day: day, onChanged: () async => signalMealsChanged()),
+                described: s.describedMeals,
                 noteCorrector: noteCorrectorOf(s.executor)),
             BodyScreen(key: _bodyKey, dao: s.dao, settings: s.settings),
             SettingsScreen(

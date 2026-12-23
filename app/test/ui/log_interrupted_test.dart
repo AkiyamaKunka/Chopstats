@@ -16,7 +16,6 @@ import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/refresh_signal.dart';
 import 'package:calorie_tracker/ui/screens/add_flow.dart';
 import 'package:calorie_tracker/ui/screens/leftover_flow.dart';
-import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/screens/usual_foods_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -216,11 +215,12 @@ class _Phone {
     files.words = left;
   }
 
-  /// Estimate, then the day the form opens on; Add saves it there.
-  Future<String> estimateAndAdd() async {
+  /// Sends the words: the day their meal is logged on.
+  Future<String> send() async {
+    final before = dao.saved.length;
     await _tap(tester, _key('addTextSend'));
-    expect(find.byType(MealEditorScreen), findsOneWidget);
-    await _tap(tester, _key('saveMealButton'));
+    expect(find.byType(AddTextScreen), findsNothing);
+    expect(dao.saved, hasLength(before + 1));
     return dao.saved.last.date;
   }
 }
@@ -229,16 +229,6 @@ class _Phone {
 
 final _link = Uri.parse('bitewise://setup?server=https%3A%2F%2F10.0.0.7'
     '&key=k1234567890abcdef&backend=claude');
-
-class _SlowExecutor extends FakeExecutor {
-  final answer = Completer<void>();
-
-  @override
-  Future<DescribeOutcome> describeMeal(String text) async {
-    await answer.future;
-    return super.describeMeal(text);
-  }
-}
 
 class _SlowAnalyzer extends FakeAnalyzer {
   final answer = Completer<void>();
@@ -309,8 +299,8 @@ void main() {
     const monday = '2026-12-21';
     final morning = DateTime(2026, 12, 21, 7, 30);
 
-    testWidgets('last night: back in the morning, and the form opens on last '
-        "night's day", (tester) async {
+    testWidgets("last night: back in the morning, and the meal is last night's",
+        (tester) async {
       final phone = _Phone(tester);
       await phone.describe();
       await phone.type('dumplings, a beer');
@@ -323,7 +313,7 @@ void main() {
       await phone.leaveAndClose();
       await phone.describe();
       expect(phone.field, 'dumplings, two beers');
-      expect(await phone.estimateAndAdd(), sunday);
+      expect(await phone.send(), sunday);
     });
 
     testWidgets('last night, and the app is still there in the morning: the '
@@ -334,10 +324,10 @@ void main() {
       await phone.leave();
       phone.clock = morning;
       await phone.comeBack();
-      expect(await phone.estimateAndAdd(), sunday);
+      expect(await phone.send(), sunday);
     });
 
-    testWidgets('on the page of a day: from Today the form opens on that day',
+    testWidgets('on the page of a day: from Today the meal is of that day',
         (tester) async {
       final phone = _Phone(tester)..clock = morning;
       await phone.describe(day: '2026-12-18');
@@ -345,7 +335,7 @@ void main() {
       await phone.leaveAndClose();
       await phone.describe();
       expect(phone.field, 'half a roast duck');
-      expect(await phone.estimateAndAdd(), '2026-12-18');
+      expect(await phone.send(), '2026-12-18');
     });
 
     testWidgets("on Today: the page of another day does not take them, and "
@@ -364,7 +354,7 @@ void main() {
       expect(find.byType(AddTextScreen), findsNothing);
       await phone.describe(day: monday);
       expect(phone.field, 'oatmeal', reason: "Monday's own page");
-      expect(await phone.estimateAndAdd(), monday);
+      expect(await phone.send(), monday);
     });
 
     testWidgets("other words on another day's page take their place",
@@ -378,7 +368,7 @@ void main() {
       await phone.leaveAndClose();
       await phone.describe();
       expect(phone.field, 'pizza');
-      expect(await phone.estimateAndAdd(), sunday);
+      expect(await phone.send(), sunday);
     });
 
     for (final (how, replace) in [
@@ -408,7 +398,7 @@ void main() {
         expect(phone.files.words!['text'], 'oatmeal');
         await phone.describe();
         expect(phone.field, 'oatmeal');
-        expect(await phone.estimateAndAdd(), monday);
+        expect(await phone.send(), monday);
       });
     }
 
@@ -424,13 +414,13 @@ void main() {
           };
         await phone.describe(day: day);
         expect(phone.field, 'half a roast duck');
-        expect(await phone.estimateAndAdd(), day ?? monday);
+        expect(await phone.send(), day ?? monday);
       }
     });
   });
 
   group('a setup link while the AI is asked: its question waits for an '
-      'answer, and the screen of the meal closes', () {
+      'answer, and the meal is logged under it', () {
     late StreamController<Uri> links;
     setUp(() => links = StreamController<Uri>.broadcast());
     tearDown(() => links.close());
@@ -445,7 +435,8 @@ void main() {
 
     testWidgets('Describe a meal', (tester) async {
       final dao = _log();
-      final executor = _SlowExecutor();
+      final answer = Completer<void>();
+      final executor = FakeExecutor()..onDescribe = () => answer.future;
       final settings = FakeSettings()..mealLogged = true;
       await _start(tester, dao,
           executor: executor, settings: settings, links: links.stream);
@@ -457,9 +448,8 @@ void main() {
       links.add(_link);
       await _frames(tester, 600);
       expect(_key('setupLinkConfirm'), findsOneWidget);
-      executor.answer.complete();
+      answer.complete();
       await tester.pumpAndSettle();
-      await _tap(tester, _key('saveMealButton'));
       expect(_title(_new(dao).single), 'Beef noodle soup');
       expect(find.byType(AddTextScreen, skipOffstage: false), findsNothing);
       await answerTheLink(tester, settings);

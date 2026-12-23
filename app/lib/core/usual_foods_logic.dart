@@ -439,8 +439,8 @@ num usualItemQty(Object? item) {
 }
 
 /// Sources whose marks are the user's on this build: hand-typed meals,
-/// describe-a-meal saves (the describe prefill is stripped when the editor
-/// opens) and meals logged again.
+/// described meals (what the AI marked is taken off before one is logged)
+/// and meals logged again.
 const Set<String> _trustedSources = {
   MealSource.appManual,
   MealSource.appManualPhoto,

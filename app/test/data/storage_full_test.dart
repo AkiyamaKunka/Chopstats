@@ -90,6 +90,40 @@ void main() {
     expect(await weights(), [82.0, 81.6]);
   });
 
+  // One description can be several meals (ui/described_meals.dart): a day
+  // with one of them in it would look whole.
+  test('several meals saved together are all there, or none is', () async {
+    Meal meal(String name) => Meal(
+        id: 0,
+        date: '2026-08-02',
+        time: '10:00 AM',
+        timestamp: '2026-08-02T10:00:00.000',
+        source: MealSource.manualText,
+        analysis: {
+          'is_food': true,
+          'meal_description': name,
+          'total_calories': 200,
+        });
+    Future<List<Object?>> names() async => [
+          for (final m in await dao.mealsBetween('2026-08-02', '2026-08-02'))
+            m.analysis['meal_description'],
+        ];
+    await noMorePages(db);
+    await dao.saveMeals([meal('Eggs')]);
+    expect(await names(), ['Eggs'], reason: 'premise: a short one fits');
+    final long = 'Salad' * 2000;
+    final error =
+        await errorOf(() => dao.saveMeals([meal('Soup'), meal(long)]));
+    expect(isStorageFull(error!), isTrue, reason: '$error');
+    expect(await names(), ['Eggs']);
+
+    await makeRoom(db);
+    final ids = await dao.saveMeals([meal('Soup'), meal(long)]);
+    expect(await names(), ['Eggs', 'Soup', long]);
+    expect([for (final id in ids) (await dao.mealSnapshot(id))!.meal.analysis['meal_description']],
+        ['Soup', long]);
+  });
+
   // The phone fills up while a photo is with the AI. Neither the meal nor
   // the photo's own row, which says it is being analyzed, can be written.
   group('a photo whose meal did not fit', () {

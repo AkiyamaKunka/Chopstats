@@ -1742,13 +1742,56 @@ class AppLocalizationsZh extends AppLocalizations {
       '例如：「一碗牛肉面加一个鸡蛋」\n或「two eggs and toast with butter」';
 
   @override
-  String get describeHelp => '任何语言都可以。保存前你会看到估算结果，并且可以修改。';
+  String get describeHelp =>
+      '任何语言都可以。提交后不用等：估算完成后，这一餐会自动出现在今天的列表里，之后可以修改，日期也可以改。';
+
+  @override
+  String get describeHelpOtherDay =>
+      '任何语言都可以。提交后不用等：估算完成后，这一餐会自动出现在列表里，之后可以随时修改。';
 
   @override
   String get describeEstimating => '估算中…';
 
   @override
-  String get describeEstimate => '估算这一餐';
+  String get describeEstimate => '估算并记录';
+
+  @override
+  String describeOnDay(String day) {
+    return '会记在$day。';
+  }
+
+  @override
+  String describedForDay(String day) {
+    return '$day的一餐';
+  }
+
+  @override
+  String get describedFailed => '还没有估算出来。';
+
+  @override
+  String get describedUnusable => 'AI 的回答无法使用。请重试，或换个说法。';
+
+  @override
+  String get describedEdit => '修改文字';
+
+  @override
+  String get describedRemove => '移除这条描述';
+
+  @override
+  String get describedRemoved => '已移除这条描述。';
+
+  @override
+  String get describedNotLogged => '你描述的那一餐没能记录。';
+
+  @override
+  String describedLoggedMany(int count, String kcal) {
+    return '已记录 $count 餐 —— 共约 $kcal 千卡';
+  }
+
+  @override
+  String describedLoggedManyOnDay(int count, String day, String kcal) {
+    return '已记到$day：$count 餐 —— 共约 $kcal 千卡';
+  }
 
   @override
   String get notificationsOffHint => '通知已关闭 —— 每日总结无法送达。';
@@ -2791,11 +2834,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get nlDeleteNoMatch => '❌ 在最近的记录里没有找到对应的餐。';
-
-  @override
-  String nlDescribedMultiple(int count) {
-    return '这段描述包含 $count 餐，这里只显示第一餐。其余的请一次描述一餐。';
-  }
 
   @override
   String get nlWeightUnreadable => '⚖️ 没有读到有效的体重（30–300 公斤）。试试「我今天 72.5 公斤」。';

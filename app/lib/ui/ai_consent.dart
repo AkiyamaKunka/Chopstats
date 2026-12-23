@@ -24,11 +24,13 @@
 /// about or sent, and one line says how many were not sent
 /// ([askSharedPhotoConsent]). A share after the answer asks again.
 ///
-/// These are the questions. Every automatic send already needs the
-/// watcher, and the watcher only runs for a consented recipient; the photo
-/// pipeline reads the answer once more at each send (photo_pipeline.dart
-/// AiSendGate), because an admitted photo can still be waiting its turn
-/// when the consent is withdrawn or the provider changes.
+/// These are the questions. Every automatic send of a photo already needs
+/// the watcher, and the watcher only runs for a consented recipient; the
+/// photo pipeline reads the answer once more at each send
+/// (photo_pipeline.dart AiSendGate), because an admitted photo can still be
+/// waiting its turn when the consent is withdrawn or the provider changes.
+/// A described meal, which the app may send again by itself, does the same
+/// (described_meals.dart).
 library;
 
 import 'dart:async';

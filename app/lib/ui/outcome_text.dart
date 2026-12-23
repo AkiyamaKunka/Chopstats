@@ -235,27 +235,42 @@ String? _savedSummary(AppLocalizations l, PhotoOutcome o) {
 }
 
 /// The line for a photo that was logged: [outcomeBody]'s, with the meal's
-/// day when that is not [now]'s. A photo's meal goes to the day the photo
-/// was taken, so last night's dinner, logged this morning, is not on Today,
-/// where the user would look for it.
+/// day when that is not [now]'s ([savedLine]).
 String outcomeSavedLine(AppLocalizations l, PhotoOutcome o, {DateTime? now}) {
-  final date = o.mealDate, summary = _savedSummary(l, o);
+  final summary = _savedSummary(l, o);
+  return summary == null
+      ? outcomeBody(l, o)
+      : savedLine(l, summary, day: o.mealDate, now: now);
+}
+
+/// "Meal logged: [summary]", with the meal's [day] when that is not [now]'s.
+/// A photo's meal goes to the day the photo was taken, so last night's
+/// dinner, logged this morning, is not on Today, where the user would look
+/// for it; nor is a meal described for another day.
+String savedLine(AppLocalizations l, String summary,
+    {String? day, DateTime? now}) {
+  final other = savedOnDay(l, day, now: now);
+  return other == null
+      ? l.outcomeSavedMsg(summary)
+      : l.outcomeSavedOnDayMsg(other, summary);
+}
+
+/// [day] as History writes it, for the line that says what was logged on it.
+/// Null when it is [now]'s, which needs no name.
+String? savedOnDay(AppLocalizations l, String? day, {DateTime? now}) {
   final at = now ?? DateTime.now();
-  if (date != null && summary != null && date != isoDate(at)) {
-    try {
-      return l.outcomeSavedOnDayMsg(
-          friendlyHistoryDay(date,
-              now: at,
-              localeName: l.localeName,
-              pattern: l.historyDayPattern,
-              todayLabel: l.tabToday),
-          summary);
-    } catch (_) {
-      // The names of the days are loaded with the app's first frame. Before
-      // it the meal is said without its day, rather than not at all.
-    }
+  if (day == null || day == isoDate(at)) return null;
+  try {
+    return friendlyHistoryDay(day,
+        now: at,
+        localeName: l.localeName,
+        pattern: l.historyDayPattern,
+        todayLabel: l.tabToday);
+  } catch (_) {
+    // The names of the days are loaded with the app's first frame. Before
+    // it the meal is said without its day, rather than not at all.
+    return null;
   }
-  return outcomeBody(l, o);
 }
 
 /// The snackbar line for a pipeline `notify`: a save ([outcomeSavedLine]),

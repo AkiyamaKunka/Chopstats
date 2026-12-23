@@ -430,15 +430,10 @@ void main() {
       tester.view.viewInsets = const FakeViewPadding(bottom: 260);
       addTearDown(tester.view.resetViewInsets);
       final executor = FakeExecutor()
-        ..nextDescribe = const DescribeOutcome(
-            error: 'Could not reach the AI service. Check the connection '
-                'and try again.');
-      await pumpApp(
-          tester,
-          AddTextScreen(
-              executor: executor, dao: FakeDao(), settings: FakeSettings()),
-          size: const Size(375, 667),
-          scale: 2.0);
+        ..noteRefusalText = 'Could not reach the AI service. Check the '
+            'connection and try again.';
+      await pumpApp(tester, describePage(executor: executor),
+          size: const Size(375, 667), scale: 2.0);
       await tester.enterText(find.byKey(const Key('addTextField')), 'eggs');
       await tester.pumpAndSettle(); // the field's own caret scroll
       // The user scrolled the page to the end, where the button is.
@@ -473,13 +468,9 @@ void main() {
         'live region', (tester) async {
       final handle = tester.ensureSemantics();
       final executor = FakeExecutor()
-        ..nextDescribe = const DescribeOutcome(
-            error: '❌ No Gemini API key yet — add one in Settings to use '
-                'text logging.');
-      await pumpApp(
-          tester,
-          AddTextScreen(
-              executor: executor, dao: FakeDao(), settings: FakeSettings()));
+        ..noteRefusalText = '❌ No Gemini API key yet — add one in Settings '
+            'to use text logging.';
+      await pumpApp(tester, describePage(executor: executor));
       await tester.enterText(find.byKey(const Key('addTextField')), 'eggs');
       await tester.tap(find.byKey(const Key('addTextSend')));
       await tester.pumpAndSettle();
@@ -498,8 +489,7 @@ void main() {
     for (final (name, screen, field, label) in [
       (
         'Describe',
-        AddTextScreen(
-            executor: FakeExecutor(), dao: FakeDao(), settings: FakeSettings()),
+        describePage(),
         'addTextField',
         _l(_zh).describeLabel,
       ),

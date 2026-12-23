@@ -35,7 +35,8 @@ class ExplainingAnalyzer extends FakeAnalyzer implements TextIntentExplainer {
   bool nextNotJson = false;
 
   @override
-  Future<TextIntentOutcome> textIntentOutcome(String prompt) async {
+  Future<TextIntentOutcome> textIntentOutcome(String prompt,
+      {bool Function()? stillWanted}) async {
     lastPrompt = prompt;
     return TextIntentOutcome(next, error: nextError, notJson: nextNotJson);
   }
@@ -346,6 +347,33 @@ void main() {
       expect((await zh().describeMeal('一碗米饭')).error, '❌ 联系 AI 失败，请重试。');
       expect((await en().handleText('x')).single.text,
           '❌ Error contacting AI. Please try again.');
+    });
+
+    // The line of described meals sends the same words again by itself then
+    // (ui/described_meals.dart). An answer is paid for, whatever it says.
+    test('Describe: only a request that did not get through may pass',
+        () async {
+      for (final (error, notJson, passes) in [
+        ('Error contacting the provider (network or service issue).', false,
+            true),
+        ('Provider rate/spend limit hit — will retry later.', false, true),
+        ('The server cannot analyze right now: the analyzer is busy with '
+            'another photo.', false, true),
+        (null, true, false), // prose
+        ('The server cannot analyze right now: the analysis ran but produced '
+            'no usable result.', false, false),
+        ('The server cannot analyze right now: You have hit your usage '
+            'limit. It resets at 3pm.', false, false),
+        ('Provider request failed: HTTP 400', false, false),
+      ]) {
+        analyzer
+          ..next = null
+          ..nextError = error
+          ..nextNotJson = notJson;
+        final out = await en().describeMeal('eggs');
+        expect(out.error, '❌ Error contacting AI. Please try again.');
+        expect(out.passing, passes, reason: '$error');
+      }
     });
 
     test('a reply that parsed still runs, whatever the error field says',

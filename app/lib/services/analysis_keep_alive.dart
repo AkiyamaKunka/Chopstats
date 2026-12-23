@@ -135,8 +135,10 @@ class KeptAliveExecutor implements NlExecutor {
   final AnalysisKeepAlive _keepAlive;
 
   @override
-  Future<DescribeOutcome> describeMeal(String text) =>
-      _keepAlive.guard(() => _inner.describeMeal(text));
+  Future<DescribeOutcome> describeMeal(String text,
+          {bool Function()? stillWanted}) =>
+      _keepAlive
+          .guard(() => _inner.describeMeal(text, stillWanted: stillWanted));
 
   @override
   Future<List<NlReply>> handleText(String userText) =>

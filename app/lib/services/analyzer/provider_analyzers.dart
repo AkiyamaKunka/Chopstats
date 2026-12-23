@@ -566,7 +566,8 @@ abstract class _HttpVisionAnalyzer
   /// [textIntent] plus the failure's [_ProviderException.userMessage], so
   /// the chat can name a rejected key or model instead of "retry".
   @override
-  Future<TextIntentOutcome> textIntentOutcome(String prompt) async {
+  Future<TextIntentOutcome> textIntentOutcome(String prompt,
+      {bool Function()? stillWanted}) async {
     String text;
     final consent = ConsentWatch(settings);
     final sent = _withReplyLanguage(prompt);
@@ -583,7 +584,9 @@ abstract class _HttpVisionAnalyzer
         // step 4: the text handler surfaces errors directly).
         if (e.serverBusy && attempt < textBusyAttempts) {
           await _sleep(Duration(seconds: 5 * attempt));
-          if (await consent.stillGiven()) continue;
+          if (stillWanted?.call() != false && await consent.stillGiven()) {
+            continue;
+          }
         }
         return TextIntentOutcome(null, error: e.userMessage);
       }
@@ -1026,8 +1029,9 @@ class MultiProviderAnalyzer
   /// Forwarded, or the executor would only ever see the reason-less
   /// fallback and keep telling a rejected key to "retry".
   @override
-  Future<TextIntentOutcome> textIntentOutcome(String prompt) =>
-      _counted(() => askTextIntent(_active, prompt));
+  Future<TextIntentOutcome> textIntentOutcome(String prompt,
+          {bool Function()? stillWanted}) =>
+      _counted(() => askTextIntent(_active, prompt, stillWanted: stillWanted));
 
   @override
   Future<Map<String, dynamic>?> leftoverIntent(

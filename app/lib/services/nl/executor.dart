@@ -208,7 +208,8 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   /// it. So is an answer that was cut off or declined: the same words sent
   /// again are billed again and most likely end the same way. And Gemini's
   /// daily limit, for the request that meets it and so starts the pause: the
-  /// ones after it are not sent and get [quotaPauseMessage].
+  /// ones after it are not sent and get [quotaPauseMessage], or this same
+  /// sentence for a described meal.
   String _textFailure(String? error) {
     final reason = error == null ? null : serverReason(error);
     return switch (classifyAnalysisError(error)) {
@@ -227,7 +228,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       AnalysisErrorKind.contentBlocked => '❌ ${_l.errDeclinedText}',
       AnalysisErrorKind.billing => '❌ ${_l.errBillingText}',
       AnalysisErrorKind.quotaPaused when settings.isQuotaPaused =>
-        '❌ ${_l.errQuotaPausedText(dayTimeLabel(_l, settings.quotaPauseUntil!.toLocal()))}',
+        _quotaPausedLine(),
       AnalysisErrorKind.accountBlocked =>
         '❌ ${accountBlockedText(_l, error)}',
       AnalysisErrorKind.regionBlocked =>
@@ -242,6 +243,11 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       _ => _l.nlErrorContactingAi,
     };
   }
+
+  /// Gemini's daily limit in one sentence, with when it ends. Call only
+  /// while it holds.
+  String _quotaPausedLine() =>
+      '❌ ${_l.errQuotaPausedText(dayTimeLabel(_l, settings.quotaPauseUntil!.toLocal()))}';
 
   /// A note typed in Edit meal (core/meal_correction.dart): refused, with
   /// no model call, in Fix meals' own words during the quota pause and
@@ -309,46 +315,69 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   }
 
   /// Describe-only path (app-only, spec §9): analyze [text] as a brand-new
-  /// meal and hand the analysis back for preview. NOTHING is saved.
+  /// meal and hand the analysis back. NOTHING is saved here: the line of
+  /// described meals logs it (ui/described_meals.dart).
   ///
   /// The prompt is built with an EMPTY meals list on purpose — the shared
   /// prompt's own rule ("If the user describes food but meals_list is empty,
   /// it MUST be a new_meal") then makes the intent deterministic, so no new
-  /// prompt and no server divergence. Multi-action replies are normalized
-  /// the same way handleText does, and the first new_meal wins.
+  /// prompt and no server divergence: only its limit of five actions is
+  /// lifted ([_everyMealRule]). Multi-action replies are normalized the same
+  /// way handleText does.
   @override
-  Future<DescribeOutcome> describeMeal(String text) async {
+  Future<DescribeOutcome> describeMeal(String text,
+      {bool Function()? stillWanted}) async {
     final userText = text.trim();
     if (userText.isEmpty) {
       return DescribeOutcome(error: _l.nlTypeFirst);
     }
     if (settings.isQuotaPaused) {
-      return DescribeOutcome(
-          error: quotaPauseMessage(settings.quotaPauseUntil!, _l));
+      // The short sentence, as for the request that starts the pause
+      // ([_textFailure]): a row of the day's list shows it.
+      return DescribeOutcome(error: _quotaPausedLine(), quotaPaused: true);
     }
     final missingKey = _missingKeyMessage();
     if (missingKey != null) return DescribeOutcome(error: missingKey);
-    final prompt = buildPrompt(const [], userText, DateTime.now());
+    final prompt =
+        buildPrompt(const [], userText, DateTime.now()) + _everyMealRule;
     final TextIntentOutcome reply;
     try {
-      reply = await askTextIntent(analyzer, prompt);
+      reply = await askTextIntent(analyzer, prompt, stillWanted: stillWanted);
     } catch (_) {
-      return DescribeOutcome(error: _l.nlErrorContactingAi);
+      return DescribeOutcome(error: _l.nlErrorContactingAi, passing: true);
     }
     final result = reply.json;
     if (result == null) {
-      return DescribeOutcome(error: _textFailure(reply.error));
+      return DescribeOutcome(
+          error: _textFailure(reply.error),
+          passing: _mayPass(reply),
+          quotaPaused: settings.isQuotaPaused &&
+              classifyAnalysisError(reply.error) ==
+                  AnalysisErrorKind.quotaPaused);
     }
     // Reuse the hardened normalization: bare arrays, {actions:[...]},
     // single objects and junk all collapse to a list of actions (§4.1).
     // A compound description ("eggs for breakfast, then a salad for lunch")
-    // legitimately yields SEVERAL new_meals — preview the first, but say so,
-    // because dropping the rest in silence under-counts the day invisibly.
+    // legitimately yields SEVERAL new_meals, and each is a meal of its own.
+    // Every one of them, not the chat's first five; and one that cannot be
+    // read makes the answer unusable: nobody looks at it before it is
+    // logged, so a meal left out would be missing without a word.
+    final unusable = DescribeOutcome(error: _l.describedUnusable);
+    final actions = normalizeActions(result, max: _maxDescribed + 1);
+    if (actions.length > _maxDescribed || _leavesMealsOut(result, actions)) {
+      return unusable;
+    }
     final meals = <Map<String, dynamic>>[];
-    for (final action in normalizeActions(result)) {
-      if (action['intent'] != 'new_meal') continue;
+    for (final action in actions) {
+      if (action['intent'] != 'new_meal') {
+        if (_mayBeMeal(action)) return unusable; // under another name
+        continue;
+      }
       final dynamic analysis = action['analysis'];
-      if (analysis is! Map || !isTruthy(analysis['is_food'])) continue;
+      // Read as for a photo: a service may put its yes or no in quotes.
+      final food = coerceIsFood(analysis);
+      if (analysis is! Map || food == null) return unusable;
+      if (!food) continue;
       final sanitized = <String, dynamic>{
         for (final e in analysis.entries) '${e.key}': e.value,
       };
@@ -360,12 +389,63 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     if (meals.isEmpty) {
       return DescribeOutcome(error: _l.nlNoFoodDetected);
     }
-    return DescribeOutcome(
-      analysis: meals.first,
-      warning:
-          meals.length > 1 ? _l.nlDescribedMultiple(meals.length) : null,
-    );
+    return DescribeOutcome(analysis: meals.first, more: meals.sublist(1));
   }
+
+  /// More meals than one description holds: an answer that ran away.
+  static const _maxDescribed = 20;
+
+  /// Added to the shared prompt for a description. Its own limit is for the
+  /// chat, where each action changes the log: here it would leave out a meal.
+  static const _everyMealRule =
+      '- If the message names more than 5 separate meals, return a "new_meal" '
+      'action for every one of them, up to $_maxDescribed. The limit of 5 '
+      'actions does not apply to them.\n';
+
+  /// What a description can also hold, and is no meal.
+  static const _chatIntents = {
+    'chat',
+    'delete',
+    'log_weight',
+    'log_activity',
+  };
+
+  /// Whether [action] holds a meal, for all one can tell: it is no request of
+  /// the chat, and does not say that it is no food.
+  static bool _mayBeMeal(Map action) =>
+      !_chatIntents.contains(action['intent']) &&
+      action['analysis'] is Map &&
+      coerceIsFood(action['analysis']) != false;
+
+  /// Whether [actions], read from the reply [result], are short of a meal
+  /// that is in it: one in the list that is no object, or one beside a single
+  /// action, which alone is read. Its own meal, once more, is not one.
+  static bool _leavesMealsOut(Map<String, dynamic> result, List<Map> actions) {
+    final listed = result['actions'];
+    if (listed is! List) return false;
+    if (!identical(actions.firstOrNull, result)) {
+      return listed.any((a) => a is! Map);
+    }
+    final own = result['analysis'];
+    final meals = [
+      for (final a in listed)
+        if (a is Map && _mayBeMeal(a)) a['analysis'] as Map,
+    ];
+    return meals.length > 1 ||
+        meals.any((meal) => own is! Map || !_sameAnalysis(meal, own));
+  }
+
+  /// Whether the same words sent again may be answered: the request did not
+  /// get through, or the AI was busy. Not what it did answer, whatever that
+  /// was, nor the own server's "later" and "retry": false.
+  static bool _mayPass(TextIntentOutcome reply) =>
+      !reply.notJson &&
+      const {
+        AnalysisErrorKind.none,
+        AnalysisErrorKind.network,
+        AnalysisErrorKind.rateLimited,
+        AnalysisErrorKind.serverBusy,
+      }.contains(classifyAnalysisError(reply.error));
 
   /// The full TEXT_HANDLER_PROMPT with the five placeholders (spec §1.2).
   /// Note the dietary profile is deliberately NOT appended here — spec §1.3

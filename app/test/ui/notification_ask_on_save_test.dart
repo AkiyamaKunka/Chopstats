@@ -97,18 +97,31 @@ void main() {
     expect(requests, 1);
   }, variant: android);
 
-  testWidgets('Describe → preview → Save asks once', (tester) async {
+  testWidgets('Describe asks once, when the meal is in the log', (
+    tester,
+  ) async {
     final dao = FakeDao();
-    await boot(tester, makeServices(dao: dao, settings: FakeSettings()));
+    final answer = Completer<void>();
+    await boot(
+      tester,
+      makeServices(
+        dao: dao,
+        settings: FakeSettings(),
+        executor: FakeExecutor()..onDescribe = () => answer.future,
+      ),
+    );
     await openSheetAndTap(tester, 'addFromText');
     await tester.enterText(
       find.byKey(const Key('addTextField')),
       'beef noodle soup',
     );
     await tester.tap(find.byKey(const Key('addTextSend')));
-    await tester.pumpAndSettle();
-    expect(requests, 0, reason: 'the preview saved nothing yet');
-    await tester.tap(find.byKey(const Key('saveMealButton')));
+    for (var t = 0; t < 1000; t += 50) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('Estimating…'), findsOneWidget);
+    expect(requests, 0, reason: 'nothing is logged yet');
+    answer.complete();
     await tester.pumpAndSettle();
     expect(dao.saved.single.source, MealSource.manualText);
     expect(requests, 1);
