@@ -45,8 +45,8 @@ bool longerThanView(BuildContext context) {
           viewport.getOffsetToReveal(box, 0).offset;
 }
 
-/// Puts the scroll view around [inside] at its start, at once: nobody
-/// watches it move, as a page over it is still open. Nothing when it is not
+/// Puts the scroll view around [inside] at its start, at once: a page over it
+/// is still open, or the user has asked to go there. Nothing when it is not
 /// built yet.
 void scrollToTop(BuildContext? inside) {
   final position =

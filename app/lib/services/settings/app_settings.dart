@@ -1728,11 +1728,13 @@ class AppSettings extends ChangeNotifier {
   /// the user allowed meal data to go to — App Store 5.1.2(i) asks for
   /// explicit permission per third party, before the first send. Not a
   /// secret; device-local, never exported. The UI asks: every automatic
-  /// path already needs [watcherEnabled], and the switch, a provider/plan
-  /// change while it is on, and a setup link all ask first. The photo
-  /// pipeline reads it once more at each send (AiSendGate), so a photo
-  /// already queued never goes to a recipient stopped or switched to
-  /// meanwhile; it also reads [previousDayLeftoverContext].
+  /// path of a photo already needs [watcherEnabled], and the switch, a
+  /// provider/plan change while it is on, and a setup link all ask first.
+  /// The photo pipeline reads it once more at each send (AiSendGate), so a
+  /// photo already queued never goes to a recipient stopped or switched to
+  /// meanwhile; it also reads [previousDayLeftoverContext]. So does the line
+  /// of described meals (ui/described_meals.dart), which may send one again
+  /// by itself.
   Set<String> _aiConsentRoutes = const {};
 
   /// The route the current provider choice sends to.

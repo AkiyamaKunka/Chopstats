@@ -12,11 +12,11 @@
 /// The x takes a description out at once, with Undo in a snackbar.
 ///
 /// Screen readers: the line that changes is a live region, so that it is
-/// said when it does, unless a message says it ([DescribedMeal.saidElsewhere]).
-/// The words are not part of it.
+/// said when it does. When a message says it ([DescribedMeal.saidElsewhere]),
+/// the row does once the user goes to it. The words are not part of it.
 library;
 
-import 'dart:async' show Timer;
+import 'dart:async' show Timer, unawaited;
 
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/material.dart';
@@ -68,26 +68,26 @@ class DescribedMealsRows extends StatefulWidget {
 }
 
 class _DescribedMealsRowsState extends State<DescribedMealsRows> {
-  /// While it runs, a row has just been taken out, and the next one stands
-  /// under the finger: the second tap of a double tap is not meant for it.
-  /// Nor for a meal under the rows: they keep the height they had.
-  Timer? _removed;
+  /// While it runs, a row has just gone, or closed over its reason, for a
+  /// tap, and something else would stand under the finger: the second tap of
+  /// a double tap is not meant for the next row. Nor for a meal under the
+  /// rows: they keep the height they had.
+  Timer? _tapped;
   double _height = 0;
 
-  void _onRemoved() {
-    _removed?.cancel();
-    // As it is on the screen: the row is out of the line, and still there.
+  void _onTapped() {
+    _tapped?.cancel();
+    // As it is on the screen: the line has changed, and the rows not yet.
     final box = context.findRenderObject();
     setState(() {
       _height = box is RenderBox && box.hasSize ? box.size.height : 0;
-      _removed =
-          Timer(kDoubleTapTimeout, () => setState(() => _removed = null));
+      _tapped = Timer(kDoubleTapTimeout, () => setState(() => _tapped = null));
     });
   }
 
   @override
   void dispose() {
-    _removed?.cancel();
+    _tapped?.cancel();
     super.dispose();
   }
 
@@ -97,10 +97,10 @@ class _DescribedMealsRowsState extends State<DescribedMealsRows> {
         builder: (context, _) {
           final day = widget.day;
           final rows = IgnorePointer(
-            ignoring: _removed != null,
+            ignoring: _tapped != null,
             child: ConstrainedBox(
               constraints:
-                  BoxConstraints(minHeight: _removed == null ? 0 : _height),
+                  BoxConstraints(minHeight: _tapped == null ? 0 : _height),
               child: Column(
                 children: [
                   for (final entry in widget.line.entries)
@@ -110,7 +110,7 @@ class _DescribedMealsRowsState extends State<DescribedMealsRows> {
                         line: widget.line,
                         entry: entry,
                         onShow: widget.onShow,
-                        onRemoved: _onRemoved,
+                        onTapped: _onTapped,
                         namesDay: day == null,
                         margin: widget.margin,
                         now: widget.now ?? DateTime.now,
@@ -140,7 +140,7 @@ class _DescribedRow extends StatefulWidget {
     required this.line,
     required this.entry,
     required this.onShow,
-    required this.onRemoved,
+    required this.onTapped,
     required this.namesDay,
     required this.margin,
     required this.now,
@@ -149,7 +149,9 @@ class _DescribedRow extends StatefulWidget {
   final DescribedMeals line;
   final DescribedMeal entry;
   final void Function(DescribedMeal entry) onShow;
-  final VoidCallback onRemoved;
+
+  /// Retry or the x was tapped, and the rows are about to be shorter.
+  final VoidCallback onTapped;
   final bool namesDay;
   final EdgeInsets margin;
   final DateTime Function() now;
@@ -205,16 +207,23 @@ class _DescribedRowState extends State<_DescribedRow> {
     _looking?.cancel();
     // Once the rows have opened: the end of a page without meals, where the
     // row stands, moves down with them.
-    _looking = Timer(AppMotion.standard * 1.5, () {
-      final status = _status.currentContext;
-      if (status == null || !_pageInFront) return;
-      widget.line.sawLooked(widget.entry);
-      if (_inView()) return;
-      Scrollable.ensureVisible(status,
-          alignment: longerThanView(status) ? 0 : 0.5,
-          duration: AppMotion.of(context, AppMotion.standard),
-          curve: AppMotion.curve);
+    _looking = Timer(AppMotion.standard * 1.5, () async {
+      if (!_pageInFront) return;
+      await _bringIntoView();
+      // Not before: a screen reader may not say what is out of view.
+      if (mounted) widget.line.sawLooked(widget.entry);
     });
+  }
+
+  /// Moves the page to the line that says what becomes of it, when that is
+  /// not in view.
+  Future<void> _bringIntoView() async {
+    final status = _status.currentContext;
+    if (status == null || _inView()) return;
+    await Scrollable.ensureVisible(status,
+        alignment: longerThanView(status) ? 0 : 0.5,
+        duration: AppMotion.of(context, AppMotion.standard),
+        curve: AppMotion.curve);
   }
 
   /// The AI may be another one than the user allowed when they described the
@@ -224,13 +233,21 @@ class _DescribedRowState extends State<_DescribedRow> {
     _askingConsent = true;
     final allowed = await ensureAiConsent(context, widget.line.settings);
     _askingConsent = false;
-    if (allowed) widget.line.retry(widget.entry);
+    if (!allowed) return;
+    widget.line.retry(widget.entry);
+    if (!mounted) return;
+    widget.onTapped();
+    // The button stood under the reason, which is gone in the next frame: in
+    // large text the row can end above what one sees.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_bringIntoView());
+    });
   }
 
   void _remove() {
     final line = widget.line, entry = widget.entry;
     if (!line.remove(entry)) return;
-    widget.onRemoved();
+    widget.onTapped();
     final l = context.l10n;
     final messenger = ScaffoldMessenger.of(context);
     showUsualSnack(
@@ -290,25 +307,30 @@ class _DescribedRowState extends State<_DescribedRow> {
                     overflow: TextOverflow.ellipsis,
                     style: main),
               // One node through every state (its key), so that a change is
-              // said. A logged row is one button, and this is its name.
-              Semantics(
-                key: const Key('describedStatus'),
-                container: !logged,
-                liveRegion: !entry.saidElsewhere,
-                child: Padding(
-                  key: _status,
-                  padding: EdgeInsets.only(top: logged ? 0 : 2),
-                  child: unitText(
-                    l,
-                    switch (entry.state) {
-                      DescribedState.estimating => l.describeEstimating,
-                      DescribedState.failed => ReplyNote.withoutGlyph(
-                          widget.line.reasonOf(entry, l, now: now) ??
-                              l.describedFailed),
-                      DescribedState.logged =>
-                        describedLoggedLine(l, entry, now: now),
-                    },
-                    style: logged ? main : small,
+              // said; another one when it is said later than it changed,
+              // which TalkBack does for a new node only. A logged row is one
+              // button, and this is its name.
+              KeyedSubtree(
+                key: ValueKey(entry.saidElsewhere),
+                child: Semantics(
+                  key: const Key('describedStatus'),
+                  container: !logged,
+                  liveRegion: !entry.saidElsewhere,
+                  child: Padding(
+                    key: _status,
+                    padding: EdgeInsets.only(top: logged ? 0 : 2),
+                    child: unitText(
+                      l,
+                      switch (entry.state) {
+                        DescribedState.estimating => l.describeEstimating,
+                        DescribedState.failed => ReplyNote.withoutGlyph(
+                            widget.line.reasonOf(entry, l, now: now) ??
+                                l.describedFailed),
+                        DescribedState.logged =>
+                          describedLoggedLine(l, entry, now: now),
+                      },
+                      style: logged ? main : small,
+                    ),
                   ),
                 ),
               ),

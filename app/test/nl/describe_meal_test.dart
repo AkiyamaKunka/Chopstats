@@ -189,6 +189,30 @@ void main() {
           }
         ),
         (
+          'the first meal, and the other one alone in a list',
+          {
+            ...meal,
+            'actions': [
+              {'intent': 'new_meal', 'analysis': foodAnalysis(cal: 250)},
+            ],
+          }
+        ),
+        (
+          'one of two equal meals, and both in a list',
+          {
+            ...meal,
+            'actions': [meal, meal],
+          }
+        ),
+        (
+          'a weight, and the meal in a list',
+          {
+            'intent': 'log_weight',
+            'weight_kg': 70,
+            'actions': [meal],
+          }
+        ),
+        (
           'a list with a sentence in it',
           {
             'intent': 'multi',
@@ -206,6 +230,19 @@ void main() {
               ],
             }
           ),
+        (
+          'a meal under another name that does not say it is food',
+          {
+            'intent': 'multi',
+            'actions': [
+              meal,
+              {
+                'intent': 'correction',
+                'analysis': {...foodAnalysis(cal: 250)}..remove('is_food'),
+              },
+            ],
+          }
+        ),
       ]) {
         analyzer.next = reply;
         final out = await executor.describeMeal('a soup, then eggs');
@@ -222,6 +259,19 @@ void main() {
           {
             ...meal,
             'actions': [meal],
+          }
+        ),
+        (
+          'the meal, and a weight with an empty meal in a list',
+          {
+            ...meal,
+            'actions': [
+              {
+                'intent': 'log_weight',
+                'weight_kg': 70,
+                'analysis': {'is_food': false, 'food_items': []},
+              },
+            ],
           }
         ),
         (
@@ -249,15 +299,34 @@ void main() {
       }
     });
 
-    test('what is no food is none', () async {
-      final reply = meals(1);
-      (reply['actions'] as List).add({
+    // A service without a JSON mode may put the answer in quotes.
+    test('what is no food is none, also when that is said in quotes',
+        () async {
+      for (final no in [false, 'false', 'No']) {
+        for (final intent in ['new_meal', 'correction']) {
+          final reply = meals(1);
+          (reply['actions'] as List).add({
+            'intent': intent,
+            'analysis': {'is_food': no},
+          });
+          analyzer.next = reply;
+          final out = await executor.describeMeal('a soup and a rock');
+          expect(out.meals, hasLength(1), reason: '$intent $no');
+        }
+
+        analyzer.next = {
+          'intent': 'new_meal',
+          'analysis': {...foodAnalysis(cal: 0), 'is_food': no},
+        };
+        final none = await executor.describeMeal('skipped breakfast');
+        expect(none.ok, isFalse, reason: '$no');
+        expect(none.error, contains("couldn't detect food"), reason: '$no');
+      }
+      analyzer.next = {
         'intent': 'new_meal',
-        'analysis': {'is_food': false},
-      });
-      analyzer.next = reply;
-      final out = await executor.describeMeal('a soup and a rock');
-      expect(out.meals, hasLength(1));
+        'analysis': {...foodAnalysis(), 'is_food': 'true'},
+      };
+      expect((await executor.describeMeal('eggs')).ok, isTrue);
     });
 
     test('an answer that ran away is none', () async {

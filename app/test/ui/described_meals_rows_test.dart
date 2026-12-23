@@ -321,6 +321,42 @@ void main() {
       });
     }
 
+    // The row of one that is sent again closes over its reason.
+    for (final still in [false, true]) {
+      testWidgets('a double tap on Retry does not open the meal that comes up'
+          '${still ? ', without animations either' : ''}', (tester) async {
+        if (still) {
+          tester.platformDispatcher.accessibilityFeaturesTestValue =
+              const FakeAccessibilityFeatures(disableAnimations: true);
+          addTearDown(
+              tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+        }
+        seedMany();
+        executor.nextDescribe = _noFood;
+        answer().complete();
+        await pumpTheApp(tester, size: const Size(390, 844));
+        await describe(tester, 'a rock');
+        held = null;
+        final retry = tester.getCenter(_key('describedRetry'));
+        await tester.tapAt(retry);
+        for (var ms = 0; ms < 192; ms += 16) {
+          await tester.pump(const Duration(milliseconds: 16));
+        }
+        expect(_status(tester), 'Estimating…');
+        await tester.tapAt(retry);
+        await _frames(tester);
+        expect(find.byType(MealEditorScreen), findsNothing);
+        expect(executor.describedTexts, hasLength(2));
+
+        await tester.tapAt(retry);
+        await _frames(tester);
+        expect(find.byType(MealEditorScreen), findsOneWidget,
+            reason: 'premise: a meal is there by now, and opens');
+        answer().complete();
+        await tester.pumpAndSettle();
+      });
+    }
+
     testWidgets('taken out and left there, no meal comes of it',
         (tester) async {
       await pumpTheApp(tester);
@@ -474,6 +510,45 @@ void main() {
     await tester.pumpAndSettle();
   });
 
+  // The row closes over all of its reason, and ends above the screen.
+  for (final edit in [false, true]) {
+    testWidgets('and after ${edit ? 'Edit text' : 'Retry'} under a long reason',
+        (tester) async {
+      seedMany();
+      executor.nextDescribe = DescribeOutcome(
+          error: '❌ ${'Your own server could not estimate this meal. ' * 8}');
+      await pumpTheApp(tester, size: const Size(375, 667), scale: 53 / 17);
+      await describe(tester, 'a rock');
+      answer().complete();
+      await _frames(tester);
+      held = null;
+      executor.nextDescribe = FakeExecutor().nextDescribe;
+      final button = _key(edit ? 'describedEdit' : 'describedRetry');
+      await Scrollable.ensureVisible(tester.element(button), alignment: .5);
+      await tester.pump();
+      expect(_key('describedWords').hitTestable(), findsNothing,
+          reason: 'premise');
+      await tester.tap(button);
+      if (edit) {
+        await tester.pumpAndSettle();
+        await tester.enterText(_key('addTextField'), 'a rock cake');
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(_key('addTextSend'));
+        await tester.pumpAndSettle();
+        await tester.tap(_key('addTextSend'));
+      }
+      await _frames(tester);
+      expect(_status(tester), 'Estimating…');
+      expect(_key('describedStatus').hitTestable(), findsOneWidget);
+      answer().complete();
+      await _frames(tester);
+      expect(find.byType(SnackBar), findsNothing, reason: 'the row says it');
+      await tester.pump(DescribedMeals.loggedFor);
+      await tester.pumpAndSettle();
+      expect(_row, findsNothing);
+    });
+  }
+
   testWidgets('and on a day without meals, whose end moves down with it',
       (tester) async {
     await pumpTheApp(tester, size: const Size(375, 667), scale: 53 / 17);
@@ -527,6 +602,42 @@ void main() {
       expect(_row.hitTestable(), findsOneWidget);
       expect(line.looked, isNull, reason: 'gone to: not once more later');
       expect(line.entries.single.state, DescribedState.failed);
+      await tester.pumpAndSettle();
+    });
+
+    // Android says a new node, or one with other words; not one that is only
+    // to be said from now on.
+    testWidgets('a screen reader hears the reason once View has shown it',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      seedMany();
+      executor.nextDescribe = _noFood;
+      await pumpTheApp(tester, size: const Size(390, 844));
+      await describe(tester, 'a rock');
+      final list = tester
+          .state<ScrollableState>(find.descendant(
+              of: find.byType(TodayScreen), matching: find.byType(Scrollable)))
+          .position;
+      final status =
+          find.byKey(const Key('describedStatus'), skipOffstage: false);
+      // Behind the title bar, and still built.
+      list.jumpTo(tester.getTopLeft(status).dy - 20);
+      await tester.pump();
+      answer().complete();
+      await _frames(tester);
+      expect(find.text(_notLogged), findsOneWidget, reason: 'premise');
+      final before = tester.getSemantics(status);
+      expect(before, isSemantics(isLiveRegion: false));
+      await tester.tap(find.text('View'));
+      await _frames(tester);
+      final after = tester.getSemantics(status);
+      expect(
+          after,
+          isSemantics(
+              label: "I couldn't detect food in that description.",
+              isLiveRegion: true));
+      expect(after.id, isNot(before.id));
+      handle.dispose();
       await tester.pumpAndSettle();
     });
 

@@ -369,18 +369,15 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     }
     final meals = <Map<String, dynamic>>[];
     for (final action in actions) {
-      final dynamic analysis = action['analysis'];
       if (action['intent'] != 'new_meal') {
-        // Not a request of the chat: a meal under another name.
-        if (!_chatIntents.contains(action['intent']) &&
-            analysis is Map &&
-            isTruthy(analysis['is_food'])) {
-          return unusable;
-        }
+        if (_mayBeMeal(action)) return unusable; // under another name
         continue;
       }
-      if (analysis is! Map || analysis['is_food'] == null) return unusable;
-      if (!isTruthy(analysis['is_food'])) continue;
+      final dynamic analysis = action['analysis'];
+      // Read as for a photo: a service may put its yes or no in quotes.
+      final food = coerceIsFood(analysis);
+      if (analysis is! Map || food == null) return unusable;
+      if (!food) continue;
       final sanitized = <String, dynamic>{
         for (final e in analysis.entries) '${e.key}': e.value,
       };
@@ -413,16 +410,29 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     'log_activity',
   };
 
+  /// Whether [action] holds a meal, for all one can tell: it is no request of
+  /// the chat, and does not say that it is no food.
+  static bool _mayBeMeal(Map action) =>
+      !_chatIntents.contains(action['intent']) &&
+      action['analysis'] is Map &&
+      coerceIsFood(action['analysis']) != false;
+
   /// Whether [actions], read from the reply [result], are short of a meal
-  /// that is in it: one in the list that is no object, or several beside a
-  /// single "new_meal", of which only that one is read.
+  /// that is in it: one in the list that is no object, or one beside a single
+  /// action, which alone is read. Its own meal, once more, is not one.
   static bool _leavesMealsOut(Map<String, dynamic> result, List<Map> actions) {
     final listed = result['actions'];
     if (listed is! List) return false;
-    if (identical(actions.firstOrNull, result)) {
-      return listed.where((a) => a is Map && a['analysis'] is Map).length > 1;
+    if (!identical(actions.firstOrNull, result)) {
+      return listed.any((a) => a is! Map);
     }
-    return listed.any((a) => a is! Map);
+    final own = result['analysis'];
+    final meals = [
+      for (final a in listed)
+        if (a is Map && _mayBeMeal(a)) a['analysis'] as Map,
+    ];
+    return meals.length > 1 ||
+        meals.any((meal) => own is! Map || !_sameAnalysis(meal, own));
   }
 
   /// Whether the same words sent again may be answered: the request did not

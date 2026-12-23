@@ -86,7 +86,7 @@ class DescribedMeal {
   bool _paused = false;
 
   /// A message says that it failed: its row, on the page but out of view,
-  /// does not say it to a screen reader as well.
+  /// does not say it to a screen reader as well, until the user goes to it.
   bool get saidElsewhere => _saidElsewhere;
   bool _saidElsewhere = false;
 
@@ -265,10 +265,13 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
     _looks.ping();
   }
 
-  /// The row of [entry] has come into view: one built later does not move
-  /// its page for it again.
+  /// The row of [entry] is in view: one built later does not move its page
+  /// for it again. The message did not say why it failed; the row does now.
   void sawLooked(DescribedMeal entry) {
     if (identical(_looked, entry)) _looked = null;
+    if (!entry._saidElsewhere) return;
+    entry._saidElsewhere = false;
+    notifyListeners();
   }
 
   /// Why nothing can be sent now (no key, the day's limit), for the page that
@@ -321,6 +324,7 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
         .._sent = false;
     }
     _restart(entry, text.trim());
+    look(entry);
   }
 
   /// Keeps [words], typed over those of [entry] and not sent yet, for the
