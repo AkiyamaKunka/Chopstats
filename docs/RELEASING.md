@@ -831,24 +831,19 @@ step. Revisit if the app is ever published with a developer-run service.
   > New in 1.11.0 (works with the demo key)
   >
   > "Log" › "Describe a meal": "Estimate and log" closes the page at once. A
-  > row on Today says "Estimating…"; when the answer is there, the meal is in
-  > the list, with no preview to save. Tap it to check or change it. Without an
-  > answer the row says why and offers "Retry" and "Edit text"; its x takes it
-  > out. What is sent is the same as before: the text and today's date.
+  > row on Today says "Estimating…"; then the meal is in the list, with no
+  > preview to save. Without an answer the row says why, with "Retry" and "Edit
+  > text". What is sent is the same as before: the text and today's date.
   >
   > Also in the app
   >
-  > Quick check: the meal that opens after a photo asks "I ate" (¼, ½, ¾, All)
-  > and, when the AI counted enough of it, "Oil & sauces" or "Sugar in the
-  > drink". A tap changes the numbers on the phone; nothing is sent.
+  > Quick check: the meal that opens after a photo asks "I ate", and "Oil &
+  > sauces" or "Sugar in the drink" when the AI counted enough of it. A tap
+  > changes the numbers on the phone; nothing is sent.
   >
-  > Edit meal (tap a meal on Today, then a food): "Portion" scales its numbers
-  > on the phone. After a food is renamed, "Estimate again" sends its old and
-  > new name with that meal's text, foods, numbers and earlier notes to the
-  > chosen provider; no photo.
-  >
-  > History: a search (nothing typed is stored or sent), 7, 30, 90 days or
-  > All, and the "Log" choices behind + on a past day.
+  > Edit meal: a food's "Portion" scales its numbers on the phone. After a food
+  > is renamed, "Estimate again" sends both names and what a note sends (see
+  > below); no photo.
   >
   > Up to 10 photos can be shared into the app at once.
   >
@@ -856,8 +851,8 @@ step. Revisit if the app is ever published with a developer-run service.
   > notice and needs full Photos access (limited access only shows a hint).
   > Once on, it sends the photos from the last 2 days, then new ones, to the
   > selected provider, using Background App Refresh while the app is closed.
-  > Photos that had to wait longer, e.g. without a network, are checked later,
-  > up to 30 days back; if more than 20 wait, Today shows their number instead.
+  > Photos that had to wait, e.g. without a network, are checked later, up to
+  > 30 days back.
   >
   > AI Provider › Your own server is for people who run the open-source server
   > from the same repository; it cannot be tested without one, and choosing an
