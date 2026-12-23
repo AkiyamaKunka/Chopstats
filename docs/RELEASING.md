@@ -1623,7 +1623,7 @@ READMEs' APK and their App Store version must agree with it.
 | 1.8.0+12 | 215 | 2026-11-27 | `v1.8.0` | 2026-11-30 |
 | 1.9.0+13 | 218 | 2026-12-06 | `v1.9.0` | 2026-12-07 |
 | 1.10.0+14 | 220 | 2026-12-22 | `v1.10.0` | 2026-12-22 |
-| 1.11.0+15 | 221 | 2026-12-22 | `v1.11.0` | 2026-12-22 |
+| 1.11.0+15 | 221 | 2026-12-22 | `v1.11.0` | 2026-12-23 |
 
 A version in the table is not built again under its name (the one
 exception is under *A `v*` tag from `main`*, below). So the next release,
