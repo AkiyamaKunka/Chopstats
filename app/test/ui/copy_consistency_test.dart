@@ -16,7 +16,7 @@
 ///   iPhone always loses the meals;
 /// - the support page (docs/SUPPORT.md, the store listings' support URL)
 ///   describes the App Store version: since 1.8.0 it names that version's
-///   controls as the app does (1.9.0's and 1.10.0's too since each went
+///   controls as the app does (each later version's too since it went
 ///   live) and says a backup holds what an export does, and
 ///   docs/RELEASING.md § 12 names the README's and the slides' release
 ///   lists by their headings;
@@ -41,6 +41,7 @@ import 'package:calorie_tracker/services/photo/catch_up_reach.dart'
     show catchUpSendLimit;
 import 'package:calorie_tracker/services/photo/watcher.dart'
     show lookbackCutoff, widestLookbackDays;
+import 'package:calorie_tracker/ui/described_meals.dart' show DescribedMeals;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -563,6 +564,27 @@ void main() {
               '（最多 $widestLookbackDays 天），点「${zh.covRun}」'));
     });
 
+    // 1.11.0 estimates a described meal in the background. What a user may
+    // ask is where it is meanwhile, and what to do when that fails. Its row
+    // says so in these words, and the page has them in both languages.
+    test("names 1.11.0's controls as the app does", () {
+      for (final label in [
+        '(*${en.describeTitle}*: the page closes at once,',
+        '*${en.describeEstimating}*',
+        'tap **${en.retry}**, or **${en.describedEdit}** to',
+      ]) {
+        expect(support, contains(label), reason: label);
+      }
+      final chinese = support.substring(support.indexOf('## 中文'));
+      for (final label in [
+        '「${zh.describeEstimating}」',
+        '点「${zh.retry}」',
+        '点「${zh.describedEdit}」',
+      ]) {
+        expect(chinese, contains(label), reason: label);
+      }
+    });
+
     test('the limits on the page and in the READMEs are the app\'s', () {
       final readme = flat('../README.md');
       final readmeZh = flat('../README.zh-CN.md');
@@ -590,6 +612,10 @@ void main() {
           readmeZh,
           contains('最多往回 $widestLookbackDays 天。如果超过 '
               '$catchUpSendLimit 张'));
+      // How often the app sends a described meal by itself.
+      expect(DescribedMeals.maxSends, 3);
+      expect(readme, contains('at most three times in all'));
+      expect(readmeZh, contains('总共最多三次'));
       // How far back a scan goes unless the user sets more days. The days
       // are the calendar's, and the first one is today (lookbackCutoff).
       const window = SharedConstants.syncLookbackDaysDefault;

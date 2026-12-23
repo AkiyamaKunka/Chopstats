@@ -17,8 +17,8 @@ Rules for this file:
    control name in the middle of a sentence gets 「」 and no bold.
 3. The slides are in docs/readme/zh/slides/ and show version 1.8.0 in Chinese,
    with Chinese demo data (the yogurt bowl's meal card and its Edit meal
-   screen; 1.10.0's Edit meal looks different, and the caption says so, as
-   README.md's does). Each slide's alt text and caption describe the Chinese
+   screen; Edit meal has looked different since 1.9.0, and the caption says
+   so, as README.md's does). Each slide's alt text and caption describe the Chinese
    slide, so they are not word-for-word translations of README.md.
 4. docs/PRIVACY.md has a Chinese half, linked here as docs/PRIVACY.md#中文.
    The other linked documents are in English only, and the text says so
@@ -63,7 +63,7 @@ Rules for this file:
 
 [开始使用](#开始使用) · [费用](#费用) · [隐私](#隐私) · [Android](#android)
 
-<sub>截图来自 1.8 版本，内容为演示数据；1.10 版的「编辑这一餐」样子有所不同。食物照片来自 Unsplash，致谢见页尾。</sub>
+<sub>截图来自 1.8 版本，内容为演示数据；从 1.9 版起，「编辑这一餐」的样子有所不同。食物照片来自 Unsplash，致谢见页尾。</sub>
 
 </div>
 
@@ -128,7 +128,7 @@ Rules for this file:
 - **「餐厅营养」**（默认关闭）：在美国连锁餐厅吃饭时拍下的餐，你的 AI 可以查找该连锁店公布的营养信息，用它代替自己的估算。这一餐会注明来源，你可以撤销，也可以点「不是这家」。只查在美国吃的餐，内置 403 家连锁店名单。需要 Anthropic 或 OpenRouter 的 Key，或者使用 Claude 套餐的你自己的服务器；Gemini 暂不支持。只有连锁店官网公布了数值且匹配明确时，才会替换 AI 的数值；否则只给出建议，使用你自己的服务器时也一律只给建议。公布的份量可能和你吃的量不一致。
 - **「监控相册」**（默认关闭）：开启后，新的食物照片会自动记录，不用打开应用。开启期间，每一张新照片，不管是不是食物，都会发送给你的 AI，由它判断是不是一餐。3 分钟内拍下的两张几乎相同的照片，通常只发送其中一张，这一餐只记一次；可以在「设置 › 照片」里关闭「跳过几乎相同的照片」。后台扫描由 iOS 决定何时运行，新照片不一定马上记录；打开应用时会补扫，「今天」上会有一行显示正在检查几张照片。需要访问所有照片的权限，并打开「后台App刷新」。打开开关时还会发送最近的照片，往回看多少天由「补扫天数」决定（默认 2 天）。
 - **Meta 眼镜拍的照片**：打开「监控相册」后，Meta AI 应用从眼镜存进相册的照片，会先在 iPhone 上检查有没有食物。有食物的发送给你的 AI 并记录，没有食物的不发送。筷拍不连接眼镜。检查也可能判断错；如果检查无法运行，照片会像普通照片一样发送。可以在「设置 › 照片」里关闭「包括 Meta 眼镜拍的照片」；你自己选择或分享进来的照片仍会发送。
-- **不拍照也能记**：用文字描述一餐，例如“一碗牛肉面加一个鸡蛋”，你的 AI 读得懂的语言都可以；这会把你输入的文字和今天的日期发送给你的 AI。也可以自己输入数字：不用 AI，不需要 Key，离线也能用。
+- **不拍照也能记**：用文字描述一餐，例如“一碗牛肉面加一个鸡蛋”，你的 AI 读得懂的语言都可以。不用等估算结果：提交后页面马上关闭，估算好以后，这一餐会自动出现在列表里。你输入的文字和今天的日期会发送给你的 AI。也可以自己输入数字：不用 AI，不需要 Key，离线也能用。
 - **今天和趋势**：「今天」把吃了多少和你的日常水平放在一起对照，日常水平由此前 7 天的记录算出。「身体」画出体重的变化，最近 7 天里至少称过三次时还会给出平均值，也记录腰围、胸围和臀围。如果设定了「每日热量目标」，每日总结通知会拿它来对照。
 - **简体中文和英文**：每个页面都有简体中文和英文。可以在「设置 › 语言」里选择，或者选「跟随系统」。未在中国大陆区 App Store 上架。
 - **用你自己的 AI Key**：支持 Google Gemini（默认，有免费额度）、OpenAI、Anthropic、xAI、OpenRouter、DeepSeek 深度求索、Qwen 通义千问、Doubao 豆包和 GLM 智谱，也可以用你自己的服务器。应用本身免费，没有订阅，详见[费用](#费用)。
@@ -234,7 +234,7 @@ Rules for this file:
 - **打开「监控相册」时**：同上，对象是相册里的每一张新照片，不管是不是食物；3 分钟内拍下的两张几乎相同的照片，通常只发送其中一张。打开开关时还会发送最近的照片，往回看多少天由「补扫天数」这项设置决定；开启期间把天数调多，也会发送新增那几天的照片。
 - **「监控相册」遇到 Meta 眼镜拍的照片时**：应用会识别 Meta AI 应用存进相册的照片。在 iPhone 上，苹果系统自带的图像分类器会先在手机上检查每一张有没有食物，没有食物的照片不会发送；如果检查无法运行，照片会像普通照片一样发送。Android 上没有这项检查。关闭「包括 Meta 眼镜拍的照片」，就不再自动记录这类照片。
 - **扣除剩菜时**：剩菜照片，以及你选的那一餐。
-- **用文字描述一餐时**：你输入的文字和今天的日期。
+- **用文字描述一餐时**：你输入的文字和今天的日期。如果 AI 服务连接不上或正忙，或者应用在这一餐记录完成之前被关闭，应用会自动重新发送，总共最多三次（你自己的服务器正忙时，询问的次数会更多）。
 - **输入一句修改，或要求删除某餐时**：你输入的文字、今天的日期，以及最近 7 天的餐食。
 - **在「编辑这一餐」里用一句话修正时**：你写的说明、之前为这一餐发过的说明，以及这一餐的描述和食物，连同它们的热量、蛋白质、碳水和脂肪。不发送照片、日期或时间，也不发送其他餐食。给一种食物改名后点「重新估算」，发送的内容相同，其中的说明由应用根据新旧两个名称写成。
 - **点「测试当前服务」时**：一条固定的测试消息和一张内置的测试图片。如果你填写了饮食偏好，也会一起发送。不会发送你的任何照片或餐食。
@@ -250,7 +250,7 @@ Rules for this file:
 
 ## Android
 
-筷拍没有上架 Google Play。最新的 Android 版本 1.11.0 放在 [Releases 页面](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.11.0)上，是一个 APK（Android 的安装文件）：`Chopstats-v1.11.0-b221-arm64-v8a.apk`，约 11.5 MB。它由本仓库的发布流程从打上 `v1.11.0` 标签的提交构建并签名，比本页介绍的 App Store 上的 iPhone 版更新：用文字描述一餐时不用再等，估算好以后，这一餐会自动出现在列表里。
+筷拍没有上架 Google Play。最新的 Android 版本 1.11.0 放在 [Releases 页面](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.11.0)上，是一个 APK（Android 的安装文件）：`Chopstats-v1.11.0-b221-arm64-v8a.apk`，约 11.5 MB。它由本仓库的发布流程从打上 `v1.11.0` 标签的提交构建并签名，和本页介绍的 App Store 上的 iPhone 版是同一个版本。
 
 - **只适用于 arm64 手机**：32 位处理器的手机会拒绝安装。
 - **需要你自己安装**：Android 会要求你允许从浏览器或文件管理器安装应用。应用不会自动更新：点「设置 › 版本」会打开 Releases 页面，有新版本时，从那里安装新的 APK。
@@ -300,7 +300,7 @@ DeepSeek、Qwen、Doubao 和 GLM 在中国大陆处理数据。在你允许之�
 
 ## 写给开发者
 
-筷拍是一个面向 iPhone 和 Android 的 Flutter 应用，代码在 `app/`。仓库根目录还有一个可选的 Python 服务器，由你自行部署。App Store 上的 1.10.0 版由 [`v1.10.0`](https://github.com/AkiyamaKunka/Chopstats/tree/v1.10.0) 标签构建，你可以对照实际发布的代码核实本页的说法。`main` 分支上可能已经有更新的改动。本节链接的文档目前只有英文。
+筷拍是一个面向 iPhone 和 Android 的 Flutter 应用，代码在 `app/`。仓库根目录还有一个可选的 Python 服务器，由你自行部署。App Store 上的 1.11.0 版由 [`v1.11.0`](https://github.com/AkiyamaKunka/Chopstats/tree/v1.11.0) 标签构建，你可以对照实际发布的代码核实本页的说法。`main` 分支上可能已经有更新的改动。本节链接的文档目前只有英文。
 
 <p>
   <a href="https://apps.apple.com/app/id6828989410"><img src="https://img.shields.io/itunes/v/6828989410?label=version" width="96" alt="App Store 当前版本"></a>

@@ -5,7 +5,7 @@ This page opens with four slides (hero, how it works, numbers you control,
 privacy), then a short feature list ("What else it does") and the reference
 sections. On 2026-11-13 the owner found the page too much like a slide deck
 and asked for fewer slides; four were kept. Add new features to the list,
-not as new slides. It describes the App Store version, 1.10.0. Merge a change that names a new version only
+not as new slides. It describes the App Store version, 1.11.0. Merge a change that names a new version only
 once that version is live on the App Store. "Android" is the exception: it
 describes the newest Android version's GitHub release (item 5 below).
 
@@ -15,7 +15,8 @@ Lines tied to a release. Re-read them when a new App Store version ships:
    lead that list without a version tag: 1.10.0's Quick check, Portion (in
    one bullet with 1.9.0's linked numbers) and History come first, then
    1.8.0's iCloud Backup and Correct with a note; 1.9.0's near-identical
-   photos are in the Watch Camera Roll bullet. If a
+   photos are in the Watch Camera Roll bullet, and 1.11.0's estimate in the
+   background is in *No photo needed*. If a
    "New in" line comes back, drop it and its tags when that version is no
    longer the newest.
 2. The caption under the hero slide names the version the screens show:
@@ -23,8 +24,9 @@ Lines tied to a release. Re-read them when a new App Store version ships:
    README.md, "Slides tied to a release"). When a version changes the look
    before the slides are shot again, the caption keeps the old version and
    says the new one looks different. 1.9.0 and 1.10.0 changed Edit meal
-   (02-how and 03-control show it), so the caption says 1.10's Edit meal
-   looks different until those slides are shot again.
+   (02-how and 03-control show it), so the caption says that it has looked
+   different since 1.9 until those slides are shot again. 1.11.0 changed
+   nothing that the slides show.
 3. "Coming next" listed what was on main but not in the App Store version.
    1.8.0 shipped all three of its items (the native iOS look, iCloud Backup
    and Correct with a note): they moved into "What else it does" and "More
@@ -111,7 +113,7 @@ You need a key from the AI service you choose. Google Gemini, the default, has a
 
 [Get started](#get-started) · [What it costs](#what-it-costs) · [Privacy](#privacy) · [Android](#android)
 
-<sub>Screens of version 1.8, with demo data; Edit meal looks different in 1.10. Food photos from Unsplash, credited at the end.</sub>
+<sub>Screens of version 1.8, with demo data; Edit meal has looked different since 1.9. Food photos from Unsplash, credited at the end.</sub>
 
 </div>
 
@@ -176,7 +178,7 @@ Your meals, weight and settings stay on your phone, and the developer receives n
 - **Restaurant nutrition** (off by default). For a meal photo from a US chain restaurant, your AI can look up the nutrition the chain publishes and use it in place of its own estimate. The meal names its source, and you can undo the change or tap Wrong restaurant. US meals only, from a built-in list of 403 chains. Needs an Anthropic or OpenRouter key, or your own server on the Claude plan; not available with Gemini yet. Your AI's numbers are replaced only when the chain's own website publishes them and the match is clear; otherwise, and always with your own server, you get a suggestion. The published serving may not match what you ate.
 - **Watch Camera Roll** (off by default). New food photos are logged without opening the app. While it is on, every new photo, food or not, goes to your AI, which decides whether it shows a meal. Of two near-identical photos taken within 3 minutes of each other, usually only one is sent, so the meal is logged once; Settings › Photos › Skip near-copy photos turns this off. iOS decides when background scans run, so a photo is not always logged right away; opening the app catches up, and a line on Today counts the photos it is checking. Needs full photo access and Background App Refresh. Switching it on also sends recent photos, as far back as the Backfill Lookback setting says (2 days by default).
 - **Meta glasses photos.** With Watch Camera Roll on, photos that the Meta AI app saves from your glasses to your library are checked for food on your iPhone first. Photos with food go to your AI and are logged; photos without food are not sent. Chopstats does not connect to the glasses. The check can be wrong, and if it cannot run, the photo is sent like any other. Switch it off under Settings › Photos › Meta glasses photos; photos you pick or share are still sent.
-- **No photo needed.** Describe a meal in words, such as "two eggs and toast with butter", in any language your AI reads; that sends your text and today's date. Or enter the numbers yourself: no AI, no key, and it works offline.
+- **No photo needed.** Describe a meal in words, such as "two eggs and toast with butter", in any language your AI reads. You need not wait for the estimate: the page closes at once, and the meal appears in your list by itself when it is ready. Your text and today's date go to your AI. Or enter the numbers yourself: no AI, no key, and it works offline.
 - **Your day and your trend.** Today shows what you ate next to your typical day, which comes from your previous 7 days. Body charts your weight, shows its average over the last 7 days (from three weigh-ins on), and tracks your waist, chest and hip. If you set a daily calorie goal, the daily summary notification compares your day with it.
 - **English and 简体中文.** Every screen comes in English and Simplified Chinese. Pick one under Settings › Language, or let it follow your iPhone. Not on the mainland China App Store.
 - **Your own AI key.** Chopstats works with Google Gemini (the default, with a free tier), OpenAI, Anthropic, xAI, OpenRouter, DeepSeek, Alibaba Qwen, ByteDance Doubao and Zhipu GLM, or your own server. The app itself is free, with no subscription; more under [What it costs](#what-it-costs).
@@ -278,7 +280,7 @@ This list covers the App Store version. Apart from Restaurant nutrition and iClo
 - **You turn on Watch Camera Roll:** the same, for every new photo in your photo library, food or not; of two near-identical photos taken within 3 minutes of each other, usually only one is sent. Switching it on also sends recent photos, as far back as the **Backfill Lookback** setting says; so does choosing more days there while it is on.
 - **Watch Camera Roll meets a Meta glasses photo:** the app recognizes photos that the Meta AI app saved to your library. On iPhone, Apple's built-in image classifier first checks each one for food, on the phone, and a photo with no food in it is not sent. If the check cannot run, the photo is sent like any other. On Android there is no such check. Switch **Meta glasses photos** off to stop logging these photos automatically.
 - **You log leftovers:** the leftover photo and the meal you picked.
-- **You describe a meal:** your text and today's date.
+- **You describe a meal:** your text and today's date. If the AI service cannot be reached or is busy, or the app is closed before the meal is logged, the app sends them again by itself, at most three times in all; your own server, while it is busy, is asked more often.
 - **You type a fix or ask to delete a meal:** your text, today's date and your meals from the last 7 days.
 - **You correct a meal with a note:** in **Edit meal**, your note, the notes you sent about that meal before, and that one meal's description and foods with their calories, protein, carbs and fat. No photo, no date or time, and no other meal. **Estimate again**, under a food you renamed, sends the same, with a note that the app writes from the old and the new name.
 - **You tap Test This Provider:** a fixed message and a built-in test image, plus your dietary profile if you wrote one. None of your photos or meals.
@@ -294,7 +296,7 @@ Export your data to a file at any time. The [privacy policy](docs/PRIVACY.md) ha
 
 ## Android
 
-Chopstats is not on Google Play. The newest Android version, 1.11.0, is on the [Releases page](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.11.0) as an APK, the Android install file: `Chopstats-v1.11.0-b221-arm64-v8a.apk`, about 11.5 MB. This repository's release workflow built and signed it from the commit tagged `v1.11.0`. It is newer than the iPhone app in the App Store, which this page describes: *Describe a meal* no longer keeps you waiting, and the meal appears in your list by itself once it is estimated.
+Chopstats is not on Google Play. The newest Android version, 1.11.0, is on the [Releases page](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.11.0) as an APK, the Android install file: `Chopstats-v1.11.0-b221-arm64-v8a.apk`, about 11.5 MB. This repository's release workflow built and signed it from the commit tagged `v1.11.0`. It is the same version as the iPhone app in the App Store, which this page describes.
 
 - **arm64 phones only.** A phone with a 32-bit processor refuses it.
 - **You install it yourself.** Android asks you to allow installs from your browser or file manager. The app does not update itself: **Settings › Version** opens the Releases page, and you install the next APK from there when one comes out.
@@ -344,7 +346,7 @@ Something not working? Start with **Settings › AI Provider › Test This Provi
 
 ## For developers
 
-Chopstats is a Flutter app for iPhone and Android in `app/`, with an optional self-hosted Python server at the repository root. The App Store version, 1.10.0, was built from the tag [`v1.10.0`](https://github.com/AkiyamaKunka/Chopstats/tree/v1.10.0), so you can check this page against the code that shipped. `main` may already be ahead of it.
+Chopstats is a Flutter app for iPhone and Android in `app/`, with an optional self-hosted Python server at the repository root. The App Store version, 1.11.0, was built from the tag [`v1.11.0`](https://github.com/AkiyamaKunka/Chopstats/tree/v1.11.0), so you can check this page against the code that shipped. `main` may already be ahead of it.
 
 <p>
   <a href="https://apps.apple.com/app/id6828989410"><img src="https://img.shields.io/itunes/v/6828989410?label=version" width="96" alt="Current App Store version"></a>
