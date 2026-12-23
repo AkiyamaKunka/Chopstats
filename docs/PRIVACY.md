@@ -204,10 +204,10 @@ HTTPS connection.
 
 - *Describe a meal* (for example "I had a bowl of noodles"): your text and
   today's date. No other meals are sent. If the AI service could not be
-  reached or was busy, or the phone closed Chopstats before the meal was
-  logged, the app sends them again by itself, at most three times in all
-  (your own server, while it is busy, is asked more often); after that only
-  when you tap **Retry** or send them from **Edit text**.
+  reached or was busy, or Chopstats was closed before the meal was logged,
+  the app sends them again by itself, at most three times in all (your own
+  server, while it is busy, is asked more often); after that only when you
+  tap **Retry** or send them from **Edit text**.
 - *Fix or delete a meal* (for example "the noodles were roast duck rice",
   "delete lunch", "I weigh 72 kg" or "burned 450 calories on my 5 km run";
   the last two log a weight or an activity): your text, today's date, and
@@ -366,12 +366,12 @@ server holding it, Chopstats copies it to **your own iCloud Drive**.
 - Your phone's own backup can include the app's data: iCloud or computer
   backups on iPhone, and Android's system backup, which may keep a copy
   in your own Google account. The records described above as kept outside
-  backups (the Meta glasses record and the restaurant lookup files) are
-  not included, and neither are they in iCloud Backup. From version 1.7.0,
-  on Android, API keys and your own server's upload key are also left out
-  of Android's backup and of a transfer to a new phone, so you enter them
-  again on the new phone. (Earlier versions copied the encrypted key files
-  as well; a copy cannot be decrypted on another phone.)
+  backups are not included, and neither are they in iCloud Backup. From
+  version 1.7.0, on Android, API keys and your own server's upload key are
+  also left out of Android's backup and of a transfer to a new phone, so
+  you enter them again on the new phone. (Earlier versions copied the
+  encrypted key files as well; a copy cannot be decrypted on another
+  phone.)
   <!-- gated: release_decisions_test checks the FlutterSecureStorage exclusions in res/xml/data_extraction_rules.xml and backup_rules.xml -->
   From version 1.7.1, on Android, the app's data goes into the backup in
   your Google account only when it is end-to-end encrypted, which Android
@@ -528,7 +528,7 @@ date. Questions: see *Who we are* above, or open an issue at
 
 **随文字请求一起发送的内容：**
 
-- *文字描述一餐*（例如「我吃了一碗面」）：你输入的文字和今天的日期，不发送其他餐食。如果 AI 服务连接不上或正忙，或者手机在这一餐记录完成之前关闭了应用，应用会自动重新发送，总共最多三次（你自己的服务器正忙时，询问的次数会更多）；之后只有你点「**重试**」，或在「**修改文字**」里再次提交，才会再发送。
+- *文字描述一餐*（例如「我吃了一碗面」）：你输入的文字和今天的日期，不发送其他餐食。如果 AI 服务连接不上或正忙，或者应用在这一餐记录完成之前被关闭，应用会自动重新发送，总共最多三次（你自己的服务器正忙时，询问的次数会更多）；之后只有你点「**重试**」，或在「**修改文字**」里再次提交，才会再发送。
 - *修改或删除某餐*（例如「那碗面其实是烧鸭饭」、「删掉午饭」、「我体重 72 公斤」或「跑 5 公里消耗了 450 千卡」；后两句会记录一次体重或一项活动）：你输入的文字、今天的日期，以及最近 7 天餐食的描述、食物、日期、时间和热量估算，便于 AI 找到你指的那一餐。
 - *在「编辑这一餐」里用一句话修正*（例如「米饭只吃了一半」或「加一个煎蛋」）：你写的说明、你以前为这一餐发送过的说明（标明已经应用，不会再次应用），以及编辑页上显示的这一餐的描述、食物和各自的热量、蛋白质、碳水、脂肪估算。不发送照片、日期或时间，也不发送其他餐食。AI 的结果会填进编辑页，你点「**保存**」之前不会保存。给一种食物改名后，点它下面的「**重新估算**」会发送同样的内容，其中的说明由应用根据新旧两个名称写成。
 
@@ -569,7 +569,7 @@ date. Questions: see *Who we are* above, or open an issue at
 ### 导出、导入与备份
 
 - 只有在你点击时才会导出或导入。导出的是一份记录文件（餐食、体重、身体围度、运动记录、活动、健身档案和已处理照片列表；不包含 API Key）和餐食图片（相机可能写入其中的数据会被删除），由你通过系统分享面板发送到你选择的地方。导入会把你选择的文件或粘贴的文字合并进手机。
-- 手机自身的备份可能包含应用数据：iPhone 上的 iCloud 或电脑备份，以及 Android 的系统备份（可能会在你自己的 Google 账户中保存一份副本）。上文说明不会进入备份的记录（Meta 眼镜记录和餐厅查询的文件）不在其中，也不在「iCloud 备份」里。从 1.7.0 版本起，在 Android 上，API Key 和你自己服务器的上传密钥也不会进入 Android 的备份，也不会在换新手机时转移过去，所以在新手机上需要重新填写。（更早的版本也会复制加密后的密钥文件；这份副本在另一台手机上无法解密。）
+- 手机自身的备份可能包含应用数据：iPhone 上的 iCloud 或电脑备份，以及 Android 的系统备份（可能会在你自己的 Google 账户中保存一份副本）。上文说明不会进入备份的记录不在其中，也不在「iCloud 备份」里。从 1.7.0 版本起，在 Android 上，API Key 和你自己服务器的上传密钥也不会进入 Android 的备份，也不会在换新手机时转移过去，所以在新手机上需要重新填写。（更早的版本也会复制加密后的密钥文件；这份副本在另一台手机上无法解密。）
   <!-- gated: release_decisions_test checks the FlutterSecureStorage exclusions in res/xml/data_extraction_rules.xml and backup_rules.xml -->
   从 1.7.1 版本起，在 Android 上，只有在端到端加密时，应用数据才会进入你 Google 账户中的备份；Android 9 及以上版本会用手机的屏幕锁定（PIN 码、图案或密码）进行这种加密：没有设置屏幕锁定时，应用数据不会备份到你的 Google 账户。在 Android 9 及以上版本上，直接转移到新手机不受影响。Android 8.1 及更早的版本无法对备份进行端到端加密，在这些版本上，应用数据既不会备份到你的 Google 账户，也不会在转移时带到新手机。无论哪种情况，导出的文件仍可保留一份副本。（更早的版本无论是否端到端加密都会备份应用数据，在所有 Android 版本上转移时也会带上。）
   <!-- gated: release_decisions_test (disableIfNoEncryptionCapabilities in res/xml, requireFlags in res/xml-v28, nothing included for Android 8.1 and earlier) -->

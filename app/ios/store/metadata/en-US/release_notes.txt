@@ -1,5 +1,5 @@
 Describe a meal no longer keeps you waiting.
 
 • Tap Estimate and log, and the page closes at once. Today shows the meal as "Estimating…", and it appears in your list by itself when the estimate is ready. There is no preview to save any more: tap the meal to check or change it.
-• Describe several meals one after another, or switch to another app. What you typed stays on your phone until its meal is logged, even if the phone closes Chopstats.
+• Describe several meals one after another, or switch to another app. What you typed is kept on your phone until its meal is logged, even if the phone closes Chopstats.
 • When a meal can't be estimated, its row says why, with Retry and Edit text. Without a connection, Chopstats first tries again by itself.

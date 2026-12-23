@@ -706,9 +706,11 @@ void main() {
       settings.appLanguage = locale.languageCode;
       await pumpApp(
           tester,
+          // As high as the screen, as the pages are, however short the row.
           Scaffold(
-              body: SingleChildScrollView(
-                  child: DescribedMealsRows(line: line, onShow: (_) {}))),
+              body: SizedBox.expand(
+                  child: SingleChildScrollView(
+                      child: DescribedMealsRows(line: line, onShow: (_) {})))),
           locale: locale,
           size: size,
           scale: scale,
