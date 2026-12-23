@@ -12,8 +12,9 @@ the same way on each release candidate whose screens changed, and look at
 every PNG before committing it. They show 1.9.0's screens; the first Play
 upload is the newest Android release at that time (`docs/RELEASING.md`
 § 6.3). 1.10.0 changed Today's small title, Edit meal, the Log sheet,
-History and Body, so before a Play upload take the set again on its Play
-release build; the script has not been run on 1.10.0 yet.
+History and Body, so before a Play upload take the set again on the newest
+version's Play release build; the script has not been run since 1.9.0.
+1.11.0 changed none of these screens.
 `02_meal_editor.png` was retaken in both languages on 2026-12-06
 on 1.9.0's Play release build, whose Edit meal shows each food on one line
 and percentages only under the color bar. The others were captured on

@@ -12,8 +12,9 @@ iCloud Drive). Privacy details are in the [privacy policy](PRIVACY.md).
 
 - **Log a meal** from a photo (Today › **+ Log** › *From recent photos*,
   or share photos into Chopstats from Photos or Safari, up to 10 at
-  once), by describing it (*Describe a meal*), or by typing the numbers
-  yourself.
+  once), by describing it (*Describe a meal*: the page closes at once, and
+  the meal appears in your list by itself when it is estimated), or by
+  typing the numbers yourself.
 - **Quick check**: after you pick a photo, a card asks how much of the
   meal you ate. If your AI counted at least 8 g of added oil, the card
   also asks how much oil and sauce went in; with at least 10 g of sugar
@@ -133,6 +134,12 @@ people who run the open-source server from the app's GitHub repository
   photo in your library count as one meal. If the app took two photos for
   one, pick the photo in the app, and tap **Log as a separate meal** when
   it says *Already logged*.
+- **A meal you described is not in your list.** Until it is estimated, a
+  row above your meals shows it as *Estimating…*. When that does not work
+  out, the row says why: tap **Retry**, or **Edit text** to say it another
+  way. Chopstats keeps your words until the meal is logged, or until you
+  remove them with the × on the row. If the phone closed Chopstats in
+  between, open it again and the estimate goes on.
 - **A number looks wrong.** Open the meal, answer **Quick check** if it
   is there, and change a food's **Portion** or any number, or use *Fix or
   delete a meal*.
@@ -192,5 +199,6 @@ people who run the open-source server from the app's GitHub repository
 
 - **出了问题**：打开「设置 › AI 服务」，点「测试当前服务」。它会逐项检查，指出具体哪里有问题、该怎么解决。
 - **照片没有自动记录**：打开「设置 › 照片覆盖检查」，看最近的照片哪些已经记录，没有记录上的可以在那里重试。想知道后台扫描为什么没有记录，点「设置 › 照片 › 后台扫描」，可以看到最近几次扫描的情况。
+- **用文字描述的一餐没有出现在列表里**：估算完成之前，餐食列表上方会有一行显示「估算中…」。没能估算出来时，那一行会说明原因：点「重试」再试一次，或点「修改文字」换个说法。你输入的文字会一直保留，直到这一餐记录完成，或者你点那一行的 × 把它移除。如果手机在中途关闭了应用，再次打开后会继续估算。
 - **Qwen 通义千问从 2026 年 10 月起用不了**：阿里云在 10 月 10 日下线了 `qwen3-vl-flash`，筷拍 1.9.0 和更早的版本默认用的就是这个模型。更新到 1.10.0 或更高版本，筷拍会自动换成可用的模型。更新后，「监控相册」默认只会自动补扫最近 2 天（今天和昨天）的照片，天数可以在「设置 › 照片 › 补扫天数」里改。更早漏掉的，打开「设置 › 照片覆盖检查」，把天数调大（最多 30 天），点「开始检查」，就能看到是哪些照片，并在那里补记。
 - **还没解决**：请到 <https://github.com/AkiyamaKunka/Chopstats/issues> 提交 issue，并写上「设置」页底部的版本号。issue 是公开的，不要贴出 API Key、照片或个人信息；不想公开的内容，请发邮件到 <junjia.wang.me@gmail.com>。

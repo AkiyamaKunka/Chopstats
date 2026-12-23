@@ -885,7 +885,7 @@ step. Revisit if the app is ever published with a developer-run service.
 - **Pricing and Availability**: Free; availability → deselect *China
   mainland* unless you hold an ICP filing (§ 7).
 - **Version release**: *Manually release this version* for the first one;
-  1.8.0, 1.9.0 and 1.10.0 went live automatically on approval.
+  1.8.0 and every version since went live automatically on approval.
 - Submit. First external TestFlight build and first App Store submission
   each go through review (TestFlight's Beta App Review is lighter;
   subsequent TestFlight builds usually skip it). 1.9.0 went in through the
@@ -1623,7 +1623,7 @@ READMEs' APK and their App Store version must agree with it.
 | 1.8.0+12 | 215 | 2026-11-27 | `v1.8.0` | 2026-11-30 |
 | 1.9.0+13 | 218 | 2026-12-06 | `v1.9.0` | 2026-12-07 |
 | 1.10.0+14 | 220 | 2026-12-22 | `v1.10.0` | 2026-12-22 |
-| 1.11.0+15 | 221 | 2026-12-22 | `v1.11.0` | no |
+| 1.11.0+15 | 221 | 2026-12-22 | `v1.11.0` | 2026-12-22 |
 
 A version in the table is not built again under its name (the one
 exception is under *A `v*` tag from `main`*, below). So the next release,
@@ -2320,9 +2320,10 @@ names the app's controls as `app_en.arb` spells them, that its export list
 names every table an export holds, and that its iCloud Backup bullet says
 the backup copies everything an export holds.
 
-Nothing waits now: what waited for 1.10.0 went onto the page with it. The
-iPhone app's Settings › **Help & Feedback** opens this page too, at its
-Chinese part when the app is in Chinese, so keep the heading *中文*. The
+Nothing waits now: what 1.11.0 changed in *Describe a meal* went onto the
+page on the day it was live. The iPhone app's Settings › **Help &
+Feedback** opens this page too, at its Chinese part when the app is in
+Chinese, so keep the heading *中文*. The
 string `mealNoteRemoveLabel` stayed for this page alone while it described
 1.9.0; nothing uses it now, so the next change to the app can delete it.
 

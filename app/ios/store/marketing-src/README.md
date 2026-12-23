@@ -15,8 +15,8 @@ built with 3.47.9. The thirteen English captures were taken again with a 3.47.9
 build the same day: below the status bar twelve are identical to the pixel, and
 the Quick check card differs in 56 faint pixels at the corners of its buttons.
 App Review guideline 2.3 wants screenshots that match the current version, so a
-release that changes these screens needs new captures first. What changed since
-the 1.9.0 set:
+release that changes these screens needs new captures first. 1.11.0 changed none
+of them and went to the store with this set. What changed since the 1.9.0 set:
 
 - `04`: My usual foods has a second section, "Since yesterday". It was captured
   in the evening, so "Around this time" heads the list.
