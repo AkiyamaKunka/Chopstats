@@ -1370,19 +1370,23 @@ class _AppSettingsStore implements SettingsStore {
     String? serverEffort,
     int? calorieGoal,
   }) async {
+    // apiKey/model always target the ACTIVE provider (the UI's key and
+    // model fields are provider-scoped by design): the one named here, or
+    // the one in use at the call. Read before any await: by its end the App
+    // Store can have put another one in use (AppSettings.setMainlandStore),
+    // whose key and model these are not.
+    final target = provider == null
+        ? _s.provider
+        : AiProvider.values
+            .firstWhere((v) => v.name == provider, orElse: () => _s.provider);
     if (appLanguage != null) await _s.setAppLanguage(appLanguage);
     if (units != null) await _s.setUnits(units);
     if (serverModel != null) await _s.setServerModel(serverModel);
     if (serverEffort != null) await _s.setServerEffort(serverEffort);
     if (calorieGoal != null) await _s.setCalorieGoal(calorieGoal);
-    if (provider != null) {
-      await _s.setProvider(AiProvider.values
-          .firstWhere((v) => v.name == provider, orElse: () => _s.provider));
-    }
-    // apiKey/model always target the ACTIVE provider (the UI's key and
-    // model fields are provider-scoped by design).
+    if (provider != null) await _s.setProvider(target);
     if (apiKey != null) {
-      await switch (_s.provider) {
+      await switch (target) {
         AiProvider.gemini => _s.setGeminiApiKey(apiKey),
         AiProvider.openai => _s.setOpenaiApiKey(apiKey),
         AiProvider.anthropic => _s.setAnthropicApiKey(apiKey),
@@ -1396,7 +1400,7 @@ class _AppSettingsStore implements SettingsStore {
       };
     }
     if (model != null) {
-      await switch (_s.provider) {
+      await switch (target) {
         AiProvider.gemini => _s.setModel(model),
         AiProvider.openai => _s.setOpenaiModel(model),
         AiProvider.anthropic => _s.setAnthropicModel(model),

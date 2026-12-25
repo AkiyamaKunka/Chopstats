@@ -18,6 +18,12 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/ai_consent.dart';
 import '../../core/app_locales.dart' show systemAppLanguage;
+import '../../core/mainland_edition.dart'
+    show
+        asksAppStoreCountry,
+        mainlandEdition,
+        mainlandProviders,
+        mainlandStoreAnswer;
 import '../../core/meal_country.dart' show utcOffsetInUs;
 import '../../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../../core/server_transport.dart'
@@ -436,6 +442,9 @@ class AppSettings extends ChangeNotifier {
   // once, so one typed again afterwards stays.
   static const String _kRetiredModelsLeft = 'settings.retired_models_left';
   static const String _kMealLogged = 'settings.meal_logged';
+  // Whether the App Store's country was mainland China when it last said
+  // ([setMainlandStore]): that yes or no, never the country.
+  static const String _kMainlandStore = 'settings.mainland_store';
 
   /// Spec §8: Gemini model default (config.py:26), from shared/.
   static const String defaultModel = SharedConstants.geminiModelDefault;
@@ -598,6 +607,9 @@ class AppSettings extends ChangeNotifier {
     final backend = (p.getString(_kServerBackend) ?? '').trim();
     s._serverBackend =
         serverBackends.contains(backend) ? backend : 'claude';
+    // Before anything below reads [provider]. An answer this engine was
+    // given itself is newer than the stored one.
+    if (asksAppStoreCountry) mainlandStoreAnswer ??= p.getBool(_kMainlandStore);
     s._provider = AiProvider.values.firstWhere(
         (v) => v.name == (p.getString(_kProvider) ?? ''),
         orElse: () => AiProvider.gemini);
@@ -705,7 +717,7 @@ class AppSettings extends ChangeNotifier {
       ...before,
       for (final (_, model) in retired.values) model,
     ]);
-    if (retired.containsKey(_provider)) await _credentialsEdited();
+    if (retired.containsKey(provider)) await _credentialsEdited();
   }
 
   /// User's Gemini API key; null until the user supplies one.
@@ -752,7 +764,45 @@ class AppSettings extends ChangeNotifier {
   /// The provider all analyses route through (delegated per call — no
   /// restart needed). Switching clears the quota-pause latch: it belongs
   /// to the OLD provider's quota.
-  AiProvider get provider => _provider;
+  ///
+  /// It is the user's choice, unless the mainland edition does not offer
+  /// that one (core/mainland_edition.dart): then the first of its services
+  /// that has a key, or the first of them. The choice is only put aside. It
+  /// stays stored with its key, model, consent and pauses, and is in use
+  /// again when the edition is off.
+  AiProvider get provider {
+    if (!mainlandEdition || mainlandProviders.contains(_provider.name)) {
+      return _provider;
+    }
+    final offered = mainlandProviders.map(AiProvider.values.byName);
+    return offered.firstWhere((p) => _apiKeyOf(p) != null,
+        orElse: () => offered.first);
+  }
+
+  /// The App Store said whether its country is mainland China. The answer
+  /// counts at once, is stored for the next start, and is told to everyone
+  /// when it turns the mainland edition on or off.
+  ///
+  /// It can put another service in use. A refusal of a request still out to
+  /// the one before is not about that one, so it is dropped
+  /// ([credentialRevision]). No pause is lifted: each belongs to its own
+  /// service, and holds when that is back.
+  Future<void> setMainlandStore(bool yes) async {
+    final edition = mainlandEdition, service = provider;
+    mainlandStoreAnswer = yes;
+    final edited =
+        provider == service ? null : _credentialsEdited(liftPauses: false);
+    if (mainlandEdition != edition) notifyListeners();
+    await edited;
+    if (_prefs.getBool(_kMainlandStore) != yes) {
+      await _prefs.setBool(_kMainlandStore, yes);
+    }
+  }
+
+  /// The answer for this run only, never written and told to no one: the
+  /// background run's own (background_glue.dart), and what the app starts
+  /// with when the App Store has never answered (settleMainlandStore).
+  void takeMainlandStoreForRun(bool yes) => mainlandStoreAnswer = yes;
 
   Future<void> setProvider(AiProvider value) async {
     final changed = value != _provider;
@@ -785,7 +835,9 @@ class AppSettings extends ChangeNotifier {
 
   /// The ACTIVE provider's key (what every "can analysis succeed" guard
   /// must check — a Gemini key does nothing when OpenAI is selected).
-  String? get activeApiKey => switch (_provider) {
+  String? get activeApiKey => _apiKeyOf(provider);
+
+  String? _apiKeyOf(AiProvider provider) => switch (provider) {
         AiProvider.gemini => _geminiApiKey,
         AiProvider.openai => _openaiApiKey,
         AiProvider.anthropic => _anthropicApiKey,
@@ -803,7 +855,7 @@ class AppSettings extends ChangeNotifier {
 
   /// Human-readable name of the active provider — for user-facing
   /// messages ("No Qwen key yet…"), NOT for wire values.
-  String get providerDisplayName => switch (_provider) {
+  String get providerDisplayName => switch (provider) {
         AiProvider.gemini => 'Gemini',
         AiProvider.openai => 'OpenAI',
         AiProvider.anthropic => 'Anthropic',
@@ -817,7 +869,7 @@ class AppSettings extends ChangeNotifier {
       };
 
   /// The ACTIVE provider's model string.
-  String get activeModel => switch (_provider) {
+  String get activeModel => switch (provider) {
         AiProvider.gemini => _model,
         AiProvider.openai => _openaiModel,
         AiProvider.anthropic => _anthropicModel,
@@ -898,7 +950,7 @@ class AppSettings extends ChangeNotifier {
   /// user pastes this server's key or binds the saved one to it
   /// ([bindServerKeyToAddress]).
   bool get serverKeyForOtherAddress =>
-      _provider == AiProvider.server &&
+      provider == AiProvider.server &&
       _serverApiKey != null &&
       serverKeyForOtherHost(serverKeyHost, _serverBaseUrl);
 
@@ -1477,6 +1529,15 @@ class AppSettings extends ChangeNotifier {
       AiProvider owner) async {
     final v = (value ?? '').trim();
     final changed = v != (current() ?? '');
+    // The mainland edition has this service in use in place of a choice
+    // without a key. With a key it is the choice: should the App Store's
+    // answer be another one later, or missing, the user is not left with a
+    // service that has none.
+    final chosen = v.isNotEmpty &&
+        provider == owner &&
+        _provider != owner &&
+        _apiKeyOf(_provider) == null;
+    if (chosen) _provider = owner;
     if (v.isEmpty) {
       assign(null);
       await _keys.delete(storeKey);
@@ -1484,8 +1545,10 @@ class AppSettings extends ChangeNotifier {
       assign(v);
       await _keys.write(storeKey, v);
     }
+    if (chosen) await _prefs.setString(_kProvider, owner.name);
     // Same rule as the Gemini setter: a changed key on the ACTIVE provider
-    // must not inherit the previous key's quota pause.
+    // must not inherit the previous key's quota pause. (Of the user's
+    // choice: the pause of one the mainland edition put aside stays.)
     if (changed && _provider == owner && _quotaPauseUntil != null) {
       _quotaPauseUntil = null;
       await _prefs.remove(_kQuotaPauseUntil);
@@ -1739,7 +1802,7 @@ class AppSettings extends ChangeNotifier {
 
   /// The route the current provider choice sends to.
   String get activeAiConsentRoute =>
-      aiConsentRoute(_provider.name, _serverBackend);
+      aiConsentRoute(provider.name, _serverBackend);
 
   bool hasAiConsent(String route) => _aiConsentRoutes.contains(route);
 
@@ -1853,7 +1916,9 @@ class AppSettings extends ChangeNotifier {
       _aiConsentRoutes = const {};
       return;
     }
-    _aiConsentRoutes = {activeAiConsentRoute};
+    // The user's choice, never the service the mainland edition has in use
+    // in its place: that one was not agreed to.
+    _aiConsentRoutes = {aiConsentRoute(_provider.name, _serverBackend)};
     await _prefs.setStringList(
         _kAiConsentRoutes, _aiConsentRoutes.toList());
   }
@@ -1936,8 +2001,9 @@ class AppSettings extends ChangeNotifier {
 
   /// The restaurant assist's mode (design R7a, `settings.restaurant_assist`):
   /// 'off' (the default) | 'auto' ('When unsure') | 'always'. Anything else
-  /// stored reads as 'off'. Only the app engine reads it (MealAssist).
-  String get restaurantAssist => _restaurantAssist;
+  /// stored reads as 'off', and so does every mode in the mainland edition,
+  /// which has no lookups. Only the app engine reads it (MealAssist).
+  String get restaurantAssist => mainlandEdition ? 'off' : _restaurantAssist;
 
   /// 'Use photo location' (`settings.restaurant_assist_location`): whether
   /// automatic lookups of restaurant meals may add the chains around where
@@ -2082,7 +2148,7 @@ class AppSettings extends ChangeNotifier {
       await _prefs.setString(
           _kQuotaPauseUntil, value.toUtc().toIso8601String());
       await _prefs.setString(
-          _kQuotaPauseProvider, (forProvider ?? _provider).name);
+          _kQuotaPauseProvider, (forProvider ?? provider).name);
     }
     if (checked) {
       // An edit that landed between the check and the writes did not see
@@ -2119,7 +2185,7 @@ class AppSettings extends ChangeNotifier {
     // (r2backup-1) have the same cap.
     if (_quotaPauseSkewed(until, now)) return false;
     final owner = _prefs.getString(_kQuotaPauseProvider);
-    return owner == null || owner == _provider.name;
+    return owner == null || owner == provider.name;
   }
 
   /// [canAnalyze] for the AUTOMATIC scan (watcher, launch/resume catch-up,
@@ -2159,7 +2225,7 @@ class AppSettings extends ChangeNotifier {
   /// resume, library change and background run (review of the privacy
   /// lane, finding 1): the scan does not run, and Settings says why.
   bool get autoAnalysisNeedsHttps =>
-      _provider == AiProvider.server && serverAddressRefused(_serverBaseUrl);
+      provider == AiProvider.server && serverAddressRefused(_serverBaseUrl);
 
   /// The own server is the provider and its saved address is one no request
   /// can be built on (core/server_transport.dart serverAddressUnusable: it
@@ -2170,7 +2236,7 @@ class AppSettings extends ChangeNotifier {
   /// The address field refuses such an address; this covers one saved
   /// before.
   bool get autoAnalysisBadAddress =>
-      _provider == AiProvider.server && serverAddressUnusable(_serverBaseUrl);
+      provider == AiProvider.server && serverAddressUnusable(_serverBaseUrl);
 
   /// How long a refusal parks the automatic scan. A rejected key stays
   /// rejected until the user edits it (which clears the latch at once);
@@ -2231,7 +2297,15 @@ class AppSettings extends ChangeNotifier {
     // Unlike the quota pause, a pause WITHOUT its provider is not one: the
     // provider is written first, so a missing one is a torn arm (2026-10-12).
     final owner = _prefs.getString(_kAnalysisBlockedProvider);
-    return owner != null && owner == _provider.name;
+    return owner != null && owner == provider.name;
+  }
+
+  /// Whether the pause stored is one of a service the mainland edition put
+  /// aside ([provider]): an edit or a success of the one in use does not
+  /// lift it.
+  bool get _analysisBlockPutAside {
+    final owner = _prefs.getString(_kAnalysisBlockedProvider);
+    return mainlandEdition && owner != null && owner != provider.name;
   }
 
   /// 'badModel' (a model the provider does not have) |
@@ -2258,7 +2332,7 @@ class AppSettings extends ChangeNotifier {
   /// upload key: its check and its line are its own
   /// (core/server_transport.dart serverKeySendable).
   bool get _activeKeyUnsendable =>
-      _provider != AiProvider.server &&
+      provider != AiProvider.server &&
       !apiKeySendable((activeApiKey ?? '').trim());
 
   /// When the latch lifts by itself; null while it is not armed.
@@ -2323,7 +2397,7 @@ class AppSettings extends ChangeNotifier {
     _analysisBlockedKind = stored;
     // Provider FIRST: a pause without its owner reads as no pause, so an
     // arm cut short in between parks nothing.
-    await _prefs.setString(_kAnalysisBlockedProvider, _provider.name);
+    await _prefs.setString(_kAnalysisBlockedProvider, provider.name);
     await _prefs.setString(_kAnalysisBlockedKind, stored);
     await _prefs.setString(
         _kAnalysisBlockedUntil, until.toUtc().toIso8601String());
@@ -2367,6 +2441,7 @@ class AppSettings extends ChangeNotifier {
       await _prefs.reload();
       if (!_analysisBlockStored()) return;
     }
+    if (_analysisBlockPutAside) return;
     await _removeAnalysisBlock();
     if (wasSet) notifyListeners();
   }
@@ -2389,7 +2464,7 @@ class AppSettings extends ChangeNotifier {
     final kind = _prefs.getString(_kAnalysisBlockedKind);
     if (kind == null) return;
     final owner = _prefs.getString(_kAnalysisBlockedProvider);
-    if (owner != null && owner != _provider.name) return;
+    if (owner != null && owner != provider.name) return;
     if ((kind == 'regionBlocked' ||
             kind == 'profileTooLong' ||
             kind == 'modelRefused') &&
@@ -2646,18 +2721,23 @@ class AppSettings extends ChangeNotifier {
   ///
   /// The scan's rest ends too: a look for photos that was planned comes a
   /// minute after the last edit ([ScanWait.edited]).
-  Future<void> _credentialsEdited() async {
+  ///
+  /// [liftPauses] false: another service is in use with nothing edited
+  /// ([setMainlandStore]).
+  Future<void> _credentialsEdited({bool liftPauses = true}) async {
     final next = _newestCredentialRevision + 1;
     final look = _wait.edited(scanWaitClock(), revision: next);
     _credentialRevision = next;
     _scanWait = look;
     await _prefs.setInt(_kCredentialRevision, next);
-    await _removeAnalysisBlock();
+    if (liftPauses && !_analysisBlockPutAside) await _removeAnalysisBlock();
     // Not over the look that a later edit planned meanwhile.
     if (_credentialRevision == next) {
       _scanWait = look;
       await _storeScanWait();
     }
-    if (_quotaPauseUntil == null) await _prefs.remove(_kQuotaPauseUntil);
+    if (liftPauses && _quotaPauseUntil == null) {
+      await _prefs.remove(_kQuotaPauseUntil);
+    }
   }
 }
