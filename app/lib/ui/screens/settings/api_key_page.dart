@@ -9,6 +9,7 @@ import 'dart:async' show scheduleMicrotask;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
+import '../../../core/mainland_edition.dart';
 import '../../ai_consent.dart';
 import '../../services.dart' show SettingsStore;
 import '../../l10n.dart';
@@ -56,6 +57,10 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   /// Show the key while checking a paste (U5); hidden by default.
   bool _keyVisible = false;
 
+  /// Whether the page was last drawn as the mainland edition's, which lists
+  /// its own services only.
+  bool _drawnForMainland = mainlandEdition;
+
   bool get _apiActive => widget.settings.provider != 'server';
 
   @override
@@ -86,7 +91,12 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   /// edit under way ends: the keyboard still has the text of the one before,
   /// and the next key would put it back.
   void _onSettingsChanged() {
-    if (!mounted || _choosing || widget.settings.provider == _shownFor) return;
+    if (!mounted || _choosing) return;
+    if (widget.settings.provider == _shownFor) {
+      // The same one in use, but the list of them can be another by now.
+      if (_drawnForMainland != mainlandEdition) setState(() {});
+      return;
+    }
     setState(_showProvider);
     FocusManager.instance.primaryFocus?.unfocus();
   }
@@ -212,6 +222,7 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     // use by the time a key is typed or a menu choice arrives.
     final provider = _shownFor;
     final model = _customModel ? kCustomModelSentinel : settings.model;
+    final mainland = _drawnForMainland = mainlandEdition;
     // The open menu marked the model in use by colour alone: VoiceOver
     // heard no item selected (C36), where every other choice list says it.
     Widget choice(String value, Widget child) =>
@@ -221,22 +232,26 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
       children: [
         GroupedSection(
           header: context.l10n.apiProviderHeader,
-          footer: context.l10n.apiProviderFooter,
+          footer: mainland
+              ? context.l10n.apiProviderFooterMainland
+              : context.l10n.apiProviderFooter,
           separatorInset: AppSpace.separatorInset,
           children: [
             for (final (id, name, note) in kApiKeyChoices)
-              GroupedRow(
-                key: Key('providerChoice-$id'),
-                title: name,
-                value: noteLabel(context.l10n, note),
-                selected: settings.provider == id,
-                showChevron: false,
-                trailing: settings.provider == id
-                    ? Icon(Icons.check_rounded,
-                        size: 20, color: context.colors.accent)
-                    : const SizedBox(width: 20),
-                onTap: () => _selectProvider(id),
-              ),
+              if (!mainland || mainlandProviders.contains(id))
+                GroupedRow(
+                  key: Key('providerChoice-$id'),
+                  title: name,
+                  // The notes tell the services apart by VPN and price.
+                  value: mainland ? null : noteLabel(context.l10n, note),
+                  selected: settings.provider == id,
+                  showChevron: false,
+                  trailing: settings.provider == id
+                      ? Icon(Icons.check_rounded,
+                          size: 20, color: context.colors.accent)
+                      : const SizedBox(width: 20),
+                  onTap: () => _selectProvider(id),
+                ),
           ],
         ),
         if (_apiActive) ...[

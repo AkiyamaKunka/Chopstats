@@ -18,6 +18,7 @@ import '../../core/app_channel.dart' show photoLibraryInBuild;
 import '../../core/cjk_spacing.dart';
 import '../../core/coerce.dart' show isoDate;
 import '../../core/contracts.dart';
+import '../../core/mainland_edition.dart';
 import '../../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../../services/backup/backup_coordinator.dart';
 
@@ -611,8 +612,9 @@ class _SettingsScreenState extends State<SettingsScreen>
         title: l.watcherDisclosureTitle,
         // Shown in the other order (U26): what the camera roll adds leads,
         // and the general text every other consent shows follows it.
-        appendix:
-            joinCjkSpaces(l.watcherDisclosureBody(provider, _lookbackDays)),
+        appendix: joinCjkSpaces(mainlandEdition
+            ? l.watcherDisclosureBodyMainland(provider, _lookbackDays)
+            : l.watcherDisclosureBody(provider, _lookbackDays)),
         leadWithAppendix: true,
         allowLabel: l.watcherDisclosureContinue,
         cancelLabel: l.cancel,
@@ -732,7 +734,8 @@ class _SettingsScreenState extends State<SettingsScreen>
           SliverList.list(children: [
             ..._aiSection(theme),
             ..._photoSection(theme),
-            if (widget.restaurantAssist != null)
+            // Not in the mainland edition: the lookups are other services'.
+            if (widget.restaurantAssist != null && !mainlandEdition)
               RestaurantAssistSection(
                 // The list matches unkeyed rows by place: keyed, the group
                 // keeps its state when the first-run card above it leaves.
@@ -770,11 +773,14 @@ class _SettingsScreenState extends State<SettingsScreen>
     final colors = context.colors;
     final title = Text(context.l10n.settingsWelcomeTitle,
         style: theme.textTheme.titleMedium?.copyWith(color: colors.label));
-    // The Play build has no Watch Camera Roll to turn on.
+    // The mainland edition has one AI service, so nothing to choose; the
+    // Play build has no Watch Camera Roll to turn on.
     final body = Text(
-        photoLibraryInBuild
-            ? context.l10n.settingsWelcomeBody
-            : context.l10n.settingsWelcomeBodyPlay,
+        mainlandEdition
+            ? context.l10n.settingsWelcomeBodyMainland
+            : photoLibraryInBuild
+                ? context.l10n.settingsWelcomeBody
+                : context.l10n.settingsWelcomeBodyPlay,
         style: theme.textTheme.bodyMedium
             ?.copyWith(color: colors.secondaryLabel));
     final chevron = ExcludeSemantics(
@@ -921,7 +927,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         defaultTargetPlatform == TargetPlatform.iOS;
     final footer = explainIos
         ? '${l10n.settingsPhotosFooter(_lookbackDays)}\n'
-            '${l10n.backgroundScanIosHint}'
+            '${mainlandEdition ? l10n.backgroundScanIosHintMainland : l10n.backgroundScanIosHint}'
         : l10n.settingsPhotosFooter(_lookbackDays);
     // A rejected key / blocked region latched the automatic scan (perhaps
     // in a background run, which has no snackbar): without this line the

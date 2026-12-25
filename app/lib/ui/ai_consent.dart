@@ -41,6 +41,7 @@ import 'package:flutter/material.dart';
 import '../core/ai_consent.dart';
 import '../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../core/contracts.dart' show IntakePhoto, ShareDeliveries;
+import '../core/mainland_edition.dart';
 import '../core/server_transport.dart'
     show isCleartextServerUrl, serverAddressRefused;
 import 'l10n.dart';
@@ -230,13 +231,22 @@ Future<bool> confirmAiRecipientChange(BuildContext context,
       serverBackend: serverBackend,
       serverBaseUrl: settings.serverBaseUrl,
       // The camera-roll notice first: it is why this is asked now.
-      appendix: joinCjkSpaces(l.watcherDisclosureBody(
-          providerDisplayLabel(l, provider, serverBackend),
-          settings.lookbackDays.clamp(1, 30))),
+      appendix: _cameraRollNotice(l, settings, provider, serverBackend),
       leadWithAppendix: true);
   if (!ok) return false;
   await settings.setAiConsent(route, granted: true);
   return true;
+}
+
+/// The notice Watch Camera Roll is turned on with (settings_screen.dart),
+/// about the recipient given here.
+String _cameraRollNotice(AppLocalizations l, SettingsStore settings,
+    String provider, String serverBackend) {
+  final name = providerDisplayLabel(l, provider, serverBackend);
+  final days = settings.lookbackDays.clamp(1, 30);
+  return joinCjkSpaces(mainlandEdition
+      ? l.watcherDisclosureBodyMainland(name, days)
+      : l.watcherDisclosureBody(name, days));
 }
 
 /// Whether the app shell should ask once more for the CURRENT recipient:
@@ -274,9 +284,8 @@ String _updateAppendix(
     [
       ...aiConsentUpdateLeads(l, version),
       if (settings.watcherEnabled)
-        joinCjkSpaces(l.watcherDisclosureBody(
-            providerDisplayLabel(l, settings.provider, settings.serverBackend),
-            settings.lookbackDays.clamp(1, 30))),
+        _cameraRollNotice(
+            l, settings, settings.provider, settings.serverBackend),
     ].join('\n\n');
 
 /// The one-time question for [aiConsentUpdateNeeded], under a title saying

@@ -4508,4 +4508,20 @@ class AppLocalizationsZh extends AppLocalizations {
   String mealCardAte(String share) {
     return '吃了 $share';
   }
+
+  @override
+  String get settingsWelcomeBodyMainland =>
+      '筷拍用通义千问识别照片。到阿里云百炼创建一个 API Key，粘贴进来（输入即保存），再点「测试当前服务」。\n之后打开「监控相册」，新的食物照片会自动记录。';
+
+  @override
+  String get apiProviderFooterMainland => 'API Key 保存在这台手机上。阿里云按用量收费，新用户有免费额度。';
+
+  @override
+  String watcherDisclosureBodyMainland(String provider, int days) {
+    return '开启监控相册后，相册里之后的新照片，以及最近 $days 天内的照片（包括不是食物的照片），都会发送给 $provider，由它判断是不是食物。每张照片都是一次 AI 请求：有免费额度时先用免费额度，用完后按用量收费。你可以随时关闭。';
+  }
+
+  @override
+  String get backgroundScanIosHintMainland =>
+      'iPhone 不允许筷拍在你拍照时启动。新照片会在你打开筷拍时，或 iOS 给筷拍一小段后台时间时检查（时间由 iOS 决定，可能相隔几个小时）。每段后台时间大约 30 秒，最多只够检查几张照片。在多任务界面上滑关闭筷拍后，就不会再有后台时间，直到你再次打开筷拍。';
 }

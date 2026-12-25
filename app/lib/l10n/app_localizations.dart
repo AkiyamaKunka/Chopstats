@@ -7278,6 +7278,30 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ate {share}'**
   String mealCardAte(String share);
+
+  /// The edition for mainland China (core/mainland_edition.dart): settingsWelcomeBody with nothing to choose, as Qwen (Alibaba Cloud) is its only AI service. Names no other AI service.
+  ///
+  /// In en, this message translates to:
+  /// **'Chopstats uses Qwen to read food photos. Create an API key in Alibaba Cloud Model Studio, paste it (it saves as you type), then tap Test This Provider.\nThen turn on Watch Camera Roll and new food photos log themselves.'**
+  String get settingsWelcomeBodyMainland;
+
+  /// The edition for mainland China: apiProviderFooter, and connectionTypeFooter one page up, as it has no server of the user's own. Names no company but Alibaba Cloud.
+  ///
+  /// In en, this message translates to:
+  /// **'The key is stored on this phone. Alibaba Cloud charges by use, with a free amount for new accounts.'**
+  String get apiProviderFooterMainland;
+
+  /// The edition for mainland China: watcherDisclosureBody without what holds for another company's free tier only.
+  ///
+  /// In en, this message translates to:
+  /// **'While Watch Camera Roll is on, every new photo in your library, plus the photos from the last {days, plural, =1{day} other{{days} days}}, is sent to {provider} — including ones that are not food — so it can tell whether it is a meal. Each photo is one AI request: it uses your free amount first, if you have one, and is charged by use after that. You can turn this off any time.'**
+  String watcherDisclosureBodyMainland(String provider, int days);
+
+  /// The edition for mainland China: backgroundScanIosHint without the user's own server, which it does not offer.
+  ///
+  /// In en, this message translates to:
+  /// **'iPhone does not let Chopstats start when you take a photo. New photos are checked when you open Chopstats, or when iOS gives it a short background turn (iOS picks the time; it can be hours). A background turn lasts about 30 seconds: enough for a few photos at most. Swiping Chopstats away in the app switcher stops background turns until you open it again.'**
+  String get backgroundScanIosHintMainland;
 }
 
 class _AppLocalizationsDelegate

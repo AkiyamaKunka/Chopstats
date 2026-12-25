@@ -67,6 +67,10 @@ const _wrapped = <String, List<String>>{
     'lib/ui/app.dart',
     'lib/ui/screens/settings_screen.dart',
   ],
+  'watcherDisclosureBodyMainland': [
+    'lib/ui/ai_consent.dart',
+    'lib/ui/screens/settings_screen.dart',
+  ],
   'aiConsentChinaNote': ['lib/ui/ai_consent.dart', 'lib/ui/app.dart'],
   'setupLinkReplacesAi': ['lib/ui/app.dart'],
   'setupLinkSharing': ['lib/ui/app.dart'],
