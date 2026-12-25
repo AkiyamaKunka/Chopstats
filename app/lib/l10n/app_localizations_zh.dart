@@ -4550,7 +4550,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagFixVpnRegionMainland => '换一个网络再试，例如从 Wi-Fi 换到移动数据。';
 
   @override
-  String get diagFixTopUpMainland => '到阿里云控制台充值。如果百炼里开启了免费额度用完即停，请关掉它再试。';
+  String get diagFixTopUpMainland => '到阿里云控制台充值。如果在百炼里开启了「免费额度用完即停」，请关掉它再试。';
 
   @override
   String get diagFixNetworkMainland =>

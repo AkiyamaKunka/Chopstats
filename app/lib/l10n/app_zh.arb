@@ -1335,7 +1335,7 @@
   "diagIntroMainland": "逐步检查你的 AI 配置，并准确指出问题所在：配置、网络、Key、账户余额、返回格式和额度。运行测试最多会用掉三次很小的 AI 请求。",
   "diagEditionMainland": "版本：中国大陆 App Store 版，只提供通义千问（Qwen）。",
   "diagFixVpnRegionMainland": "换一个网络再试，例如从 Wi-Fi 换到移动数据。",
-  "diagFixTopUpMainland": "到阿里云控制台充值。如果百炼里开启了免费额度用完即停，请关掉它再试。",
+  "diagFixTopUpMainland": "到阿里云控制台充值。如果在百炼里开启了「免费额度用完即停」，请关掉它再试。",
   "diagFixNetworkMainland": "检查网络连接，并在「系统设置 › 筷拍 › 无线数据」里允许筷拍联网，然后重试。",
   "setupLinkMainland": "这个版本不支持连接自建服务器，设置没有改动。",
   "aiModelRowMainland": "AI 模型",

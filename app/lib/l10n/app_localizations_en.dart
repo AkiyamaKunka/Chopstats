@@ -5140,5 +5140,5 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get aiNumbersMainland =>
-      'Calories and nutrition are AI-generated, for reference only';
+      'AI-generated nutrition info, for reference only';
 }
