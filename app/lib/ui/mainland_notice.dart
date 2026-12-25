@@ -70,21 +70,32 @@ class _MainlandNoticeState extends State<_MainlandNotice> {
     return appAlertDialog(
       key: const Key('mainlandNotice'),
       title: Text(l.firstLaunchTitleMainland),
-      content: Text([
-        l.firstLaunchBodyMainland,
-        if (address != null) l.privacyOpenFailed(address),
-      ].join('\n\n')),
-      actions: [
-        MergeSemantics(
-          child: Semantics(
-            link: true,
-            child: TextButton(
-                key: const Key('mainlandNoticePrivacy'),
-                isSemanticButton: false,
-                onPressed: _openPrivacyPolicy,
-                child: Text(l.settingsRowPrivacy)),
+      // The policy's link stands under the text, so the dialog has one
+      // button: the one that goes on.
+      content: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text([
+            l.firstLaunchBodyMainland,
+            if (address != null) l.privacyOpenFailed(address),
+          ].join('\n\n')),
+          MergeSemantics(
+            child: Semantics(
+              link: true,
+              child: TextButton(
+                  key: const Key('mainlandNoticePrivacy'),
+                  isSemanticButton: false,
+                  style: TextButton.styleFrom(
+                      padding: EdgeInsets.zero,
+                      alignment: AlignmentDirectional.centerStart),
+                  onPressed: _openPrivacyPolicy,
+                  child: Text(l.settingsRowPrivacy)),
+            ),
           ),
-        ),
+        ],
+      ),
+      actions: [
         FilledButton(
             key: const Key('mainlandNoticeOk'),
             onPressed: () => Navigator.of(context).pop(),
