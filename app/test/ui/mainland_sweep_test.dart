@@ -141,6 +141,8 @@ Future<void> _tour(WidgetTester tester, String lang,
 
   await tab(l.tabHistory);
   read('History');
+  await tab(l.tabBody);
+  read('Body');
 
   await tab(l.tabSettings);
   expect(find.byKey(const Key('firstRunCard')),
@@ -164,6 +166,7 @@ const _screens = [
   'Today, with meals',
   'the meal editor',
   'History',
+  'Body',
   'Settings, with About',
   'AI Provider',
   'the API key page',
