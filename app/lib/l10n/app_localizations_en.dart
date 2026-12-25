@@ -5117,4 +5117,8 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get diagFixNetworkMainland =>
       'Check your network connection, and allow Chopstats to use data in iPhone Settings › Chopstats › Wireless Data. Then try again.';
+
+  @override
+  String get setupLinkMainland =>
+      'This edition cannot connect to a server of your own. Nothing was changed.';
 }

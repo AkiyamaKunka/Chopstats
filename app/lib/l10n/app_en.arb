@@ -5470,5 +5470,9 @@
   "diagFixNetworkMainland": "Check your network connection, and allow Chopstats to use data in iPhone Settings › Chopstats › Wireless Data. Then try again.",
   "@diagFixNetworkMainland": {
     "description": "The edition for mainland China: diagFixNetwork. The place in the iPhone's Settings is that of errNetworkMainland."
+  },
+  "setupLinkMainland": "This edition cannot connect to a server of your own. Nothing was changed.",
+  "@setupLinkMainland": {
+    "description": "Said when a setup link (bitewise://setup) is opened in the mainland edition (core/mainland_edition.dart), which has no such service. Nothing is saved from the link."
   }
 }

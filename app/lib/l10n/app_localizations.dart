@@ -7350,6 +7350,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Check your network connection, and allow Chopstats to use data in iPhone Settings › Chopstats › Wireless Data. Then try again.'**
   String get diagFixNetworkMainland;
+
+  /// Said when a setup link (bitewise://setup) is opened in the mainland edition (core/mainland_edition.dart), which has no such service. Nothing is saved from the link.
+  ///
+  /// In en, this message translates to:
+  /// **'This edition cannot connect to a server of your own. Nothing was changed.'**
+  String get setupLinkMainland;
 }
 
 class _AppLocalizationsDelegate

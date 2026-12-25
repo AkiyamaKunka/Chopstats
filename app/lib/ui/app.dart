@@ -12,6 +12,7 @@ import '../core/app_locales.dart' show systemAppLanguage;
 import '../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../core/coerce.dart' show calendarDaysBetween;
 import '../core/contracts.dart' show Meal, noteCorrectorOf;
+import '../core/mainland_edition.dart' show mainlandEdition;
 import '../core/server_transport.dart' show serverKeyHostOf;
 import '../core/setup_link.dart';
 import '../l10n/app_localizations.dart' show lookupAppLocalizations;
@@ -916,7 +917,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _lastSetupLink = (uri: text, at: now);
     final l = context.l10n;
     final link = parseSetupLink(uri);
-    if (link == null) {
+    if (link == null && !mainlandEdition) {
       // A well-formed link to a plain http:// server is refused by the
       // https switch (core/server_transport.dart): said as such.
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -927,7 +928,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     }
     // One question at a time: the consent-update one answers first.
     await _consentUpdateAnswered();
-    if (!mounted) return;
+    if (!mounted || _setupLinkRefused() || link == null) return;
     final settings = widget.services.settings;
     final replaced = _replacedBy(link, settings);
     final ok = await showDialog<bool>(
@@ -995,7 +996,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ),
       ),
     );
-    if (ok != true || !mounted) return;
+    if (ok != true || !mounted || _setupLinkRefused()) return;
     final s = settings;
     // The confirmation named the plan's AI company: it is the consent for
     // that recipient, saved before anything can be sent to it.
@@ -1012,6 +1013,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     setState(() => _index = 3); // land on Settings, where the result shows
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(l.setupLinkDone)));
+  }
+
+  /// The mainland edition connects to no server of the user's own
+  /// (core/mainland_edition.dart): it says so instead of asking, and nothing
+  /// of the link is saved. True when it did. Asked again after each wait, as
+  /// the App Store's answer can turn the edition on meanwhile.
+  bool _setupLinkRefused() {
+    if (!mainlandEdition) return false;
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.setupLinkMainland)));
+    return true;
   }
 
   /// What confirming [link] takes the place of, for its question: the AI

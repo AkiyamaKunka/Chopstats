@@ -4555,4 +4555,7 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get diagFixNetworkMainland =>
       '检查网络连接，并在「系统设置 › 筷拍 › 无线数据」里允许筷拍联网，然后重试。';
+
+  @override
+  String get setupLinkMainland => '这个版本不支持连接自建服务器，设置没有改动。';
 }
