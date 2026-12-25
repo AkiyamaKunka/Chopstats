@@ -1922,17 +1922,54 @@ the README, not this page.
 
 ## 7. China mainland
 
-- **App Store**: since 2023 Apple requires a valid ICP filing number for
-  apps on the China mainland storefront; filings need a China-based entity
-  or host, which a US individual cannot obtain. Pricing and Availability →
-  App Availability → Manage → deselect **China mainland** → Next → confirm
-  before the first submission (choosing "All countries" selects it). The app
+- **App Store: not on sale there yet.** Since 2023 Apple requires a valid
+  ICP filing number for apps on the China mainland storefront. A private
+  person with a mainland ID card can file; it takes a domain of their own
+  and a server in mainland China. Until the number is granted, **China
+  mainland** stays deselected under Pricing and Availability → App
+  Availability → Manage (choosing "All countries" selects it). The app
   itself is unaffected: a mainland user with a non-China Apple ID installs
   normally, and the Qwen / Doubao / GLM providers work without a VPN.
   App Store Connect's notices for apps on the China mainland storefront
   (a declaration for AI-generated content services and a Security
-  Assessment, to be done by 2027-01-31) do not apply: China mainland has
-  been left out since launch, for want of an ICP filing.
+  Assessment, to be done by 2027-01-31) do not apply meanwhile: China
+  mainland has been left out since launch.
+- **The mainland edition** is in the app and switched off
+  (`app/lib/core/mainland_edition.dart`). With it, an iPhone whose App Store
+  country is mainland China offers only Qwen (Alibaba Cloud), names no other
+  AI service and gives no VPN advice. Everywhere else nothing changes, and
+  Android never has it. What the user had chosen and saved stays, and is in
+  use again when the App Store country changes. To see it in a debug build:
+  `flutter run --dart-define=CHOPSTATS_MAINLAND=true` (a release build
+  ignores this).
+- **The day it is turned on**, all in one release:
+  1. `mainlandFilingNumber`: the number as granted, with its ending; and
+     `mainlandEditionReleased = true`. A test ties the two. About then has
+     the number's row.
+  2. `mainlandSite`: a host that opens in mainland China, with `help.html`
+     and `privacy.html` on it, both naming no AI service but Qwen. While it
+     is empty, the app opens the GitHub pages, which name them all.
+  3. The privacy policy: the app asks the App Store for its country and
+     keeps only a yes or no, on the phone. Both READMEs: they say the app is
+     not on that store.
+  4. The store texts and screenshots: no AI service but Qwen, in either
+     language. A text is per language, not per country, so everybody gets
+     these.
+  5. App Store Connect → App Compliance: the filing number. The Simplified
+     Chinese app name must be the filed one, character by character. Then
+     both questions. The edition has an AI service, so the first is *Yes*,
+     with Qwen's registration and an agreement from Alibaba Cloud that names
+     the developer; ask for that one early. With China mainland selected, no
+     version goes to review, for any country, before both are answered.
+  6. Review notes: what the edition leaves out, that the App Store country
+     decides (StoreKit's `Storefront`), that AI Provider › Test This
+     Provider names the edition, and how to see it: a sandbox account with
+     China mainland as its country. Add a demo key for Qwen.
+  7. The same account on an iPhone, before the submission: the first launch,
+     a photo logged with a Qwen key, then another country: the earlier
+     service is back with its key.
+  8. App Availability: select China mainland. Deselecting it takes the app
+     out of that store only.
 - **Google Play** is not available in mainland China at all; the friends
   there stay on the GitHub Release APK (§ 6.6).
 
