@@ -323,6 +323,13 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
           return;
         }
       }
+      // Reading it can take a while (from iCloud, say). The App Store's
+      // answer can have put another service in use since the question above
+      // (AppSettings.setMainlandStore), and that one was not asked about.
+      if (aiConsentNeeded(services.settings)) {
+        _snack(l.aiConsentDeclined);
+        return;
+      }
       final compact = compactOriginalAnalysis(meal.analysis);
       // Android: the estimate keeps the app running until it answers,
       // should the user leave meanwhile (owner decision 9).

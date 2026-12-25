@@ -5,6 +5,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/mainland_edition.dart';
 import 'package:calorie_tracker/core/server_transport.dart';
 import 'package:calorie_tracker/services/garmin_client.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
@@ -531,6 +532,7 @@ void main() {
 
       test('where nothing may be asked, nothing is shown and nothing is '
           'kept', () async {
+        addTearDown(() => debugMainlandEditionOverride = null);
         for (final (why, refuse, allow) in [
           (
             'Stop Sharing',
@@ -556,6 +558,11 @@ void main() {
             'no key',
             () => s.setServerApiKey(''),
             () => s.setServerApiKey('upload-key'),
+          ),
+          (
+            'the mainland edition, which has no own server',
+            () async => debugMainlandEditionOverride = true,
+            () async => debugMainlandEditionOverride = null,
           ),
         ]) {
           reply = () => burned(512);

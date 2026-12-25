@@ -630,7 +630,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   Future<void> _stopSharing() async {
     final l = context.l10n;
     final s = widget.settings;
-    final provider = providerDisplayLabel(l, s.provider, s.serverBackend);
+    String provider() => providerDisplayLabel(l, s.provider, s.serverBackend);
     // Restaurant lookups to this same recipient stop with it
     // (docs/RELEASING.md): the dialog says so when it turns them off.
     final lookupsToo = restaurantAssistStopFor(
@@ -638,30 +638,36 @@ class _SettingsScreenState extends State<SettingsScreen>
         .turnOff;
     final stop = await showDialog<bool>(
       context: context,
-      builder: (ctx) => appAlertDialog(
-        key: const Key('aiStopSharingDialog'),
-        title: Text(joinCjkSpaces(ctx.l10n.aiStopSharingTitle(provider))),
-        // The Play build has no Watch Camera Roll to turn off: the same
-        // words without it (core/app_channel.dart).
-        content: SingleChildScrollView(
-            child: Text(joinCjkSpaces(
-                switch ((lookupsToo, photoLibraryInBuild)) {
-          (true, true) => ctx.l10n.aiStopSharingBodyWithLookups(provider),
-          (false, true) => ctx.l10n.aiStopSharingBody(provider),
-          (true, false) =>
-            ctx.l10n.aiStopSharingBodyWithLookupsPlay(provider),
-          (false, false) => ctx.l10n.aiStopSharingBodyPlay(provider),
-        }))),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(ctx.l10n.cancel)),
-          FilledButton(
-              key: const Key('aiStopSharingConfirm'),
-              style: AppButtonStyles.destructive(ctx),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(ctx.l10n.aiStopSharingConfirm)),
-        ],
+      // It names the recipient in use for as long as it is open, as that is
+      // the one stopped below: the App Store's answer can put another
+      // service in use meanwhile (AppSettings.setMainlandStore).
+      builder: (ctx) => ListenableBuilder(
+        listenable: s.changes,
+        builder: (ctx, _) => appAlertDialog(
+          key: const Key('aiStopSharingDialog'),
+          title: Text(joinCjkSpaces(ctx.l10n.aiStopSharingTitle(provider()))),
+          // The Play build has no Watch Camera Roll to turn off: the same
+          // words without it (core/app_channel.dart).
+          content: SingleChildScrollView(
+              child: Text(joinCjkSpaces(
+                  switch ((lookupsToo, photoLibraryInBuild)) {
+            (true, true) => ctx.l10n.aiStopSharingBodyWithLookups(provider()),
+            (false, true) => ctx.l10n.aiStopSharingBody(provider()),
+            (true, false) =>
+              ctx.l10n.aiStopSharingBodyWithLookupsPlay(provider()),
+            (false, false) => ctx.l10n.aiStopSharingBodyPlay(provider()),
+          }))),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(ctx.l10n.cancel)),
+            FilledButton(
+                key: const Key('aiStopSharingConfirm'),
+                style: AppButtonStyles.destructive(ctx),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(ctx.l10n.aiStopSharingConfirm)),
+          ],
+        ),
       ),
     );
     if (stop != true || !mounted) return;
@@ -670,6 +676,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     // row stays for a retry until the assist is off (Watch Camera Roll is
     // switched off after the AI consent, as before).
     final route = currentAiConsentRoute(s);
+    final stopped = provider();
     final assist =
         await stopRestaurantAssistFor(s, widget.restaurantAssist, route);
     await s.setAiConsent(route, granted: false);
@@ -678,8 +685,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     setState(() {});
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(joinCjkSpaces(assist.turnOff
-            ? l.aiStopSharingDoneWithLookups(provider)
-            : l.aiStopSharingDone(provider)))));
+            ? l.aiStopSharingDoneWithLookups(stopped)
+            : l.aiStopSharingDone(stopped)))));
   }
 
   Future<void> _pickReportTime() async {

@@ -21,6 +21,7 @@ import 'package:http/http.dart' as http;
 import '../../core/ai_consent.dart' show aiConsentRoute;
 import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart' show formatRecentMealsBlock;
+import '../../core/mainland_edition.dart' show mainlandEdition, mainlandRefuses;
 import '../../core/prompts.dart';
 import '../../core/server_transport.dart'
     show
@@ -920,6 +921,33 @@ class _ErrorInReply implements Exception {
   final Map error;
 }
 
+/// The mainland edition's last lock (core/mainland_edition.dart): no request
+/// goes to a service it does not offer, whoever makes it, and none to its
+/// own before the user has allowed that one.
+///
+/// Every request asks: the App Store's answer can put another service in
+/// use at any moment, after the question about sharing was answered or
+/// between two tries of one call.
+class _MainlandLock extends http.BaseClient {
+  _MainlandLock(this._settings, http.Client? client)
+      : _client = client ?? http.Client();
+
+  final AppSettings _settings;
+  final http.Client _client;
+
+  bool _refuses(Uri url) =>
+      mainlandRefuses(url) ||
+      (mainlandEdition &&
+          !_settings.hasAiConsent(_settings.activeAiConsentRoute));
+
+  @override
+  Future<http.StreamedResponse> send(http.BaseRequest request) =>
+      _refuses(request.url)
+          ? Future.error(http.ClientException(
+              'Not sent: not allowed in this edition', request.url))
+          : _client.send(request);
+}
+
 /// Per-call delegation on [AppSettings.provider]: switching providers in
 /// Settings takes effect on the NEXT request — no DI rewiring, no restart.
 ///
@@ -934,22 +962,30 @@ class MultiProviderAnalyzer
         TextIntentExplainer,
         LeftoverExplainer,
         LookupClient {
-  MultiProviderAnalyzer(this._settings,
-      {http.Client? client, this.lookupBudget})
-      : _client = client,
-        _gemini = createAnalyzer(_settings, client: client),
-        _openai = OpenAiAnalyzer(_settings, client: client),
-        _anthropic = AnthropicAnalyzer(_settings, client: client),
-        _server = ServerAnalyzer(_settings, client: client),
-        _qwen = createQwenAnalyzer(_settings, client: client),
-        _doubao = createDoubaoAnalyzer(_settings, client: client),
-        _glm = createGlmAnalyzer(_settings, client: client),
-        _deepseek = createDeepseekAnalyzer(_settings, client: client),
-        _xai = createXaiAnalyzer(_settings, client: client),
-        _openrouter = createOpenRouterAnalyzer(_settings, client: client);
+  /// Every service sends through [client], or one of its own when null,
+  /// behind a [_MainlandLock].
+  MultiProviderAnalyzer(AppSettings settings,
+      {http.Client? client, LookupBudget? lookupBudget})
+      : this._(settings, () => _MainlandLock(settings, client), lookupBudget);
+
+  MultiProviderAnalyzer._(
+      this._settings, http.Client Function() client, this.lookupBudget)
+      : _client = client(),
+        _gemini = createAnalyzer(_settings, client: client()),
+        _openai = OpenAiAnalyzer(_settings, client: client()),
+        _anthropic = AnthropicAnalyzer(_settings, client: client()),
+        _server = ServerAnalyzer(_settings, client: client()),
+        _qwen = createQwenAnalyzer(_settings, client: client()),
+        _doubao = createDoubaoAnalyzer(_settings, client: client()),
+        _glm = createGlmAnalyzer(_settings, client: client()),
+        _deepseek = createDeepseekAnalyzer(_settings, client: client()),
+        _xai = createXaiAnalyzer(_settings, client: client()),
+        _openrouter = createOpenRouterAnalyzer(_settings, client: client());
 
   final AppSettings _settings;
-  final http.Client? _client;
+
+  /// The lookups' ([_lookups]).
+  final http.Client _client;
 
   /// The app's daily lookup ledger (design: 20 a day), shared by every
   /// provider's lookup client; null = no daily limit here.

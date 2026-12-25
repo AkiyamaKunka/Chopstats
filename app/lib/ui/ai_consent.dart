@@ -184,7 +184,13 @@ Future<bool> ensureAiConsent(BuildContext context, SettingsStore settings,
       serverBaseUrl: settings.serverBaseUrl);
   if (ok) {
     await settings.setAiConsent(route, granted: true);
-    return true;
+    // The App Store's answer can put another service in use while the
+    // question is open (AppSettings.setMainlandStore). That one was not
+    // asked about.
+    if (currentAiConsentRoute(settings) == route) return true;
+    return context.mounted &&
+        await ensureAiConsent(context, settings,
+            declined: declined, declinedAtAnswer: declinedAtAnswer);
   }
   messenger?.showSnackBar(SnackBar(
       content: Text(declinedAtAnswer?.call() ?? declinedText)));
@@ -339,7 +345,9 @@ Future<bool> ensureMealNoteConsent(
       allowKey: const Key('mealNoteConsentAllow'));
   if (ok) {
     await settings.setAiConsent(route, granted: true);
-    return true;
+    // Another service in use by now, as in [ensureAiConsent].
+    if (currentAiConsentRoute(settings) == route) return true;
+    return context.mounted && await ensureMealNoteConsent(context, settings);
   }
   messenger?.showSnackBar(SnackBar(content: Text(l.aiConsentDeclined)));
   return false;
