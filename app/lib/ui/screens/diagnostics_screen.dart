@@ -9,6 +9,7 @@ import 'dart:io' show Platform;
 import 'package:flutter/material.dart';
 
 import '../../core/app_channel.dart' show AppChannel;
+import '../../core/mainland_edition.dart';
 import '../../services/android_backup_size.dart';
 import '../../services/photo/background_runs.dart' show BackgroundRunRecord;
 import '../../services/photo/background_schedule.dart' show BackgroundSchedule;
@@ -171,7 +172,7 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
         padding: EdgeInsets.fromLTRB(16, 16, 16, scrollEndInset(context, 16)),
         children: [
           Text(
-            l.diagIntro,
+            mainlandEdition ? l.diagIntroMainland : l.diagIntro,
             style: theme.textTheme.bodySmall
                 ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
           ),
@@ -183,6 +184,15 @@ class _DiagnosticsScreenState extends State<DiagnosticsScreen> {
                 AppChannel.github => l.diagChannelGithub,
               },
               key: const Key('diagChannel'),
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
+            ),
+          ],
+          if (mainlandEdition) ...[
+            const SizedBox(height: 8),
+            Text(
+              l.diagEditionMainland,
+              key: const Key('diagEdition'),
               style: theme.textTheme.bodySmall
                   ?.copyWith(color: theme.colorScheme.onSurfaceVariant),
             ),

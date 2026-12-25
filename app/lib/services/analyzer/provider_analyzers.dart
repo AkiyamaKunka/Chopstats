@@ -356,11 +356,12 @@ abstract class _HttpVisionAnalyzer
     // whose error code is `unsupported_country_region_territory`, and
     // "key rejected" sent the user — every ten minutes — to fix a key
     // that works; so did Claude's. Retryable (a different VPN node fixes
-    // it) but never in place.
+    // it) but never in place. Test This Provider shows the line as it is,
+    // so the mainland edition's has no advice on a VPN.
     if (isRegionBlocked(body, providerLabel: providerLabel)) {
       throw _ProviderException(
           '$providerLabel is not available from your current network '
-          'region (check the VPN).',
+          'region${mainlandEdition ? '' : ' (check the VPN)'}.',
           transient: true,
           retryInPlace: false,
           regionBlocked: true,

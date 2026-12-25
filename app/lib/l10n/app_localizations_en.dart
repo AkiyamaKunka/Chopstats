@@ -5083,4 +5083,38 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get backgroundScanIosHintMainland =>
       'iPhone does not let Chopstats start when you take a photo. New photos are checked when you open Chopstats, or when iOS gives it a short background turn (iOS picks the time; it can be hours). A background turn lasts about 30 seconds: enough for a few photos at most. Swiping Chopstats away in the app switcher stops background turns until you open it again.';
+
+  @override
+  String errRegionBlockedMainland(String provider) {
+    return '$provider is not available from your current network. Try another network.';
+  }
+
+  @override
+  String autoScanPausedRegionMainland(String provider, String time) {
+    return 'Watch Camera Roll is paused: $provider is not available from this network. Photos are kept — on another network, Test This Provider or add one photo via Log › From recent photos to resume now (next try: $time).';
+  }
+
+  @override
+  String get errNetworkMainland =>
+      'Could not reach the provider. Check your network, and that Chopstats may use data in iPhone Settings › Chopstats › Wireless Data. The photo is kept and retried later.';
+
+  @override
+  String get diagIntroMainland =>
+      'Checks your AI setup step by step and names exactly what is broken: configuration, network, key, account credit, reply format, and quota. Running the test uses up to three small AI requests.';
+
+  @override
+  String get diagEditionMainland =>
+      'Build: App Store, mainland China. Its only AI service is Qwen.';
+
+  @override
+  String get diagFixVpnRegionMainland =>
+      'Try another network, for example mobile data instead of Wi-Fi.';
+
+  @override
+  String get diagFixTopUpMainland =>
+      'Add credit in the Alibaba Cloud console. If Model Studio is set to stop when the free amount is used up, turn that off and try again.';
+
+  @override
+  String get diagFixNetworkMainland =>
+      'Check your network connection, and allow Chopstats to use data in iPhone Settings › Chopstats › Wireless Data. Then try again.';
 }

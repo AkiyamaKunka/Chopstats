@@ -5425,5 +5425,50 @@
   "backgroundScanIosHintMainland": "iPhone does not let Chopstats start when you take a photo. New photos are checked when you open Chopstats, or when iOS gives it a short background turn (iOS picks the time; it can be hours). A background turn lasts about 30 seconds: enough for a few photos at most. Swiping Chopstats away in the app switcher stops background turns until you open it again.",
   "@backgroundScanIosHintMainland": {
     "description": "The edition for mainland China: backgroundScanIosHint without the user's own server, which it does not offer."
+  },
+  "errRegionBlockedMainland": "{provider} is not available from your current network. Try another network.",
+  "@errRegionBlockedMainland": {
+    "description": "The edition for mainland China: errRegionBlocked without a VPN or another provider to choose. {provider} is a name such as Qwen.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "autoScanPausedRegionMainland": "Watch Camera Roll is paused: {provider} is not available from this network. Photos are kept — on another network, Test This Provider or add one photo via Log › From recent photos to resume now (next try: {time}).",
+  "@autoScanPausedRegionMainland": {
+    "description": "The edition for mainland China: autoScanPausedRegion without a VPN. The names are those of testProvider, fabLog and addFromPhotos.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "errNetworkMainland": "Could not reach the provider. Check your network, and that Chopstats may use data in iPhone Settings › Chopstats › Wireless Data. The photo is kept and retried later.",
+  "@errNetworkMainland": {
+    "description": "The edition for mainland China: errNetwork. An iPhone sold there asks for each app whether it may use the network, and the answer is changed in the iPhone's Settings, under the app's name: 无线数据, in English Wireless Data."
+  },
+  "diagIntroMainland": "Checks your AI setup step by step and names exactly what is broken: configuration, network, key, account credit, reply format, and quota. Running the test uses up to three small AI requests.",
+  "@diagIntroMainland": {
+    "description": "The edition for mainland China: diagIntro without the VPN."
+  },
+  "diagEditionMainland": "Build: App Store, mainland China. Its only AI service is Qwen.",
+  "@diagEditionMainland": {
+    "description": "Test AI provider page, under the intro, in the edition for mainland China: which version of the app this is, where Android has diagChannelPlay."
+  },
+  "diagFixVpnRegionMainland": "Try another network, for example mobile data instead of Wi-Fi.",
+  "@diagFixVpnRegionMainland": {
+    "description": "The edition for mainland China: diagFixVpnRegion without a VPN or another provider to choose."
+  },
+  "diagFixTopUpMainland": "Add credit in the Alibaba Cloud console. If Model Studio is set to stop when the free amount is used up, turn that off and try again.",
+  "@diagFixTopUpMainland": {
+    "description": "The edition for mainland China: diagFixTopUp for its one AI service, Alibaba Cloud's Model Studio (百炼), where an account can be set to use its free amount only."
+  },
+  "diagFixNetworkMainland": "Check your network connection, and allow Chopstats to use data in iPhone Settings › Chopstats › Wireless Data. Then try again.",
+  "@diagFixNetworkMainland": {
+    "description": "The edition for mainland China: diagFixNetwork. The place in the iPhone's Settings is that of errNetworkMainland."
   }
 }

@@ -7302,6 +7302,54 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'iPhone does not let Chopstats start when you take a photo. New photos are checked when you open Chopstats, or when iOS gives it a short background turn (iOS picks the time; it can be hours). A background turn lasts about 30 seconds: enough for a few photos at most. Swiping Chopstats away in the app switcher stops background turns until you open it again.'**
   String get backgroundScanIosHintMainland;
+
+  /// The edition for mainland China: errRegionBlocked without a VPN or another provider to choose. {provider} is a name such as Qwen.
+  ///
+  /// In en, this message translates to:
+  /// **'{provider} is not available from your current network. Try another network.'**
+  String errRegionBlockedMainland(String provider);
+
+  /// The edition for mainland China: autoScanPausedRegion without a VPN. The names are those of testProvider, fabLog and addFromPhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is paused: {provider} is not available from this network. Photos are kept — on another network, Test This Provider or add one photo via Log › From recent photos to resume now (next try: {time}).'**
+  String autoScanPausedRegionMainland(String provider, String time);
+
+  /// The edition for mainland China: errNetwork. An iPhone sold there asks for each app whether it may use the network, and the answer is changed in the iPhone's Settings, under the app's name: 无线数据, in English Wireless Data.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not reach the provider. Check your network, and that Chopstats may use data in iPhone Settings › Chopstats › Wireless Data. The photo is kept and retried later.'**
+  String get errNetworkMainland;
+
+  /// The edition for mainland China: diagIntro without the VPN.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks your AI setup step by step and names exactly what is broken: configuration, network, key, account credit, reply format, and quota. Running the test uses up to three small AI requests.'**
+  String get diagIntroMainland;
+
+  /// Test AI provider page, under the intro, in the edition for mainland China: which version of the app this is, where Android has diagChannelPlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Build: App Store, mainland China. Its only AI service is Qwen.'**
+  String get diagEditionMainland;
+
+  /// The edition for mainland China: diagFixVpnRegion without a VPN or another provider to choose.
+  ///
+  /// In en, this message translates to:
+  /// **'Try another network, for example mobile data instead of Wi-Fi.'**
+  String get diagFixVpnRegionMainland;
+
+  /// The edition for mainland China: diagFixTopUp for its one AI service, Alibaba Cloud's Model Studio (百炼), where an account can be set to use its free amount only.
+  ///
+  /// In en, this message translates to:
+  /// **'Add credit in the Alibaba Cloud console. If Model Studio is set to stop when the free amount is used up, turn that off and try again.'**
+  String get diagFixTopUpMainland;
+
+  /// The edition for mainland China: diagFixNetwork. The place in the iPhone's Settings is that of errNetworkMainland.
+  ///
+  /// In en, this message translates to:
+  /// **'Check your network connection, and allow Chopstats to use data in iPhone Settings › Chopstats › Wireless Data. Then try again.'**
+  String get diagFixNetworkMainland;
 }
 
 class _AppLocalizationsDelegate

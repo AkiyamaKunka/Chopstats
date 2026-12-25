@@ -22,6 +22,7 @@ import '../core/chain_match.dart' show chainByKey;
 import '../core/cjk_spacing.dart';
 import '../core/coerce.dart' show calendarDaysBetween;
 import '../core/contracts.dart' show RefusedShareFiles, ShareRefusal;
+import '../core/mainland_edition.dart';
 import '../core/outcome_kind.dart';
 import '../core/server_transport.dart'
     show
@@ -143,8 +144,9 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
                         : l.errNoServerKey,
         AnalysisErrorKind.rejectedKey => l.errRejectedKey,
         AnalysisErrorKind.unsendableKey => l.errKeyUnsendable,
-        AnalysisErrorKind.regionBlocked =>
-          joinCjkSpaces(l.errRegionBlocked(regionProvider(l, o.message))),
+        AnalysisErrorKind.regionBlocked => joinCjkSpaces(mainlandEdition
+            ? l.errRegionBlockedMainland(regionProvider(l, o.message))
+            : l.errRegionBlocked(regionProvider(l, o.message))),
         AnalysisErrorKind.contentBlocked => l.errContentBlocked,
         AnalysisErrorKind.answerCutOff => l.errAnswerCutOff,
         AnalysisErrorKind.rateLimited => l.errRateLimited,
@@ -157,7 +159,9 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
             ? l.errServerCertificate
             : isServerNotHttpsMessage(o.message)
                 ? l.errServerNotHttps
-                : l.errNetwork,
+                : mainlandEdition
+                    ? l.errNetworkMainland
+                    : l.errNetwork,
         AnalysisErrorKind.badModel => badModelText(l, o.message),
         AnalysisErrorKind.badResponse => l.errBadResponse,
         AnalysisErrorKind.badPhoto => l.errBadPhoto,
@@ -746,9 +750,13 @@ String? autoScanPausedLine(AppLocalizations l,
       // Provider is not offered: it cannot pass with such a key.
       'unsendableKey' =>
         l.autoScanPausedKeyUnsendable(dayTimeLabel(l, until, now: now)),
-      'regionBlocked' => joinCjkSpaces(l.autoScanPausedRegion(
-          providerDisplayLabel(l, provider, serverBackend),
-          dayTimeLabel(l, until, now: now))),
+      'regionBlocked' => joinCjkSpaces(mainlandEdition
+          ? l.autoScanPausedRegionMainland(
+              providerDisplayLabel(l, provider, serverBackend),
+              dayTimeLabel(l, until, now: now))
+          : l.autoScanPausedRegion(
+              providerDisplayLabel(l, provider, serverBackend),
+              dayTimeLabel(l, until, now: now))),
       'billing' => joinCjkSpaces(l.autoScanPausedBilling(
           providerDisplayLabel(l, provider, serverBackend),
           dayTimeLabel(l, until, now: now))),

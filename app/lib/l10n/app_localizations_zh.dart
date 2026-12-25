@@ -4524,4 +4524,35 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get backgroundScanIosHintMainland =>
       'iPhone 不允许筷拍在你拍照时启动。新照片会在你打开筷拍时，或 iOS 给筷拍一小段后台时间时检查（时间由 iOS 决定，可能相隔几个小时）。每段后台时间大约 30 秒，最多只够检查几张照片。在多任务界面上滑关闭筷拍后，就不会再有后台时间，直到你再次打开筷拍。';
+
+  @override
+  String errRegionBlockedMainland(String provider) {
+    return '$provider 在当前网络下不可用，请换一个网络再试。';
+  }
+
+  @override
+  String autoScanPausedRegionMainland(String provider, String time) {
+    return '监控相册已暂停：$provider 在当前网络下不可用。照片都会保留。换一个网络后，点「测试当前服务」或在「记录 › 从最近照片选择」里添加一张照片，就能立即恢复（$time 自动再试）。';
+  }
+
+  @override
+  String get errNetworkMainland =>
+      '连不上 AI 服务。请检查网络，并在「系统设置 › 筷拍 › 无线数据」里确认筷拍可以联网。照片已保留，稍后会自动重试。';
+
+  @override
+  String get diagIntroMainland =>
+      '逐步检查你的 AI 配置，并准确指出问题所在：配置、网络、Key、账户余额、返回格式和额度。运行测试最多会用掉三次很小的 AI 请求。';
+
+  @override
+  String get diagEditionMainland => '版本：中国大陆 App Store 版，只提供通义千问（Qwen）。';
+
+  @override
+  String get diagFixVpnRegionMainland => '换一个网络再试，例如从 Wi-Fi 换到移动数据。';
+
+  @override
+  String get diagFixTopUpMainland => '到阿里云控制台充值。如果百炼里开启了免费额度用完即停，请关掉它再试。';
+
+  @override
+  String get diagFixNetworkMainland =>
+      '检查网络连接，并在「系统设置 › 筷拍 › 无线数据」里允许筷拍联网，然后重试。';
 }

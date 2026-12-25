@@ -47,11 +47,17 @@ const _wrapped = <String, List<String>>{
   'autoScanPausedAccount': ['lib/ui/outcome_text.dart'],
   'autoScanPausedBilling': ['lib/ui/outcome_text.dart'],
   'autoScanPausedRegion': ['lib/ui/outcome_text.dart'],
+  'autoScanPausedRegionMainland': ['lib/ui/outcome_text.dart'],
   // {target} is '智谱 GLM', '你的服务器' or a Latin name.
   'diagEndpointAnswered': ['lib/ui/diagnostics.dart'],
   'diagEndpointUnreachable': ['lib/ui/diagnostics.dart'],
   'diagFixVpnRegion': ['lib/ui/diagnostics.dart'],
   'errRegionBlocked': [
+    'lib/services/nl/executor.dart',
+    'lib/ui/diagnostics.dart',
+    'lib/ui/outcome_text.dart',
+  ],
+  'errRegionBlockedMainland': [
     'lib/services/nl/executor.dart',
     'lib/ui/diagnostics.dart',
     'lib/ui/outcome_text.dart',
