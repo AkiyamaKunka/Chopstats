@@ -3,6 +3,8 @@
 // offers, whatever the user chose before. The choice is only put aside.
 // Its key, model, consent and pauses are never touched, and it is in use
 // again when the App Store's country is another one.
+import 'dart:io';
+
 import 'package:calorie_tracker/core/mainland_edition.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/di.dart' show createSettingsStore;
@@ -10,6 +12,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../support/source_code.dart';
 import 'app_settings_test.dart' show MemoryKeyStore, freshSettings;
 
 /// Each service's key under its secure name.
@@ -254,6 +257,53 @@ void main() {
       final next = await _load(keys, now: DateTime(2026, 12, 21));
       expect(next.activeModel, AppSettings.defaultQwenModel);
       expect(next.isAnalysisBlocked, isFalse);
+    });
+  });
+
+  // What Settings, the AI Provider page and the text screens say of it names
+  // Gemini and Google AI Studio (settingsAiFooterPaused, providerQuotaPaused,
+  // errQuotaPausedText, nlQuotaPaused), and has no words of the edition's own.
+  group("the daily limit's pause, which is Gemini's", () {
+    test('never holds Qwen, whatever is stored of it', () async {
+      final until = DateTime.now().add(const Duration(hours: 5));
+      for (final owner in [
+        // One written halfway, or by a version from before the owner was kept.
+        null,
+        for (final p in AiProvider.values)
+          if (p != AiProvider.qwen) p.name,
+      ]) {
+        final (s, _, _) = await freshSettings(initial: {
+          'settings.quota_pause_until': until.toUtc().toIso8601String(),
+          'settings.quota_pause_provider': ?owner,
+        });
+        await s.setQwenApiKey('qwen-key');
+        await s.setMainlandStore(true);
+        expect(s.provider, AiProvider.qwen);
+        expect(s.isQuotaPaused, isFalse, reason: '$owner');
+        expect((s.canAnalyze, s.canAutoAnalyze), (true, true),
+            reason: '$owner');
+        await s.setMainlandStore(false);
+        expect(s.isQuotaPaused, owner == null || owner == 'gemini',
+            reason: '$owner: outside the edition as before');
+        mainlandStoreAnswer = null;
+      }
+    });
+
+    test('is armed by nothing but its analyzer, in its own name', () {
+      final arms = <String>[];
+      for (final file in Directory('${appRoot().path}/lib')
+          .listSync(recursive: true)
+          .whereType<File>()
+          .where((f) => f.path.endsWith('.dart'))) {
+        final code = squeezed(codeOf(file.readAsStringSync()));
+        for (final call
+            in RegExp(r'\.setQuotaPauseUntil\((.*?)\);').allMatches(code)) {
+          if (call[1] == 'null') continue;
+          expect(call[1], contains('forProvider: AiProvider.gemini'));
+          arms.add(file.path.substring(appRoot().path.length + 1));
+        }
+      }
+      expect(arms.toSet(), {'lib/services/analyzer/gemini_analyzer.dart'});
     });
   });
 

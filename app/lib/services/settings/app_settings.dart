@@ -2185,7 +2185,10 @@ class AppSettings extends ChangeNotifier {
     // (r2backup-1) have the same cap.
     if (_quotaPauseSkewed(until, now)) return false;
     final owner = _prefs.getString(_kQuotaPauseProvider);
-    return owner == null || owner == provider.name;
+    // Without its owner (a write cut off halfway) it holds the service in
+    // use, whichever that is; but never the mainland edition's, as only
+    // Gemini arms one.
+    return owner == null ? !mainlandEdition : owner == provider.name;
   }
 
   /// [canAnalyze] for the AUTOMATIC scan (watcher, launch/resume catch-up,
