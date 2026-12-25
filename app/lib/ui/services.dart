@@ -476,6 +476,12 @@ class UiServices {
   /// kind, and in tests.
   final Future<void> Function()? keepBackgroundScan;
 
+  /// iPhone: asks the App Store again which country it is of
+  /// (services/store/storefront.dart askMainlandStore). The shell calls it
+  /// each time the app comes to the foreground. Null where it is never
+  /// asked (core/mainland_edition.dart asksAppStoreCountry), and in tests.
+  final Future<void> Function()? askAppStore;
+
   /// Looks for a meal the OTHER engine (a background run) saved since the
   /// last look, and sends this engine's meals-changed signal once when
   /// there is one; true then (refresh_signal.dart OtherEngineMeals). The
@@ -613,6 +619,7 @@ class UiServices {
     this.backgroundScanStuck,
     this.backgroundSchedule,
     this.keepBackgroundScan,
+    this.askAppStore,
     this.mealsChangedElsewhere,
     this.mealInUse,
     this.restaurantAssist,

@@ -1120,6 +1120,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // is in front (it restarts below).
     if (state != AppLifecycleState.resumed) _otherEnginePoll?.cancel();
     if (state != AppLifecycleState.resumed) return;
+    // The App Store can be another country's by now, and the app then offers
+    // other AI services (core/mainland_edition.dart).
+    final askAppStore = s.askAppStore;
+    if (askAppStore != null) {
+      unawaited(askAppStore().then((_) {}, onError: (Object _) {}));
+    }
     // Android: also without the app having left the screen, as the photo
     // picker leaves some of it in view.
     _tellLatePick();

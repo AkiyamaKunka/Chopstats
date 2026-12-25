@@ -27,6 +27,8 @@ import 'package:calorie_tracker/services/places/places.dart'
 import 'package:calorie_tracker/services/report/notifications.dart';
 import 'package:calorie_tracker/services/settings/app_language_sync.dart'
     show appLanguageChannelName;
+import 'package:calorie_tracker/services/store/storefront.dart'
+    show storefrontChannelName;
 import 'package:calorie_tracker/ui/app.dart' show systemBarsChannelName;
 import 'package:calorie_tracker/ui/background_glue.dart'
     show backgroundNativeLaunchPrefsKey;
@@ -727,6 +729,56 @@ void main() {
             '$buildFile /* BackgroundSchedulePlugin.swift in Sources */'));
     expect(sourcesOf('ShareExtension'),
         isNot(contains('BackgroundSchedulePlugin')));
+  });
+
+  // The App Store's country, for the mainland edition
+  // (StorefrontPlugin.swift). A Swift file missing from Runner answers
+  // MissingPluginException, which the Dart side reads as "no answer": the
+  // edition would never come on, with the whole suite green.
+  test('the storefront plugin is built into Runner and registered, and reads '
+      'the country only', () {
+    final ios = '${_appRoot().path}/ios';
+    final swift = File('$ios/Runner/StorefrontPlugin.swift');
+    expect(swift.existsSync(), isTrue, reason: '${swift.path} missing');
+    final source = swift.readAsStringSync();
+    expect(source, contains('"$storefrontChannelName"'));
+    expect(source, contains('result(await Storefront.current?.countryCode)'));
+    expect(source,
+        isNot(matches(RegExp(r'\b(Product|Transaction|AppStore|SK\w+)\b'))),
+        reason: 'nothing of what the user bought or can buy');
+
+    final delegate =
+        File('$ios/Runner/AppDelegate.swift').readAsStringSync();
+    final register = RegExp(
+            r'static func registerAppPlugins\(.*?\n  \}',
+            dotAll: true)
+        .firstMatch(delegate)
+        ?.group(0);
+    expect(register, contains('registrar(forPlugin: "StorefrontPlugin")'));
+    expect(register, contains('StorefrontPlugin.register(with:'));
+
+    final pbxproj =
+        File('$ios/Runner.xcodeproj/project.pbxproj').readAsStringSync();
+    final fileRef = RegExp(r'([0-9A-F]{24}) /\* StorefrontPlugin.swift '
+            r'\*/ = \{isa = PBXFileReference;')
+        .firstMatch(pbxproj)
+        ?.group(1);
+    expect(fileRef, isNotNull, reason: 'no PBXFileReference');
+    expect(_pbxObject(pbxproj, comment: 'Runner', isa: 'PBXGroup'),
+        contains('$fileRef /* StorefrontPlugin.swift */'));
+    final buildFile = RegExp(r'([0-9A-F]{24}) /\* StorefrontPlugin.swift '
+            'in Sources \\*/ = \\{isa = PBXBuildFile; fileRef = $fileRef')
+        .firstMatch(pbxproj)
+        ?.group(1);
+    expect(buildFile, isNotNull, reason: 'no PBXBuildFile');
+    final phaseId = RegExp(r'([0-9A-F]{24}) /\* Sources \*/')
+        .firstMatch(
+            _pbxObject(pbxproj, comment: 'Runner', isa: 'PBXNativeTarget'))
+        ?.group(1);
+    expect(
+        _pbxObject(pbxproj,
+            id: phaseId!, comment: 'Sources', isa: 'PBXSourcesBuildPhase'),
+        contains('$buildFile /* StorefrontPlugin.swift in Sources */'));
   });
 
   // Review, 2026-11-28: a simulator refuses every submit (BGTaskScheduler

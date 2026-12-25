@@ -14,6 +14,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:calorie_tracker/core/app_channel.dart';
+import 'package:calorie_tracker/core/mainland_edition.dart';
 import 'package:calorie_tracker/core/meal_country.dart' show utcOffsetInUs;
 import 'package:calorie_tracker/main.dart' as app;
 import 'package:calorie_tracker/services/local_store.dart'
@@ -24,6 +25,10 @@ import 'package:calorie_tracker/services/photo/photo_hash_memory.dart'
     show photoHashesDocument;
 import 'package:calorie_tracker/services/settings/app_language_sync.dart'
     show PhoneSettings;
+import 'package:calorie_tracker/services/settings/app_settings.dart'
+    show AiProvider;
+import 'package:calorie_tracker/services/store/storefront.dart'
+    show storefrontChannelName;
 import 'package:calorie_tracker/ui/app.dart' show HomeShell, StartupErrorApp;
 import 'package:calorie_tracker/ui/di.dart';
 import 'package:flutter/foundation.dart';
@@ -452,6 +457,112 @@ void main() {
       await done;
       expect(phone.steps.last, 'scheduler cancel');
       expect(phone.held, 0);
+    });
+  });
+
+  // The mainland edition (core/mainland_edition.dart). storefront_test and
+  // mainland_service_test have the rules; this is the app going by them.
+  group("the App Store's country", () {
+    const channel = MethodChannel(storefrontChannelName);
+    const known = 'settings.mainland_store';
+    late int asked;
+    late Future<Object?> Function() answer;
+
+    setUp(() {
+      debugMainlandEditionReleasedOverride = true;
+      asked = 0;
+      messenger.setMockMethodCallHandler(channel, (call) {
+        asked++;
+        return answer();
+      });
+    });
+
+    tearDown(() {
+      debugMainlandEditionReleasedOverride = null;
+      debugDefaultTargetPlatformOverride = null;
+      mainlandStoreAnswer = null;
+      messenger.setMockMethodCallHandler(channel, null);
+    });
+
+    Future<bool?> stored() async =>
+        (await SharedPreferences.getInstance()).getBool(known);
+
+    test('a first start waits for it: the first screen shows the AI '
+        'services', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      answer = () =>
+          Future.delayed(const Duration(milliseconds: 50), () => 'CHN');
+      final services = await start();
+      expect(services.settings.provider, AiProvider.qwen);
+      expect((asked, await stored()), (1, true));
+    });
+
+    test('a later one goes by the answer it knows, and not on a wait',
+        () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      SharedPreferences.setMockInitialValues({known: true});
+      final reply = Completer<Object?>();
+      answer = () => reply.future;
+      final services = await start();
+      expect(asked, 1);
+      expect(services.settings.provider, AiProvider.qwen);
+      // The App Store is another country's by now.
+      reply.complete('USA');
+      await pumpEventQueue();
+      expect(services.settings.provider, AiProvider.gemini);
+      expect(await stored(), isFalse);
+    });
+
+    test('not asked on Android, nor before the release', () async {
+      for (final (released, platform) in [
+        (true, TargetPlatform.android),
+        (null, TargetPlatform.iOS),
+      ]) {
+        debugMainlandEditionReleasedOverride = released;
+        debugDefaultTargetPlatformOverride = platform;
+        answer = () async => 'CHN';
+        final services = await start();
+        expect(services.ui.askAppStore, isNull);
+        expect(services.settings.provider, AiProvider.gemini);
+        expect((asked, await stored()), (0, null));
+        AppServices.debugForget();
+      }
+    });
+
+    testWidgets('asked again at each return to the app', (tester) async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      try {
+        answer = () async => 'USA';
+        await tester.runAsync(
+            () => app.main().timeout(const Duration(seconds: 20)));
+        await tester.pump();
+        expect(find.byType(HomeShell), findsOneWidget);
+        expect((asked, mainlandEdition), (1, false));
+        for (final (country, edition) in [('CHN', true), ('USA', false)]) {
+          asked = 0;
+          answer = () async => country;
+          await tester.runAsync(() async {
+            for (final state in const [
+              AppLifecycleState.inactive,
+              AppLifecycleState.hidden,
+              AppLifecycleState.paused,
+              AppLifecycleState.hidden,
+              AppLifecycleState.inactive,
+            ]) {
+              tester.binding.handleAppLifecycleStateChanged(state);
+            }
+            await pumpEventQueue();
+            expect(asked, 0);
+            tester.binding.handleAppLifecycleStateChanged(
+                AppLifecycleState.resumed);
+            await pumpEventQueue();
+          });
+          expect((asked, mainlandEdition), (1, edition), reason: country);
+        }
+        await tester.pumpWidget(const SizedBox());
+      } finally {
+        debugDefaultTargetPlatformOverride = null;
+      }
     });
   });
 

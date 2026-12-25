@@ -18,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/app_channel.dart' show photoLibraryInBuild;
 import '../core/contracts.dart';
+import '../core/mainland_edition.dart' show asksAppStoreCountry;
 import '../core/near_copy.dart' show NearCopyStore;
 import '../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../data/meals_dao_impl.dart';
@@ -73,6 +74,8 @@ import '../services/usual/usual_foods.dart';
 import 'coach_strings.dart';
 import '../services/settings/app_language_sync.dart';
 import '../services/settings/app_settings.dart';
+import '../services/store/storefront.dart'
+    show askMainlandStore, settleMainlandStore;
 import 'ai_consent.dart' show SharedPhotoConsentGate, ensureAiConsent;
 import 'background_glue.dart';
 import 'described_meals.dart';
@@ -175,6 +178,12 @@ class AppServices {
     // asks for the app's language and the phone's region, which the step
     // above settles on Android, and it writes a preference too.
     await settings.startUnits(phoneRegionNow(), DateTime.now().timeZoneOffset);
+    // The App Store's country decides which AI services the app offers
+    // (core/mainland_edition.dart): asked before the first screen, which
+    // shows them, and before anything below reads the one in use. Not above
+    // openFoodLog: it writes a preference too, and a Retry's load would then
+    // take a new install for an earlier one.
+    await settleMainlandStore(settings, phoneRegion: phoneRegionNow);
     if (Platform.isAndroid) {
       // Android 10: the same copies of originals as on the iPhone below.
       unawaited(pruneAndroidOriginCacheAtLaunch(settings.lookbackDays));
@@ -808,6 +817,8 @@ class AppServices {
       // WorkManager chain is left exactly as it was: no hook, no probe.
       keepBackgroundScan:
           Platform.isIOS ? () => keepBackgroundScanScheduled(settings) : null,
+      askAppStore:
+          asksAppStoreCountry ? () => askMainlandStore(settings) : null,
       backgroundSchedule: backgroundRunIsIOS()
           ? () async {
               await scanAsked.future;
