@@ -35,6 +35,9 @@ import 'fakes.dart';
 /// Tall enough that a page builds all it has.
 const _tall = Size(390, 6000);
 
+/// The edition is an iPhone's.
+final _iPhone = TargetPlatformVariant.only(TargetPlatform.iOS);
+
 /// The settings of someone who used [chosen] and set up every service, or
 /// of a new user (no [keys]).
 Future<AppSettings> _settings(WidgetTester tester,
@@ -228,7 +231,7 @@ void main() {
           seen.add(screen);
         });
         expect(seen, _screens);
-      });
+      }, variant: _iPhone);
     }
 
     testWidgets('[$lang] nor does a test of the service that fails',
@@ -240,7 +243,7 @@ void main() {
         runs++;
       });
       expect(runs, _refusals.length);
-    });
+    }, variant: _iPhone);
 
     testWidgets('[$lang] outside the edition the same tour finds them',
         (tester) async {
@@ -261,6 +264,6 @@ void main() {
       await _testRuns(tester, lang, read, chosen: AiProvider.openai);
       expect(named['Test This Provider, the region'],
           containsAll(['OpenAI', 'VPN']));
-    });
+    }, variant: _iPhone);
   }
 }
