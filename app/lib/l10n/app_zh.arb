@@ -1339,5 +1339,8 @@
   "diagFixNetworkMainland": "检查网络连接，并在「系统设置 › 筷拍 › 无线数据」里允许筷拍联网，然后重试。",
   "setupLinkMainland": "这个版本不支持连接自建服务器，设置没有改动。",
   "aiModelRowMainland": "AI 模型",
-  "filingRowMainland": "App 备案号"
+  "filingRowMainland": "App 备案号",
+  "firstLaunchTitleMainland": "欢迎使用筷拍",
+  "firstLaunchBodyMainland": "你的饮食记录保存在这台手机上。\n\n照片和文字描述只有在你允许之后，才会发送给阿里云（通义千问），用来估算热量和营养。",
+  "firstLaunchButtonMainland": "开始使用"
 }

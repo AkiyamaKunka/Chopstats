@@ -5482,5 +5482,17 @@
   "filingRowMainland": "App filing number",
   "@filingRowMainland": {
     "description": "Settings, last group, in the mainland edition: the row with the number under which the app is filed with the Ministry of Industry and Information Technology. A tap opens the ministry's page."
+  },
+  "firstLaunchTitleMainland": "Welcome to Chopstats",
+  "@firstLaunchTitleMainland": {
+    "description": "Title of the one dialog the mainland edition shows at its first launch."
+  },
+  "firstLaunchBodyMainland": "Your food log is kept on this phone.\n\nPhotos and descriptions are sent to Alibaba Cloud (Qwen) only after you allow it, to estimate calories and nutrition.",
+  "@firstLaunchBodyMainland": {
+    "description": "Body of the mainland edition's first dialog. It asks for nothing: the question whether to send anything to the AI company comes later, at the first use (aiConsentTitle). Under it: a link to the privacy policy (settingsRowPrivacy) and one button (firstLaunchButtonMainland)."
+  },
+  "firstLaunchButtonMainland": "Get started",
+  "@firstLaunchButtonMainland": {
+    "description": "The one button that closes the mainland edition's first dialog."
   }
 }

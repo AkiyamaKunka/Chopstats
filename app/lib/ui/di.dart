@@ -79,6 +79,7 @@ import '../services/store/storefront.dart'
 import 'ai_consent.dart' show SharedPhotoConsentGate, ensureAiConsent;
 import 'background_glue.dart';
 import 'described_meals.dart';
+import 'mainland_notice.dart' show mainlandNotice;
 import 'migrations.dart';
 import 'outcome_text.dart'
     show assistAppliedSnackbar, assistUndoAction, outcomeSnackbar;
@@ -860,6 +861,7 @@ class AppServices {
           : OwedNotice(
               pending: () => watchRetiredNoticeOwed(prefs),
               shown: () => watchRetiredNoticeShown(prefs)),
+      mainlandNotice: mainlandNotice(prefs),
       // A Save to Device that outlived its engine (MainActivity).
       lateSaveResult: Platform.isAndroid ? takeLateSaveResult : null,
       latePick: Platform.isAndroid ? takeLatePick : null,

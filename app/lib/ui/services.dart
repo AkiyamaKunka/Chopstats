@@ -296,7 +296,8 @@ abstract class RecentPhotoPicker {
 
 /// A notice the app shell owes the user once: shown while [pending] says
 /// so, and forgotten through [shown] once dismissed. The Google Play
-/// build's word that it turned Watch Camera Roll off (play_channel.dart).
+/// build's word that it turned Watch Camera Roll off (play_channel.dart),
+/// and the mainland edition's first dialog (mainland_notice.dart).
 class OwedNotice {
   const OwedNotice({required this.pending, required this.shown});
   final bool Function() pending;
@@ -531,6 +532,11 @@ class UiServices {
   /// shows it over the first frame. Null elsewhere and in most tests.
   final OwedNotice? watchRetiredNotice;
 
+  /// The mainland edition's one dialog (mainland_notice.dart); the shell
+  /// shows it over the first frame, before anything else it asks. Null in
+  /// most tests.
+  final OwedNotice? mainlandNotice;
+
   /// Android: how an Export › Save to Device ended whose call died with an
   /// earlier engine (Android recreated the activity while the save screen
   /// was up; the copy still ran), once — the shell says "Export saved."
@@ -627,6 +633,7 @@ class UiServices {
     this.mealChecksDone,
     this.cloudBackup,
     this.watchRetiredNotice,
+    this.mainlandNotice,
     this.lateSaveResult,
     this.latePick,
     this.describeDraft,

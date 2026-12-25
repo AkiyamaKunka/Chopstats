@@ -4564,4 +4564,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get filingRowMainland => 'App 备案号';
+
+  @override
+  String get firstLaunchTitleMainland => '欢迎使用筷拍';
+
+  @override
+  String get firstLaunchBodyMainland =>
+      '你的饮食记录保存在这台手机上。\n\n照片和文字描述只有在你允许之后，才会发送给阿里云（通义千问），用来估算热量和营养。';
+
+  @override
+  String get firstLaunchButtonMainland => '开始使用';
 }

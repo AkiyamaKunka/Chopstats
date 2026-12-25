@@ -5127,4 +5127,14 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get filingRowMainland => 'App filing number';
+
+  @override
+  String get firstLaunchTitleMainland => 'Welcome to Chopstats';
+
+  @override
+  String get firstLaunchBodyMainland =>
+      'Your food log is kept on this phone.\n\nPhotos and descriptions are sent to Alibaba Cloud (Qwen) only after you allow it, to estimate calories and nutrition.';
+
+  @override
+  String get firstLaunchButtonMainland => 'Get started';
 }

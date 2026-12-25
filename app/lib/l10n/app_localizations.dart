@@ -7368,6 +7368,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'App filing number'**
   String get filingRowMainland;
+
+  /// Title of the one dialog the mainland edition shows at its first launch.
+  ///
+  /// In en, this message translates to:
+  /// **'Welcome to Chopstats'**
+  String get firstLaunchTitleMainland;
+
+  /// Body of the mainland edition's first dialog. It asks for nothing: the question whether to send anything to the AI company comes later, at the first use (aiConsentTitle). Under it: a link to the privacy policy (settingsRowPrivacy) and one button (firstLaunchButtonMainland).
+  ///
+  /// In en, this message translates to:
+  /// **'Your food log is kept on this phone.\n\nPhotos and descriptions are sent to Alibaba Cloud (Qwen) only after you allow it, to estimate calories and nutrition.'**
+  String get firstLaunchBodyMainland;
+
+  /// The one button that closes the mainland edition's first dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Get started'**
+  String get firstLaunchButtonMainland;
 }
 
 class _AppLocalizationsDelegate
