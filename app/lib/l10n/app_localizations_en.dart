@@ -5137,4 +5137,8 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get firstLaunchButtonMainland => 'Get started';
+
+  @override
+  String get aiNumbersMainland =>
+      'Calories and nutrition are AI-generated, for reference only';
 }

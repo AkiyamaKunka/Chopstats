@@ -7386,6 +7386,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Get started'**
   String get firstLaunchButtonMainland;
+
+  /// The mainland edition's mark on numbers from the AI: under the totals on Today and in the day picture, under a meal's totals in the editor, and as the notice in an exported file. The Chinese has to contain AI生成 without a space.
+  ///
+  /// In en, this message translates to:
+  /// **'Calories and nutrition are AI-generated, for reference only'**
+  String get aiNumbersMainland;
 }
 
 class _AppLocalizationsDelegate

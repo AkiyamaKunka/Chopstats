@@ -4574,4 +4574,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get firstLaunchButtonMainland => '开始使用';
+
+  @override
+  String get aiNumbersMainland => '热量和营养由AI生成，仅供参考';
 }

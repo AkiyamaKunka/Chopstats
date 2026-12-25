@@ -26,8 +26,10 @@ import 'package:flutter/rendering.dart';
 import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:intl/intl.dart';
 
+import '../../core/ai_numbers.dart' show hasAiNumbers;
 import '../../core/coerce.dart';
 import '../../core/contracts.dart';
+import '../../core/mainland_edition.dart' show mainlandEdition;
 import '../format.dart';
 import '../l10n.dart';
 import '../unit_text.dart';
@@ -191,6 +193,13 @@ class DayReportCard extends StatelessWidget {
                     carbsColor: palette.carbs,
                     fatColor: palette.fat,
                   ),
+                  // As under Today's totals, in the mainland edition.
+                  if (mainlandEdition &&
+                      foodMeals.any((m) => hasAiNumbers(m.meal))) ...[
+                    const SizedBox(height: 12),
+                    Text(l.aiNumbersMainland,
+                        key: const Key('aiNumbersLine'), style: quiet),
+                  ],
                 ],
               ),
             ),

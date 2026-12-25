@@ -5494,5 +5494,9 @@
   "firstLaunchButtonMainland": "Get started",
   "@firstLaunchButtonMainland": {
     "description": "The one button that closes the mainland edition's first dialog."
+  },
+  "aiNumbersMainland": "Calories and nutrition are AI-generated, for reference only",
+  "@aiNumbersMainland": {
+    "description": "The mainland edition's mark on numbers from the AI: under the totals on Today and in the day picture, under a meal's totals in the editor, and as the notice in an exported file. The Chinese has to contain AI生成 without a space."
   }
 }
