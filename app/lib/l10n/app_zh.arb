@@ -1337,5 +1337,7 @@
   "diagFixVpnRegionMainland": "换一个网络再试，例如从 Wi-Fi 换到移动数据。",
   "diagFixTopUpMainland": "到阿里云控制台充值。如果百炼里开启了免费额度用完即停，请关掉它再试。",
   "diagFixNetworkMainland": "检查网络连接，并在「系统设置 › 筷拍 › 无线数据」里允许筷拍联网，然后重试。",
-  "setupLinkMainland": "这个版本不支持连接自建服务器，设置没有改动。"
+  "setupLinkMainland": "这个版本不支持连接自建服务器，设置没有改动。",
+  "aiModelRowMainland": "AI 模型",
+  "filingRowMainland": "App 备案号"
 }

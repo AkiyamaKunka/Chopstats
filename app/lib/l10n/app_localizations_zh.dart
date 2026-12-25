@@ -4558,4 +4558,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get setupLinkMainland => '这个版本不支持连接自建服务器，设置没有改动。';
+
+  @override
+  String get aiModelRowMainland => 'AI 模型';
+
+  @override
+  String get filingRowMainland => 'App 备案号';
 }

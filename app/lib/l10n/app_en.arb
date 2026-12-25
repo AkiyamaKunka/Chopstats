@@ -5474,5 +5474,13 @@
   "setupLinkMainland": "This edition cannot connect to a server of your own. Nothing was changed.",
   "@setupLinkMainland": {
     "description": "Said when a setup link (bitewise://setup) is opened in the mainland edition (core/mainland_edition.dart), which has no such service. Nothing is saved from the link."
+  },
+  "aiModelRowMainland": "AI model",
+  "@aiModelRowMainland": {
+    "description": "Settings, last group, in the mainland edition: the row naming the AI model the app uses. Its value is the service's name, Qwen 通义千问."
+  },
+  "filingRowMainland": "App filing number",
+  "@filingRowMainland": {
+    "description": "Settings, last group, in the mainland edition: the row with the number under which the app is filed with the Ministry of Industry and Information Technology. A tap opens the ministry's page."
   }
 }

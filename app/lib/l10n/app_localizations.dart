@@ -7356,6 +7356,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This edition cannot connect to a server of your own. Nothing was changed.'**
   String get setupLinkMainland;
+
+  /// Settings, last group, in the mainland edition: the row naming the AI model the app uses. Its value is the service's name, Qwen 通义千问.
+  ///
+  /// In en, this message translates to:
+  /// **'AI model'**
+  String get aiModelRowMainland;
+
+  /// Settings, last group, in the mainland edition: the row with the number under which the app is filed with the Ministry of Industry and Information Technology. A tap opens the ministry's page.
+  ///
+  /// In en, this message translates to:
+  /// **'App filing number'**
+  String get filingRowMainland;
 }
 
 class _AppLocalizationsDelegate

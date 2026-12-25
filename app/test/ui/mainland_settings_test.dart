@@ -12,6 +12,7 @@ import 'package:calorie_tracker/ui/ai_setup.dart' show openAiSetup;
 import 'package:calorie_tracker/ui/di.dart' show createSettingsStore;
 import 'package:calorie_tracker/ui/restaurant_assist_controls.dart';
 import 'package:calorie_tracker/ui/screens/diagnostics_screen.dart';
+import 'package:calorie_tracker/ui/screens/settings/about_section.dart';
 import 'package:calorie_tracker/ui/screens/settings/api_key_page.dart';
 import 'package:calorie_tracker/ui/screens/settings/provider_page.dart';
 import 'package:calorie_tracker/ui/screens/settings/restaurant_section.dart';
@@ -205,6 +206,86 @@ void main() {
       }
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }
+
+  for (final lang in ['zh', 'en']) {
+    final l = _l(lang);
+
+    testWidgets('[$lang] the last group names the AI model', (tester) async {
+      for (final on in [false, true]) {
+        debugMainlandEditionOverride = on;
+        await _settings(tester, _qwen(), lang: lang);
+        final rows = tester
+            .widgetList<GroupedRow>(find.descendant(
+                of: find.byType(AboutSection),
+                matching: find.byType(GroupedRow)))
+            .toList();
+        expect([for (final row in rows) row.key], [
+          const Key('helpRow'),
+          const Key('versionRow'),
+          if (on) const Key('aiModelRow'),
+        ]);
+        if (!on) continue;
+        expect(rows.last.title, l.aiModelRowMainland);
+        expect(rows.last.value, 'Qwen 通义千问');
+        expect(rows.last.onTap, isNull);
+      }
+    });
+
+    testWidgets('[$lang] the filing number, once there is one, leads to where '
+        'it can be looked up', (tester) async {
+      const number = '示例备00000000号-1A';
+      final row = find.byKey(const Key('filingRow'));
+      for (final (on, given) in [
+        (true, number),
+        (true, ''),
+        (false, number),
+      ]) {
+        debugMainlandEditionOverride = on;
+        final opened = <Uri>[];
+        await pumpApp(
+            tester,
+            Scaffold(
+                body: AboutSection(
+                    key: UniqueKey(),
+                    onOpenPage: opened.add,
+                    filingNumber: given)),
+            locale: Locale(lang));
+        if (!on || given.isEmpty) {
+          expect(row, findsNothing);
+          continue;
+        }
+        expect(find.descendant(of: row, matching: find.text(number)),
+            findsOneWidget);
+        expect(
+            find.descendant(of: row, matching: find.text(l.filingRowMainland)),
+            findsOneWidget);
+        await tester.tap(row);
+        expect(opened, [Uri.parse('https://beian.miit.gov.cn/')]);
+      }
+    });
+  }
+
+  test("help and the privacy policy: the edition's own pages, once it has a "
+      'site', () {
+    const site = 'https://example.cn';
+    for (final on in [false, true]) {
+      for (final zh in [false, true]) {
+        debugMainlandEditionOverride = null;
+        final everywhere = helpPageUri(zh: zh);
+        debugMainlandEditionOverride = on;
+        expect(helpPageUri(zh: zh, site: ''), everywhere);
+        expect(helpPageUri(zh: zh, site: site),
+            on ? Uri.parse('$site/help.html') : everywhere);
+      }
+      debugMainlandEditionOverride = null;
+      final everywhere = privacyPolicyUri;
+      debugMainlandEditionOverride = on;
+      expect(privacyPolicyPage(site: ''), everywhere);
+      expect(privacyPolicyPage(site: site),
+          on ? Uri.parse('$site/privacy.html') : everywhere);
+      expect(privacyPolicyUri, privacyPolicyPage(site: mainlandSite));
+    }
+  });
 
   testWidgets('no Restaurant nutrition group, and the choice in it is kept',
       (tester) async {

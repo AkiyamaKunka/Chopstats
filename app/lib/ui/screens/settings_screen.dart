@@ -61,8 +61,16 @@ import 'settings/restaurant_section.dart';
 /// The published privacy policy (docs/PRIVACY.md in the public repo).
 /// App Store guideline 5.1.1(i) and Google Play both want it reachable
 /// from inside the app, not only on the store listing.
-final Uri privacyPolicyUri = Uri.parse(
-    'https://github.com/AkiyamaKunka/Chopstats/blob/main/docs/PRIVACY.md');
+Uri get privacyPolicyUri => privacyPolicyPage();
+
+/// [privacyPolicyUri]: in the mainland edition (core/mainland_edition.dart)
+/// the page of its own [site], once there is one. The parameter is for the
+/// test.
+@visibleForTesting
+Uri privacyPolicyPage({String site = mainlandSite}) => Uri.parse(
+    mainlandEdition && site.isNotEmpty
+        ? '$site/privacy.html'
+        : 'https://github.com/AkiyamaKunka/Chopstats/blob/main/docs/PRIVACY.md');
 
 /// How long a snackbar that carries an action stays up.
 const _actionSnackBarDuration = Duration(seconds: 8);
