@@ -39,7 +39,15 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   late final TextEditingController _keyController;
   late final TextEditingController _modelController;
   final FocusNode _modelFocus = FocusNode();
+  late final Listenable _changes;
   late bool _customModel;
+
+  /// The provider whose key and model the two fields hold. They are never
+  /// saved as another's, and an empty key field never deletes another's key.
+  late String _shownFor;
+
+  /// Another provider is being chosen here ([_selectProvider]).
+  bool _choosing = false;
 
   /// The provider a model typed into the Custom field and not saved yet
   /// was typed for; null when there is no such edit.
@@ -53,18 +61,46 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   @override
   void initState() {
     super.initState();
-    _keyController = TextEditingController(
-        text: _apiActive ? widget.settings.apiKey : '');
-    _modelController = TextEditingController(text: widget.settings.model);
-    _customModel =
-        !isCuratedModel(widget.settings.provider, widget.settings.model);
+    _keyController = TextEditingController();
+    _modelController = TextEditingController();
+    _showProvider();
     _modelFocus.addListener(() {
       if (!_modelFocus.hasFocus) _saveModelEdit();
     });
+    _changes = widget.settings.changes..addListener(_onSettingsChanged);
+  }
+
+  /// Fills the fields with the key and the model of the provider in use.
+  void _showProvider() {
+    final settings = widget.settings;
+    _shownFor = settings.provider;
+    _keyController.text = _apiActive ? settings.apiKey : '';
+    _modelController.text = settings.model;
+    _customModel = !isCuratedModel(settings.provider, settings.model);
+    _modelEditFor = null;
+  }
+
+  /// Another provider can be in use without being chosen here: the App Store
+  /// is another country's by now (AppSettings.setMainlandStore), or a setup
+  /// link was confirmed over this page. The fields then show that one's. An
+  /// edit under way ends: the keyboard still has the text of the one before,
+  /// and the next key would put it back.
+  void _onSettingsChanged() {
+    if (!mounted || _choosing || widget.settings.provider == _shownFor) return;
+    setState(_showProvider);
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  /// Saves [value], typed or shown as [provider]'s key, while that one is in
+  /// use: the store saves the key of the provider in use.
+  Future<void> _saveKey(String provider, String value) async {
+    if (widget.settings.provider != provider) return;
+    await widget.settings.update(apiKey: value.trim());
   }
 
   @override
   void dispose() {
+    _changes.removeListener(_onSettingsChanged);
     // Leaving the page with a model edit not saved yet saves it, once this
     // frame is done: a store notifying from here would rebuild its
     // listeners while the tree is locked (as the server page saves its
@@ -72,7 +108,10 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     final model = _takeModelEdit();
     if (model != null) {
       final settings = widget.settings;
-      scheduleMicrotask(() => settings.update(model: model));
+      final provider = settings.provider;
+      scheduleMicrotask(() async {
+        if (settings.provider == provider) await settings.update(model: model);
+      });
     }
     _modelFocus.dispose();
     _keyController.dispose();
@@ -125,16 +164,16 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
         !mounted) {
       return;
     }
-    await widget.settings.update(provider: id);
+    _choosing = true;
+    try {
+      await widget.settings.update(provider: id);
+    } finally {
+      _choosing = false;
+    }
     if (!mounted) return;
-    setState(() {
-      // Key/model fields are provider-scoped: reload them from the newly
-      // selected provider's stored values.
-      _keyController.text = widget.settings.apiKey;
-      _modelController.text = widget.settings.model;
-      _customModel =
-          !isCuratedModel(widget.settings.provider, widget.settings.model);
-    });
+    // Key/model fields are provider-scoped: reload them from the newly
+    // selected provider's stored values.
+    setState(_showProvider);
   }
 
   String _modelHelperText(BuildContext context) {
@@ -169,6 +208,9 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   @override
   Widget build(BuildContext context) {
     final settings = widget.settings;
+    // What is saved below is this one's: taken here, as another can be in
+    // use by the time a key is typed or a menu choice arrives.
+    final provider = _shownFor;
     final model = _customModel ? kCustomModelSentinel : settings.model;
     // The open menu marked the model in use by colour alone: VoiceOver
     // heard no item selected (C36), where every other choice list says it.
@@ -215,10 +257,9 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
                 enableIMEPersonalizedLearning: false,
                 // Saves as you type — a paste-then-switch-tab can never
                 // lose the key.
-                onChanged: (v) => settings.update(apiKey: v.trim()),
-                onSubmitted: (v) => settings.update(apiKey: v.trim()),
-                onTapOutside: (_) =>
-                    settings.update(apiKey: _keyController.text.trim()),
+                onChanged: (v) => _saveKey(provider, v),
+                onSubmitted: (v) => _saveKey(provider, v),
+                onTapOutside: (_) => _saveKey(provider, _keyController.text),
                 decoration: cellFieldDecoration(
                   context,
                   labelText: context.l10n
@@ -287,7 +328,7 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
                         maxLines: 1, overflow: TextOverflow.ellipsis),
                   ],
                   onChanged: (v) async {
-                    if (v == null) return;
+                    if (v == null || settings.provider != provider) return;
                     if (v == kCustomModelSentinel) {
                       setState(() => _customModel = true);
                       return;
@@ -295,7 +336,7 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
                     // The pick replaces a custom edit not saved yet.
                     _modelEditFor = null;
                     await settings.update(model: v);
-                    if (!mounted) return;
+                    if (!mounted || _shownFor != provider) return;
                     setState(() {
                       _customModel = false;
                       _modelController.text = v;
@@ -312,7 +353,7 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
                   autocorrect: false,
                   // Saved when the edit is over ([_saveModelEdit]), not as
                   // typed.
-                  onChanged: (_) => _modelEditFor = settings.provider,
+                  onChanged: (_) => _modelEditFor = provider,
                   onSubmitted: (_) => _saveModelEdit(),
                   onTapOutside: (_) => _saveModelEdit(),
                   decoration: cellFieldDecoration(
