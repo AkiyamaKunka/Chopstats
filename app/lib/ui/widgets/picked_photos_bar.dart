@@ -3,7 +3,9 @@
 ///
 ///  * While they are checked: a spinner, "Checking photos: 2 of 3", and the
 ///    last answer under it; before the first one, that the user can go back.
-///  * When the line has ended early: why, and Retry.
+///  * When the line has ended early: why, and Retry. While the daily limit of
+///    a Gemini model holds it, the lighter model stands in the place of Retry
+///    (lighter_model.dart): Retry could send nothing.
 ///  * When all of them have their answer: "3 photos checked.", the last
 ///    answer, and View for the last meal that was logged.
 ///
@@ -19,6 +21,7 @@ import 'package:flutter/material.dart';
 
 import '../l10n.dart';
 import '../large_text.dart';
+import '../lighter_model.dart';
 import '../meal_reveal.dart' show MealReveal;
 import '../outcome_text.dart';
 import '../photo_pipeline.dart' show PhotoOutcome, PhotoOutcomeKind;
@@ -31,6 +34,7 @@ class PickedPhotosBar extends StatelessWidget {
     super.key,
     required this.line,
     required this.onRetry,
+    required this.onUseLighter,
     required this.onView,
   });
 
@@ -38,6 +42,9 @@ class PickedPhotosBar extends StatelessWidget {
 
   /// Goes on with the photo the line ended at.
   final VoidCallback onRetry;
+
+  /// Puts this model in use, then goes on as [onRetry].
+  final void Function(String model) onUseLighter;
   final void Function(MealReveal meal) onView;
 
   /// Whether there is anything to say about [line].
@@ -61,6 +68,9 @@ class PickedPhotosBar extends StatelessWidget {
     final String status;
     var detail = last == null ? null : _answer(l, last);
     Widget? button;
+    final lighter = stopped == null
+        ? null
+        : lighterModelForPicked(line.settings, stopped.outcome);
     if (line.checking) {
       lead = const SmallSpinner(key: Key('photoAnalyzing'), size: 20);
       status = l.todayScanChecking(line.current, line.total);
@@ -68,14 +78,22 @@ class PickedPhotosBar extends StatelessWidget {
     } else if (stopped != null) {
       lead =
           Icon(Icons.warning_amber_rounded, size: 22, color: colors.warning);
-      status = pickedFailureText(l, stopped.outcome,
-          pausedUntil: line.settings.quotaPauseUntil);
+      status = lighter == null
+          ? pickedFailureText(l, stopped.outcome,
+              pausedUntil: line.settings.quotaPauseUntil)
+          : lighterModelPickedText(l, line.settings, lighter);
       detail = null;
-      button = FilledButton.tonal(
-        key: const Key('pickedPhotosRetry'),
-        onPressed: onRetry,
-        child: Text(l.retry),
-      );
+      button = lighter == null
+          ? FilledButton.tonal(
+              key: const Key('pickedPhotosRetry'),
+              onPressed: onRetry,
+              child: Text(l.retry),
+            )
+          : FilledButton.tonal(
+              key: const Key('pickedPhotosUseLighter'),
+              onPressed: () => onUseLighter(lighter),
+              child: Text(l.lighterModelUse),
+            );
     } else {
       lead = Icon(Icons.check_circle_rounded, size: 22, color: colors.success);
       status = l.todayScanDone(line.checked);
@@ -111,7 +129,7 @@ class PickedPhotosBar extends StatelessWidget {
       ),
     );
     // Beside the text while it leaves the text room, else under it.
-    final under = isLargeText(context);
+    final under = isLargeText(context) || (lighter != null && !line.checking);
     return DecoratedBox(
       decoration: BoxDecoration(
         color: colors.cell,

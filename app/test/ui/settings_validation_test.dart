@@ -188,7 +188,7 @@ void main() {
     await tester.tap(find.byKey(const Key('modelPicker')));
     await tester.pumpAndSettle();
     await tester.tap(
-        find.text('gemini-3.1-pro-preview — strongest, slower').last);
+        find.text('gemini-3.1-pro-preview — strongest, paid').last);
     await tester.pumpAndSettle();
     expect(settings.model, 'gemini-3.1-pro-preview',
         reason: 'picking persists');

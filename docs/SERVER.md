@@ -615,7 +615,7 @@ request, chosen by the app's Claude / GLM / Doubao selector:
 | Backend | Server `.env` | Notes |
 | --- | --- | --- |
 | Claude | `CLAUDE_ANALYZER_ENABLED=1` + `CLAUDE_CODE_OAUTH_TOKEN` (minted via `claude setup-token`) | The original path. Token renewable from the phone via the OAuth re-connect flow. |
-| GLM Coding Plan | `GLM_PLAN_KEY` | Rides `ANTHROPIC_BASE_URL` → open.bigmodel.cn. The plan endpoint is text-only, so photos go through Zhipu's official vision MCP (`@z_ai/mcp-server`, one fixed version of it). That needs Node.js 18 or newer on the server, for `npx`. |
+| GLM Coding Plan | `GLM_PLAN_KEY` | Rides `ANTHROPIC_BASE_URL` → open.bigmodel.cn. Make the key on the Coding Plan page, not on the page for standard API keys: since 2026-10-16 a new standard key is billed to the account balance. The plan endpoint is text-only, so photos go through Zhipu's official vision MCP (`@z_ai/mcp-server`, one fixed version of it). That needs Node.js 18 or newer on the server, for `npx`. |
 | Doubao Agent Plan | `DOUBAO_PLAN_KEY` | Rides the Volcengine Ark plan endpoint. |
 
 Both vendors officially support Claude Code on these plans. Vendor runs

@@ -686,12 +686,16 @@ String serverNotReadyText(AppLocalizations l, String message) {
 /// The bad-model line, keeping the provider-specific remedy where the
 /// analyzer's 404 hint has one: Doubao needs the versioned id AND the model
 /// activated (开通管理); OpenRouter needs the full slug of a model that
-/// accepts images. "Check the model name" alone would not fix either.
+/// accepts images. "Check the model name" alone would not fix either, nor a
+/// Gemini model that exists for paid projects only.
 String badModelText(AppLocalizations l, String? message) {
   final m = message ?? '';
   if (m.startsWith('Doubao model not found')) return l.errBadModelDoubao;
   if (m.startsWith('OpenRouter model not found')) {
     return l.errBadModelOpenRouter;
+  }
+  if (m.startsWith('Gemini model not found in the free tier')) {
+    return l.errModelNotFree;
   }
   return l.errBadModel;
 }

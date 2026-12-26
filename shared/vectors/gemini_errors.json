@@ -190,6 +190,38 @@
       }
     },
     {
+      "id": "gemini_model_not_in_the_free_tier",
+      "fn": "classify",
+      "source": "forum topics 110445, 199806",
+      "status": 429,
+      "body": {
+        "error": {
+          "code": 429,
+          "message": "You exceeded your current quota, please check your plan and billing details. * Quota exceeded for metric: generativelanguage.googleapis.com/generate_content_free_tier_requests, limit: 0, model: gemini-3.1-pro",
+          "status": "RESOURCE_EXHAUSTED",
+          "details": [
+            {
+              "@type": "type.googleapis.com/google.rpc.QuotaFailure",
+              "violations": [
+                {
+                  "quotaMetric": "generativelanguage.googleapis.com/generate_content_free_tier_requests",
+                  "quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier",
+                  "quotaDimensions": {
+                    "location": "global",
+                    "model": "gemini-3.1-pro"
+                  }
+                }
+              ]
+            }
+          ]
+        }
+      },
+      "expected": {
+        "class": "model_error",
+        "retry": false
+      }
+    },
+    {
       "id": "gemini_daily_free_tier_limit",
       "fn": "classify",
       "source": "forum topic 197849",

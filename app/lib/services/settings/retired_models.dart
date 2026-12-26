@@ -47,8 +47,17 @@ const Map<String, String> _goneFrom = {
   'qwen2.5-vl-32b-instruct': '2026-05-13',
   'qwen2.5-vl-7b-instruct': '2026-05-13',
   'qwen2.5-vl-3b-instruct': '2026-05-13',
-  // Announced; it answers until that day.
+  // Announced; they answer until that day.
+  'qwen3.5-plus': '2027-01-19',
+  'qwen3.5-plus-2026-02-15': '2027-01-19',
+  'qwen3.5-plus-2026-04-20': '2027-01-19',
+  'qwen3.5-397b-a17b': '2027-01-19',
   'qwen3-vl-plus': '2027-03-01',
+  'qwen3.5-flash': '2027-03-01',
+  'qwen3.5-flash-2026-02-23': '2027-03-01',
+  'qwen3.5-122b-a10b': '2027-03-01',
+  'qwen3.5-27b': '2027-03-01',
+  'qwen3.5-35b-a3b': '2027-03-01',
   // OpenAI: developers.openai.com/api/docs/deprecations.
   'gpt-5-chat-latest': '2026-07-23',
   'gpt-5.1-chat-latest': '2026-07-23',
@@ -81,6 +90,23 @@ const Map<String, String> _goneFrom = {
   'gpt-4o-2024-11-20': '2027-01-14',
   'gpt-4o-mini': '2027-01-14',
   'gpt-4o-mini-2024-07-18': '2027-01-14',
+  'gpt-5.1': '2027-04-01',
+  'gpt-5.1-2025-11-13': '2027-04-01',
+  'gpt-5.4-nano': '2027-04-01',
+  'gpt-5.4-nano-2026-03-17': '2027-04-01',
+  // Claude: platform.claude.com/docs/en/about-claude/model-deprecations.
+  // The names without a date are the same models.
+  'claude-sonnet-4-20250514': '2026-06-15',
+  'claude-sonnet-4-0': '2026-06-15',
+  'claude-opus-4-20250514': '2026-06-15',
+  'claude-opus-4-0': '2026-06-15',
+  'claude-opus-4-1-20250805': '2026-08-05',
+  'claude-opus-4-1': '2026-08-05',
+  'claude-sonnet-4-5-20250929': '2026-11-30',
+  'claude-sonnet-4-5': '2026-11-30',
+  // Announced; they answer until that day.
+  'claude-opus-4-5-20251101': '2027-01-22',
+  'claude-opus-4-5': '2027-01-22',
 };
 
 /// Whether [model]'s maker has switched it off by [now].

@@ -77,10 +77,23 @@ enum GeminiErrorClass {
 /// Marker [GeminiAnalyzer] puts in front of a withheld answer's reason.
 const String _blockedMarker = 'CONTENT_BLOCKED';
 
+/// Whether Google refused because its free tier does not have the model at
+/// all: the free tier's quota, with a limit of 0. Users post it in its
+/// developer forum for the pro model (discuss.ai.google.dev, topics 199806
+/// and 110445). Nothing was used up, so tomorrow brings nothing either;
+/// another model or a paid project is the way on. The bot's twin is
+/// `_is_gemini_model_not_free`.
+bool isGeminiModelNotFree(String errorText) {
+  final up = errorText.toUpperCase();
+  return (up.contains('FREE_TIER') || up.contains('FREETIER')) &&
+      RegExp(r'\bLIMIT: 0\b').hasMatch(up);
+}
+
 /// Port of `_is_daily_free_tier_quota_error` (spec §3.3): the free-tier
 /// per-day quota strings, matched on the upper-cased error text.
 bool isDailyFreeTierQuotaError(String errorText) {
   final up = errorText.toUpperCase();
+  if (isGeminiModelNotFree(up)) return false;
   if (up.contains('GENERATEREQUESTSPERDAYPERPROJECTPERMODEL-FREETIER')) {
     return true;
   }
@@ -119,10 +132,10 @@ bool isGeminiProjectBlocked(String errorText) {
       up.contains('FREE TIER IS NOT AVAILABLE FOR THIS PROJECT');
 }
 
-/// Spec §3.3 classification order: billing and the daily quota first (their
-/// texts also contain RESOURCE_EXHAUSTED/QUOTA/429) and a refused project
-/// (PERMISSION_DENIED, as a bad key), then rate limit, auth, network, model,
-/// unknown.
+/// Spec §3.3 classification order: billing, a model the free tier does not
+/// have and the daily quota first (their texts also contain
+/// RESOURCE_EXHAUSTED/QUOTA/429) and a refused project (PERMISSION_DENIED,
+/// as a bad key), then rate limit, auth, network, model, unknown.
 GeminiErrorClass classifyGeminiError(String errorText) {
   // A key refused on the phone ([GeminiAnalyzer._post]): the verdict of a
   // key Google rejects, though nothing was sent.
@@ -131,6 +144,7 @@ GeminiErrorClass classifyGeminiError(String errorText) {
   if (up.startsWith(_blockedMarker)) return GeminiErrorClass.contentBlocked;
   if (isGeminiBillingStop(up)) return GeminiErrorClass.billing;
   if (isGeminiProjectBlocked(up)) return GeminiErrorClass.projectBlocked;
+  if (isGeminiModelNotFree(up)) return GeminiErrorClass.modelError;
   if (isDailyFreeTierQuotaError(up)) return GeminiErrorClass.dailyQuotaExhausted;
   if (up.contains('RESOURCE_EXHAUSTED') ||
       up.contains('429') ||
@@ -204,14 +218,16 @@ bool _isJsonObjectReply(String errorText) {
 }
 
 /// Retryable = RESOURCE_EXHAUSTED/429/UNAVAILABLE/503 and neither the daily
-/// quota nor an account that cannot pay or a refused project (spec §3.3),
-/// plus a client deadline hit / transport failure (spec §3.2: "treated as a
-/// retryable network error") and other 5xx statuses.
+/// quota nor an account that cannot pay, a refused project or a model the
+/// free tier does not have (spec §3.3), plus a client deadline hit /
+/// transport failure (spec §3.2: "treated as a retryable network error") and
+/// other 5xx statuses.
 bool isRetryableGeminiError(String errorText) {
   final up = errorText.toUpperCase();
   if (isDailyFreeTierQuotaError(up) ||
       isGeminiBillingStop(up) ||
-      isGeminiProjectBlocked(up)) {
+      isGeminiProjectBlocked(up) ||
+      isGeminiModelNotFree(up)) {
     return false;
   }
   return up.contains('RESOURCE_EXHAUSTED') ||
@@ -359,6 +375,10 @@ class GeminiAnalyzer
       // Spec §3.2: JSON mode guarantees syntax, not schema.
       'generationConfig':
           generationConfig ?? const {'response_mime_type': 'application/json'},
+      // Google keeps the requests of a paid project created since
+      // 2026-10-26 in its logs, 55 days by default, unless the request says
+      // no (aistudio.google.com/docs/logs-datasets).
+      'store': false,
     });
     http.Response resp;
     try {
@@ -447,6 +467,11 @@ class GeminiAnalyzer
   }
 
   String _userMessageFor(String errorText) {
+    // badModelText knows it by its start.
+    if (isGeminiModelNotFree(errorText)) {
+      return 'Gemini model not found in the free tier — choose another model '
+          'in Settings, or turn on billing in Google AI Studio.';
+    }
     switch (classifyGeminiError(errorText)) {
       case GeminiErrorClass.dailyQuotaExhausted:
         return _pausedMessage();
@@ -726,6 +751,8 @@ class GeminiAnalyzer
       // including the typed key inside the request URL — which could
       // substring-match the 429/QUOTA classifier and persist garbage.
       if (e.message.startsWith('HTTP ')) {
+        // Nor is a model that this key has to pay for the key's fault.
+        if (isGeminiModelNotFree(e.message)) return null;
         switch (classifyGeminiError(e.message)) {
           case GeminiErrorClass.quotaRateLimit:
           case GeminiErrorClass.billing:

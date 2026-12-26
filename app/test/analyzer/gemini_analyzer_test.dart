@@ -4,8 +4,12 @@ import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
+import 'package:calorie_tracker/l10n/app_localizations.dart';
+import 'package:calorie_tracker/l10n/app_localizations_en.dart';
+import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/analyzer/gemini_analyzer.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
+import 'package:calorie_tracker/ui/outcome_text.dart' show badModelText;
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -117,6 +121,8 @@ void main() {
       final body = jsonDecode(req.body) as Map<String, dynamic>;
       expect(body['generationConfig'],
           {'response_mime_type': 'application/json'});
+      expect(body['store'], isFalse,
+          reason: "nothing stays in the logs of the key's project");
       final parts = body['contents'][0]['parts'] as List;
       expect(parts, hasLength(2));
       expect(parts[0]['text'], contains('Analyze this photo'));
@@ -353,6 +359,50 @@ void main() {
       expect(isRetryableGeminiError('HTTP 429: $dailyQuotaBody'), isFalse);
       expect(isRetryableGeminiError('HTTP 403: PERMISSION_DENIED'), isFalse);
       expect(isRetryableGeminiError('HTTP 400: INVALID_ARGUMENT'), isFalse);
+    });
+
+    test('a model the free tier does not have: no pause, and the line says '
+        'so; the key itself is fine', () async {
+      final body = jsonEncode({
+        'error': {
+          'code': 429,
+          'status': 'RESOURCE_EXHAUSTED',
+          'message': 'You exceeded your current quota. * Quota exceeded for '
+              'metric: generativelanguage.googleapis.com/'
+              'generate_content_free_tier_requests, limit: 0, '
+              'model: gemini-3.1-pro',
+          'details': [
+            {
+              'violations': [
+                {
+                  'quotaId':
+                      'GenerateRequestsPerDayPerProjectPerModel-FreeTier'
+                }
+              ]
+            }
+          ]
+        }
+      });
+      final s = await freshSettings();
+      final h = Harness(
+          s, [for (var i = 0; i < 4; i++) http.Response(body, 429)]);
+      final out = await h.analyzer.analyzePhoto(photo);
+      expect(h.requests, hasLength(1), reason: 'asking again is no use');
+      expect(s.isQuotaPaused, isFalse, reason: 'tomorrow is no better');
+      expect(out.retryable, isFalse);
+      expect(classifyAnalysisError(out.error), AnalysisErrorKind.badModel);
+      for (final l in <AppLocalizations>[
+        AppLocalizationsEn(),
+        AppLocalizationsZh()
+      ]) {
+        expect(badModelText(l, out.error), l.errModelNotFree);
+      }
+
+      await h.analyzer.textIntent('two eggs');
+      expect(s.isQuotaPaused, isFalse);
+      expect((await h.analyzer.probeKey('k')).result,
+          KeyProbeResult.modelNotFound);
+      expect(await h.analyzer.validateKey('k'), isNull);
     });
 
     test('retryDelay parsing: forms, ceil, clamp [1,60], default 5', () {

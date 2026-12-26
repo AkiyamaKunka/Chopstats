@@ -629,8 +629,8 @@ class AppSettings extends ChangeNotifier {
 
     s._openaiModel =
         served(AiProvider.openai, _kOpenaiModel, defaultOpenaiModel);
-    s._anthropicModel =
-        _modelOr(p.getString(_kAnthropicModel), defaultAnthropicModel);
+    s._anthropicModel = served(
+        AiProvider.anthropic, _kAnthropicModel, defaultAnthropicModel);
     s._qwenModel = served(AiProvider.qwen, _kQwenModel, defaultQwenModel);
     s._doubaoModel = _modelOr(p.getString(_kDoubaoModel), defaultDoubaoModel);
     s._glmModel = _modelOr(p.getString(_kGlmModel), defaultGlmModel);

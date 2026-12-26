@@ -313,7 +313,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsAiFooterPaused =>
-      'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider on the AI Provider page.';
+      'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the model, key or provider on the AI Provider page.';
 
   @override
   String get providerQuotaPaused =>
@@ -322,6 +322,19 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String providerQuotaPausedUntil(String time) {
     return 'Analyses are paused until $time — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.';
+  }
+
+  @override
+  String lighterModelOffer(String model) {
+    return 'The lighter model $model has its own daily limit. Switch to it to go on now.';
+  }
+
+  @override
+  String get lighterModelUse => 'Use lighter model';
+
+  @override
+  String lighterModelInUse(String model) {
+    return 'Now using $model. You can change it back in Settings › AI Provider › API Key.';
   }
 
   @override
@@ -834,7 +847,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String modelHelperGlm(String model) {
-    return 'Default: $model (free tier). glm-4.6v is the stronger paid model.';
+    return 'Default: $model (free tier). glm-5.3-flash is stronger and paid.';
   }
 
   @override
@@ -1536,7 +1549,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get diagFixQuota =>
-      'Wait it out (photos are kept), or change the key or provider to resume immediately.';
+      'Wait it out (photos are kept), or change the model, key or provider to resume immediately.';
 
   @override
   String get diagQuotaOk => 'No quota pause is active.';
@@ -1873,6 +1886,15 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String outcomeQuotaPausedLighterMsg(
+    String model,
+    String time,
+    String lighter,
+  ) {
+    return 'The daily limit of $model is used up until $time, so this photo was not sent. The lighter model $lighter has its own daily limit: switch to it to analyze the photo now, or log this meal yourself.';
+  }
+
+  @override
   String get outcomeQuotaPausedPickMsgNoTime =>
       'Analysis is paused — the daily quota is used up, so this photo was not sent. Log this meal yourself now, or pick the photo again later. To resume sooner, turn on billing or raise the quota for your key and run Test This Provider, or switch to another key or provider (Settings › AI Provider).';
 
@@ -2066,6 +2088,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'The provider rejected the model — check the model name in Settings.';
 
   @override
+  String get errModelNotFree =>
+      'Google has no free requests for this model. Choose another model in Settings, or turn on billing in Google AI Studio.';
+
+  @override
   String get errBadModelDoubao =>
       'Doubao cannot find this model — Ark needs the exact versioned ID from its model list, and the model must be activated in the Volcengine console.';
 
@@ -2087,7 +2113,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String errQuotaPausedText(String time) {
-    return 'Gemini\'s daily limit was reached, so requests are paused until $time. To go on now, change the key or provider in Settings.';
+    return 'Gemini\'s daily limit was reached, so requests are paused until $time. To go on now, change the model, key or provider in Settings.';
+  }
+
+  @override
+  String describedQuotaPausedLighter(String time, String model) {
+    return 'Gemini\'s daily limit was reached, so requests are paused until $time. The lighter model $model has its own daily limit: switch to it to go on now.';
   }
 
   @override
@@ -4450,7 +4481,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsAiFooterPausedPlay =>
-      'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider on the AI Provider page.';
+      'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the model, key or provider on the AI Provider page.';
 
   @override
   String get providerQuotaPausedPlay =>
@@ -4471,7 +4502,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get diagFixQuotaPlay =>
-      'Wait it out and add photos again afterwards (they are not analyzed meanwhile), or change the key or provider to resume immediately.';
+      'Wait it out and add photos again afterwards (they are not analyzed meanwhile), or change the model, key or provider to resume immediately.';
 
   @override
   String outcomeFailedKeptMsgPlay(String reason) {

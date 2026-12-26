@@ -18,6 +18,7 @@ import 'package:calorie_tracker/services/photo/glasses.dart'
     show captureMetaFor;
 import 'package:calorie_tracker/services/photo/system_photo_picker.dart';
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
+import 'package:calorie_tracker/ui/lighter_model.dart';
 import 'package:calorie_tracker/ui/meal_reveal.dart';
 import 'package:calorie_tracker/ui/outcome_text.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
@@ -1118,6 +1119,7 @@ void main() {
         await _tap(tester, _tile(1));
         final until = DateTime.now().add(const Duration(hours: 3));
         w.settings
+          ..model = lighterGeminiModel // so there is none to offer
           ..isQuotaPaused = true
           ..quotaPauseUntil = until;
         await w.answer(tester, 0, _notFood);
@@ -1142,6 +1144,40 @@ void main() {
         expect(w.sentIds, ['a0', 'a1']);
         await w.answer(tester, 1, _notFood);
         expect(_barSays(tester).first, l.todayScanDone(2));
+      });
+
+      testWidgets('or the bar offers the lighter model, and the tap goes on '
+          'with it (${locale.languageCode})', (tester) async {
+        final w = _World();
+        await _open(tester, w, locale: locale);
+        for (var i = 0; i < 3; i++) {
+          await _tap(tester, _tile(i));
+        }
+        final until = DateTime.now().add(const Duration(hours: 3));
+        final before = w.settings.model;
+        w.settings
+          ..isQuotaPaused = true
+          ..quotaPauseUntil = until;
+        await w.answer(tester, 0, _notFood);
+        final said = l.outcomeQuotaPausedLighterMsg(
+            before, dayTimeLabel(l, until), lighterGeminiModel);
+        if (_dialog.evaluate().isNotEmpty) {
+          await _tap(tester, find.text(l.okButton));
+        }
+        expect(w.settings.model, before, reason: 'only a tap changes it');
+        expect(_barSays(tester), [said]);
+        expect(_retry, findsNothing, reason: 'it could send nothing');
+
+        // The fake does not end the pause with the model, as AppSettings does.
+        final use = find.byKey(const Key('pickedPhotosUseLighter'));
+        w.settings.addListener(() => w.settings.isQuotaPaused = false);
+        await _tap(tester, use);
+        expect(w.settings.model, lighterGeminiModel);
+        expect(w.sentIds, ['a0', 'a1']);
+        await w.answer(tester, 1, _notFood);
+        await w.answer(tester, 2, _notFood);
+        expect(w.sentIds, ['a0', 'a1', 'a2']);
+        expect(_barSays(tester).first, l.todayScanDone(3));
       });
     }
   });

@@ -34,6 +34,7 @@ import 'ai_consent.dart' show aiConsentNeeded;
 import 'coach_strings.dart' show localizationsFor;
 import 'format.dart' show displayTotalCalories, formatKcal, mealDescription;
 import 'l10n.dart' show AppLocalizations;
+import 'lighter_model.dart' show lighterModelFor;
 import 'meal_edit_logic.dart'
     show MealDraft, isRealIsoDate, maxDescriptionChars;
 import 'outcome_text.dart' show dayTimeLabel, savedLine, savedOnDay;
@@ -321,10 +322,18 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
       return fits ? entry._reason : null;
     }
     final until = settings.isQuotaPaused ? settings.quotaPauseUntil : null;
-    return until == null
-        ? null
-        : l.errQuotaPausedText(dayTimeLabel(l, until.toLocal(), now: now));
+    if (until == null) return null;
+    final time = dayTimeLabel(l, until.toLocal(), now: now);
+    final lighter = lighterFor(entry);
+    return lighter == null
+        ? l.errQuotaPausedText(time)
+        : l.describedQuotaPausedLighter(time, lighter);
   }
+
+  /// The model that could estimate [entry] now, while the daily limit of the
+  /// one in use holds it: its row offers that in the place of Retry.
+  String? lighterFor(DescribedMeal entry) =>
+      entry._paused ? lighterModelFor(settings) : null;
 
   /// Puts [text] in line, for a meal of [day] at [time]: without them, today
   /// and now. Call it after the consent question only.

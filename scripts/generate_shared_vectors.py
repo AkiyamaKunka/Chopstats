@@ -1361,6 +1361,24 @@ def build_gemini_errors():
     # A short rate limit, which a retry gets past.
     case("rate_limit", "docs/troubleshooting: 429 RESOURCE_EXHAUSTED", 429,
          "Resource has been exhausted (e.g. check quota).")
+    # The free tier does not have the model: its limit is 0, today and
+    # tomorrow. The topics have the sentence and the quota's id.
+    case("model_not_in_the_free_tier", "forum topics 110445, 199806", 429,
+         "You exceeded your current quota, please check your plan and "
+         "billing details. * Quota exceeded for metric: "
+         "generativelanguage.googleapis.com/"
+         "generate_content_free_tier_requests, limit: 0, "
+         "model: gemini-3.1-pro",
+         details=[
+             {"@type": "type.googleapis.com/google.rpc.QuotaFailure",
+              "violations": [{
+                  "quotaMetric": "generativelanguage.googleapis.com/"
+                                 "generate_content_free_tier_requests",
+                  "quotaId": "GenerateRequestsPerDayPerProjectPerModel-"
+                             "FreeTier",
+                  "quotaDimensions": {"location": "global",
+                                      "model": "gemini-3.1-pro"}}]},
+         ])
     # The free tier's requests per day.
     case("daily_free_tier_limit", "forum topic 197849", 429,
          "You exceeded your current quota, please check your plan and "

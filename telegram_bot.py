@@ -937,6 +937,7 @@ def _is_retryable_gemini_error(error: Exception) -> bool:
         _is_daily_free_tier_quota_error(error)
         or _is_gemini_billing_stop(error)
         or _is_gemini_project_blocked(error)
+        or _is_gemini_model_not_free(error)
     ):
         return False
 
@@ -958,6 +959,8 @@ def _classify_gemini_error(error: Exception) -> str:
         return "billing"
     if _is_gemini_project_blocked(error):
         return "project_blocked"
+    if _is_gemini_model_not_free(error):
+        return "model_error"
     if _is_daily_free_tier_quota_error(error):
         return "daily_quota_exhausted"
 
@@ -1010,8 +1013,24 @@ def _is_gemini_project_blocked(error: Exception) -> bool:
     )
 
 
+def _is_gemini_model_not_free(error: Exception) -> bool:
+    """Return True when Google's free tier does not have the model at all.
+
+    The refusal is the free tier's quota with a limit of 0, as users post it
+    in the developer forum for the pro model. Nothing was used up, so the
+    next day brings nothing either; another model or a paid project does. The
+    app's twin is isGeminiModelNotFree; shared/vectors/gemini_errors.json
+    holds a reply for both."""
+    error_text = str(error).upper()
+    return (
+        "FREE_TIER" in error_text or "FREETIER" in error_text
+    ) and re.search(r"\bLIMIT: 0\b", error_text) is not None
+
+
 def _is_daily_free_tier_quota_error(error: Exception) -> bool:
     """Return True when Gemini says the daily free-tier request quota is exhausted."""
+    if _is_gemini_model_not_free(error):
+        return False
     error_text = str(error).upper()
     return (
         "GENERATEREQUESTSPERDAYPERPROJECTPERMODEL-FREETIER" in error_text

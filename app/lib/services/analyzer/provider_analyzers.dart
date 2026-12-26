@@ -552,9 +552,19 @@ abstract class _HttpVisionAnalyzer
             retryAfter: e.retryAfter,
             wall: sw.elapsed);
       }
+      if (_noAnswer(text) &&
+          attempt < maxAttempts &&
+          await consent.stillGiven()) {
+        continue;
+      }
       return photoOutcomeFromReply(text, sw);
     }
   }
+
+  /// An answer to a photo with nothing in it. In JSON mode DeepSeek puts
+  /// spaces in the place of an answer that is no JSON, and says to ask again
+  /// (api-docs.deepseek.com/guides/json_mode). At once: nothing is busy.
+  static bool _noAnswer(String text) => text.trim().isEmpty;
 
   /// Waits for a text request that met the server's busy verdict: 5, 10,
   /// 15, 20, 25 and 30 s (~105 s), enough for one 20-60 s photo run plus
@@ -625,8 +635,14 @@ abstract class _HttpVisionAnalyzer
     }
     for (var attempt = 1;; attempt++) {
       try {
-        return LeftoverOutcome(leftoverFromReply(
-            await _post(prompt: prompt, jpegBytes: sendBytes)));
+        final text = await _post(prompt: prompt, jpegBytes: sendBytes);
+        if (_noAnswer(text) &&
+            attempt < maxAttempts &&
+            stillWanted?.call() != false &&
+            await consent.stillGiven()) {
+          continue;
+        }
+        return LeftoverOutcome(leftoverFromReply(text));
       } on _ProviderException catch (e) {
         if (attempt < maxAttempts &&
             e.transient &&

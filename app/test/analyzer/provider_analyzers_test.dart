@@ -609,6 +609,45 @@ void main() {
       }
     });
 
+    test('an empty answer about a photo is asked for again, at once',
+        () async {
+      for (final blank in ['', '   \n    ']) {
+        for (final (blanks, calls) in [(1, 2), (2, 3), (9, 3)]) {
+          var sent = 0;
+          final a = await analyzerOf('deepseek', MockClient((r) async {
+            sent++;
+            return http.Response(
+                jsonEncode(chat('stop', sent <= blanks ? blank : _foodJson)),
+                200);
+          }));
+          final out = await a.analyzePhoto(photo);
+          expect(sent, calls, reason: '$blanks empty');
+          expect(out.analysis?['total_calories'], blanks < 3 ? 500 : null,
+              reason: '$blanks empty');
+          expect(out.error, blanks < 3 ? isNull : isNotNull);
+
+          sent = 0;
+          await a.leftoverIntent(photo, '{}');
+          expect(sent, calls, reason: 'leftovers, $blanks empty');
+        }
+      }
+    });
+
+    test('nor is an empty answer asked for again once the consent is taken '
+        'back', () async {
+      var sent = 0;
+      late final AppSettings s;
+      s = await settingsWith(provider: 'openai');
+      await s.setAiConsent('openai', granted: true);
+      final a = OpenAiAnalyzer(s, client: MockClient((r) async {
+        sent++;
+        await s.setAiConsent('openai', granted: false);
+        return _openaiOk('  ');
+      }), sleep: (_) async {}, normalizer: (b) async => b);
+      await a.analyzePhoto(photo);
+      expect(sent, 1);
+    });
+
     test('a readable answer is used, whatever ended it', () async {
       for (final (provider, reply) in [
         ('anthropic',
@@ -717,6 +756,44 @@ void main() {
           expect(body['model'], model);
           expect(body.containsKey('enable_thinking'), sent, reason: model);
           if (sent) expect(body['enable_thinking'], isFalse, reason: model);
+        }
+      }
+    });
+
+    test('GLM: thinking is off, and at its least with a model that always '
+        'thinks', () async {
+      for (final (model, alwaysThinks) in const [
+        ('glm-4.6v-flash', false),
+        ('glm-4.6v', false),
+        ('glm-5v-turbo', false),
+        ('glm-5.2', false),
+        // These refuse a request that turns it off.
+        ('glm-5.3', true),
+        ('glm-5.3-flash', true),
+        ('glm-5.3-flashx', true),
+        ('glm-5.4', true),
+        ('my-own-deployment', false),
+      ]) {
+        final s = await settingsWith(provider: 'glm', glmKey: 'zk');
+        await s.setGlmModel(model);
+        final bodies = <Map<String, dynamic>>[];
+        final direct = fromConfig(
+            createGlmAnalyzer(s),
+            s,
+            MockClient((r) async {
+              bodies.add(jsonDecode(r.body) as Map<String, dynamic>);
+              return _openaiOk(_foodJson);
+            }));
+        await direct.analyzePhoto(photo);
+        await direct.textIntent('what did I eat');
+        await direct.probeKey('zk');
+        expect(bodies, hasLength(3));
+        for (final body in bodies) {
+          expect(body['model'], model);
+          expect(body['thinking'], alwaysThinks ? null : {'type': 'disabled'},
+              reason: model);
+          expect(body['reasoning_effort'], alwaysThinks ? 'low' : null,
+              reason: model);
         }
       }
     });
