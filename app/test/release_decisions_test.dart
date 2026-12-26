@@ -812,8 +812,28 @@ void main() {
       ];
       expect(files.length, greaterThan(20));
       for (final file in files) {
+        // What's New tells people who have 筷拍 what became of it, below.
+        if (file.path.endsWith('ios/store/metadata/zh-Hans/release_notes.txt')) {
+          continue;
+        }
         expect(file.readAsStringSync(), isNot(contains('筷拍')),
             reason: file.path);
+      }
+    });
+
+    // Of the version with the new name (1.12.0). A later version's text says
+    // nothing of it any more.
+    test("the Chinese What's New says so, once, or not at all", () {
+      for (final path in [
+        'ios/store/metadata/zh-Hans/release_notes.txt',
+        'android/whatsnew/whatsnew-zh-CN',
+      ]) {
+        final text = _read(path);
+        final old = '筷拍'.allMatches(text).length;
+        expect(old, lessThanOrEqualTo(1), reason: path);
+        if (old == 1) {
+          expect(text, startsWith('筷拍改名为「动筷日记」'), reason: path);
+        }
       }
     });
 
