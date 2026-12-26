@@ -1514,6 +1514,7 @@
   "diagPhotoThoughtFood": "It even thought the test disc was food.",
   "diagPhotoNotFood": "Verdict \"not food\" — correct for the test image.",
   "diagPhotoTempFail": "Photo analysis failed with a temporary problem.",
+  "diagPhotoLimit": "Photo analysis failed: a limit has been reached.",
   "diagPhotoPermFail": "Photo analysis failed, and retrying will not fix it.",
   "diagFixPhotoTemp": "Usually a rate limit or a busy server — photos are kept and retried automatically.",
   "diagFixPhotoPerm": "Read the message above — it names the broken piece (model, format, or account).",
@@ -3107,6 +3108,50 @@
   "serverLoginChecking": "Checking…",
   "serverLoginFooter": "Signed in: nothing to connect. Not signed in: use Connect Claude below. Could not check: the server is unreachable or rejected the key.",
   "errServerFailed": "Your server could not analyze this photo this time — it is kept and retried later.",
+  "errServerSignIn": "Your server's Claude sign-in is no longer accepted. The photo is kept. Connect Claude again in Settings › AI Provider › Your own server.",
+  "@errServerSignIn": {
+    "description": "A photo the user's own server could not analyze because Anthropic refused the server's Claude sign-in (expired or revoked). It waits for Connect Claude (connectClaude) on the Your own server page (subPageTitle)."
+  },
+  "errServerSignInText": "Your server's Claude sign-in is no longer accepted. Connect Claude again in Settings › AI Provider › Your own server.",
+  "@errServerSignInText": {
+    "description": "errServerSignIn for typed words, a leftover photo and the photo row of Test AI provider, where no photo is kept."
+  },
+  "errServerPlanLimit": "Your server's Claude plan has reached its limit until {time}. The photo is kept and retried after that.",
+  "@errServerPlanLimit": {
+    "description": "A photo the user's own server could not analyze because its Claude plan's usage window is closed. {time} is dayTimeLabel, such as 'today 15:00': when it opens again.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "errServerPlanLimitText": "Your server's Claude plan has reached its limit until {time}. Try again then.",
+  "@errServerPlanLimitText": {
+    "description": "errServerPlanLimit for typed words, which are not sent again by themselves.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "errServerModelLimit": "The Claude model your server uses has reached its limit until {time}. The photo is kept and retried after that. To go on now, choose another model in Settings › AI Provider › Your own server › Model.",
+  "@errServerModelLimit": {
+    "description": "errServerPlanLimit when only the weekly limit of the chosen model is used up: another model on the same plan may answer now.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "errServerModelLimitText": "The Claude model your server uses has reached its limit until {time}. Try again then, or choose another model in Settings › AI Provider › Your own server › Model.",
+  "@errServerModelLimitText": {
+    "description": "errServerModelLimit where no photo is kept: typed words, a picked or a leftover photo, Test AI provider.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "errServerFailedFinal": "Your server could not analyze this photo: {reason}. You can retry it from Settings › Photo Coverage.",
   "@errServerFailedFinal": {
     "placeholders": {
@@ -3182,6 +3227,9 @@
   "reasonBilling": "the provider account needs credit or a higher spending limit",
   "reasonNetwork": "network or service issue",
   "reasonServerBusy": "your server is busy with another analysis",
+  "reasonServerSignIn": "your server's Claude sign-in is no longer accepted",
+  "reasonServerPlanLimit": "your server's Claude plan has reached its limit",
+  "reasonServerModelLimit": "the Claude model your server uses has reached its limit",
   "reasonServerFailed": "your server could not analyze it",
   "reasonLeftoverConflict": "the meal it belongs to changed meanwhile",
   "reasonNoApiKey": "no API key is set",

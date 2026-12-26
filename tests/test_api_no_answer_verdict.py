@@ -152,7 +152,10 @@ def _later(resp, retry_after=None):
     assert body["error"] == "claude_unavailable"
     assert body["retry"] == "later", body
     assert not isinstance(body["retry"], bool)
-    assert set(body) == {"error", "reason", "retry"}
+    # Only a closed usage window with a time to come adds when it opens.
+    more = set(body) - {"error", "reason", "retry"}
+    assert more in (set(), {"code", "resets_at"}), body
+    assert body.get("code") in (None, "plan_limit", "model_limit")
     assert resp.headers.get("Retry-After") == (
         None if retry_after is None else str(retry_after))
     return body["reason"]
@@ -217,14 +220,17 @@ def test_the_journal_says_why_the_run_was_turned_away(
     assert "/srv/runs" not in line and GLM_KEY not in line
 
 
-def test_the_journal_does_not_get_the_answer_of_a_run_that_exits_badly(
+def test_an_answer_counts_though_its_run_exits_badly(
         client, server, monkeypatch, caplog):
-    """What somebody ate is no reason for a failure."""
+    """The answer is used, and the journal says so without what somebody
+    ate."""
     start = {**INIT, "slash_commands": ["x" * 400]}
     _Cli(monkeypatch, (1, _stream(start, _answer(json.dumps(GOOD)))))
     with caplog.at_level(logging.WARNING, logger="claude_analyzer"):
-        _photo(client)
-    assert "Claude CLI exited 1: " in caplog.text
+        resp = _photo(client)
+    assert resp.status_code == 200
+    assert resp.get_json()["analysis"]["meal_description"] == "Char siu rice"
+    assert "Claude CLI exited 1 after its answer" in caplog.text
     assert "Char siu" not in caplog.text
 
 
@@ -676,11 +682,13 @@ NOW = 1_790_000_000
 CLOSED = "You have hit your usage limit. It resets at 3pm."
 
 
-def _closed(resets_at=None):
+def _closed(resets_at=None, window="five_hour"):
     """A run the plan refused: its usage window is closed. [resets_at] is
     when the CLI says it opens again; None, it does not say."""
-    info = {"status": "rejected", "rateLimitType": "five_hour",
+    info = {"status": "rejected", "rateLimitType": window,
             "isUsingOverage": False}
+    if window is None:
+        del info["rateLimitType"]
     if resets_at is not None:
         info["resetsAt"] = resets_at
     return (1, _stream(INIT, {"type": "rate_limit_event",
@@ -930,3 +938,142 @@ def test_a_telegram_photo_is_not_held_back_by_a_closed_window(
     _later(_scanned(client), retry_after=300)
     assert claude_analyzer.analyze_food_photo(JPEG) is None
     assert len(cli.runs) == 2
+
+
+# ─── When the plan answers again ─────────────────────────────────────
+
+@pytest.mark.parametrize("ask", [_photo, _leftover, _text])
+def test_a_closed_window_says_when_it_opens(client, server, window_clock,
+                                            monkeypatch, ask):
+    """Retry-After is only how long automatic photos are held back here (ten
+    minutes at most); the phone shows the user the plan's own time."""
+    _Cli(monkeypatch, _closed(NOW + 7200.9))
+    body = ask(client).get_json()
+    assert (body["code"], body["resets_at"]) == ("plan_limit", NOW + 7200)
+
+
+def test_a_photo_held_back_without_a_run_says_it_too(
+        client, server, window_clock, monkeypatch):
+    cli = _Cli(monkeypatch, _closed(NOW + 7200))
+    for _ in range(2):
+        body = _scanned(client).get_json()
+        assert (body["code"], body["resets_at"]) == ("plan_limit", NOW + 7200)
+    assert len(cli.runs) == 1
+
+
+@pytest.mark.parametrize("window, code", [
+    ("five_hour", "plan_limit"), ("seven_day", "plan_limit"),
+    ("seven_day_opus", "model_limit"), ("seven_day_sonnet", "model_limit"),
+    ("seven_day_something_new", None), (None, None), (["odd"], None)])
+def test_a_limit_of_one_model_is_not_called_the_plans(
+        client, server, window_clock, monkeypatch, window, code):
+    """Another model on the same plan may answer at once. A window this
+    server does not know is called neither. The answer without a run says
+    the same."""
+    cli = _Cli(monkeypatch, _closed(NOW + 7200, window))
+    for _ in range(2):
+        body = _scanned(client, model="opus").get_json()
+        assert body.get("code") == code
+        assert body.get("resets_at") == (NOW + 7200 if code else None)
+        assert body["reason"] == CLOSED
+    assert len(cli.runs) == 1
+
+
+@pytest.mark.parametrize("at", [None, 0, NOW - 60, NOW])
+def test_a_time_that_is_over_is_not_sent(client, server, window_clock,
+                                         monkeypatch, at):
+    _Cli(monkeypatch, _closed(at))
+    assert set(_photo(client).get_json()) == {"error", "reason", "retry"}
+
+
+# ─── The sign-in the phone sees ──────────────────────────────────────
+
+def _login(client):
+    return client.http.post("/api/auth_check", headers=KEY,
+                            json={}).get_json()["claude_login"]
+
+
+def test_a_refused_sign_in_is_not_shown_as_signed_in(client, server,
+                                                     monkeypatch):
+    """The phone's page said "Signed in" while every meal waited for a new
+    sign-in."""
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-old")
+    claude_analyzer.forget_closed_windows()
+    assert _login(client) == "token"
+    _Cli(monkeypatch, (1, _stream(INIT, OVERLOADED)),
+         (1, _stream(INIT, EXPIRED)))
+    _text(client)
+    assert _login(client) == "token"  # the service was down, no more
+    _text(client)
+    assert _login(client) == "none"
+    assert _text(client).status_code == 200
+    assert _login(client) == "token"
+
+
+def test_a_new_sign_in_is_shown_even_when_an_old_run_ends_after_it(
+        client, server, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-old")
+
+    def run(cmd, **kwargs):
+        # The phone signs in while the run with the old token is under way.
+        monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-new")
+        claude_analyzer.forget_closed_windows()
+        return SimpleNamespace(returncode=1, stdout=_stream(INIT, EXPIRED),
+                               stderr="")
+    monkeypatch.setattr(claude_analyzer.subprocess, "run", run)
+    assert _later(_text(client)) == SIGN_IN_REFUSED.format(401)
+    assert _login(client) == "token"
+
+
+def test_another_plans_refused_key_leaves_the_sign_in_alone(
+        client, server, monkeypatch):
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-old")
+    monkeypatch.setenv("GLM_PLAN_KEY", GLM_KEY)
+    claude_analyzer.forget_closed_windows()
+    _Cli(monkeypatch, (1, _stream(INIT, EXPIRED)))
+    _text(client, backend="glm")
+    assert _login(client) == "token"
+
+
+# ─── An answer that was printed counts (a real CLI process) ──────────
+
+def _real_cli(monkeypatch, tmp_path, body):
+    """A stand-in CLI that runs [body] with the result line in RESULT.
+    Returns the file that gets one letter for each run."""
+    import sys
+    runs = tmp_path / "runs"
+    cli = tmp_path / "claude"
+    cli.write_text(
+        f"#!{sys.executable}\nimport sys, time\nsys.stdin.read()\n"
+        f"open({str(runs)!r}, 'a').write('x')\n"
+        f"RESULT = {json.dumps(_answer(json.dumps(GOOD)))!r}\n" + body)
+    cli.chmod(0o755)
+    monkeypatch.setattr(claude_analyzer.shutil, "which",
+                        lambda name, *a, **k: str(cli))
+    monkeypatch.setenv("CLAUDE_ANALYZER_BIN", str(cli))
+    monkeypatch.setattr(claude_analyzer, "_timeout_seconds", lambda: 2)
+    return runs
+
+
+@pytest.mark.parametrize("ask", [_photo, _text])
+@pytest.mark.parametrize("body", [
+    "print(RESULT, flush=True)\ntime.sleep(30)\n",
+    "print(RESULT)\nsys.exit(1)\n",
+    "sys.stderr.buffer.write(b'caf\\xe9')\nprint(RESULT)\n",
+    "sys.stdout.buffer.write(b'caf\\xe9\\n')\n"
+    "sys.stdout.flush()\nprint(RESULT)\n",
+    "print('Warning: something')\nprint(RESULT)\n",
+], ids=["does-not-end", "exits-1", "odd-byte-on-stderr", "odd-byte",
+        "a-warning-first"])
+def test_a_printed_answer_is_used(client, server, monkeypatch, tmp_path,
+                                  ask, body):
+    runs = _real_cli(monkeypatch, tmp_path, body)
+    assert ask(client).status_code == 200
+    assert runs.read_text() == "x"
+
+
+def test_a_run_that_printed_no_answer_still_times_out(
+        client, server, monkeypatch, tmp_path):
+    _real_cli(monkeypatch, tmp_path,
+              "print(RESULT[:40], flush=True)\ntime.sleep(30)\n")
+    assert "timed out" in _later(_photo(client))

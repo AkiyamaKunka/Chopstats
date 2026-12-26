@@ -15,6 +15,8 @@ library;
 
 import 'package:http/http.dart' as http;
 
+import '../connect_limit.dart';
+
 /// What the photo in flight was waiting for when the run's deadline cut it
 /// off.
 enum CutOffAt {
@@ -83,7 +85,7 @@ class RunTraffic extends http.BaseClient {
     final photo = _photo;
     _sent++;
     try {
-      final response = await (_inner ??= http.Client()).send(request);
+      final response = await (_inner ??= connectLimitedClient()).send(request);
       if (photo == _photo) _heard = _heardFor(response.statusCode);
       return response;
     } catch (_) {

@@ -59,6 +59,7 @@ import '../core/server_transport.dart'
         serverAddressRefused,
         serverCertificateMessage,
         serverNotHttpsMessage;
+import 'connect_limit.dart';
 
 /// Raised instead of sending a request to an address the app sends
 /// nothing to. A ClientException, so every caller's transport handling
@@ -130,7 +131,7 @@ class HttpsOnlyServerClient extends http.BaseClient {
           {required String? Function(String host) keyFor}) =>
       client is HttpsOnlyServerClient
           ? client
-          : HttpsOnlyServerClient(client ?? http.Client(), keyFor: keyFor);
+          : HttpsOnlyServerClient(client ?? connectLimitedClient(), keyFor: keyFor);
 
   final http.Client _inner;
 

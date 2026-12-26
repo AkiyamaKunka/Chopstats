@@ -1514,3 +1514,100 @@ def test_a_report_with_no_chat_to_go_to_is_still_an_error(
     code, sent, record = night()
     assert (code, sent, record["last_ok"]) == (1, [], False)
     assert "[ERROR] TELEGRAM_CHAT_ID is not" in capsys.readouterr().out
+
+
+def test_an_empty_day_does_not_hide_an_undelivered_report(night, monkeypatch):
+    """A dead bot token: the next night without a meal said ok, though no
+    report had arrived."""
+    monkeypatch.setenv("TELEGRAM_POLLING", "0")
+    daily_report._record_daily_report_health(
+        False, "2026-12-19",
+        error_summary="Telegram send failed. 401 Unauthorized")
+    code, sent, record = night()
+    assert (code, sent) == (0, [])
+    assert record["last_ok"] is False
+    assert record["consecutive_failures"] == 1
+    assert "401" in record["last_error_summary"]
+    assert record["last_skipped_date"] == "2026-12-20"
+    assert "last_success_at" not in record
+
+
+def test_the_record_names_telegrams_reason(monkeypatch):
+    class Reply:
+        status_code = 401
+
+        def json(self):
+            return {"ok": False, "error_code": 401,
+                    "description": "Unauthorized"}
+    monkeypatch.setattr(daily_report, "BOT_TOKEN", "made-up")
+    monkeypatch.setattr(daily_report, "CHAT_ID", "12345")
+    monkeypatch.setattr(daily_report, "_telegram_refusal", "")
+    monkeypatch.setattr(daily_report.requests, "post", lambda *a, **k: Reply())
+    assert daily_report.send_telegram("report") is False
+    assert daily_report._telegram_refusal == "401 Unauthorized"
+
+
+class _HtmlRefused:
+    status_code = 400
+
+    def json(self):
+        return {"ok": False, "description": "Bad Request: can't parse entities"}
+
+
+class _Delivered:
+    status_code = 200
+
+    def json(self):
+        return {"ok": True}
+
+
+@pytest.mark.parametrize("before", [
+    [_HtmlRefused()],                # its plain-text retry meets no network
+    [_HtmlRefused(), _Delivered()],  # the next part does
+], ids=["the-retry", "the-next-part"])
+def test_the_record_names_the_last_reason_and_never_the_token(
+        monkeypatch, capsys, before):
+    """The refused HTML form was named in place of the network that failed
+    after it. The exception's own text can hold the address with the bot
+    token, so only its type is kept."""
+    replies = iter(before)
+
+    def post(url, **_):
+        reply = next(replies, None)
+        if reply is None:
+            raise daily_report.requests.ConnectionError(f"no route to {url}")
+        return reply
+    monkeypatch.setattr(daily_report, "BOT_TOKEN", "made-up")
+    monkeypatch.setattr(daily_report, "CHAT_ID", "12345")
+    monkeypatch.setattr(daily_report, "_telegram_refusal", "")
+    monkeypatch.setattr(daily_report, "_telegram_chunks",
+                        lambda text: ["one", "two"])
+    monkeypatch.setattr(daily_report.requests, "post", post)
+    assert daily_report.send_telegram("report") is False
+    assert daily_report._telegram_refusal == "ConnectionError"
+    printed = capsys.readouterr().out
+    assert "no route to" in printed and "made-up" not in printed
+
+
+def test_a_part_that_was_refused_for_good_stays_the_reason(monkeypatch):
+    replies = iter([_HtmlRefused(), _HtmlRefused(), _Delivered()])
+    monkeypatch.setattr(daily_report, "BOT_TOKEN", "made-up")
+    monkeypatch.setattr(daily_report, "CHAT_ID", "12345")
+    monkeypatch.setattr(daily_report, "_telegram_refusal", "")
+    monkeypatch.setattr(daily_report, "_telegram_chunks",
+                        lambda text: ["one", "two"])
+    monkeypatch.setattr(daily_report.requests, "post",
+                        lambda *a, **k: next(replies))
+    assert daily_report.send_telegram("report") is False
+    assert daily_report._telegram_refusal.startswith("400 Bad Request")
+
+
+def test_a_refusal_whose_retry_arrived_is_no_reason(monkeypatch):
+    replies = iter([_HtmlRefused(), _Delivered()])
+    monkeypatch.setattr(daily_report, "BOT_TOKEN", "made-up")
+    monkeypatch.setattr(daily_report, "CHAT_ID", "12345")
+    monkeypatch.setattr(daily_report, "_telegram_refusal", "")
+    monkeypatch.setattr(daily_report.requests, "post",
+                        lambda *a, **k: next(replies))
+    assert daily_report.send_telegram("report") is True
+    assert daily_report._telegram_refusal == ""

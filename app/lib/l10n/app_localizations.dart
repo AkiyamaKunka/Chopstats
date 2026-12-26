@@ -2616,6 +2616,12 @@ abstract class AppLocalizations {
   /// **'Photo analysis failed with a temporary problem.'**
   String get diagPhotoTempFail;
 
+  /// No description provided for @diagPhotoLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo analysis failed: a limit has been reached.'**
+  String get diagPhotoLimit;
+
   /// No description provided for @diagPhotoPermFail.
   ///
   /// In en, this message translates to:
@@ -4630,6 +4636,42 @@ abstract class AppLocalizations {
   /// **'Your server could not analyze this photo this time — it is kept and retried later.'**
   String get errServerFailed;
 
+  /// A photo the user's own server could not analyze because Anthropic refused the server's Claude sign-in (expired or revoked). It waits for Connect Claude (connectClaude) on the Your own server page (subPageTitle).
+  ///
+  /// In en, this message translates to:
+  /// **'Your server\'s Claude sign-in is no longer accepted. The photo is kept. Connect Claude again in Settings › AI Provider › Your own server.'**
+  String get errServerSignIn;
+
+  /// errServerSignIn for typed words, a leftover photo and the photo row of Test AI provider, where no photo is kept.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server\'s Claude sign-in is no longer accepted. Connect Claude again in Settings › AI Provider › Your own server.'**
+  String get errServerSignInText;
+
+  /// A photo the user's own server could not analyze because its Claude plan's usage window is closed. {time} is dayTimeLabel, such as 'today 15:00': when it opens again.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server\'s Claude plan has reached its limit until {time}. The photo is kept and retried after that.'**
+  String errServerPlanLimit(String time);
+
+  /// errServerPlanLimit for typed words, which are not sent again by themselves.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server\'s Claude plan has reached its limit until {time}. Try again then.'**
+  String errServerPlanLimitText(String time);
+
+  /// errServerPlanLimit when only the weekly limit of the chosen model is used up: another model on the same plan may answer now.
+  ///
+  /// In en, this message translates to:
+  /// **'The Claude model your server uses has reached its limit until {time}. The photo is kept and retried after that. To go on now, choose another model in Settings › AI Provider › Your own server › Model.'**
+  String errServerModelLimit(String time);
+
+  /// errServerModelLimit where no photo is kept: typed words, a picked or a leftover photo, Test AI provider.
+  ///
+  /// In en, this message translates to:
+  /// **'The Claude model your server uses has reached its limit until {time}. Try again then, or choose another model in Settings › AI Provider › Your own server › Model.'**
+  String errServerModelLimitText(String time);
+
   /// No description provided for @errServerFailedFinal.
   ///
   /// In en, this message translates to:
@@ -4713,6 +4755,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'your server is busy with another analysis'**
   String get reasonServerBusy;
+
+  /// No description provided for @reasonServerSignIn.
+  ///
+  /// In en, this message translates to:
+  /// **'your server\'s Claude sign-in is no longer accepted'**
+  String get reasonServerSignIn;
+
+  /// No description provided for @reasonServerPlanLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'your server\'s Claude plan has reached its limit'**
+  String get reasonServerPlanLimit;
+
+  /// No description provided for @reasonServerModelLimit.
+  ///
+  /// In en, this message translates to:
+  /// **'the Claude model your server uses has reached its limit'**
+  String get reasonServerModelLimit;
 
   /// No description provided for @reasonServerFailed.
   ///

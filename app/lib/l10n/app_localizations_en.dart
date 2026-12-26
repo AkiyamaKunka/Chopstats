@@ -1691,6 +1691,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Photo analysis failed with a temporary problem.';
 
   @override
+  String get diagPhotoLimit =>
+      'Photo analysis failed: a limit has been reached.';
+
+  @override
   String get diagPhotoPermFail =>
       'Photo analysis failed, and retrying will not fix it.';
 
@@ -3218,6 +3222,34 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your server could not analyze this photo this time — it is kept and retried later.';
 
   @override
+  String get errServerSignIn =>
+      'Your server\'s Claude sign-in is no longer accepted. The photo is kept. Connect Claude again in Settings › AI Provider › Your own server.';
+
+  @override
+  String get errServerSignInText =>
+      'Your server\'s Claude sign-in is no longer accepted. Connect Claude again in Settings › AI Provider › Your own server.';
+
+  @override
+  String errServerPlanLimit(String time) {
+    return 'Your server\'s Claude plan has reached its limit until $time. The photo is kept and retried after that.';
+  }
+
+  @override
+  String errServerPlanLimitText(String time) {
+    return 'Your server\'s Claude plan has reached its limit until $time. Try again then.';
+  }
+
+  @override
+  String errServerModelLimit(String time) {
+    return 'The Claude model your server uses has reached its limit until $time. The photo is kept and retried after that. To go on now, choose another model in Settings › AI Provider › Your own server › Model.';
+  }
+
+  @override
+  String errServerModelLimitText(String time) {
+    return 'The Claude model your server uses has reached its limit until $time. Try again then, or choose another model in Settings › AI Provider › Your own server › Model.';
+  }
+
+  @override
   String errServerFailedFinal(String reason) {
     return 'Your server could not analyze this photo: $reason. You can retry it from Settings › Photo Coverage.';
   }
@@ -3281,6 +3313,18 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get reasonServerBusy => 'your server is busy with another analysis';
+
+  @override
+  String get reasonServerSignIn =>
+      'your server\'s Claude sign-in is no longer accepted';
+
+  @override
+  String get reasonServerPlanLimit =>
+      'your server\'s Claude plan has reached its limit';
+
+  @override
+  String get reasonServerModelLimit =>
+      'the Claude model your server uses has reached its limit';
 
   @override
   String get reasonServerFailed => 'your server could not analyze it';

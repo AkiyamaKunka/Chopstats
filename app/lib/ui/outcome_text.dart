@@ -71,6 +71,12 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
     return l.leftoverConflict;
   }
   if (deliberate && o.kind == PhotoOutcomeKind.failed && o.retryable) {
+    // The same two lines without "the photo is kept".
+    if (o.errorKind == AnalysisErrorKind.serverSignIn) {
+      return l.errServerSignInText;
+    }
+    final limit = serverLimitText(l, o.message);
+    if (limit != null) return limit;
     final reason = switch (o.errorKind) {
       // These lines promise nothing and name the fix.
       AnalysisErrorKind.noApiKey ||
@@ -177,6 +183,10 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
         AnalysisErrorKind.serverError => o.retryable
             ? l.errServerFailed
             : _serverFinal(l, o),
+        AnalysisErrorKind.serverSignIn => l.errServerSignIn,
+        AnalysisErrorKind.serverPlanLimit ||
+        AnalysisErrorKind.serverModelLimit =>
+          serverLimitPhotoText(l, o.message),
         AnalysisErrorKind.serverRejected => _inPhotoCoverage(o)
             ? l.errServerRejected(rejectionCode(o.message))
             : l.errServerRejectedPlay(rejectionCode(o.message)),
@@ -220,6 +230,8 @@ String pickedFailureText(AppLocalizations l, PhotoOutcome o,
 bool promisesRetry(PhotoOutcome o) =>
     o.kind == PhotoOutcomeKind.failed &&
     o.retryable &&
+    // Its line asks for a new sign-in instead.
+    o.errorKind != AnalysisErrorKind.serverSignIn &&
     (couldNotBeHad(o.errorKind) ||
         o.errorKind == AnalysisErrorKind.quotaPaused);
 
@@ -507,6 +519,9 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
             ? l.reasonServerNotHttps
             : l.reasonNetwork,
     AnalysisErrorKind.serverBusy => l.reasonServerBusy,
+    AnalysisErrorKind.serverSignIn => l.reasonServerSignIn,
+    AnalysisErrorKind.serverPlanLimit => l.reasonServerPlanLimit,
+    AnalysisErrorKind.serverModelLimit => l.reasonServerModelLimit,
     AnalysisErrorKind.serverError ||
     AnalysisErrorKind.serverNotReady =>
       l.reasonServerFailed,
@@ -553,6 +568,11 @@ String leftoverFailureText(AppLocalizations l, String? error) {
     AnalysisErrorKind.noServerKey ||
     AnalysisErrorKind.regionBlocked =>
       outcomeBody(l, o),
+    AnalysisErrorKind.serverSignIn => l.errServerSignInText,
+    AnalysisErrorKind.serverPlanLimit ||
+    AnalysisErrorKind.serverModelLimit
+        when serverPlanLimitUntil(o.message) != null =>
+      serverLimitText(l, o.message)!,
     AnalysisErrorKind.serverRejected =>
       l.errServerRejectedPlay(rejectionCode(o.message)),
     _ => switch (retryReason(l, o)) {
@@ -689,6 +709,28 @@ String serverNotReadyText(AppLocalizations l, String message) {
   return missing == null
       ? message
       : l.errServerNotReady(missing.gap, missing.name);
+}
+
+/// The own server's Claude plan, or the one model it uses, has reached its
+/// limit: until when, and that the photo is kept.
+String serverLimitPhotoText(AppLocalizations l, String message) {
+  final until = serverPlanLimitUntil(message);
+  if (until == null) return l.errServerFailed;
+  final time = dayTimeLabel(l, until);
+  return classifyAnalysisError(message) == AnalysisErrorKind.serverModelLimit
+      ? l.errServerModelLimit(time)
+      : l.errServerPlanLimit(time);
+}
+
+/// [serverLimitPhotoText] where no photo is kept: typed words, a picked or
+/// a leftover photo, Test AI provider. Null for any other line.
+String? serverLimitText(AppLocalizations l, String? message) {
+  final until = serverPlanLimitUntil(message);
+  if (until == null) return null;
+  final time = dayTimeLabel(l, until);
+  return classifyAnalysisError(message) == AnalysisErrorKind.serverModelLimit
+      ? l.errServerModelLimitText(time)
+      : l.errServerPlanLimitText(time);
 }
 
 /// The bad-model line, keeping the provider-specific remedy where the

@@ -70,6 +70,11 @@ class _Library implements PhotoLibrary {
   Future<Uint8List?> thumbnailByAssetId(String assetId, {int size = 160}) =>
       throw UnimplementedError();
   @override
+  Future<Map<String, LibraryAsset?>> imagesByIds(List<String> ids) async => {
+        for (final a in assets)
+          if (ids.contains(a.id)) a.id: a
+      };
+  @override
   Future<bool> hasFullAccess() async => true;
   @override
   Future<List<LibraryAsset>> imagesCreatedAfter(DateTime cutoff,
@@ -139,6 +144,17 @@ void main() {
     expect(assets[7].nameCalls, 1);
     expect(assets.fold<int>(0, (n, a) => n + a.nameCalls), 1);
     expect(library.originReads, ['id7']);
+  });
+
+  test('a photo of a line the app was closed over is in no listing: the '
+      'library is asked for its name', () async {
+    final assets = thirty();
+    final picker = recentPhotoPickerFor(_Library(assets));
+    final photo =
+        await picker.loadOriginal(RecentAsset('id7', '', created));
+    expect(photo!.fileName, _cameraName(shot));
+    expect(photo.capturedAt, shot);
+    expect(assets.fold<int>(0, (n, a) => n + a.nameCalls), 1);
   });
 
   test('a failing name look-up still loads the photo, dated by its create '
