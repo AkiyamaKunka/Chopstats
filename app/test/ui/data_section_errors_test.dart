@@ -248,6 +248,7 @@ void main() {
         await tester.tap(find.byKey(const Key('importButton')));
         await tester.pumpAndSettle();
         await tester.enterText(find.byKey(const Key('importField')), _valid);
+        await tester.pump();
         final log = await _logOf(() async {
           await tester.tap(find.byKey(const Key('importConfirm')));
           await tester.pumpAndSettle();
@@ -277,6 +278,7 @@ void main() {
           await tester.tap(find.byKey(const Key('importButton')));
           await tester.pumpAndSettle();
           await tester.enterText(find.byKey(const Key('importField')), payload);
+          await tester.pump();
           await tester.tap(find.byKey(const Key('importConfirm')));
           await tester.pumpAndSettle();
           expect(_snack(tester), said, reason: payload);
@@ -401,6 +403,7 @@ void main() {
         await tester.tap(find.byKey(const Key('importButton')));
         await tester.pumpAndSettle();
         await tester.enterText(find.byKey(const Key('importField')), _valid);
+        await tester.pump();
         final log = await _logOf(() async {
           await tester.tap(find.byKey(const Key('importConfirm')));
           await tester.pumpAndSettle();
@@ -409,6 +412,32 @@ void main() {
         _expectNoRaw();
         expect(log, contains('Import: refused (FormatException)'));
         expect(log, isNot(contains('Oatmeal')), reason: log);
+      });
+
+      testWidgets('an export that fails for another reason', (tester) async {
+        final dao = _Dao()..exportError = const _DiskFull();
+        await _pump(tester, lang, dao);
+        await tester.tap(find.byKey(const Key('exportButton')));
+        await tester.pumpAndSettle();
+        expect(_snack(tester), exportFailed);
+        _expectNoRaw();
+      });
+
+      testWidgets('Import is grey until there is something to import',
+          (tester) async {
+        await _pump(tester, lang, _Dao());
+        await tester.tap(find.byKey(const Key('importButton')));
+        await tester.pumpAndSettle();
+        bool enabled() => tester
+            .widget<FilledButton>(find.byKey(const Key('importConfirm')))
+            .enabled;
+        expect(enabled(), isFalse);
+        await tester.enterText(find.byKey(const Key('importField')), '  ');
+        await tester.pump();
+        expect(enabled(), isFalse);
+        await tester.enterText(find.byKey(const Key('importField')), _valid);
+        await tester.pump();
+        expect(enabled(), isTrue);
       });
 
       testWidgets('an export that cannot be written', (tester) async {

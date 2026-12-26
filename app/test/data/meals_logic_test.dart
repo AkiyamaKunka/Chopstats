@@ -582,6 +582,12 @@ void main() {
           refusal('{"format":"$kExportFormat","version":1,"tables":"nope"}')
               .refusal,
           ExportRefusal.noTables);
+      // Every export has its tables, empty ones too: without any it is
+      // damaged, not "nothing new".
+      expect(
+          refusal('{"format":"$kExportFormat","version":1,"tables":{}}')
+              .refusal,
+          ExportRefusal.noTables);
     });
 
     test('a refusal is still a FormatException for every existing catcher',

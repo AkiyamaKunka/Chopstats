@@ -12,6 +12,7 @@ library;
 import 'dart:convert' show utf8;
 import 'dart:io';
 
+import 'package:flutter/foundation.dart' show compute;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show Clipboard, HapticFeedback;
 import 'package:path_provider/path_provider.dart';
@@ -310,10 +311,17 @@ class _DataSectionState extends State<DataSection>
           TextButton(
               onPressed: () => Navigator.of(ctx).pop(false),
               child: Text(l10n.cancel)),
-          FilledButton(
-              key: const Key('importConfirm'),
-              onPressed: () => Navigator.of(ctx).pop(true),
-              child: Text(l10n.importAction)),
+          // Grey until there is something to import.
+          ListenableBuilder(
+            listenable: _importController,
+            builder: (_, _) => FilledButton(
+                key: const Key('importConfirm'),
+                onPressed: clipboardPayload == null &&
+                        _importController.text.trim().isEmpty
+                    ? null
+                    : () => Navigator.of(ctx).pop(true),
+                child: Text(l10n.importAction)),
+          ),
         ],
       )),
     );
@@ -344,10 +352,10 @@ class _DataSectionState extends State<DataSection>
     }
   }
 
-  /// Rows came in: the screens reload, the thumbnail cache is dropped, and
+  /// Something changed here: the screens reload, the thumbnail cache is dropped, and
   /// iCloud Backup runs (an import is a change worth backing up now).
   void _imported(ImportSummary s) {
-    if (s.totalAdded == 0 && s.thumbsAdded == 0) return;
+    if (!s.changedAnything) return;
     widget.onImported?.call();
     widget.backup?.afterImport();
   }
@@ -447,7 +455,7 @@ class _DataSectionState extends State<DataSection>
       if (picked.failed > 0) l10n.importPickUnavailable,
     ];
     if (lines.isEmpty) return;
-    ScaffoldMessenger.of(context).showSnackBar(messageBar(lines.join(' ')));
+    ScaffoldMessenger.of(context).showSnackBar(messageBar(joinSentences(l10n, lines)));
   }
 
   /// A chosen file's text. File.readAsString wraps a file that is not
@@ -455,7 +463,15 @@ class _DataSectionState extends State<DataSection>
   /// as if it could not be read, and "Import failed. Try again." does not
   /// help with a file that fails every time: it is refused as the parser
   /// refuses text that is not JSON.
-  static Future<String> _readChosen(String path) async {
+  ///
+  /// A large one is read on a worker isolate: decoding a few years of
+  /// pictures in one piece held the screen still.
+  static Future<String> _readChosen(String path) async =>
+      await File(path).length() > 1024 * 1024
+          ? await compute(_readText, path)
+          : await _readText(path);
+
+  static Future<String> _readText(String path) async {
     final bytes = await File(path).readAsBytes();
     try {
       return utf8.decode(bytes);
@@ -498,6 +514,7 @@ class _DataSectionState extends State<DataSection>
     final to = await showGroupedSheet<_ExportTo>(
       context,
       title: l10n.exportSheetTitle,
+      subtitle: l10n.exportNotIncluded,
       builder: (ctx) => GroupedSection(
         children: [
           GroupedRow(
@@ -729,6 +746,9 @@ class _DataSectionState extends State<DataSection>
           icon: Icons.file_download_outlined,
           iconColor: theme.colorScheme.secondary,
           title: context.l10n.settingsRowImport,
+          subtitle: _importing
+              ? Text(l.importRunning, key: const Key('importRunning'))
+              : null,
           trailing: _importing
               ? const SmallSpinner()
               : null,
@@ -769,8 +789,14 @@ class _DataSectionState extends State<DataSection>
           icon: Icons.cloud_outlined,
           iconColor: theme.colorScheme.primary,
           title: l.backupRowICloud,
-          subtitle: Text(backupStatusLine(context, s),
-              key: const Key('backupStatusLine')),
+          subtitle: ValueListenableBuilder<RestoreProgress?>(
+            valueListenable: backup.restoring,
+            builder: (context, restoring, _) => Text(
+                restoring == null
+                    ? backupStatusLine(context, s)
+                    : restoreProgressLine(l, restoring),
+                key: const Key('backupStatusLine')),
+          ),
           showChevron: false,
           trailing: Switch.adaptive(
             key: const Key('backupSwitch'),
@@ -874,7 +900,8 @@ class _DataSectionState extends State<DataSection>
               ? null
               : () async {
                   final ok = await backup.combine();
-                  _say(ok ? l.backupCombineDone : l.backupActionFailed);
+                  _say(takeOverMessage(l, backup.lastMerge,
+                      ok ? l.backupCombineDone : null));
                 },
         ),
       if (on && s.state == BackupState.missing)
@@ -925,46 +952,69 @@ class _DataSectionState extends State<DataSection>
   }
 }
 
-/// What an import says: the meals and rows it added (or that nothing was
-/// new), the pictures, and what it deliberately left out.
+/// What an import says: what came in, by the names the user knows it by
+/// (or that nothing was new), then what was already here, what a
+/// correction replaced, and what was left out and why. The photos the
+/// other phone had looked at come in too, but nobody knows them as
+/// records: a file with nothing else new has nothing new.
 String importSummaryText(AppLocalizations l, ImportSummary s) {
-  final meals = s.added['meals'] ?? 0;
-  final kept = s.totalSkipped;
-  // Two whole sentences rather than one with a glued-on "; N already
-  // here" suffix: a translator needs the full sentence to order it.
-  final rows = s.totalAdded == 0
-      ? (s.noMatchingMeals
-          ? l.importNoMatchingMeals
-          : s.thumbsAdded > 0
-              ? l.importPicturesAdded(s.thumbsAdded)
-              : l.importNothingNew)
-      : kept > 0
-          ? l.importDoneKept(meals, s.totalAdded, kept)
-          : l.importDone(meals, s.totalAdded);
-  return [
-    rows,
-    if (s.totalAdded > 0 && s.thumbsAdded > 0)
-      l.importPicturesAdded(s.thumbsAdded),
+  int added(String table) => s.added[table] ?? 0;
+  final parts = [
+    for (final (count, say) in [
+      (added('meals'), l.importPartMeals),
+      (s.thumbsAdded, l.importPartPictures),
+      (added('body_weight'), l.importPartWeights),
+      (added('body_measurements'), l.importPartMeasurements),
+      (added('workouts'), l.importPartWorkouts),
+      (added('activities'), l.importPartActivities),
+    ])
+      if (count > 0) say(count),
+  ];
+  final mealsKept = (s.skipped['meals'] ?? 0) -
+      s.mealsCorrected -
+      s.mealsSkippedDeleted -
+      (s.refused['meals'] ?? 0);
+  final leftOut = s.mealsSkippedDeleted > 0 || s.refusedRecords > 0;
+  final lines = [
+    if (parts.length > 1)
+      l.importDoneParts(l.importPartsAnd(
+          parts.take(parts.length - 1).reduce(l.importPartsComma), parts.last))
+    else if (parts.length == 1)
+      l.importDoneParts(parts.single)
+    else if (s.noMatchingMeals)
+      l.importNoMatchingMeals
+    else if (s.mealsCorrected == 0 && !leftOut)
+      l.importNothingNew,
+    if (s.mealsCorrected > 0) l.importMealsCorrected(s.mealsCorrected),
+    if (mealsKept > 0 && (parts.isNotEmpty || s.mealsCorrected > 0 || leftOut))
+      l.importMealsKept(mealsKept),
     if (s.mealsSkippedDeleted > 0) l.importDeletedLeftOut(s.mealsSkippedDeleted),
-  ].join(' ');
+    if (s.refusedRecords > 0) l.importRefused(s.refusedRecords),
+  ];
+  return joinSentences(l, lines);
 }
 
 /// Several picked files' summaries as one.
 ImportSummary combineImportSummaries(List<ImportSummary> all) {
   final added = <String, int>{};
   final skipped = <String, int>{};
-  var thumbsAdded = 0, thumbsSkipped = 0, deleted = 0;
+  final refused = <String, int>{};
+  var thumbsAdded = 0, thumbsSkipped = 0, deleted = 0, corrected = 0;
   for (final s in all) {
     s.added.forEach((k, v) => added[k] = (added[k] ?? 0) + v);
     s.skipped.forEach((k, v) => skipped[k] = (skipped[k] ?? 0) + v);
+    s.refused.forEach((k, v) => refused[k] = (refused[k] ?? 0) + v);
     thumbsAdded += s.thumbsAdded;
     thumbsSkipped += s.thumbsSkipped;
     deleted += s.mealsSkippedDeleted;
+    corrected += s.mealsCorrected;
   }
   return ImportSummary(added, skipped,
       thumbsAdded: thumbsAdded,
       thumbsSkipped: thumbsSkipped,
       mealsSkippedDeleted: deleted,
+      mealsCorrected: corrected,
+      refused: refused,
       // Only when every file was pictures with no meal here.
       noMatchingMeals: all.isNotEmpty && all.every((s) => s.noMatchingMeals));
 }

@@ -6,7 +6,8 @@ library;
 
 import 'dart:async' show Timer, unawaited;
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../../core/ai_numbers.dart' show hasAiNumbers;
@@ -15,6 +16,7 @@ import '../../core/coerce.dart' show addCalendarDays;
 import '../../core/contracts.dart';
 import '../../core/mainland_edition.dart' show mainlandEdition;
 import '../../core/meal_check_logic.dart' show MealCheckRow, mealCheckForToday;
+import '../../services/backup/backup_coordinator.dart' show RestoreProgress;
 import '../../services/garmin_client.dart';
 import '../../services/meal_checks_done.dart' show MealChecksDone;
 import '../../services/photo/scan_status.dart' show PhotoScanStatus;
@@ -44,6 +46,7 @@ import '../services.dart' show SettingsStore;
 import '../../services/usual/usual_foods.dart';
 import '../widgets/described_meals_rows.dart';
 import '../widgets/list_head.dart';
+import '../widgets/restoring_row.dart';
 import '../widgets/usual_chip.dart';
 import '../widgets/usual_offer_card.dart'
     show showUsualSnack, showUsualUsedSnack;
@@ -112,6 +115,10 @@ class TodayScreen extends StatefulWidget {
   /// build, tests) shows none.
   final PhotoScanStatus? scanStatus;
 
+  /// How far an iCloud restore is: the row that says so while it runs
+  /// (widgets/restoring_row.dart). Null (Android, tests) shows none.
+  final ValueListenable<RestoreProgress?>? restoring;
+
   /// That row's Retry: starts the catch-up again and completes when it is
   /// over. Null shows no Retry.
   final Future<void> Function()? onRetryScan;
@@ -145,6 +152,7 @@ class TodayScreen extends StatefulWidget {
       this.onMealCheck,
       this.now,
       this.scanStatus,
+      this.restoring,
       this.onRetryScan,
       this.onShowUncheckedPhotos,
       this.similarPhotos,
@@ -764,6 +772,8 @@ class TodayScreenState extends State<TodayScreen>
                   final settings => (model) =>
                       useLighterModel(context, settings, model),
                 }),
+          if (widget.restoring case final restoring?)
+            RestoringRow(progress: restoring),
           if (widget.described case final line?)
             DescribedMealsRows(
                 line: line, onShow: _showDescribed, now: widget.now),

@@ -43,6 +43,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/coerce.dart' show isoDate;
 import '../../core/contracts.dart';
+import '../../data/db.dart' show isStorageFull;
 import 'backup_files.dart';
 import 'backup_format.dart';
 import 'backup_prefs.dart';
@@ -176,15 +177,42 @@ class RestoreSummary {
     this.mealsAdded = 0,
     this.thumbsAdded = 0,
     this.mealsSkippedDeleted = 0,
+    this.mealsCorrected = 0,
+    this.refused = 0,
     this.failedMonths = 0,
+    this.storageFull = false,
   });
   final bool ok;
   final int mealsAdded;
   final int thumbsAdded;
   final int mealsSkippedDeleted;
 
+  /// Meals here that now have the numbers corrected on the other phone
+  /// ([ImportSummary.mealsCorrected]).
+  final int mealsCorrected;
+
+  /// The backup's records this version of the app could not read. With
+  /// [ok] false: most of its meals, so the backup was left as it is.
+  final int refused;
+
   /// Months of pictures that could not be read (the rest came in).
   final int failedMonths;
+
+  /// Nothing came in because this phone's storage is full.
+  final bool storageFull;
+}
+
+/// How far a restore has come: its records first, then the pictures month
+/// by month.
+class RestoreProgress {
+  const RestoreProgress({this.mealsIn = false, this.months = 0, this.of = 0});
+
+  /// The meals are here and on screen; the pictures follow.
+  final bool mealsIn;
+
+  /// Months of pictures dealt with, of [of].
+  final int months;
+  final int of;
 }
 
 enum _Kind { launch, foreground, background, headless, now }
@@ -446,6 +474,16 @@ class BackupCoordinator {
         h.installId == _prefs.adoptedFrom &&
         (max == null || h.seq <= max);
   }
+
+  /// What a restore (or a merge before a takeover) is doing, for Today and
+  /// Settings to say; null when none runs.
+  ValueListenable<RestoreProgress?> get restoring => _restoring;
+  final ValueNotifier<RestoreProgress?> _restoring = ValueNotifier(null);
+
+  /// What the merge of the last [takeOver] or [combine] came to, for the
+  /// sentence that says so; null when nothing was merged.
+  RestoreSummary? get lastMerge => _lastMerge;
+  RestoreSummary? _lastMerge;
 
   /// Restores, takeovers, combines and deletes going on ([_setBusy]).
   /// Every status set meanwhile says busy, whoever sets it: a refresh, a
@@ -941,7 +979,10 @@ class BackupCoordinator {
     } catch (_) {
       return _set(BackupState.failed, remember: true);
     }
-    final rotate = !firstWrite && _prefs.previousDay != _today;
+    // The backup a restore or a merge took over is kept as the previous
+    // copy too, unless the user chose to replace it for good.
+    final rotate = (!firstWrite || (adoptFrom != null && !r.overrideShrink)) &&
+        _prefs.previousDay != _today;
     final w = await _t.write(
       path: kRecordsFileName,
       sourcePath: file.path,
@@ -1746,6 +1787,23 @@ class BackupCoordinator {
         Map<String, ThumbMonthPrint>,
         BackupHeader?
       )> _importBackup(String path, String installId) async {
+    _restoring.value = const RestoreProgress();
+    try {
+      final result = await _importBackupFiles(path, installId);
+      _lastMerge = result.$1;
+      return result;
+    } finally {
+      _restoring.value = null;
+    }
+  }
+
+  Future<
+      (
+        RestoreSummary,
+        List<String>,
+        Map<String, ThumbMonthPrint>,
+        BackupHeader?
+      )> _importBackupFiles(String path, String installId) async {
     final before = await _monthPrints();
     final dest = await _tmpPath('restore-records.json');
     final f = await _t.fetch(path, dest, timeout: const Duration(seconds: 60));
@@ -1779,12 +1837,40 @@ class BackupCoordinator {
         before,
         null
       );
+    } catch (e) {
+      // The database refused it, most often for want of room; nothing came
+      // in. The type only: sqflite's text carries the rows.
+      debugPrint('Restore: import failed (${e.runtimeType})');
+      return (
+        RestoreSummary(ok: false, storageFull: isStorageFull(e)),
+        const <String>[],
+        before,
+        null
+      );
     } finally {
       await _deleteQuietly(dest);
     }
     final months = header.months.keys.toList()..sort();
+    // The meals are on screen while the pictures still come in.
+    if (s.changedAnything) onDataImported?.call();
+    // A backup whose meals this version mostly cannot read (a newer app's)
+    // is not taken over: the next write would leave the only good copy
+    // without them.
+    final unread = s.refused['meals'] ?? 0;
+    if (unread > 0 && unread * 2 >= header.meals) {
+      return (
+        RestoreSummary(
+            ok: false,
+            mealsAdded: s.added['meals'] ?? 0,
+            refused: s.refusedRecords),
+        const <String>[],
+        before,
+        null
+      );
+    }
+    _restoring.value = RestoreProgress(mealsIn: true, of: months.length);
     await _t.startDownloads([for (final m in months) picturesPath(m)]);
-    var thumbs = 0, failed = 0;
+    var thumbs = 0, failed = 0, dealt = 0;
     final done = <String>[];
     for (final m in months) {
       await _holdCatchUp(); // the lease is renewed as long as it runs
@@ -1803,6 +1889,8 @@ class BackupCoordinator {
         failed++;
       } finally {
         await _deleteQuietly(p);
+        _restoring.value = RestoreProgress(
+            mealsIn: true, months: ++dealt, of: months.length);
       }
     }
     return (
@@ -1810,6 +1898,8 @@ class BackupCoordinator {
         mealsAdded: s.added['meals'] ?? 0,
         thumbsAdded: thumbs,
         mealsSkippedDeleted: s.mealsSkippedDeleted,
+        mealsCorrected: s.mealsCorrected,
+        refused: s.refusedRecords,
         failedMonths: failed,
       ),
       done,
@@ -1999,6 +2089,7 @@ class BackupCoordinator {
   /// default); true replaces it (the sheet showed both sides' counts).
   Future<bool> takeOver({required bool replace}) async {
     _setBusy(true);
+    _lastMerge = null;
     var unknown = false;
     // The merge's import holds the photo catch-up (_importBackup).
     var held = false;
@@ -2064,6 +2155,7 @@ class BackupCoordinator {
   /// up"); the merge itself stays in either way.
   Future<bool> combine() async {
     _setBusy(true);
+    _lastMerge = null;
     // The merge's import holds the photo catch-up (_importBackup).
     var held = false;
     try {

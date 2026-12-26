@@ -1511,6 +1511,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     .then((_) => _onAiSetUpClosed()),
                 noteCorrector: noteCorrectorOf(s.executor),
                 scanStatus: s.photoScanStatus,
+                restoring: s.cloudBackup?.restoring,
                 onRetryScan: s.retryPhotoScan,
                 onShowUncheckedPhotos:
                     s.coverage == null || s.processPhoto == null

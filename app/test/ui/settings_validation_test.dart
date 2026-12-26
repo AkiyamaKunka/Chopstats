@@ -954,6 +954,7 @@ void importExportTests() {
         '{"format":"calorie_tracker_export","version":1,'
         '"exported_at":"2026-07-30T10:00:00.000",'
         '"tables":{"meals":[{"date":"2026-07-30"}]}}');
+    await tester.pump();
     await tester.tap(find.byKey(const Key('importConfirm')));
     await tester.pumpAndSettle();
 
@@ -977,6 +978,7 @@ void importExportTests() {
     await tester.pumpAndSettle();
     await tester.enterText(
         find.byKey(const Key('importField')), 'my shopping list');
+    await tester.pump();
     await tester.tap(find.byKey(const Key('importConfirm')));
     await tester.pumpAndSettle();
 
@@ -1004,6 +1006,7 @@ void importExportTests() {
         find.byKey(const Key('importField')),
         '{"format":"calorie_tracker_export","version":1,'
         '"tables":{"meals":[{"date":"2026-07-30"}]}}');
+    await tester.pump();
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(dao.imported, isEmpty,
@@ -1073,8 +1076,8 @@ void importExportTests() {
       expect(dao.imported, [payload]);
       expect(
           find.text(locale.languageCode == 'zh'
-              ? '已导入 1 餐（共 1 行）。'
-              : 'Imported 1 meal (1 row total).'),
+              ? '已导入 1 餐。'
+              : 'Imported 1 meal.'),
           findsOneWidget);
     });
   }

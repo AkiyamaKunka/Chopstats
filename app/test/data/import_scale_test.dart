@@ -174,8 +174,9 @@ void main() {
       for (final pass in ['first import', 're-import']) {
         final reads =
             await perRowMealReads(() => dao.importJson(file), n ~/ 4);
-        expect(reads, isNotEmpty,
-            reason: '$pass: the identity lookup runs per row');
+        expect(reads, pass == 'first import' ? isEmpty : isNotEmpty,
+            reason: '$pass: a meal that is not here is known without a '
+                'lookup; one that may be is looked up');
         for (final MapEntry(key: sql, value: args) in reads.entries) {
           final plan = await db.rawQuery(
               'EXPLAIN QUERY PLAN $sql', (args as List?)?.cast<Object?>());

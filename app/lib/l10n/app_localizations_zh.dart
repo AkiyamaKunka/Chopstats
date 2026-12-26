@@ -547,7 +547,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsSectionData => '你的数据';
 
   @override
-  String get settingsDataFooter => '导入会把导出的文件合并进这台手机：已有的餐不会被改动，导入两次也不会让热量翻倍。';
+  String get settingsDataFooter =>
+      '导入会把导出的文件合并进这台手机，导入两次也不会让热量翻倍。导出的文件不包含目标、饮食偏好、单位、API Key 和其他设置。';
 
   @override
   String get settingsRowExport => '导出数据…';
@@ -1982,6 +1983,17 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get todayRestoring => '正在从 iCloud 恢复饮食记录…';
+
+  @override
+  String todayRestoringPictures(int done, int total) {
+    return '饮食记录已恢复，正在恢复图片（$done/$total）';
+  }
+
+  @override
+  String get todayRestoringPicturesLabel => '饮食记录已恢复，正在恢复图片。请保持动筷日记打开。';
+
+  @override
   String todayScanDone(int count) {
     return '已检查 $count 张照片。';
   }
@@ -2738,7 +2750,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get importDialogTitle => '导入数据';
 
   @override
-  String get importDialogBody => '选择导出的文件，或粘贴文件的内容。已有的餐会保留，只会添加新的。';
+  String get importDialogBody =>
+      '选择导出的文件，或粘贴文件的内容。文件里的新餐会加进来，这里已有的餐保持不变；只有你没改过的估算，会换成你在文件里改过的数字。';
 
   @override
   String get importAction => '导入';
@@ -2747,14 +2760,103 @@ class AppLocalizationsZh extends AppLocalizations {
   String get importNothingNew => '没有可导入的新内容 —— 那个文件里的记录这里都已经有了。';
 
   @override
-  String importDone(int meals, int rows) {
-    return '已导入 $meals 餐（共 $rows 行）。';
+  String importDoneParts(String parts) {
+    return '已导入 $parts。';
   }
 
   @override
-  String importDoneKept(int meals, int rows, int kept) {
-    return '已导入 $meals 餐（共 $rows 行）；$kept 条已存在。';
+  String importPartMeals(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$countString 餐';
   }
+
+  @override
+  String importPartPictures(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$countString 张图片';
+  }
+
+  @override
+  String importPartWeights(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$countString 条体重记录';
+  }
+
+  @override
+  String importPartMeasurements(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$countString 天的围度';
+  }
+
+  @override
+  String importPartWorkouts(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$countString 条健身记录';
+  }
+
+  @override
+  String importPartActivities(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$countString 条活动记录';
+  }
+
+  @override
+  String importPartsComma(String first, String next) {
+    return '$first、$next';
+  }
+
+  @override
+  String importPartsAnd(String first, String last) {
+    return '$first和 $last';
+  }
+
+  @override
+  String importMealsKept(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '有 $countString 餐这里原来就有。';
+  }
+
+  @override
+  String importMealsCorrected(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '这里有 $countString 餐换成了你改过的数字。';
+  }
+
+  @override
+  String importRefused(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '文件里有 $countString 条记录读不了，没有导入。如果文件来自更新版本的动筷日记，请先更新这台手机上的 App，再导入一次。';
+  }
+
+  @override
+  String get importRunning => '正在导入…请保持动筷日记打开。';
 
   @override
   String get importFailed => '导入失败，请再试一次。';
@@ -3579,7 +3681,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get backupAndroidFooter =>
-      'Android 自带的备份可以把饮食记录保存在你的 Google 账户里，但不包括 API Key 和服务器上传密钥：在新手机上需要重新输入。在 Android 9 及以上版本上，这份备份会用手机的屏幕锁定（PIN 码、图案或密码）进行端到端加密；没有设置屏幕锁定时，或在 Android 8.1 及更早的版本上，饮食记录不会被备份。换手机时，请用「导出数据」→「保存到设备…」存一个文件，再在新手机上导入。导入会合并：已有的餐不会被改动。';
+      'Android 自带的备份可以把饮食记录保存在你的 Google 账户里，但不包括 API Key 和服务器上传密钥：在新手机上需要重新输入。在 Android 9 及以上版本上，这份备份会用手机的屏幕锁定（PIN 码、图案或密码）进行端到端加密；没有设置屏幕锁定时，或在 Android 8.1 及更早的版本上，饮食记录不会被备份。换手机时，请用「导出数据」→「保存到设备…」存一个文件，再在新手机上导入。导入会合并，导入两次也不会让热量翻倍。';
 
   @override
   String get backupStatusOff => '已关闭';
@@ -3709,6 +3811,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String backupRestorePartial(int months) {
     return '有些图片（$months 个月）无法从 iCloud 读取，其余的都已恢复。';
   }
+
+  @override
+  String backupRestoreRefused(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '备份里有 $countString 条记录读不了。';
+  }
+
+  @override
+  String get backupRestoreTooNew =>
+      '这个版本的动筷日记读不了那份备份里的大部分餐，备份没有改动。请先更新 App，再恢复一次。';
 
   @override
   String get backupRestoreFailed => '无法从 iCloud 读取备份，请稍后再试。';
@@ -3870,6 +3985,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String shareConsentDeclinedMany(int count) {
     return '$count 张分享的照片没有分析 — 没有发送任何内容。';
   }
+
+  @override
+  String get exportNotIncluded => '目标、饮食偏好、单位、API Key 和其他设置不在文件里，需要在新手机上重新填写。';
 
   @override
   String get exportSheetTitle => '导出数据';

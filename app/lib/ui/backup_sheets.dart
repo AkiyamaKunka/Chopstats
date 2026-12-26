@@ -23,6 +23,43 @@ String backupSizeLabel(int bytes) {
   return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
 
+/// Whole sentences one after another: Chinese puts no space between them.
+String joinSentences(AppLocalizations l, Iterable<String> sentences) =>
+    sentences.join(l.localeName.startsWith('zh') ? '' : ' ');
+
+/// What a running restore is at: Today's row and the status line under the
+/// iCloud Backup switch.
+String restoreProgressLine(AppLocalizations l, RestoreProgress p) =>
+    p.mealsIn && p.of > 0
+        // The month being fetched, never one past the last.
+        ? l.todayRestoringPictures(
+            p.months < p.of ? p.months + 1 : p.of, p.of)
+        : l.todayRestoring;
+
+/// What a merge before a takeover came to ([BackupCoordinator.lastMerge]):
+/// [done] and the meals it corrected, or why it did not work (null).
+String takeOverMessage(
+        AppLocalizations l, RestoreSummary? merge, String? done) =>
+    done == null
+        ? merge == null || merge.ok
+            ? l.backupActionFailed
+            : restoreFailedText(l, merge, l.backupActionFailed)
+        : joinSentences(l, [
+            done,
+            if (merge != null && merge.mealsCorrected > 0)
+              l.importMealsCorrected(merge.mealsCorrected),
+          ]);
+
+/// Why a restore did not work: the phone is full, the backup is a newer
+/// app's, or [otherwise].
+String restoreFailedText(
+        AppLocalizations l, RestoreSummary s, String otherwise) =>
+    s.storageFull
+        ? l.errStorageFull
+        : s.refused > 0
+            ? l.backupRestoreTooNew
+            : otherwise;
+
 /// The backup's date as the sheets show it ('Nov 9', '11月9日':
 /// AppFormats.shortDate), from a header's exported_at, else its last day.
 String backupDateLabel(BuildContext context, BackupHeader h) {
@@ -245,16 +282,19 @@ Future<void> showRestoreOffer(BuildContext context, BackupCoordinator backup,
       final s = await backup.restore(candidate);
       if (!context.mounted) return;
       if (!s.ok) {
-        _snack(context, l.backupRestoreFailed);
+        _snack(context, restoreFailedText(l, s, l.backupRestoreFailed));
       } else {
         _snack(
             context,
-            [
+            joinSentences(l, [
               l.backupRestoreDone(s.mealsAdded, s.thumbsAdded),
+              if (s.mealsCorrected > 0)
+                l.importMealsCorrected(s.mealsCorrected),
               if (s.failedMonths > 0) l.backupRestorePartial(s.failedMonths),
               if (s.mealsSkippedDeleted > 0)
                 l.importDeletedLeftOut(s.mealsSkippedDeleted),
-            ].join(' '));
+              if (s.refused > 0) l.backupRestoreRefused(s.refused),
+            ]));
       }
     case _OfferChoice.fresh:
       final sure = await confirmBackupDestructive(context,
@@ -322,9 +362,8 @@ Future<void> showTakeOverSheet(BuildContext context, BackupCoordinator backup,
   if (!context.mounted) return;
   _snack(
       context,
-      ok
-          ? backupRunMessage(l, backup.status.value.state)
-          : l.backupActionFailed);
+      takeOverMessage(l, backup.lastMerge,
+          ok ? backupRunMessage(l, backup.status.value.state) : null));
 }
 
 enum _TurnOff { keep, delete }
