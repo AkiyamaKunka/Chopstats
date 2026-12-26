@@ -2413,21 +2413,14 @@ names the app's controls as `app_en.arb` spells them, that its export list
 names every table an export holds, and that its iCloud Backup bullet says
 the backup copies everything an export holds.
 
-**Waiting now: pictures.** 1.12.0 has a new Chinese name (筷拍 until 1.11.0,
-动筷日记 since) and a new look of Today, History, a past day, Body, Settings
-and the Log sheet. The page and the READMEs say so in words; these still show
-the old name or the old look:
+**Waiting now: two places outside the pages.** 1.12.0 has a new Chinese name
+(筷拍 until 1.11.0, 动筷日记 since) and a new look. The page, the READMEs, the
+slides and the App Store pictures have both; these still show the old ones:
 
-- The slides: `brand` and `title` in `docs/readme/src/render.py`, 筷拍 in
-  `deck.json`, then render both languages, and the social preview card
-  `docs/readme/social-preview.png` (`social.json`, with its own command in
-  `docs/readme/src/README.md`), which shows `title` too. With new screens,
-  the caption under the hero slide names their version.
-- GitHub: the repository's description, and the new card under Settings ›
-  Social preview.
-- The store pictures (`app/ios/store/screenshots-marketing/`): the captions
-  of `03` and `08` name the app in Chinese (`frames.json`). They have to be
-  made before the version goes to App Review.
+- GitHub, on the day 1.12.0 is live: the repository's description, and the
+  new card (`docs/readme/social-preview.png`) under Settings › Social preview.
+- Google Play, before the first upload there: both feature graphics say 筷拍,
+  and the screenshots show the old look (§ 6.5).
 
 The iPhone app's Settings › **Help & Feedback** opens this page too, at its
 Chinese part when the app is in Chinese, so keep the heading *中文*.

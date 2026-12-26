@@ -14,7 +14,7 @@ PingFang SC, and the only photos are the five Unsplash photos in
 | `slides.css` | The visual system: colours, type, the CSS phone frame, photo cards, zoom cards, diagrams. |
 | `render.py` | The renderer. Its docstring lists every field the JSON files accept. |
 | `html/en/`, `html/zh/` | The HTML pages `render.py` generated, kept for reference. They link the screenshots with relative paths. |
-| `seed_demo_data.py` | Fills a simulator's Chopstats install with the demo data the 1.6.0 screenshots show (see Screenshots for the data the 1.8.0 ones show). |
+| `seed_demo_data.py` | Fills a simulator's Chopstats install with the demo data the 1.6.0 screenshots show (see Screenshots for the data the 1.12.0 ones show). |
 | `screens/` | The screenshots (git-ignored, see below). |
 
 ## Re-render
@@ -32,7 +32,7 @@ Add `--only 06-usual,07-restaurant` to render some slides, and
 `--sheet /tmp/sheet.jpg` to get a contact sheet. Chrome runs headless with
 its own throwaway profile in `build/` (git-ignored). In a sandboxed shell,
 Chrome needs the sandbox off. A slide stops with "missing image" when a
-screenshot it uses is not in `screens/`; with only the 1.8.0 screens below,
+screenshot it uses is not in `screens/`; with only the 1.12.0 screens below,
 render the README's slides with `--only 01-hero,02-how,03-control,10-privacy`.
 
 Each slide is drawn at twice its size and scaled down, then saved as JPEG
@@ -54,10 +54,10 @@ capture's own background colour, and every zoom crop and highlight must
 start at or below it (`render.py` stops otherwise), as in the App Store set
 (`app/ios/store/marketing-src/README.md`).
 
-The 1.8.0 screens of `01-hero`, `02-how`, `03-control`, `10-privacy` and the
-social preview were shot on 2026-11-25 (English) and 2026-11-26 (Chinese) on
-a simulator of their own, with the build the App Store set was shot with: a
-debug simulator build of `main` at 48ed353f (app 1.8.0, build 12).
+The 1.12.0 screens of `01-hero`, `02-how`, `03-control`, `10-privacy` and the
+social preview were shot on 2026-12-26 together with the App Store set, with
+the same build: a debug simulator build at 2bdd3dc19, before the version bump
+(it still called itself 1.11.0).
 
 1. Build and install the App Store version for the simulator (with Xcode
    27.2:
@@ -71,7 +71,9 @@ debug simulator build of `main` at 48ed353f (app 1.8.0, build 12).
    imported on an empty install with Settings › Import Data… › Choose File….
    Shoot on that day: Today shows the meals of the device's date. For
    Chinese, set Settings › Language to 简体中文 (the 1.8.0 shots set the
-   app's own language; the device stayed in English).
+   app's own language; the device stayed in English), or start the app with
+   `-AppleLanguages "(zh-Hans-CN)" -AppleLocale zh_CN`, as for the 1.12.0
+   shots.
 3. Settings: Gemini with a placeholder key such as `demo-key-not-real`
    typed under Settings › AI Provider › API Key (never a real key; nothing
    is sent with it), and sending to Gemini allowed, so that Stop Sharing
@@ -80,19 +82,24 @@ debug simulator build of `main` at 48ed353f (app 1.8.0, build 12).
    and `flutter.settings.ai_consent_versions` = `[gemini=3]` to the app's
    preferences (`Library/Preferences/dev.calorietracker.calorieTracker.plist`
    in its data container), then boot it again. A plist written while the
-   simulator runs does not stick: its preferences daemon keeps its own copy.
+   simulator runs does not stick: its preferences daemon keeps its own copy. With the
+   app closed, `xcrun simctl spawn <device> defaults write
+   "<data container>/Library/Preferences/dev.calorietracker.calorieTracker"
+   flutter.settings.ai_consent_routes -array gemini` (and
+   `flutter.settings.ai_consent_versions -array gemini=3`) goes through that
+   daemon and needs no reboot.
 4. Open each screen and save it with
    `xcrun simctl io <device> screenshot screens/en/<name>.png` (Chinese:
    `screens/zh/`).
 
-| Name | Screen (1.8.0) |
+| Name | Screen (1.12.0) |
 |---|---|
 | `01_today` | Today, top |
 | `02_today_meals` | Today scrolled to the meal cards, the Chicken Caesar salad in the middle (English) |
-| `05_meal_editor` | Edit meal (English: the Chicken Caesar salad; Chinese: the yogurt bowl) |
-| `11_settings_ai` | Settings at the top: AI Provider (Gemini) and Stop Sharing with Gemini |
+| `05_meal_editor` | Edit meal (English: the Chicken Caesar salad; Chinese: the yogurt bowl), one food open |
+| `11_settings_ai` | Settings at the top: AI Provider (Gemini), Stop Sharing with Gemini, Dietary Profile and Restaurant Nutrition |
 
-The slides off the page use names that have no 1.8.0 capture yet:
+The slides off the page use names that have had no capture here since 1.6.0:
 `04_usual_numbers_card`, `06_history`, `07_day_detail`, `09_log_sheet`,
 `10_usual_foods`, `11_settings_watch_camera_roll_glasses`,
 `20_dark_today`, `21_dark_restaurant_source_card`, `22_dark_history` and
@@ -113,31 +120,19 @@ Since 2026-11-13 the README shows only `01-hero`, `02-how`, `03-control` and
 `09-glasses` matter only if one of those slides goes back on the page.
 
 - `01-hero`, `02-how`, `03-control` and `10-privacy` (in both languages)
-  and the social preview (English only) show 1.8.0 in its native iOS
-  look: the Today screen's large title and meal cards (`01-hero`,
-  `02-how`, the social preview), Edit meal (`02-how`, `03-control`) and
-  the Settings rows that `10-privacy` crops, shot as described under
-  Screenshots. Neither the tab bar nor the **+ Log** button is in frame.
-  The four slides' footer says "Version 1.8 · demo data" (`deck.json`'s
-  default `note`, and `01-hero`'s own `cnote`); the social preview's says
-  "Demo data", and the README's hero caption names 1.8. When an App Store
-  version changes the look, all five need new captures, and the four
-  footers and the caption the new version. By 1.11.0, this is different:
-  in Edit meal (`02-how`, `03-control`) each food takes one line and has a
-  Portion field when open, the legend under the color bar gives
-  percentages only, the meal's photo stands beside the description under
-  the Quick check card, and Save is as wide as the form; on Today
-  (`01-hero`, `02-how`, the social preview) the line "Typical day: …"
-  under the macros is gone, the small title gives the day's calories, and
-  one meal can carry Quick check's chip; in Settings (`10-privacy`) the
-  text under AI Provider says "stored on this phone", not "stored only on
-  this phone". The photo-check row on Today shows only with Watch Camera
-  Roll on, which is off in the demo setup, and the row of a meal you
-  described only until that meal is logged. 1.12.0 changed the look of
-  Today, Edit meal and Settings as a whole, and the Chinese name. Until
-  the slides are shot again, the hero caption in both READMEs keeps 1.8
-  and says that 1.12 looks different (README.md's maintainer notes,
-  *Lines tied to a release*).
+  and the social preview (English only) show 1.12.0: the Today screen's
+  large title and meal cards (`01-hero`, `02-how`, the social preview),
+  Edit meal with one food open (`02-how`, `03-control`) and the Settings
+  rows that `10-privacy` crops, shot as described under Screenshots.
+  Neither the tab bar nor the **+ Log** button is in frame. The four
+  slides' footer says "Version 1.12 · demo data" (`deck.json`'s default
+  `note`, and `01-hero`'s own `cnote`); the social preview's says "Demo
+  data", and the README's hero caption names the version as well. When an
+  App Store version changes the look, all five need new captures, and the
+  four footers and the caption the new version. The photo-check row on
+  Today shows only with Watch Camera Roll on, which is off in the demo
+  setup, and the row of a meal you described only until that meal is
+  logged.
 - iCloud Backup (on by default in 1.8.0, after a notice) copies the log to
   the user's own iCloud Drive, so no slide says the log stays on the
   phone. `01-hero`'s chip says "Developer never sees your log"

@@ -21,12 +21,10 @@ Lines tied to a release. Re-read them when a new App Store version ships:
    comes back, drop it and its tags when that version is no longer the
    newest.
 2. The caption under the hero slide names the version the screens show:
-   1.8, since the slides were shot again from 1.8.0 (docs/readme/src/
+   1.12, since the slides were shot again from 1.12.0 (docs/readme/src/
    README.md, "Slides tied to a release"). When a version changes the look
    before the slides are shot again, the caption keeps the old version and
-   says the new one looks different. 1.12.0 changed Today, Edit meal and
-   Settings, so the caption says that 1.12 looks different until the slides
-   are shot again.
+   says the new one looks different.
 3. "Coming next" listed what was on main but not in the App Store version.
    1.8.0 shipped all three of its items (the native iOS look, iCloud Backup
    and Correct with a note): they moved into "What else it does" and "More
@@ -58,9 +56,9 @@ The slides:
    languages, and update the alt text and the caption in both READMEs. The
    README shows 01-hero, 02-how, 03-control and 10-privacy; the other
    rendered slides stay in the folders, unused here.
-2. Every phone on these four slides is a screenshot of version 1.8.0 with
+2. Every phone on these four slides is a screenshot of version 1.12.0 with
    demo data (the App Store screenshots' demo file), its status bar left
-   out. What later versions changed of it is listed in
+   out. What a later version changes of it is listed in
    docs/readme/src/README.md, "Slides tied to a release". Since iCloud
    Backup copies the log to the user's own iCloud Drive, no slide says the
    log stays on the phone:
@@ -113,7 +111,7 @@ You need a key from the AI service you choose. Google Gemini, the default, has a
 
 [Get started](#get-started) · [What it costs](#what-it-costs) · [Privacy](#privacy) · [Android](#android)
 
-<sub>Screens of version 1.8, with demo data; version 1.12 looks different. Food photos from Unsplash, credited at the end.</sub>
+<sub>Screens of version 1.12, with demo data. Food photos from Unsplash, credited at the end.</sub>
 
 </div>
 
@@ -136,7 +134,7 @@ Take meal photos the way you already do, then pick one in Chopstats or share it 
 <br>
 
 <p align="center">
-  <img src="docs/readme/slides/03-control.jpg" width="100%" alt="See the guess. Change any number. Every food shows the portion your AI assumed, so a wrong guess is easy to spot. Edit calories, protein, carbs or fat, or type a fix in plain words. Didn't finish? Photograph the leftovers. The Edit meal screen with one food row magnified: Grilled chicken breast (~130 g), 215 kcal, 40 g protein, 0 g carbs, 5 g fat, each in an editable field. Beside it, a typed fix: “the salad had no dressing”.">
+  <img src="docs/readme/slides/03-control.jpg" width="100%" alt="See the guess. Change any number. Every food shows the portion your AI assumed, so a wrong guess is easy to spot. Edit calories, protein, carbs or fat, or type a fix in plain words. Didn't finish? Photograph the leftovers. The Edit meal screen with one food open and magnified: Grilled chicken breast (~130 g), 215 kcal, a portion of 130 g with buttons from ×½ to ×2, 40 g protein, 0 g carbs, 5 g fat, each in an editable field. Beside it, a typed fix: “the salad had no dressing”.">
 </p>
 
 <div align="center">
@@ -152,7 +150,7 @@ Every food shows the portion your AI assumed, such as "Grilled chicken breast (~
 <br>
 
 <p align="center">
-  <img src="docs/readme/slides/10-privacy.jpg" width="100%" alt="The developer never sees your log. No account, no ads, no tracking. The photos and text you log go to the AI you pick, and a backup of your log to your own iCloud Drive. A diagram: on your iPhone are your meal log, weight and measurements, settings, and your API key in the iOS Keychain. An arrow labelled “The photo or text you log, plus the context it needs” leads to your AI provider, or your own server, whose terms apply. A second arrow, labelled “iCloud Backup copies your log, never your API key”, leads to your iCloud Drive: on by default, after a notice. A dotted line labelled Nothing leads to a dashed box: Chopstats server: none. No analytics. No ads. Above, the Settings rows AI Provider (Gemini) and Stop Sharing with Gemini, labelled Stop any time. Restaurant nutrition, if you turn it on, has its own recipients; the privacy policy lists them.">
+  <img src="docs/readme/slides/10-privacy.jpg" width="100%" alt="The developer never sees your log. No account, no ads, no tracking. The photos and text you log go to the AI you pick, and a backup of your log to your own iCloud Drive. A diagram: on your iPhone are your meal log, weight and measurements, settings, and your API key in the iOS Keychain. An arrow labelled “The photo or text you log, plus the context it needs” leads to your AI provider, or your own server, whose terms apply. A second arrow, labelled “iCloud Backup copies your log, never your API key”, leads to your iCloud Drive: on by default, after a notice. A dotted line labelled Nothing leads to a dashed box: Chopstats server: none. No analytics. No ads. Above, the Settings rows AI Provider (Gemini), Stop Sharing with Gemini, Dietary Profile and Restaurant Nutrition, labelled Stop any time. Restaurant nutrition, if you turn it on, has its own recipients; the privacy policy lists them.">
 </p>
 
 <div align="center">
