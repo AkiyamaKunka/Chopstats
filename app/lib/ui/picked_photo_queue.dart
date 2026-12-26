@@ -251,6 +251,20 @@ class PickedPhotoQueue extends ChangeNotifier {
   /// line: [retry] goes on. Null while it goes on, or when it is over.
   PickedPhotoAnswer? get stopped => _stopped;
 
+  /// Why the photos are not sent, as things are now. Since the line ended at
+  /// [stopped] the key can be gone, or the day's limit reached or over.
+  PhotoOutcome? get whyNow {
+    final ended = _stopped?.outcome;
+    if (ended == null) return null;
+    if (settings.canAnalyze) {
+      return ended.errorKind == AnalysisErrorKind.quotaPaused
+          ? notSentYetOutcome
+          : ended;
+    }
+    final now = _notSendable();
+    return now.errorKind == ended.errorKind ? ended : now;
+  }
+
   /// The line stands still, and its screen has closed over it: Today has a row
   /// for its photos then, until they are sent again ([retry], or another
   /// photo is picked) or taken away ([takeAway]).
@@ -444,7 +458,7 @@ class PickedPhotoQueue extends ChangeNotifier {
       // Behind a photo picked meanwhile: the first in line has its turn.
       _line.add(_Picked(RecentAsset(id, '', taken.toLocal()),
           apart: p['apart'] == true,
-          day: day is String ? day : null,
+          day: day is String && DateTime.tryParse(day) != null ? day : null,
           onUnreadable: () {}, // deleted since, most likely
           since: DateTime.parse('${p['picked']}'),
           sends: sends is int ? sends : 0,
@@ -628,11 +642,12 @@ class PickedPhotoQueue extends ChangeNotifier {
       if (picked.apart) photo = photo.asSeparateMeal();
       // Its answer is given here, so the pipeline does not say it as well.
       photo = datedForPage(photo, picked.day).withCallerAnnouncing();
-      if (picked.resumed) photo = _datedAsPicked(photo, picked);
-      picked.photo = photo;
-    } else if (_clock().difference(picked.since) > _soon) {
-      photo = picked.photo = _datedAsPicked(photo, picked);
     }
+    // Also one that waited behind the photo the line ended at, unread.
+    if (picked.resumed || _clock().difference(picked.since) > _soon) {
+      photo = _datedAsPicked(photo, picked);
+    }
+    picked.photo = photo;
     // Counted before it is sent: a photo that ends the app is not sent again
     // at every start.
     picked.sends++;

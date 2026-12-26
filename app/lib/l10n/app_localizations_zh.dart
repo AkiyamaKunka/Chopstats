@@ -94,12 +94,24 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String todayPickedRemove(int count) {
-    return '不再记录这些照片';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '不再记录这些照片',
+      one: '不再记录这张照片',
+    );
+    return '$_temp0';
   }
 
   @override
   String todayPickedRemoved(int count) {
-    return '这些照片不会再记录。';
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '不会再记录这些照片。',
+      one: '不会再记录这张照片。',
+    );
+    return '$_temp0';
   }
 
   @override
@@ -2141,6 +2153,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String describedLoggedManyOnDay(int count, String day, String kcal) {
     return '已记到$day：$count 餐 —— 共约 $kcal 千卡';
+  }
+
+  @override
+  String describedOneTime(String logged, String time) {
+    return '$logged。没能分清各餐的时间，都记在 $time。';
   }
 
   @override

@@ -3493,6 +3493,12 @@ abstract class AppLocalizations {
   /// **'{count} meals logged for {day} — ~{kcal} kcal'**
   String describedLoggedManyOnDay(int count, String day, String kcal);
 
+  /// What is said once a description is logged whose words name the times of several meals ("eggs for breakfast, soup for lunch"), when the AI's answer has another number of meals: they all got the first time. {logged} is describedLoggedMany, describedLoggedManyOnDay, outcomeSavedMsg or outcomeSavedOnDayMsg; {time} is a clock, 8:00 AM.
+  ///
+  /// In en, this message translates to:
+  /// **'{logged}. Could not match the times: logged at {time}.'**
+  String describedOneTime(String logged, String time);
+
   /// No description provided for @notificationsOffHint.
   ///
   /// In en, this message translates to:

@@ -21,6 +21,7 @@ import time
 from types import SimpleNamespace
 
 import pytest
+from dotenv import dotenv_values
 
 import claude_analyzer
 import claude_auth
@@ -236,6 +237,27 @@ def test_a_second_token_line_does_not_bring_the_old_one_back(tmp_path):
     claude_auth.apply_token_to_env("sk-ant-oat01-NEW", env_path=env)
     assert env.read_text() == ("CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-NEW\n"
                                "A=1\nB=2\n")
+
+
+@pytest.mark.parametrize("old, first", [
+    ("export CLAUDE_CODE_OAUTH_TOKEN=two", ""),
+    ("CLAUDE_CODE_OAUTH_TOKEN = 'two'", ""),
+    ("CLAUDE_CODE_OAUTH_TOKEN=", "export "),
+])
+def test_a_token_line_written_another_way_does_not_bring_it_back(
+        tmp_path, old, first):
+    """python-dotenv reads these as the plain line; one of them under the new
+    sign-in undid it at the next start."""
+    env = tmp_path / ".env"
+    env.write_text("# CLAUDE_CODE_OAUTH_TOKEN=note\nA='x # y'\n\n"
+                   f"{first}CLAUDE_CODE_OAUTH_TOKEN=one\n"
+                   f"{old}\nMY_CLAUDE_CODE_OAUTH_TOKEN=mine\nB=2")
+    claude_auth.apply_token_to_env("sk-ant-oat01-NEW", env_path=env)
+    assert env.read_text() == (
+        "# CLAUDE_CODE_OAUTH_TOKEN=note\nA='x # y'\n\n"
+        f"{first}CLAUDE_CODE_OAUTH_TOKEN=sk-ant-oat01-NEW\n"
+        "MY_CLAUDE_CODE_OAUTH_TOKEN=mine\nB=2")
+    assert dotenv_values(env)["CLAUDE_CODE_OAUTH_TOKEN"] == "sk-ant-oat01-NEW"
 
 
 def test_apply_token_appends_when_key_absent(tmp_path):

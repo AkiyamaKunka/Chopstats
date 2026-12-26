@@ -128,6 +128,9 @@ void main() {
     for (final p in _direct) {
       for (final answer in [
         http.Response('<html>Sign in</html>', 404),
+        // Such pages often begin with empty lines.
+        http.Response('\r\n\n<!DOCTYPE html>Sign in', 404),
+        http.Response('', 204),
         http.Response('', 302, headers: const {'location': 'http://portal/'}),
       ]) {
         final s = await _settings(p);
@@ -227,6 +230,37 @@ void main() {
         return _refusal(AiProvider.openai);
       }));
       await a.textIntentOutcome('two eggs');
+      expect(s.activeKeyRefused, isFalse);
+    });
+
+    test('not by a background run that still has the key before', () async {
+      final behind = await _settings(AiProvider.openai);
+      final open = await AppSettings.load(
+          prefs: await SharedPreferences.getInstance(),
+          keyStore: MemoryKeyStore());
+      await open.setOpenaiApiKey(_otherKey);
+      await MultiProviderAnalyzer(behind,
+              client: _answers(() => _refusal(AiProvider.openai)))
+          .textIntentOutcome('two eggs');
+      expect(open.activeKeyRefused, isFalse);
+    });
+
+    test('and forgotten with the pause of the scan once words are answered',
+        () async {
+      final s = await _settings(AiProvider.deepseek);
+      await s.blockAutomaticAnalysis('rejectedKey');
+      expect(s.activeKeyRefused, isTrue);
+      final out = await MultiProviderAnalyzer(s,
+          client: _answers(() => _json({
+                'choices': [
+                  {
+                    'message': {'content': '{"meals": []}'},
+                    'finish_reason': 'stop',
+                  }
+                ],
+              }))).textIntentOutcome('two eggs');
+      expect(out.json, isNotNull);
+      expect(s.isAnalysisBlocked, isFalse);
       expect(s.activeKeyRefused, isFalse);
     });
 

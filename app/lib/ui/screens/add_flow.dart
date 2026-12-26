@@ -818,9 +818,10 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
         // Set up since, and only the consent is missing: not "AI isn't set
         // up yet" once more.
         // Nor why it ended before the app was closed: that is not known.
-        await (aiSetUpSince(widget.services.settings,
-                    _line.stopped!.outcome) ||
-                _line.stopped!.outcome.reason == notSentYetReason
+        // Nor the day's limit, once it is over.
+        final why = _line.whyNow!;
+        await (aiSetUpSince(widget.services.settings, why) ||
+                why.reason == notSentYetReason
             ? _retry()
             : _showStopped());
         return;
@@ -2357,9 +2358,19 @@ class _AddTextScreenState extends State<AddTextScreen>
   /// The times of the meals of [day] in the words, when they name more than
   /// one: each of them gets its own, as the line reads them from the moment it
   /// has for the words (described_meals.dart).
-  List<int> _mealsOn(String day) => mealTimes(_controller.text,
-      day: day,
-      at: widget.edit == null ? _now() : DateTime.parse(widget.edit!.at));
+  /// Read once for all that a frame asks of them: long words take a while.
+  List<int> _mealsOn(String day) {
+    final text = _controller.text, edit = widget.edit;
+    final typed = edit != null && text.trim() == edit.text ? edit.typedAt : _now();
+    final at =
+        DateTime(typed.year, typed.month, typed.day, typed.hour, typed.minute);
+    if (_mealsReadOf != text) _mealsRead.clear();
+    _mealsReadOf = text;
+    return _mealsRead[(day, at)] ??= mealTimes(text, day: day, at: at);
+  }
+
+  final Map<(String day, DateTime at), List<int>> _mealsRead = {};
+  String? _mealsReadOf;
 
   /// What the meal is logged with on [day]. For another day than today, or
   /// than the one the words were typed on, the clock is the one they say

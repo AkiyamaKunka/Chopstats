@@ -491,7 +491,8 @@ abstract class _HttpVisionAnalyzer
             transient: false, verbatimMessage: true);
       }
     }
-    if (status >= 300 && status < 400) {
+    // Nor does one answer with another 2xx, as a 204 with nothing in it.
+    if (status > 200 && status < 400) {
       // No provider redirects a POST: a 3xx is a captive portal (hotel /
       // airport / campus Wi-Fi before sign-in) or a proxy answering
       // INSTEAD of the provider. The owner's server is plain HTTP on

@@ -269,6 +269,9 @@ class _CardState extends State<_Card> {
             _lineTotal == safeNumber(analysis['total_calories'])
         ? _line
         : null;
+    // The numbers above were changed since, and are not saved: the total this
+    // line tells of is not theirs. Its place stays, so nothing moves.
+    final stale = panel.editFirst && _lineTotal != null;
     final title = Semantics(
       container: true,
       header: true,
@@ -353,9 +356,15 @@ class _CardState extends State<_Card> {
             const SizedBox(height: AppSpace.s12),
             // Drawn here too: the meal's own total may be scrolled off the
             // screen.
-            unitText(l, line,
-                key: const Key('mealCheckLine'),
-                style: text.bodyMedium?.copyWith(color: colors.label)),
+            Visibility(
+              visible: !stale,
+              maintainState: true,
+              maintainAnimation: true,
+              maintainSize: true,
+              child: unitText(l, line,
+                  key: const Key('mealCheckLine'),
+                  style: text.bodyMedium?.copyWith(color: colors.label)),
+            ),
           ],
         ],
       ),
@@ -368,7 +377,7 @@ class _CardState extends State<_Card> {
         // As large as the card, not on the drawn line: that can be scrolled
         // out of sight, and out of a screen reader's reach, when the first
         // question is answered at a large text size. Told, never landed on.
-        if (_telling && line != null)
+        if (_telling && line != null && !stale)
           Positioned.fill(
             key: ValueKey(_lines),
             child: Semantics(

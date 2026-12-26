@@ -29,8 +29,8 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/app_theme_harness.dart';
 import 'fakes.dart';
 
-const _gemini = 'AIzaSyD-EXAMPLE0123456789abcdefghijklmn';
-const _geminiOther = 'AIzaSyD-EXAMPLE9876543210zyxwvutsrqponm';
+const _gemini = 'AIza' 'SyD-EXAMPLE0123456789abcdefghijklmn';
+const _geminiOther = 'AIza' 'SyD-EXAMPLE9876543210zyxwvutsrqponm';
 /// DeepSeek, Qwen and older OpenAI keys all look like this.
 const _shared = 'sk-EXAMPLE0123456789abcdef012345678';
 const _claude = 'sk-ant-api03-EXAMPLE_0123456789abcdefghijABCDEFGHIJ-AA';

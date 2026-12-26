@@ -76,7 +76,7 @@ class PickedPhotosBar extends StatelessWidget {
     final l = context.l10n;
     final colors = context.colors;
     final theme = Theme.of(context);
-    final stopped = line.stopped;
+    final stopped = line.whyNow;
     final last = line.last;
     final meal = line.lastMeal;
 
@@ -86,7 +86,7 @@ class PickedPhotosBar extends StatelessWidget {
     Widget? button;
     final lighter = stopped == null
         ? null
-        : lighterModelForPicked(line.settings, stopped.outcome);
+        : lighterModelForPicked(line.settings, stopped);
     if (line.checking) {
       lead = const SmallSpinner(key: Key('photoAnalyzing'), size: 20);
       status = l.todayPickedChecking(line.current, line.total);
@@ -98,13 +98,13 @@ class PickedPhotosBar extends StatelessWidget {
     } else if (stopped != null) {
       lead =
           Icon(Icons.warning_amber_rounded, size: 22, color: colors.warning);
-      final setUpSince = aiSetUpSince(line.settings, stopped.outcome);
-      final fix = setUpSince ? null : aiFixFor(stopped.outcome);
+      final setUpSince = aiSetUpSince(line.settings, stopped);
+      final fix = setUpSince ? null : aiFixFor(stopped);
       status = lighter != null
           ? lighterModelPickedText(l, line.settings, lighter)
           : setUpSince
               ? l.pickedNotSentYet
-              : pickedFailureText(l, stopped.outcome,
+              : pickedFailureText(l, stopped,
                   pausedUntil: line.settings.quotaPauseUntil);
       detail = null;
       button = lighter != null

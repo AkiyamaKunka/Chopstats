@@ -55,6 +55,7 @@ void main() {
           Locale locale = const Locale('en'),
           FakeIntake? intake,
           BackupCoordinator? backup,
+          Listenable? turnOnWatch,
           Future<DateTime?> Function()? nextSummaryAt}) =>
       pumpApp(
           tester,
@@ -65,6 +66,7 @@ void main() {
             dao: FakeDao(),
             photoIntake: intake,
             requestPhotoPermission: () async => true,
+            turnOnWatch: turnOnWatch,
             openSystemSettings: () async {},
             nextSummaryAt: nextSummaryAt,
             lastBackgroundScan: () async => null,
@@ -144,6 +146,11 @@ void main() {
       expect(find.byType(ApiKeyProviderPage), findsOneWidget);
     });
 
+    testWidgets('the key page for a key that can\'t be sent', (tester) async {
+      await fix(tester, paused('unsendableKey'), _en.typeApiKey);
+      expect(find.byType(ApiKeyProviderPage), findsOneWidget);
+    });
+
     testWidgets('the own server\'s page for its address', (tester) async {
       final s = FakeSettings(apiKey: 'k', watcherEnabled: true)
         ..provider = 'server'
@@ -166,6 +173,24 @@ void main() {
           reason: '$key is above the tab bar');
     }
   }, skip: !haveIphoneFonts);
+
+  for (final scale in [1.0, 53 / 17]) {
+    testWidgets('Today\'s button for Watch Camera Roll leads to its switch, '
+        'in view on a small phone at text size ${scale.toStringAsFixed(1)}',
+        (tester) async {
+      final asked = ValueNotifier(0);
+      addTearDown(asked.dispose);
+      await open(tester, FakeSettings(apiKey: 'k'),
+          size: const Size(375, 667),
+          scale: scale,
+          turnOnWatch: asked);
+      asked.value++;
+      await tester.pumpAndSettle();
+      final row = tester.getRect(find.byKey(const Key('watcherToggle')));
+      expect(row.top, greaterThan(0));
+      expect(row.bottom, lessThan(667 - 49));
+    });
+  }
 
   testWidgets('the order: the service, the daily summary, Photos, the data, '
       'then the language', (tester) async {

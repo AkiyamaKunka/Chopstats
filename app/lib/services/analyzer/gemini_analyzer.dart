@@ -164,9 +164,10 @@ GeminiErrorClass classifyGeminiError(String errorText) {
   // Any other 5xx (500 INTERNAL, a 502/504 HTML page from Google's front
   // end) is service trouble, never a verdict on the key — checked before
   // auth, whose bare 401/403 digits an HTML error page can contain.
-  // Nor is a redirect or an HTML page in the place of a 404, which Google
-  // never sends here: a Wi-Fi sign-in or a proxy answered.
-  if (RegExp(r'^HTTP (5\d\d|3\d\d|404: *<)').hasMatch(up)) {
+  // Nor is a redirect, an answer with nothing in it (204) or an HTML page in
+  // the place of a 404, which Google never sends here: a Wi-Fi sign-in or a
+  // proxy answered. Its page may begin with empty lines.
+  if (RegExp(r'^HTTP (5\d\d|[23]\d\d|404:\s*<)').hasMatch(up)) {
     return GeminiErrorClass.networkService;
   }
   // Auth: Google's JSON statuses / API_KEY_* reasons, or an HTTP 401/403

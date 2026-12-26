@@ -744,6 +744,55 @@ void main() {
       }
     });
 
+    testWidgets('a dinner added to them in the evening is not at the hour '
+        'they were first sent, also after a restart', (tester) async {
+      for (final restart in [false, true]) {
+        now = DateTime(2026, 12, 22, 14);
+        dao = FakeDao();
+        store = FakeLocalStore();
+        executor.nextDescribe = const DescribeOutcome(error: 'No connection.');
+        await open(tester);
+        await tester.enterText(_field, 'eggs for breakfast, soup for lunch');
+        await tester.tap(_send);
+        await tester.pumpAndSettle();
+        now = DateTime(2026, 12, 22, 21);
+        await open(tester, edit: line.entries.single);
+        expect(find.text('Today, 8:00 AM, 12:30 PM'), findsOneWidget);
+        await tester.enterText(_field,
+            'eggs for breakfast, soup for lunch, pizza for dinner');
+        await tester.pumpAndSettle();
+        expect(find.text('Today, 8:00 AM, 12:30 PM, 7:00 PM'),
+            findsOneWidget);
+        if (restart) {
+          await away(tester);
+          line = DescribedMeals(
+              executor: executor,
+              dao: dao,
+              settings: FakeSettings(),
+              store: store,
+              clock: () => now);
+          await line.resume();
+          await back(tester);
+        }
+        const meal = {
+          'is_food': true,
+          'description': 'Meal',
+          'food_items': <Object>[],
+          'total_calories': 300,
+        };
+        executor.nextDescribe =
+            const DescribeOutcome(analysis: meal, more: [meal, meal]);
+        if (restart) {
+          line.retry(line.entries.single);
+        } else {
+          await tester.tap(_send);
+        }
+        await tester.pumpAndSettle();
+        expect([for (final meal in dao.saved) meal.time],
+            ['08:00 AM', '12:30 PM', '07:00 PM'], reason: 'restart: $restart');
+      }
+    });
+
     testWidgets('changed to name a day: it is offered, and the meal goes '
         'there', (tester) async {
       executor.nextDescribe =

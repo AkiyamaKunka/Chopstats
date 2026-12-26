@@ -1048,6 +1048,46 @@ void main() {
       expect(dao.updates, isEmpty);
     });
 
+    testWidgets('after an unsaved ×½ Use puts back the amount the numbers '
+        'are for', (tester) async {
+      final (dao, _) = await open(tester);
+      await openItemRow(tester, 0);
+      await tester.enterText(find.byKey(const Key('itemPortion0')), '130');
+      await tester.pumpAndSettle();
+      expect(fieldText(tester, 'itemName0'), 'Oatmeal (~130 g)');
+      expect(fieldText(tester, 'itemCal0'), '150');
+      // One without an amount in its name.
+      await openItemRow(tester, 1);
+      await tester.enterText(find.byKey(const Key('itemPortion1')), '0.5');
+      await tester.pumpAndSettle();
+      expect(fieldText(tester, 'itemName1'), 'Oat milk latte (0.5 serving)');
+      await tester.tap(find.byKey(const Key('usualUseMine')));
+      await tester.pumpAndSettle();
+      expect(fieldText(tester, 'itemName0'), 'Oatmeal (~260 g)');
+      expect(fieldText(tester, 'itemPortion0'), '260');
+      expect(fieldText(tester, 'itemCal0'), '350');
+      expect(fieldText(tester, 'itemName1'), 'Oat milk latte');
+      expect(fieldText(tester, 'itemCal1'), '190');
+      await tester.tap(find.byKey(const Key('saveMealButton')));
+      await tester.pumpAndSettle();
+      final food = (dao.byId(1).analysis['food_items'] as List)[0] as Map;
+      expect((food['name'], food['estimated_calories']),
+          ('Oatmeal (~260 g)', 350));
+      expect(marksOwnNumbers(food), isTrue);
+    });
+
+    testWidgets('an amount typed in the name alone stays with Use',
+        (tester) async {
+      await open(tester);
+      await tester.enterText(
+          find.byKey(const Key('itemName0')), 'Oatmeal (~300 g)');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('usualUseMine')));
+      await tester.pumpAndSettle();
+      expect(fieldText(tester, 'itemName0'), 'Oatmeal (~300 g)');
+      expect(fieldText(tester, 'itemCal0'), '350');
+    });
+
     testWidgets('Keep AI estimate over unsaved changes: the card goes, what '
         'was typed stays', (tester) async {
       final (dao, usual) = await open(tester);

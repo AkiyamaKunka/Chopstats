@@ -2333,6 +2333,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String describedOneTime(String logged, String time) {
+    return '$logged. Could not match the times: logged at $time.';
+  }
+
+  @override
   String get notificationsOffHint =>
       'Notifications are off — the daily summary can\'t be delivered.';
 

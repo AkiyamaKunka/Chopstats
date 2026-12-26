@@ -675,6 +675,23 @@ void main() {
   List<int> mealTimes(String words) =>
       when.mealTimes(words, day: _tue, at: _now);
 
+  test('a price before a menu, and a name with a meal in it, are only offered',
+      () {
+    final now = DateTime(2026, 12, 26, 21, 30);
+    for (final words in ['12.24 lunch special', '12.24 dinner combo', //
+      '12.24午餐套餐', '12.24 breakfast plate']) {
+      expect(mealWhen(words, now).day, '2026-12-24', reason: words);
+      expect(mealWhen(words, now).sure, isFalse, reason: words);
+    }
+    for (final words in ['12.24 lunch', '12.24 lunch: soup', '12.24午餐']) {
+      expect(mealWhen(words, now).sure, isTrue, reason: words);
+    }
+    for (final words in ['breakfast blend coffee', '晚餐包', 'dinner mints']) {
+      expect(mealWhen(words, now).earlier, isNotNull, reason: words);
+      expect(mealWhen(words, now).earlierSure, isFalse, reason: words);
+    }
+  });
+
   test('the times of several meals', () {
     const usual = [8 * 60, 12 * 60 + 30, 19 * 60];
     for (final (words, times) in [
@@ -825,5 +842,34 @@ void main() {
     mealWhen('昨' * 100000, _now);
     mealWhen('1' * 100000, _now);
     expect(watch.elapsed, lessThan(const Duration(seconds: 2)));
+  });
+
+  test('a whole day in one sentence: the meals named without a verb count too',
+      () {
+    final at = DateTime(2026, 12, 26, 21, 30);
+    List<int> times(String words) =>
+        when.mealTimes(words, day: '2026-12-26', at: at);
+    for (final words in [
+      'Oatmeal for breakfast, a burrito at noon, and pasta for dinner',
+      'Breakfast: eggs. At noon a salad. Dinner: soup',
+    ]) {
+      expect(times(words), hasLength(3), reason: words);
+      expect(times(words)[1], 12 * 60, reason: words);
+    }
+    for (final words in [
+      '早上喝了豆浆，中午一碗麻婆豆腐盖饭，晚上番茄炒蛋和米饭',
+      '早上豆浆油条，中午牛肉面，晚上火锅',
+      '早饭吃了包子，中午牛肉面，晚饭是火锅',
+    ]) {
+      expect(times(words), hasLength(3), reason: words);
+    }
+    // One meal, and what else the day had.
+    for (final words in [
+      '中午吃了面，晚上加班', '中午吃了面，晚上不饿', '中午吃了面，下午去跑步', //
+      '早上起晚了，中午吃了面', '晚上好，中午吃了面', '中午吃了面，下午茶没吃',
+      'lunch at noon: a burger',
+    ]) {
+      expect(times(words), isEmpty, reason: words);
+    }
   });
 }

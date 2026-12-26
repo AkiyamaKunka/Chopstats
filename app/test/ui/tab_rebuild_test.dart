@@ -153,6 +153,28 @@ void main() {
           tester.widget<DayDetailScreen>(find.byType(DayDetailScreen)).date,
           '2026-11-05');
     });
+
+    testWidgets('a meal\'s card tapped to start the app shows the meal, though '
+        'the app starts on Settings and Today is not there yet',
+        (tester) async {
+      final dao = FakeDao();
+      for (var i = 1; i <= 11; i++) {
+        dao.seed(foodMeal(
+            id: i,
+            date: isoDate(DateTime.now()),
+            time: '${'$i'.padLeft(2, '0')}:00 AM',
+            items: [foodItem('Meal $i', 300)]));
+      }
+      final reveals = MealReveals()..request(const MealReveal(11));
+      await tester.pumpWidget(CalorieTrackerApp(
+          services: makeServices(
+              dao: dao,
+              settings: FakeSettings(apiKey: ''),
+              mealReveals: reveals)));
+      await tester.pumpAndSettle();
+      expect(find.byType(TodayScreen), findsOneWidget);
+      expect(find.text('Meal 11').hitTestable(), findsOneWidget);
+    });
   });
 
   testWidgets('a tab tap rebuilds only the tab it selects', (tester) async {

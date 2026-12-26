@@ -1025,6 +1025,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final date = reveal.day ?? meal?.date;
     if (date == null || date == isoDate(DateTime.now())) {
       setState(() => _index = 0);
+      // Not built yet, where the app starts on Settings ([_allTabs]).
+      if (_todayKey.currentState == null) {
+        await WidgetsBinding.instance.endOfFrame;
+      }
       final today = _todayKey.currentState;
       if (meal == null || !reveal.ring) {
         await today?.reload();

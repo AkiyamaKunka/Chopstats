@@ -886,9 +886,12 @@ class TodayScreenState extends State<TodayScreen>
     return ListenableBuilder(
       listenable: Listenable.merge([settings?.changes, line, picked]),
       builder: (_, _) {
-        // A meal is on its way, with a row of its own.
+        // A meal is on its way, or waits for a Retry, with a row of its own.
         if (line != null && line.hasOn(isoDate(_now())) ||
-            picked != null && (picked.checking || picked.checkingOutside)) {
+            picked != null &&
+                (picked.checking ||
+                    picked.checkingOutside ||
+                    picked.waitsOnToday)) {
           return const SizedBox.shrink();
         }
         if (settings == null) return hint();

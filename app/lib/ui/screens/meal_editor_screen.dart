@@ -2256,18 +2256,25 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       for (final food in offer.items) {
         final row = _rowOfStored(food.index);
         if (row == null) continue;
-        if (food.nameAtMine case final name?) {
+        final by = row.item.scaleOf(_LinkEdit._numbersOf(row.numbers));
+        // Numbers for no amount of the user's are for the one the food came
+        // with: a ½ given in the form since had 350 kcal for 130 g. An
+        // amount typed in the name alone stays.
+        final came = row.item.cameAs, typed = row.name.text;
+        if (food.nameAtMine ?? (by == 1 ? null : came) case final name?) {
           final mine = readNamePortion(name);
-          _write(
-              row.name,
-              row.name.text == row.item.cameAs
-                  ? name
-                  : sameUnit(mine, readNamePortion(row.name.text))
-                      ? rewriteNamePortion(row.name.text, mine.value)
-                      : row.name.text);
+          final same = came != null &&
+              splitNamePortion(typed).food == splitNamePortion(came).food;
+          if (sameUnit(mine, readNamePortion(typed))) {
+            _write(
+                row.name, same ? name : rewriteNamePortion(typed, mine.value));
+          } else if (typed == came) {
+            _write(row.name, name);
+          }
         }
         _write(row.cal, _plain(food.mine.kcal));
-        if (!food.kcalOnly) {
+        // The AI's protein, carbs and fat go back to that amount as well.
+        if (!food.kcalOnly || (by != null && by != 1)) {
           _write(row.pro, _plain(food.mine.p));
           _write(row.carb, _plain(food.mine.c));
           _write(row.fat, _plain(food.mine.f));
@@ -5652,7 +5659,7 @@ class _ItemRow extends StatelessWidget {
               numbers: Listenable.merge(
                   [ctrls.cal, ctrls.pro, ctrls.carb, ctrls.fat]),
               padding: const EdgeInsetsDirectional.only(
-                  start: _OldNumbers._textStart, top: 4),
+                  start: _OldNumbers._textStart, top: 4, bottom: 6),
             ),
             SizedBox(height: gap),
             if (large) ...[

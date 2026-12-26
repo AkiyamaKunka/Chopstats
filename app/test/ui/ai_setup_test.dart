@@ -243,7 +243,7 @@ void main() {
 
     testWidgets('Paste and Done do the same: the photo goes on',
         (tester) async {
-      const key = 'AIzaSyD-EXAMPLE0123456789abcdefghijklmn';
+      const key = 'AIza' 'SyD-EXAMPLE0123456789abcdefghijklmn';
       tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
           SystemChannels.platform,
           (call) async => call.method == 'Clipboard.getData'

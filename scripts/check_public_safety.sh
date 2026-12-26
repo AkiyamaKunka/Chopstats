@@ -135,6 +135,20 @@ if [ -n "$secret_matches" ]; then
   fail "secret-like values found in tracked files"
 fi
 
+# A whole Google key, marked fake or not: GitHub's secret scanning goes by
+# the shape alone and mails the owner an alarm (2026-12-26, for two made-up
+# keys in tests). HEAD only: those two are in the history.
+whole_google_keys=$(
+  git grep -n -a -o -E 'AIza[0-9A-Za-z_-]{35}' \
+    -- . ':!*.jpg' ':!*.jpeg' ':!*.png' ':!*.heic' ':!*.heif' \
+    2>/dev/null | cut -d: -f1,2 || true
+)
+
+if [ -n "$whole_google_keys" ]; then
+  echo "$whole_google_keys" >&2
+  fail "a made-up Google key in one piece: write it in two ('AIza' 'Sy...')"
+fi
+
 # HISTORY, not just HEAD. A credential committed once and "scrubbed"
 # later is still public forever the moment the repo is — which is exactly
 # what happened here: a real Gemini key lived in config.py from the

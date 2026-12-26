@@ -655,13 +655,19 @@ def resolve_auto_target_date(local_time: datetime, health_data: dict) -> Optiona
 
 def _garmin_sign_in_failed_before(target_date: str) -> bool:
     """Whether the sync before this one, for another day, could not use the
-    saved sign-in either."""
+    saved sign-in either. When it was not sure, it has to be an hour ago:
+    /report asked for two days in a row is one outage, not two."""
     import garmin
     last = _load_service_health().get("activity")
-    return (isinstance(last, dict)
-            and last.get("last_target_date") != target_date
-            and last.get("last_error_summary") in (
-                garmin.SIGN_IN_REFUSED_SUMMARY, garmin.SIGN_IN_UNSURE_SUMMARY))
+    if not isinstance(last, dict) or last.get("last_target_date") == target_date:
+        return False
+    if last.get("last_error_summary") != garmin.SIGN_IN_UNSURE_SUMMARY:
+        return last.get("last_error_summary") == garmin.SIGN_IN_REFUSED_SUMMARY
+    try:
+        ago = datetime.now() - datetime.fromisoformat(last.get("last_error_at"))
+    except (TypeError, ValueError):
+        return False
+    return ago.total_seconds() >= garmin.UNSURE_SECONDS
 
 
 def _sync_garmin_activity(target_date: str):
