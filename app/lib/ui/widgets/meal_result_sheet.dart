@@ -290,9 +290,9 @@ class _MealResultSheetState extends State<MealResultSheet> {
   }
 
   /// The full editor over the sheet, as Today opens it, or at one food
-  /// ([MealEditorScreen.openItem]). A Save or a Delete there closes the
+  /// ([MealEditorScreen.openItem]) or at the note to the AI. A Save or a Delete there closes the
   /// sheet too; Back returns to it.
-  Future<void> _edit({int? openItem}) async {
+  Future<void> _edit({int? openItem, bool openNote = false}) async {
     if (_editing || _closed || !_onTop) return;
     _editing = true;
     final services = widget.services;
@@ -310,6 +310,7 @@ class _MealResultSheetState extends State<MealResultSheet> {
         similarPhotos: services.similarPhotos,
         thumbs: services.thumbs,
         openItem: openItem,
+        openNote: openNote,
       ),
     ));
     _editing = false;
@@ -454,6 +455,22 @@ class _MealResultSheetState extends State<MealResultSheet> {
             key: _slotAt,
             child: KeyedSubtree(
                 key: const Key('mealResultAccuracySlot'), child: slot),
+          ),
+        // What is wrong said in a sentence, which was Edit meal and a long
+        // scroll away. The note itself is written, sent and checked there.
+        if (noteCorrectorOf(widget.services.executor) != null)
+          Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                  kGroupInset, AppSpace.s4, kGroupInset, 0),
+              child: TextButton.icon(
+                key: const Key('mealResultNoteToAi'),
+                onPressed: () => _edit(openNote: true),
+                icon: const Icon(Icons.auto_fix_high_outlined, size: 18),
+                label: Text(l.mealNoteHeader),
+              ),
+            ),
           ),
         if (large)
           Padding(

@@ -7,7 +7,7 @@
 /// numbers came from ("From your {food} on {date}."). Use my numbers
 /// writes every offered food at once (all or nothing: no checkboxes, D34);
 /// Keep AI estimate writes nothing and records that the offer was turned
-/// down. Both wait while the form has unsaved typing.
+/// down. While the form has unsaved changes, Use fills the form instead.
 ///
 /// Everything shown was worked out on the phone from the user's own meal
 /// log; nothing here sends anything.
@@ -91,7 +91,6 @@ class UsualOfferCard extends StatelessWidget {
     required this.offer,
     this.now,
     this.busy = false,
-    this.editFirst = false,
     this.onUse,
     this.onKeepAi,
   });
@@ -105,10 +104,6 @@ class UsualOfferCard extends StatelessWidget {
   /// A write is running: both buttons wait.
   final bool busy;
 
-  /// The form has unsaved changes: both buttons wait for a save, and the
-  /// card says so.
-  final bool editFirst;
-
   final VoidCallback? onUse;
   final VoidCallback? onKeepAi;
 
@@ -120,7 +115,6 @@ class UsualOfferCard extends StatelessWidget {
     final muted = theme.textTheme.bodySmall?.copyWith(
       color: colors.secondaryLabel,
     );
-    final locked = busy || editFirst;
     return GroupedCard(
       key: const Key('usualOfferCard'),
       // The editor's list already keeps the gutter.
@@ -161,14 +155,6 @@ class UsualOfferCard extends StatelessWidget {
                     AppFormats.shortDate(context, item.fromDate, now: now)),
                 style: muted),
           ],
-          if (editFirst) ...[
-            const SizedBox(height: AppSpace.s8),
-            Text(
-              l.assistEditFirst,
-              key: const Key('usualEditFirst'),
-              style: muted,
-            ),
-          ],
           const SizedBox(height: AppSpace.s12),
           Wrap(
             spacing: AppSpace.s8,
@@ -176,12 +162,12 @@ class UsualOfferCard extends StatelessWidget {
             children: [
               FilledButton.tonal(
                 key: const Key('usualUseMine'),
-                onPressed: locked ? null : onUse,
+                onPressed: busy ? null : onUse,
                 child: Text(l.usualUseMine),
               ),
               OutlinedButton(
                 key: const Key('usualKeepAi'),
-                onPressed: locked ? null : onKeepAi,
+                onPressed: busy ? null : onKeepAi,
                 child: Text(l.usualKeepAi),
               ),
             ],

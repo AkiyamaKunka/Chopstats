@@ -394,13 +394,12 @@ void main() {
     await tester.enterText(find.byKey(const Key('itemName1')), 'Oat milk latte');
     await tester.enterText(find.byKey(const Key('itemCal1')), '190');
     await tester.pump();
-    // The card's buttons wait for the save.
-    expect(find.text(l.assistEditFirst), findsWidgets);
+    // The card's buttons do not wait for the save.
     expect(
         tester
             .widget<FilledButton>(find.byKey(const Key('usualUseMine')))
             .onPressed,
-        isNull);
+        isNotNull);
     await save();
 
     // 12:00 Pho and a spring roll. The pho the owner corrected in the

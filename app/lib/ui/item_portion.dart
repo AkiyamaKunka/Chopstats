@@ -190,6 +190,29 @@ class PortionEdit {
     // The name says whether it is another amount: "20.0" over "(~20 g)" and
     // 0 are not.
     if (to != null && name != was) {
+      if (_logged case final first?) {
+        // From the food as the AI gave it, not from the rounded numbers of
+        // the amount saved since.
+        final again = readNamePortion(first.name);
+        final (calories, protein, carbs, fat) = first.numbers;
+        final given = (
+          calories: calories,
+          protein: protein,
+          carbs: carbs,
+          fat: fat,
+        );
+        rows = List.of(_shared);
+        rows[_at] = _row(
+            rows[_at],
+            to == again.value && _writtenAs(first.name, again.text)
+                ? first.name
+                : name,
+            to == again.value
+                ? given
+                : scaleGroup(given, from: again.value, to: to),
+            null);
+        return (rows: rows, totals: null);
+      }
       final base = _shared[_at].texts.numbers;
       final now = scaleGroup(base, from: _amount, to: to);
       if (now == base) {
@@ -204,6 +227,21 @@ class PortionEdit {
         [for (final row in of) row.texts.numbers];
     final moved = !listEquals(numbers(rows), numbers(_form.rows));
     return (rows: rows, totals: moved ? null : _form.totals);
+  }
+
+  /// Whether [name] has its amount as the field shows it, so the AI's own
+  /// name is what was typed. A "0.5" for its "1/2" is the user's writing.
+  static bool _writtenAs(String name, String amount) =>
+      RegExp('(?<![\\d.,/])${RegExp.escape(amount)}(?![.,/]?\\d)')
+          .hasMatch(name);
+
+  /// [MealItemDraft.logged], while the row started as the meal was loaded.
+  ({String name, ItemNumbers numbers})? get _logged {
+    final item = _start.item;
+    return _start.texts.name == item.cameAs &&
+            _numbersOf(_start.texts) == item.startNumbers
+        ? item.logged
+        : null;
   }
 
   /// The amount the numbers the row started with are for.

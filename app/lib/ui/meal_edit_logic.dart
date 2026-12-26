@@ -326,6 +326,45 @@ class MealItemDraft {
     return same ? ai : was;
   }
 
+  /// The row as the AI gave it, name and numbers, where the user gave it
+  /// another amount since, in the Portion field alone, and saved the meal
+  /// ([kMarkAiNumbers]): what the next amount is worked out from, so that the
+  /// first one gives the first numbers back (333, not the 334 of twice a
+  /// rounded half). Null for every other row, and once the numbers of the
+  /// two amounts do not belong together any more: an answer of the Quick
+  /// check changed the food since.
+  late final ({String name, ItemNumbers numbers})? logged = _logged();
+
+  ({String name, ItemNumbers numbers})? _logged() {
+    final ai = loggedAs, was = cameAs, mark = stored?['user'];
+    if (ai == null || was == null || ai == was || publishedSize.isNotEmpty) {
+      return null;
+    }
+    final n = mark is Map ? mark[kMarkAiNumbers] : null;
+    if (n is! List || n.length != 4) return null;
+    final from = [for (final v in n) safeNumberOr(v, null)];
+    if (from.any((v) => v == null || v < 0)) return null;
+    final by = readNamePortion(was).value / readNamePortion(ai).value;
+    final now = _numbersOf((copy()
+          ..calories = _start.$1
+          ..protein = _start.$2
+          ..carbs = _start.$3
+          ..fat = _start.$4)
+        .toMap());
+    for (var i = 0; i < 4; i++) {
+      if ((from[i]! * by - now[i]).abs() > (i == 0 ? 0.51 : 0.051)) return null;
+    }
+    return (
+      name: ai,
+      numbers: (
+        _kcalText(from[0]),
+        _numText(from[1]),
+        _numText(from[2]),
+        _numText(from[3]),
+      ),
+    );
+  }
+
   /// The stored item this row was loaded from; null for a row the user
   /// added.
   final Map<String, dynamic>? stored;
@@ -614,6 +653,7 @@ class MealItemDraft {
         'at': usualStamp(when),
         'n': numbers,
         if (_portionBy != null) 'by': kMarkByPortion,
+        if (_portionBy != null) kMarkAiNumbers: ?seed,
         'qty': 1,
         if (aiName.isNotEmpty && name.trim() != cameAs?.trim())
           'ai_name': aiName,
@@ -639,6 +679,14 @@ class MealItemDraft {
       final by = _portionBy;
       if (by != null && src['published'] != true && !marksOwnNumbers(src)) {
         user['by'] = kMarkByPortion;
+        // Also from the AI's amount again, saved as the user's.
+        if (storedUser is! Map ||
+            storedUser['by'] != kMarkByPortion ||
+            loggedAs == cameAs) {
+          user[kMarkAiNumbers] = storedNumbers;
+        } else if (logged != null) {
+          user[kMarkAiNumbers] = storedUser[kMarkAiNumbers];
+        }
         for (final key in const [kAddedFatKey, kAddedSugarKey]) {
           if (src.containsKey(key)) out[key] = amountAtPortion(src[key], by);
         }
@@ -647,7 +695,10 @@ class MealItemDraft {
       user['set'] = true;
       user['at'] = storedUser['at'];
       user['n'] = List<Object?>.from(storedUser['n'] as List);
-      if (!marksOwnNumbers(src)) user['by'] = kMarkByPortion;
+      if (!marksOwnNumbers(src)) {
+        user['by'] = kMarkByPortion;
+        if (logged != null) user[kMarkAiNumbers] = storedUser[kMarkAiNumbers];
+      }
     } else if (typedAt != null && _typedRowTaught(src, out)) {
       user['set'] = true;
       user['at'] = typedAt;
