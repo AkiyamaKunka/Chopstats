@@ -41,6 +41,7 @@ import '../share_day.dart';
 import '../../services/usual/usual_foods.dart';
 import '../widgets/described_meals_rows.dart';
 import '../widgets/list_head.dart';
+import '../widgets/logged_activity_rows.dart';
 import '../widgets/picked_photos_row.dart';
 import '../widgets/restoring_row.dart';
 import '../widgets/usual_chip.dart';
@@ -194,6 +195,9 @@ class TodayScreenState extends State<TodayScreen>
   List<Meal> _todayMeals = const [];
   Map<String, num> _priorDayTotals = const {};
   GarminDaily? _garmin;
+
+  /// Those of the day on screen that were logged in Fix a meal.
+  List<LoggedActivity> _activities = const [];
 
   /// The day [_garmin] was fetched for.
   String? _garminDay;
@@ -357,6 +361,7 @@ class TodayScreenState extends State<TodayScreen>
       final todayMeals =
           byMealClock(await widget.dao.mealsBetween(today, today));
       final unseen = await _readUnseen();
+      final activities = await loggedActivities(widget.dao, today);
       // Typical-day window: prior 7 local days EXCLUDING today (spec §5.1).
       final prior = await widget.dao.mealsBetween(
         // Calendar days, matching summaryForDay — a 24 h step goes wrong
@@ -373,6 +378,7 @@ class TodayScreenState extends State<TodayScreen>
       keepCardKeys(todayMeals.map((m) => m.id));
       setState(() {
         _todayMeals = todayMeals;
+        _activities = activities;
         _loadedDay = today;
         _assistUnseen = unseen;
         _priorDayTotals = dailyCalorieTotals(prior);
@@ -705,12 +711,13 @@ class TodayScreenState extends State<TodayScreen>
     ]);
   }
 
-  /// No meal today, none on the 7 days before it and no burn from a watch:
+  /// No meal today, none on the 7 days before it, no activity and no burn:
   /// the first days, or a return after a break. The totals could only say
   /// zero then, over the one thing there is to do.
   bool get _nothingToTotal =>
       !_todayMeals.any(isFoodMeal) &&
       _priorDayTotals.isEmpty &&
+      _activities.isEmpty &&
       _burnOfDay == null;
 
   Widget _loadedBody(BuildContext context) {
@@ -725,6 +732,8 @@ class TodayScreenState extends State<TodayScreen>
           _nothingToTotal
               ? const SizedBox(width: double.infinity)
               : _totalsHeader(context, foodMeals),
+          LoggedActivityRows(
+              dao: widget.dao, activities: _activities, onDeleted: _reloadIfHere),
           // Under the totals, so they never move when it comes and goes.
           if (widget.scanStatus case final status?)
             PhotoScanRow(

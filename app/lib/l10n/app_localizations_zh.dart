@@ -1311,6 +1311,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get planModelFable => 'Fable — 旗舰';
 
   @override
+  String get activityLogged => '你记录的运动';
+
+  @override
+  String get activityDeleteTitle => '删除这条运动记录？';
+
+  @override
+  String get activityDeleteBody => '餐食和总计不变。此操作无法撤销。';
+
+  @override
   String get garminIdleLine => 'Garmin 已连接 · 今天还没有活动数据';
 
   @override

@@ -146,7 +146,9 @@ class BodyScreenState extends State<BodyScreen> {
   Future<void> reload() async {
     final now = _now;
     _armDayRoll(now);
-    final end = isoDate(now);
+    // A day more than today: after a flight west the last weigh-in can be
+    // dated tomorrow, and Body left it out, or said that there is none.
+    final end = isoDate(addCalendarDays(now, 1));
     try {
       final weights = await widget.dao.listBodyWeights(_kAllTime, end);
       final measurements =
@@ -1084,12 +1086,15 @@ class _Charted {
       return today ?? upTo(own);
     }
 
+    final first = weights.length - shown.length;
     return _Charted._(long, range, shown, [
-      for (var i = weights.length - shown.length; i < weights.length; i++)
-        averageOn(i),
-    ]);
+      for (var i = first; i < weights.length; i++) averageOn(i),
+    ],
+        // Over every weigh-in too: what is a break goes by the ones before.
+        WeightTrendPainter.pausesIn(weights).sublist(first));
   }
-  const _Charted._(this.long, this.range, this.shown, this.averages);
+  const _Charted._(
+      this.long, this.range, this.shown, this.averages, this.pauses);
 
   /// The log is longer than 30 days: the range can be chosen.
   final bool long;
@@ -1097,8 +1102,21 @@ class _Charted {
   final List<WeightEntry> shown;
   final List<double?> averages;
 
+  /// Where the weighing had stopped ([WeightTrendPainter.pausesIn]).
+  final List<bool> pauses;
+
   /// The chart's line is the average.
-  bool get drawsAverage => WeightTrendPainter.drawsAverage(shown, averages);
+  bool get drawsAverage =>
+      WeightTrendPainter.drawsAverage(shown, averages, pauses);
+
+  /// The line is the average and ends before a break: the weigh-ins since
+  /// are too few for one.
+  bool get endsBeforePause {
+    final back = pauses.lastIndexOf(true);
+    return drawsAverage &&
+        back > 0 &&
+        averages.skip(back).every((average) => average == null);
+  }
 }
 
 class _WeightCard extends StatelessWidget {
@@ -1136,7 +1154,13 @@ class _WeightCard extends StatelessWidget {
     final previous = weights.length > 1 ? weights[weights.length - 2] : null;
     String short(String iso) => AppFormats.shortDate(context, iso, now: now);
     final charted = _Charted(weights, now, range);
-    final (:week, :weekBefore) = _weekAverages(weights, now, imperial);
+    // Up to the weigh-in shown, where that is dated tomorrow.
+    final (:week, :weekBefore) = _weekAverages(
+        weights,
+        latest.date.compareTo(isoDate(now)) > 0
+            ? DateTime.parse(latest.date)
+            : now,
+        imperial);
     final unit = weightUnitLabel(imperial);
     final number = Text(fmtBodyValue(weightForDisplay(latest.kg, imperial)),
         key: const Key('bodyWeightHeadline'),
@@ -1469,7 +1493,7 @@ class _WeightChart extends StatelessWidget {
   Widget build(BuildContext context) {
     final colors = context.colors;
     final l = context.l10n;
-    final _Charted(:long, :range, :shown, :averages) = charted;
+    final _Charted(:long, :range, :shown, :averages, :pauses) = charted;
     final labelScaler =
         MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 2.0);
     final labelStyle = context.type.caption2;
@@ -1484,8 +1508,10 @@ class _WeightChart extends StatelessWidget {
             ?.copyWith(color: colors.label) ??
         const TextStyle();
     // Of the line drawn: a heavy day at one end of a week turned the
-    // weigh-ins' change against the average's.
-    final average = charted.drawsAverage;
+    // weigh-ins' change against the average's. But a line that ends before a
+    // break says nothing of the weight since: then between the weigh-ins.
+    final drawn = charted.drawsAverage;
+    final average = drawn && !charted.endsBeforePause;
     final ends = [
       for (final (i, w) in shown.indexed)
         if (average ? averages[i] : w.kg case final kg?) (w, kg),
@@ -1570,6 +1596,24 @@ class _WeightChart extends StatelessWidget {
                 ],
               ),
             ),
+            // The sentence is not about the line then, nor is the card.
+            if (drawn && !average)
+              Semantics(
+                container: true,
+                child: Row(
+                  children: [
+                    const _AverageDash(),
+                    Flexible(
+                      child: Text(l.bodyAverageLabel,
+                          key: const Key('bodyChartLineLabel'),
+                          style: Theme.of(context)
+                              .textTheme
+                              .bodySmall
+                              ?.copyWith(color: colors.secondaryLabel)),
+                    ),
+                  ],
+                ),
+              ),
             const SizedBox(height: AppSpace.s4),
           ],
           Semantics(
@@ -1593,6 +1637,7 @@ class _WeightChart extends StatelessWidget {
               painter: (picked) => WeightTrendPainter(
                 entries: shown,
                 averages: averages,
+                pauses: pauses,
                 // Weight is its own entity — it wears the accent, not
                 // protein's borrowed blue (one hue per entity).
                 line: colors.accent,

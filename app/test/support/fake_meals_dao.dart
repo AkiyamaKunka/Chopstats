@@ -26,7 +26,7 @@ import 'package:calorie_tracker/data/meals_logic.dart';
 
 export 'meal_writes.dart';
 
-class BaseFakeDao implements MealsDao, NearCopyStore {
+class BaseFakeDao implements MealsDao, NearCopyStore, ActivityLog {
   final List<Meal> meals = [];
   final Map<String, IngestionStatus> ledger = {};
 
@@ -617,6 +617,21 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
       'distance_km': distanceKm,
     });
   }
+
+  /// An activity's id is its place in [savedActivities]; a deleted one
+  /// leaves its place empty.
+  @override
+  Future<List<LoggedActivity>> activitiesOn(String date) async => [
+        for (final (id, a) in savedActivities.indexed)
+          if (a['date'] == date)
+            LoggedActivity(id,
+                kcal: (a['active_calories'] as num?)?.toDouble(),
+                steps: a['steps'] as int?,
+                km: a['distance_km'] as double?),
+      ];
+
+  @override
+  Future<void> deleteActivity(int id) async => savedActivities[id] = const {};
 
   /// The REAL envelope shape (meals_logic.buildExportEnvelope) — a flat map
   /// here once made the report reader's top-level lookup look correct while

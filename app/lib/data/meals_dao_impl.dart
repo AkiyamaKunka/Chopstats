@@ -46,6 +46,7 @@ enum _Correction { none, taken, differs }
 class SqfliteMealsDao
     implements
         MealsDao,
+        ActivityLog,
         NearCopyStore,
         PhotoMarkStore,
         InterruptedPhotoStore {
@@ -1461,6 +1462,40 @@ class SqfliteMealsDao
       'notes': '',
       'logged_at': _clock().toIso8601String(),
     });
+  }
+
+  @override
+  Future<List<LoggedActivity>> activitiesOn(String date) async {
+    final rows = await _db.query('activities',
+        where: "chat_id = ? AND date = ? AND COALESCE(source, '') != 'garmin'",
+        whereArgs: [localChatId, date],
+        orderBy: 'id ASC');
+    // An import stores what its file holds: a number that is none, or no
+    // use, reads as not said.
+    double? number(Object? v) =>
+        v is num && v.isFinite && v > 0 ? v.toDouble() : null;
+    int? steps(Object? raw) {
+      try {
+        final map = raw is String ? jsonDecode(raw) : null;
+        return map is Map ? number(map['steps'])?.round() : null;
+      } on FormatException {
+        return null;
+      }
+    }
+
+    return [
+      for (final r in rows)
+        LoggedActivity(r['id'] as int,
+            kcal: number(r['active_calories']),
+            steps: steps(r['raw']),
+            km: number(r['distance_km'])),
+    ];
+  }
+
+  @override
+  Future<void> deleteActivity(int id) async {
+    await _db.delete('activities',
+        where: 'chat_id = ? AND id = ?', whereArgs: [localChatId, id]);
   }
 
   // -------------------------------------------------------------- export

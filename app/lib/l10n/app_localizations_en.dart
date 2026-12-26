@@ -1379,6 +1379,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planModelFable => 'Fable — frontier';
 
   @override
+  String get activityLogged => 'Activity you logged';
+
+  @override
+  String get activityDeleteTitle => 'Delete this activity?';
+
+  @override
+  String get activityDeleteBody =>
+      'Your meals and totals stay as they are. This cannot be undone.';
+
+  @override
   String get garminIdleLine =>
       'Garmin connected · no activity recorded yet today';
 

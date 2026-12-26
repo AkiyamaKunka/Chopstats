@@ -491,6 +491,26 @@ class WeightEntry {
   final String source;
 }
 
+/// An activity logged in words in Fix a meal ("burned 450 calories on my
+/// 5 km run"), a row of `activities`. Each number is null where it was not
+/// said.
+class LoggedActivity {
+  const LoggedActivity(this.id, {this.kcal, this.steps, this.km});
+  final int id;
+  final double? kcal;
+  final int? steps;
+  final double? km;
+}
+
+/// The activities a day holds, for the pages that show the day. Its own
+/// interface beside [MealsDao], as NearCopyStore.
+abstract interface class ActivityLog {
+  /// Those logged on [date], in the order they were logged. Not what a watch
+  /// reported (a server's export brings such rows): Today asks for that.
+  Future<List<LoggedActivity>> activitiesOn(String date);
+  Future<void> deleteActivity(int id);
+}
+
 /// One day's girth measurements (body_measurements, app-only spec §9).
 /// Any subset of the three may be present.
 class BodyMeasurements {
