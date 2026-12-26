@@ -20,6 +20,7 @@ import 'package:calorie_tracker/services/photo/glasses.dart'
 import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/services/photo/system_photo_picker.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
+import 'package:calorie_tracker/ui/picked_photo_queue.dart';
 import 'package:calorie_tracker/ui/screens/add_flow.dart';
 import 'package:calorie_tracker/ui/screens/leftover_flow.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
@@ -177,7 +178,7 @@ void main() {
       await _open(tester,
           AddPhotoScreen(services: w.services, systemPicker: system));
 
-      expect(system.picks, [1], reason: 'one photo, picked at once');
+      expect(system.picks, [10], reason: 'the picker opens at once');
       expect(system.forLog, [true],
           reason: 'Android may close the app behind the picker: the photo '
               'is then logged when it comes back (MainActivity)');
@@ -202,7 +203,7 @@ void main() {
         final system = FakeSystemPicker(broad: false);
         await _open(tester,
             AddPhotoScreen(services: w.services, systemPicker: system));
-        expect(system.picks, [1], reason: library);
+        expect(system.picks, [10], reason: library);
         w.expectNoPermissionAsked();
         expect(find.byKey(const Key('addPhotosLimited')), findsNothing,
             reason: library);
@@ -236,7 +237,7 @@ void main() {
       await tester.tap(find.byKey(const Key('aiConsentAllow')));
       await tester.pumpAndSettle();
       expect(w.settings.aiConsentWrites, [('gemini', true)]);
-      expect(system.picks, [1]);
+      expect(system.picks, [10]);
       expect(w.processed, hasLength(1));
     });
 
@@ -246,7 +247,7 @@ void main() {
           replies: [const SystemPick(SystemPickStatus.cancelled)]);
       await _open(tester,
           AddPhotoScreen(services: w.services, systemPicker: system));
-      expect(system.picks, [1]);
+      expect(system.picks, [10]);
       expect(_screen, findsNothing);
       expect(w.processed, isEmpty);
       w.expectNoPermissionAsked();
@@ -270,7 +271,7 @@ void main() {
       expect(find.byKey(const Key('photoPermissionDenied')), findsNothing);
       await tester.tap(again);
       await tester.pumpAndSettle();
-      expect(system.picks, [1, 1]);
+      expect(system.picks, [10, 10]);
       expect(w.processed.map((p) => p.fileName),
           ['PXL_20261113_123000000.jpg', 'b.jpg']);
       w.expectNoPermissionAsked();
@@ -344,11 +345,201 @@ void main() {
       await tester.pump();
       await tester.tap(again);
       await tester.pump();
-      expect(system.picks, [1, 1], reason: 'one pick open at a time');
+      expect(system.picks, [10, 10], reason: 'one pick open at a time');
       system.held!.complete(const SystemPick(SystemPickStatus.cancelled));
       await tester.pumpAndSettle();
       expect(_screen, findsOneWidget,
           reason: 'a cancel from the button is not leaving the screen');
+    });
+  });
+
+  group('several photos chosen at once', () {
+    late List<String> disk;
+    late List<String> read;
+
+    PickedCopy copy(String name, DateTime at) {
+      disk.add(name);
+      return PickedCopy(
+          name: name,
+          takenAt: at,
+          read: () async {
+            read.add(name);
+            return disk.contains(name) && !name.startsWith('bad')
+                ? IntakePhoto(_bytes, '', name,
+                    capturedAt: at, deliberate: true)
+                : null;
+          },
+          picture: () async => null,
+          delete: () async => disk.remove(name));
+    }
+
+    SystemPick three({int tooBig = 0, String second = 'b.jpg'}) =>
+        SystemPick(SystemPickStatus.ok, tooBig: tooBig, copies: [
+          copy('a.jpg', DateTime(2026, 11, 13, 9)),
+          copy(second, DateTime(2026, 11, 13, 12)),
+          copy('c.jpg', DateTime(2026, 11, 12, 19)),
+        ]);
+
+    /// The world of a test whose answers it gives itself, one by one.
+    late List<(IntakePhoto, Completer<PhotoOutcome>)> turns;
+    late List<PhotoOutcome> said;
+    late PickedPhotoQueue line;
+    UiServices services(_World w) {
+      line = PickedPhotoQueue(
+          loadOriginal: (_) => throw StateError('not a photo of the library'),
+          process: (photo) {
+            final turn = Completer<PhotoOutcome>();
+            turns.add((photo, turn));
+            return turn.future;
+          },
+          settings: w.settings,
+          announce: said.add);
+      return UiServices(
+          dao: FakeDao(),
+          analyzer: FakeAnalyzer(),
+          executor: FakeExecutor(),
+          settings: w.settings,
+          picker: w.picker,
+          requestPhotoPermission: () async => false,
+          photoLibrary: w.library,
+          pickedPhotos: line,
+          announceOutcome: said.add);
+    }
+
+    setUp(() {
+      disk = [];
+      read = [];
+      turns = [];
+      said = [];
+    });
+
+    List<String> sent() => [for (final (photo, _) in turns) photo.fileName];
+
+    Future<void> answer(WidgetTester tester, PhotoOutcome outcome) async {
+      turns.last.$2.complete(outcome);
+      // A bar that checks turns for ever: no pumpAndSettle.
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    const saved = PhotoOutcome(PhotoOutcomeKind.saved, 'ok');
+
+    Future<void> openWith(WidgetTester tester, SystemPick pick,
+        {_World? world}) async {
+      final w = world ?? _World();
+      await tester.pumpWidget(MaterialApp(
+          home: Builder(
+              builder: (context) => TextButton(
+                  key: const Key('openAdd'),
+                  onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                          builder: (_) => AddPhotoScreen(
+                              services: services(w),
+                              clock: () => DateTime(2026, 11, 13, 13),
+                              systemPicker: FakeSystemPicker(
+                                  broad: w.library.full, replies: [pick])))),
+                  child: const Text('Log')))));
+      await tester.tap(find.byKey(const Key('openAdd')));
+      for (var i = 0; i < 8; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+    }
+
+    testWidgets('they stand on the grid and are checked one after another, in '
+        'the order they were chosen', (tester) async {
+      final w = _World();
+      await openWith(tester, three(), world: w);
+      expect(find.byKey(const Key('recentPhoto2')), findsOneWidget);
+      expect(find.byKey(const Key('recentPhoto3')), findsNothing);
+      expect(sent(), ['a.jpg']);
+      expect(read, ['a.jpg'], reason: 'one original in memory at a time');
+      expect(line.total, 3);
+      await answer(tester, saved);
+      await answer(tester, const PhotoOutcome(PhotoOutcomeKind.skipped, ''));
+      await answer(tester, saved);
+      expect(sent(), ['a.jpg', 'b.jpg', 'c.jpg']);
+      expect(line.checked, 3);
+      expect(_screen, findsOneWidget, reason: 'no answer closes the grid');
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(find.byKey(const Key('addChooseAllPhotos')), findsOneWidget,
+          reason: 'more can be chosen');
+      w.expectNoPermissionAsked();
+
+      // The user may ask for one of them again: the copies go with the page.
+      expect(disk, hasLength(3));
+      Navigator.of(tester.element(_screen)).pop();
+      await tester.pumpAndSettle();
+      expect(disk, isEmpty);
+    });
+
+    testWidgets('the page is closed: the line goes on, and each copy goes '
+        'once its photo has its answer', (tester) async {
+      await openWith(tester, three());
+      Navigator.of(tester.element(_screen)).pop();
+      await tester.pumpAndSettle();
+      expect(disk, hasLength(3));
+      await answer(tester, saved);
+      expect(disk, ['b.jpg', 'c.jpg']);
+      await answer(tester, saved);
+      await answer(tester, saved);
+      expect(sent(), ['a.jpg', 'b.jpg', 'c.jpg']);
+      expect(said, hasLength(3));
+      expect(disk, isEmpty);
+    });
+
+    testWidgets('the line ends with nobody there: no copy is left',
+        (tester) async {
+      await openWith(tester, three());
+      Navigator.of(tester.element(_screen)).pop();
+      await tester.pumpAndSettle();
+      await answer(
+          tester,
+          const PhotoOutcome(PhotoOutcomeKind.failed, 'offline',
+              retryable: true, errorKind: AnalysisErrorKind.network));
+      expect(sent(), ['a.jpg']);
+      expect(disk, isEmpty);
+    });
+
+    testWidgets('a waiting one is taken out with a tap', (tester) async {
+      await openWith(tester, three());
+      // Newest first: b, a, c.
+      await tester.tap(find.byKey(const Key('recentPhoto0')));
+      await tester.pump();
+      expect(line.total, 2);
+      await answer(tester, saved);
+      expect(sent(), ['a.jpg', 'c.jpg']);
+      await answer(tester, saved);
+    });
+
+    testWidgets('one that did not come is counted, and one that cannot be '
+        'read is said at its turn', (tester) async {
+      await openWith(tester, three(tooBig: 1, second: 'bad.jpg'));
+      expect(find.text('1 photo could not be read.'),
+          findsOneWidget);
+      await answer(tester, saved);
+      expect(sent(), ['a.jpg', 'c.jpg']);
+      await answer(tester, saved);
+    });
+
+    testWidgets('with full access they stand before the photos of the '
+        'library', (tester) async {
+      tester.view.physicalSize = const Size(400, 1400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      final w = _World(full: true);
+      w.picker.photos = [_gridPhoto('g1'), _gridPhoto('g2')];
+      await openWith(tester, three(), world: w);
+      expect(turns, isEmpty, reason: 'the grid first');
+      await tester.tap(find.byKey(const Key('addChooseAllPhotos')));
+      for (var i = 0; i < 5; i++) {
+        await tester.pump(const Duration(milliseconds: 100));
+      }
+      expect(find.byKey(const Key('recentPhoto4')), findsOneWidget);
+      expect(sent(), ['a.jpg']);
+      await answer(tester, saved);
+      await answer(tester, saved);
+      await answer(tester, saved);
     });
   });
 
@@ -385,7 +576,7 @@ void main() {
       await tester.tap(button);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(system.picks, [1, 1]);
+      expect(system.picks, [10, 10]);
     });
   }
 
@@ -490,7 +681,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('addChooseAllPhotos')));
       await tester.pumpAndSettle();
-      expect(system.picks, [1]);
+      expect(system.picks, [10]);
       expect(w.processed.single.assetId, '');
       expect(w.processed.single.deliberate, isTrue);
     });
@@ -536,7 +727,7 @@ void main() {
           AddPhotoScreen(services: w.services, systemPicker: system));
       await tester.tap(find.byKey(const Key('addChooseAllPhotos')));
       await tester.pumpAndSettle();
-      expect(system.picks, [1]);
+      expect(system.picks, [10]);
       expect(_screen, findsOneWidget);
       expect(find.byKey(const Key('recentPhoto0')), findsOneWidget);
     });
@@ -559,7 +750,7 @@ void main() {
           AddPhotoScreen(services: w.services, systemPicker: system));
 
       expect(system.broadAsks, 0, reason: 'not even read in this build');
-      expect(system.picks, [1], reason: 'the picker opens at once');
+      expect(system.picks, [10], reason: 'the picker opens at once');
       expect(find.byKey(const Key('recentPhoto0')), findsNothing);
       w.expectNoPermissionAsked();
       expect(w.library.fullAccessAsks, 0);

@@ -157,16 +157,15 @@ void main() {
       final pick = await picker().pick(max: 3);
       expect(pick.status, SystemPickStatus.ok);
       expect(pick.failed, 0);
-      expect([for (final p in pick.photos) p.fileName],
+      final photos = [for (final c in pick.copies) (await c.read())!];
+      expect([for (final p in photos) p.fileName],
           ['lunch.jpg', 'IMG_20261113_120500.jpg', 'dinner.jpg']);
-      expect(pick.photos[0].capturedAt, isNull);
-      expect(pick.photos[0].capture!.createDate, isNull);
-      expect(pick.photos[1].capturedAt, DateTime(2026, 11, 13, 12, 5),
+      expect(pick.copies[0].takenAt, isNull);
+      expect(photos[0].capturedAt, isNull);
+      expect(photos[0].capture!.createDate, isNull);
+      expect(photos[1].capturedAt, DateTime(2026, 11, 13, 12, 5),
           reason: 'its name still dates it');
-      expect(pick.photos[2].capture!.createDate, isNull);
-      for (final f in [nanos, stamped, past]) {
-        expect(f.existsSync(), isFalse, reason: f.path);
-      }
+      expect(photos[2].capture!.createDate, isNull);
     });
 
     test('each copy AND its folder are deleted once read; the picked_photos '
@@ -206,17 +205,19 @@ void main() {
         () async {
       final empty = copy('empty.jpg', [], id: 'u1');
       final gone = '$folder/u2/gone.jpg';
-      answer((_) => {
-            'status': 'ok',
-            'items': [
-              {'path': empty.path, 'name': 'empty.jpg'},
-              {'path': gone, 'name': 'gone.jpg'},
-            ],
-            'failed': 1,
-          });
-      final pick = await picker().pick(max: 2);
-      expect(pick.photos, isEmpty);
-      expect(pick.failed, 3);
+      for (final path in [empty.path, gone]) {
+        answer((_) => {
+              'status': 'ok',
+              'items': [
+                {'path': path, 'name': 'a.jpg'},
+              ],
+              'failed': 1,
+            });
+        final pick = await picker().pick(max: 2);
+        expect(pick.photos, isEmpty);
+        expect(pick.copies, isEmpty);
+        expect(pick.failed, 2);
+      }
       expect(empty.existsSync(), isFalse);
     });
 
@@ -271,6 +272,44 @@ void main() {
           });
       expect((await picker().pick()).photos.single.fileName,
           'IMG_20261113_120000.jpg');
+    });
+
+    test('of several photos the copies are handed on, unread, in the order '
+        'they were chosen; each is there until it is deleted', () async {
+      final a = copy('PXL_20261113_120000000.jpg', [1, 2]);
+      final b = copy('b.jpg', [3], id: 'u2');
+      final extra = copy('c.jpg', [4], id: 'u3');
+      answer((_) => {
+            'status': 'ok',
+            'tooBig': 1,
+            'items': [
+              {'path': b.path, 'name': 'b.jpg'},
+              {'path': a.path, 'name': 'PXL_20261113_120000000.jpg'},
+              {'path': extra.path, 'name': 'c.jpg'},
+            ],
+          });
+      final read = <String>[];
+      final pick = await picker(read: (path) {
+        read.add(path);
+        return File(path).readAsBytes();
+      }).pick(max: 2, forLog: true);
+      expect(pick.photos, isEmpty);
+      expect(pick.tooBig, 1);
+      expect(read, isEmpty);
+      expect(pick.copies.map((c) => c.name),
+          ['b.jpg', 'PXL_20261113_120000000.jpg']);
+      expect(pick.copies.last.takenAt, DateTime(2026, 11, 13, 12));
+      expect(extra.existsSync(), isFalse, reason: 'more than max');
+
+      final photo = await pick.copies.last.read();
+      expect(photo!.bytes, [1, 2]);
+      expect(photo.deliberate, isTrue);
+      expect(photo.capturedAt, DateTime(2026, 11, 13, 12));
+      expect(await pick.copies.last.read(), isNotNull, reason: 'a Retry');
+      await pick.copies.last.delete();
+      expect(a.parent.existsSync(), isFalse);
+      expect(await pick.copies.last.read(), isNull);
+      expect(b.existsSync(), isTrue);
     });
 
     test('no more than max photos; the extra copies are still deleted',

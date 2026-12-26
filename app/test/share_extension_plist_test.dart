@@ -46,6 +46,18 @@ void main() {
         contains('class ShareViewController: UIViewController {'));
   });
 
+  // Without it iOS offers the extension only when it takes everything that is
+  // shared: one video among the photos, and Chopstats was missing.
+  test('and also when something else is shared with the photos', () {
+    final ext = File('$ios/ShareExtension/Info.plist').readAsStringSync();
+    expect(
+        RegExp('<key>NSExtensionActivationDictionaryVersion</key>'
+                r'\s*<integer>(\d+)</integer>')
+            .firstMatch(ext)
+            ?.group(1),
+        '2');
+  });
+
   test('the share extension has the photo purpose string, same as Runner',
       () {
     final runner = File('$ios/Runner/Info.plist').readAsStringSync();

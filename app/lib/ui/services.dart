@@ -326,6 +326,17 @@ class RecentAsset {
   final bool isScreenshot;
 }
 
+/// One of several photos chosen in Android's system picker. It is none of the
+/// library's, so it brings its own way to be read, and a copy of its own that
+/// is [delete]d once the photo is done with.
+class ChosenPhoto extends RecentAsset {
+  const ChosenPhoto(super.id, super.fileName, super.createdAt,
+      {required this.read, required this.delete});
+
+  final Future<IntakePhoto?> Function() read;
+  final Future<void> Function() delete;
+}
+
 /// [read] for the first call only: every later call answers null without
 /// calling [read], also while the first is still pending and after it
 /// failed (LINK-1, 2026-11-22). di.dart reads app_links' initial link

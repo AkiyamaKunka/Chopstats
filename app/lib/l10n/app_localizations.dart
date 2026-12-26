@@ -6921,6 +6921,18 @@ abstract class AppLocalizations {
   /// **'Android\'s photo picker shows all your photos. Chopstats receives only the one you choose.'**
   String get addPickerNote;
 
+  /// Like addPickerNote, for Log › From recent photos, where several photos can be chosen at once. count is the most the picker allows (10).
+  ///
+  /// In en, this message translates to:
+  /// **'Android\'s photo picker shows all your photos. Chopstats receives only the ones you choose, up to {count} at a time.'**
+  String addPickerNoteSeveral(int count);
+
+  /// Android, Log › From recent photos: some of the photos chosen together could not be read; the others are checked. count is how many could not be read.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 photo could not be read.} other{{count} photos could not be read.}}'**
+  String addSomePhotosUnreadable(int count);
+
   /// Android, Log › From recent photos and Leftovers: shown instead of the Choose from all photos button when the system photo picker could not open. Sharing a photo into the app from the gallery needs no permission and still works.
   ///
   /// In en, this message translates to:

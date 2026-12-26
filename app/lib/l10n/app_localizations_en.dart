@@ -4903,6 +4903,22 @@ class AppLocalizationsEn extends AppLocalizations {
       'Android\'s photo picker shows all your photos. Chopstats receives only the one you choose.';
 
   @override
+  String addPickerNoteSeveral(int count) {
+    return 'Android\'s photo picker shows all your photos. Chopstats receives only the ones you choose, up to $count at a time.';
+  }
+
+  @override
+  String addSomePhotosUnreadable(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count photos could not be read.',
+      one: '1 photo could not be read.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get addPickerUnavailable =>
       'The photo picker can\'t open on this phone. You can still share a photo to Chopstats from your gallery app.';
 

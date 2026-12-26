@@ -14,6 +14,7 @@ import 'dart:typed_data';
 import 'package:flutter/foundation.dart' show ValueListenable, ValueNotifier;
 import 'package:flutter/services.dart'
     show MethodChannel, MissingPluginException, PlatformException;
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 import 'package:path_provider/path_provider.dart' show getTemporaryDirectory;
 import 'package:path_provider_foundation/path_provider_foundation.dart'
     show PathProviderFoundation;
@@ -395,6 +396,7 @@ ShareIntake createShareIntake(AppSettings settings) => ShareIntake(
     source: ReceiveSharingIntentSource(),
     readBytes: _readFileBytes,
     listening: Platform.isAndroid ? androidShareIntakeReady : null,
+    looksOnReturn: Platform.isIOS,
     sharedFolder:
         Platform.isIOS ? iosSharedPhotoFolder : androidSharedPhotoFolder);
 
@@ -408,6 +410,7 @@ class ShareIntake implements ShareDeliveries {
       this._capturedAtMaxAgeDays = 45,
       this._listening,
       this._sharedFolder,
+      this._looksOnReturn = false,
       this._recheckAfter = strandedRecheck})
       : _cleanup = cleanup ?? _deleteSharedFile,
         _clock = clock ?? DateTime.now;
@@ -419,6 +422,13 @@ class ShareIntake implements ShareDeliveries {
   /// ([androidSharedPhotoFolder], [iosSharedPhotoFolder]), where every copy
   /// has a folder of its own; null: any path, read as it arrives (tests).
   final Future<String> Function()? _sharedFolder;
+
+  /// iPhone: the share folder is looked at again each time the user is back
+  /// in the app. The share extension asks iOS to open the app, and iOS may
+  /// refuse (the user has gone to the Home Screen while the photo was still
+  /// copied); no event comes then, and the copy waited for the next cold
+  /// start, which deletes it unread after a day.
+  final bool _looksOnReturn;
 
   /// Told once share intake listens to the live share stream (Android:
   /// [androidShareIntakeReady], so MainActivity hands over a share it held
@@ -590,6 +600,7 @@ class ShareIntake implements ShareDeliveries {
     late final StreamController<IntakePhoto> controller;
     StreamSubscription<SharedBatch>? liveSub;
     Timer? recheck;
+    AppLifecycleListener? returns;
     var cancelled = false;
     Completer<void>? resumed;
     var reading = Future<void>.value();
@@ -704,6 +715,32 @@ class ShareIntake implements ShareDeliveries {
           .catchError((Object _) {});
     }
 
+    // Takes the copies of the share folder that were given to no delivery.
+    Future<void> sweep(List<String> launch) async {
+      final (left, young) = await _leftOver(launch);
+      if (!cancelled && left.isNotEmpty) {
+        enqueue(SharedBatch(left), leftOver: true);
+      }
+      // The copies too young for it: once each is old enough that its
+      // share's event has come if it ever will, those still on disk
+      // and given to no delivery are taken ([strandedRecheck]).
+      if (!cancelled && young.isNotEmpty) {
+        recheck?.cancel(); // its copies are in this look too
+        recheck = Timer(_recheckAfter, () async {
+          final waiting = <String>[];
+          for (final path in young) {
+            try {
+              if (await File(path).exists()) waiting.add(path);
+            } catch (_) {
+              // Cannot tell: left for the next look.
+            }
+          }
+          if (cancelled || controller.isClosed) return;
+          enqueue(SharedBatch(waiting), leftOver: true);
+        });
+      }
+    }
+
     _wakeReader = wake;
     controller = StreamController<IntakePhoto>(
       onListen: () async {
@@ -725,26 +762,16 @@ class ShareIntake implements ShareDeliveries {
           // Nobody to tell: their copies wait for the sweep (below).
         }
         if (_copiesWait) {
-          final (left, young) = await _leftOver(initial.paths);
-          if (!cancelled && left.isNotEmpty) {
-            enqueue(SharedBatch(left), leftOver: true);
-          }
-          // The copies too young for it: once each is old enough that its
-          // share's event has come if it ever will, those still on disk
-          // and given to no delivery are taken ([strandedRecheck]).
-          if (!cancelled && young.isNotEmpty) {
-            recheck = Timer(_recheckAfter, () async {
-              final waiting = <String>[];
-              for (final path in young) {
-                try {
-                  if (await File(path).exists()) waiting.add(path);
-                } catch (_) {
-                  // Cannot tell: left for the next start's sweep.
-                }
-              }
-              if (cancelled || controller.isClosed) return;
-              enqueue(SharedBatch(waiting), leftOver: true);
-            });
+          await sweep(initial.paths);
+          if (_looksOnReturn && !cancelled) {
+            var left = false;
+            returns = AppLifecycleListener(
+                onHide: () => left = true,
+                onResume: () {
+                  if (!left) return; // an alert or Control Center over the app
+                  left = false;
+                  unawaited(sweep(const []).catchError((Object _) {}));
+                });
           }
         }
       },
@@ -753,6 +780,7 @@ class ShareIntake implements ShareDeliveries {
         _wakeReader = null;
         cancelled = true;
         recheck?.cancel();
+        returns?.dispose();
         wake();
         await liveSub?.cancel();
       },
@@ -761,7 +789,7 @@ class ShareIntake implements ShareDeliveries {
   }
 
   /// How long a copy a killed app left behind is still logged at the next
-  /// start; older ones are deleted unread.
+  /// start (on iPhone also the next return, [_looksOnReturn]); older ones are deleted unread.
   static const strandedMaxAge = Duration(hours: 24);
 
   /// A copy younger than this may still be being written for a share
@@ -823,6 +851,9 @@ class ShareIntake implements ShareDeliveries {
           in Directory(root).list(recursive: true, followLinks: false)) {
         if (entry is! File || !isWithinFolder(entry.path, root)) continue;
         if (skip.contains(_normalized(entry.path))) continue;
+        // Its photo waits, or is with the pipeline: not left over, however
+        // old it is.
+        if (_delivered.contains(_normalized(entry.path))) continue;
         final DateTime modified;
         try {
           modified = await entry.lastModified();

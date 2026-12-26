@@ -18,6 +18,8 @@ import receive_sharing_intent
 /// a UIImage into a PNG, often larger than the app takes.
 class ShareViewController: UIViewController {
   private var reader: SharedPhotoReader?
+  /// How many videos came with the photos. They are not read, only counted.
+  private var videos = 0
   private var ended = false
 
   /// How many seconds a photo is waited for ([SharedPhotoReader]).
@@ -38,10 +40,11 @@ class ShareViewController: UIViewController {
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     guard reader == nil else { return }
-    let photos = (extensionContext?.inputItems ?? [])
+    let shared = (extensionContext?.inputItems ?? [])
       .compactMap { $0 as? NSExtensionItem }
       .flatMap { $0.attachments ?? [] }
-      .filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }
+    let photos = shared.filter(SharedPhotoReader.isPhoto)
+    videos = shared.filter(SharedPhotoReader.isVideo).count
     let reader = SharedPhotoReader(photos, patience: patience)
     self.reader = reader
     reader.start { [weak self] read in self?.finish(read) }
@@ -92,7 +95,7 @@ class ShareViewController: UIViewController {
     let shares = appGroup.flatMap {
       FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: $0)
     }.map { $0.appendingPathComponent(SharedPhotoReader.shareFolder, isDirectory: true) }
-    let files = shares.flatMap { reader?.hand(read, to: $0) } ?? []
+    let files = shares.flatMap { reader?.hand(read, videos: videos, to: $0) } ?? []
     guard !files.isEmpty, let url = appURL, handOver(files) else {
       return showFailure(read)
     }
@@ -127,8 +130,8 @@ class ShareViewController: UIViewController {
   /// Opens the app at [url]. A share extension has no call for this
   /// (NSExtensionContext.open is for widgets): the application object at the
   /// end of the responder chain takes it, as in the plugin. If iOS ever
-  /// refuses, the copies wait in the share folder and the app takes them at
-  /// its next start.
+  /// refuses, the copies wait in the share folder and the app takes them when
+  /// the user is back in it, or at its next start.
   func openApp(_ url: URL) {
     let openURL = sel_registerName("openURL:")
     var responder: UIResponder? = self
@@ -206,6 +209,15 @@ final class SharedPhotoReader {
 
   /// What iOS still lets this process use, 0 where there is no limit.
   var freeMemory: () -> Int = { os_proc_available_memory() }
+
+  /// A Live Photo is a photo, whatever else it is offered as.
+  static func isPhoto(_ item: NSItemProvider) -> Bool {
+    item.hasItemConformingToTypeIdentifier(UTType.image.identifier)
+  }
+
+  static func isVideo(_ item: NSItemProvider) -> Bool {
+    !isPhoto(item) && item.hasItemConformingToTypeIdentifier(UTType.movie.identifier)
+  }
 
   private let photos: [NSItemProvider]
   private let patience: TimeInterval
@@ -403,9 +415,9 @@ final class SharedPhotoReader {
   /// Moves the copies [read] names into [shares], each in its folder, and
   /// gives the list for the app, in order. A photo that has no copy is in it
   /// too, as Android says it (androidRefusedShareType in share_intake.dart),
-  /// so the app can say how many were left out. Empty when no photo could be
-  /// read at all.
-  func hand(_ read: [SharedPhoto], to shares: URL) -> [SharedMediaFile] {
+  /// so the app can say how many were left out, and so are the [videos] that
+  /// came with them. Empty when no photo could be read at all.
+  func hand(_ read: [SharedPhoto], videos: Int = 0, to shares: URL) -> [SharedMediaFile] {
     defer { clearStaging() }
     let files = FileManager.default
     // Folders whose photo the app is done with (it deletes the file only).
@@ -430,7 +442,7 @@ final class SharedPhotoReader {
       return .copied(to.appendingPathComponent(copy.lastPathComponent))
     }
     if moved.allSatisfy({ $0 == .unreadable || $0 == .late }) { return [] }
-    return moved.map { photo in
+    let handed = moved.map { photo -> SharedMediaFile in
       switch photo {
       case .copied(let copy):
         // The path as it is, not percent-encoded: the app takes it so.
@@ -442,6 +454,7 @@ final class SharedPhotoReader {
       case .unreadable, .late: return Self.refused("unreadable")
       }
     }
+    return handed + (0..<videos).map { _ in Self.refused("video") }
   }
 
   private static func refused(_ why: String) -> SharedMediaFile {

@@ -1235,6 +1235,8 @@
   "diagBgStopNeedsHttps": "没有运行：服务器地址不是以 https:// 开头的。",
   "addChooseAllPhotos": "从所有照片中选择…",
   "addPickerNote": "Android 的照片选择器会显示你的所有照片，动筷日记只会收到你选中的那一张。",
+  "addPickerNoteSeveral": "Android 的照片选择器会显示你的所有照片，动筷日记只会收到你选中的照片，一次最多 {count} 张。",
+  "addSomePhotosUnreadable": "有 {count} 张照片无法读取。",
   "addPickerUnavailable": "这台手机上无法打开照片选择器。你仍然可以在相册应用里把照片分享给动筷日记。",
   "addOldPhotoLoggedToday": "这张照片拍摄于 {taken}，已超过 {days} 天，所以这餐记在了今天。如需记到拍摄当天，请打开这餐修改日期。",
   "discardChangesTitle": "放弃更改？",

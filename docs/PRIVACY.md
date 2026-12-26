@@ -96,6 +96,12 @@ children.
   day), as described under "What is sent, and to whom". Which foods you hid
   from **My usual foods** and which offers you turned down are kept with
   the app's settings as short codes, not food names.
+- For each photo you picked on **Recent photos** that still waits to be
+  checked: its id in your library, when it was taken and when you picked it,
+  so that it is not forgotten if the phone closes Chopstats first. It goes
+  once the photo has its answer, and after a day the photo is not checked
+  any more. This holds no picture, is kept outside your phone's backups and
+  is never exported.
 - A meal you corrected with a note in **Edit meal** (*Correct with a
   note*) keeps the notes you sent about it, each with when you sent it.
   They are part of the meal: listed in Edit meal, sent again with that

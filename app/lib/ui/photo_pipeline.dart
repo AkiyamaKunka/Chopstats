@@ -10,6 +10,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show compute, debugPrint;
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 
 import '../core/coerce.dart';
 import '../core/contracts.dart';
@@ -811,11 +812,56 @@ class PhotoPipeline {
     _queued++;
     final keep = photo.deliberate ? keepAlive : null;
     final slot = keep == null
-        ? _tail.then((_) => process(photo))
+        ? _tail.then((_) => _turnOf(photo))
         : keep.guard(
             () => _tail.then((_) => keep.guard(() => process(photo))));
     slot.whenComplete(() => _queued--).ignore();
     return slot;
+  }
+
+  /// How often a deliberate photo is sent at most, when leaving the app cut
+  /// its request off ([_turnOf]).
+  static const maxSends = 3;
+
+  /// [process]. On iPhone ([backgrounded]) a DELIBERATE photo whose request
+  /// failed while the user was in another app is sent again once the app is in
+  /// front: iOS stops an app about 30 s after the user has left it, so on the
+  /// return the request is past its deadline or its connection is gone.
+  /// Nothing was wrong with the photo, and nothing would offer it again: a
+  /// shared photo's copy goes with its verdict, and the line of picked photos
+  /// ends at it. Its place in the queue is kept meanwhile. A failure with the
+  /// app in front all the time is the answer, as before.
+  Future<PhotoOutcome> _turnOf(IntakePhoto photo) async {
+    if (!photo.deliberate || backgrounded == null) return process(photo);
+    for (var sends = 1;; sends++) {
+      var away = _inBackground();
+      final states = AppLifecycleListener(onHide: () => away = true);
+      final PhotoOutcome outcome;
+      try {
+        outcome = await process(photo);
+      } finally {
+        states.dispose();
+      }
+      if (!away ||
+          sends == maxSends ||
+          _abandoned ||
+          outcome.kind != PhotoOutcomeKind.failed ||
+          !outcome.retryable ||
+          !couldNotBeHad(outcome.errorKind)) {
+        return outcome;
+      }
+      if (_inBackground()) await _inFront();
+    }
+  }
+
+  /// Completes once the app is in front again.
+  static Future<void> _inFront() async {
+    final back = Completer<void>();
+    final states = AppLifecycleListener(onResume: () {
+      if (!back.isCompleted) back.complete();
+    });
+    await back.future;
+    states.dispose();
   }
 
   PhotoPipeline(

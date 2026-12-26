@@ -14,6 +14,7 @@ import 'package:calorie_tracker/services/photo/photo_library.dart'
 import 'package:calorie_tracker/services/photo/share_intake.dart';
 import 'package:calorie_tracker/ui/ai_consent.dart' show SharedPhotoConsentGate;
 import 'package:calorie_tracker/ui/photo_pipeline.dart' show PhotoPipeline;
+import 'package:flutter/widgets.dart' show AppLifecycleState, WidgetsBinding;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:receive_sharing_intent/receive_sharing_intent.dart'
     show SharedMediaFile, SharedMediaType;
@@ -181,6 +182,108 @@ void main() {
     expect(batch.photoTypes, ['DNG']);
   });
 
+  group('iOS did not open the app for a share', () {
+    TestWidgetsFlutterBinding.ensureInitialized();
+
+    void go(List<AppLifecycleState> states) =>
+        states.forEach(WidgetsBinding.instance.handleAppLifecycleStateChanged);
+    void awayAndBack() => go([
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]);
+    Future<void> aMoment() =>
+        Future<void>.delayed(const Duration(milliseconds: 200));
+    DateTime ago(Duration time) => DateTime.now().subtract(time);
+
+    ShareIntake running(FakeShareSource source,
+            {bool looksOnReturn = true}) =>
+        ShareIntake(
+            source: source,
+            readBytes: (path) => File(path).readAsBytes(),
+            looksOnReturn: looksOnReturn,
+            recheckAfter: const Duration(milliseconds: 50),
+            sharedFolder: () async => folder);
+
+    setUp(() => go([AppLifecycleState.resumed]));
+
+    test('its photo is taken when the user is back in the app, once',
+        () async {
+      final got = <IntakePhoto>[];
+      final sub = running(FakeShareSource()).photos().listen(got.add);
+      await aMoment();
+      final path =
+          copied(1, 'IMG_1.heic', at: ago(const Duration(minutes: 1)));
+      // An alert over the app is no return.
+      go([AppLifecycleState.inactive, AppLifecycleState.resumed]);
+      await aMoment();
+      expect(got, isEmpty);
+
+      awayAndBack();
+      await _until(() => got.isNotEmpty);
+      awayAndBack();
+      await aMoment();
+      expect(got, hasLength(1));
+      expect(File(path).existsSync(), isTrue, reason: 'until it is settled');
+      got.single.onSettled!();
+      expect(onDisk(), isEmpty);
+      await sub.cancel();
+    });
+
+    test('a share whose event comes with the return is one photo', () async {
+      final source = FakeShareSource();
+      final got = <IntakePhoto>[];
+      final sub = running(source).photos().listen(got.add);
+      await aMoment();
+      final path = copied(1, 'IMG_1.heic');
+      awayAndBack();
+      source.controller.add([path]);
+      await _until(() => got.isNotEmpty);
+      await aMoment();
+      expect(got, hasLength(1));
+      await sub.cancel();
+    });
+
+    test('a photo still waiting for its turn after a day is not deleted',
+        () async {
+      final path = copied(1, 'IMG_1.heic', at: ago(const Duration(hours: 1)));
+      final source = FakeShareSource()..initial = [path];
+      final got = <IntakePhoto>[];
+      final sub = running(source).photos().listen(got.add);
+      await _until(() => got.isNotEmpty);
+      File(path).setLastModifiedSync(ago(const Duration(hours: 25)));
+      awayAndBack();
+      await aMoment();
+      expect(File(path).existsSync(), isTrue);
+      expect(got, hasLength(1));
+      await sub.cancel();
+    });
+
+    test('nothing is looked for once nobody listens, nor on Android',
+        () async {
+      final got = <IntakePhoto>[];
+      final gone = running(FakeShareSource()).photos().listen(got.add);
+      final android = running(FakeShareSource(), looksOnReturn: false)
+          .photos()
+          .listen(got.add);
+      await aMoment();
+      await gone.cancel();
+      copied(1, 'IMG_1.heic', at: ago(const Duration(minutes: 1)));
+      awayAndBack();
+      await aMoment();
+      expect(got, isEmpty);
+      await android.cancel();
+    });
+
+    test('the app looks on an iPhone', () {
+      expect(File('lib/services/photo/share_intake.dart').readAsStringSync(),
+          contains('looksOnReturn: Platform.isIOS,'));
+    });
+  });
+
   group('the extension and the app agree on', () {
     final swift =
         File('ios/ShareExtension/ShareViewController.swift').readAsStringSync();
@@ -206,7 +309,7 @@ void main() {
       final reasons = RegExp(r'Self\.refused\("([a-z_]+)')
           .allMatches(swift)
           .map((m) => m.group(1));
-      expect(reasons, ['too_big', 'unreadable']);
+      expect(reasons, ['too_big', 'unreadable', 'video']);
       expect(androidRefusalTokens.keys, containsAll(reasons));
     });
 

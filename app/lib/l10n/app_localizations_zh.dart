@@ -4348,6 +4348,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get addPickerNote => 'Android 的照片选择器会显示你的所有照片，动筷日记只会收到你选中的那一张。';
 
   @override
+  String addPickerNoteSeveral(int count) {
+    return 'Android 的照片选择器会显示你的所有照片，动筷日记只会收到你选中的照片，一次最多 $count 张。';
+  }
+
+  @override
+  String addSomePhotosUnreadable(int count) {
+    return '有 $count 张照片无法读取。';
+  }
+
+  @override
   String get addPickerUnavailable => '这台手机上无法打开照片选择器。你仍然可以在相册应用里把照片分享给动筷日记。';
 
   @override

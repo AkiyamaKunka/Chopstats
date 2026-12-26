@@ -12,7 +12,9 @@
 /// the app's cache, `<cacheDir>/picked_photos/<uuid>/<name>`, and answers
 /// `{status: 'ok' | 'cancelled' | 'busy' | 'unavailable',
 ///   items: [{path, name, dateTakenMs?}], tooBig, failed}`.
-/// This side reads each copy, deletes it and its folder, and builds the
+/// Of one photo this side reads the copy, deletes it and its folder; of
+/// several it hands on the copies ([PickedCopy]), and each is read at its
+/// turn, so that one original is in memory at a time. Either way it builds the
 /// same deliberate [IntakePhoto] the grid and the share sheet build, so
 /// the photo meets the same AI consent, pipeline and md5 identity: a
 /// photo logged here is "already logged" when Watch Camera Roll later
@@ -36,6 +38,7 @@ import 'package:path_provider/path_provider.dart' show getTemporaryDirectory;
 import 'package:photo_manager/photo_manager.dart';
 
 import '../../core/contracts.dart';
+import '../analyzer/platform_decode.dart' show makeMealThumbAny;
 import '../backup/file_pick_channel.dart' show filesChannelName;
 import 'filename_dates.dart';
 import 'glasses.dart' show captureMetaFor;
@@ -76,16 +79,47 @@ enum SystemPickStatus {
 /// What [SystemPhotoPicker.pick] gave.
 class SystemPick {
   const SystemPick(this.status,
-      {this.photos = const [], this.tooBig = 0, this.failed = 0});
+      {this.photos = const [],
+      this.copies = const [],
+      this.tooBig = 0,
+      this.failed = 0});
 
   final SystemPickStatus status;
   final List<IntakePhoto> photos;
+
+  /// Several photos, in the order they were chosen, none of them read yet
+  /// ([photos] is empty then). Whoever takes them deletes them.
+  final List<PickedCopy> copies;
 
   /// Chosen photos over [maxPhotoBytes], refused natively or here.
   final int tooBig;
 
   /// Chosen photos that could not be copied or read.
   final int failed;
+}
+
+/// The copy of one of several photos the user chose, still on disk.
+class PickedCopy {
+  const PickedCopy(
+      {required this.name,
+      required this.takenAt,
+      required this.read,
+      required this.picture,
+      required this.delete});
+
+  final String name;
+
+  /// When it was taken, where its name or the picker says so.
+  final DateTime? takenAt;
+
+  /// The photo; null when the copy cannot be read. It stays until [delete].
+  final Future<IntakePhoto?> Function() read;
+
+  /// A small picture of it, for a tile; null when there is none.
+  final Future<Uint8List?> Function() picture;
+
+  /// Never throws.
+  final Future<void> Function() delete;
 }
 
 /// Android's system Photo Picker. Injectable: the screens take it as an
@@ -124,7 +158,8 @@ class SystemPhotoPicker {
   }
 
   /// Opens the picker for up to [max] photos. Never throws. Every copy the
-  /// native side reports is deleted before this returns, read or not.
+  /// native side reports is deleted before this returns, read or not, but for
+  /// those it hands on ([SystemPick.copies]).
   /// [forLog]: the photos are meals to log, and are logged even when
   /// Android closes the app behind the picker. Leave it false for any
   /// other use: a photo of leftovers is no meal.
@@ -152,6 +187,8 @@ class SystemPhotoPicker {
     var tooBig = _count(reply['tooBig']);
     var failed = _count(reply['failed']);
     final photos = <IntakePhoto>[];
+    final copies = <PickedCopy>[];
+    final inHand = <(String, Map<Object?, Object?>)>[];
     String? folder;
     try {
       folder = await _pickedFolder();
@@ -165,9 +202,16 @@ class SystemPhotoPicker {
         if (status == SystemPickStatus.ok) failed++;
         continue;
       }
+      if (status == SystemPickStatus.ok && inHand.length < limit) {
+        inHand.add((path, item as Map));
+      } else {
+        await _discard(path, folder);
+      }
+    }
+    if (inHand.length == 1) {
+      final (path, item) = inHand.single;
       try {
-        if (status != SystemPickStatus.ok || photos.length >= limit) continue;
-        final read = await _read(path, item as Map);
+        final read = await _read(path, item);
         final photo = read.photo;
         if (photo != null) {
           photos.add(photo);
@@ -177,10 +221,50 @@ class SystemPhotoPicker {
           failed++;
         }
       } finally {
-        await _discard(path, folder);
+        await _discard(path, folder!);
+      }
+    } else {
+      for (final (path, item) in inHand) {
+        copies.add(_copyAt(path, item, folder!));
       }
     }
-    return SystemPick(status, photos: photos, tooBig: tooBig, failed: failed);
+    return SystemPick(status,
+        photos: photos, copies: copies, tooBig: tooBig, failed: failed);
+  }
+
+  PickedCopy _copyAt(
+      String path, Map<Object?, Object?> item, String folder) {
+    final (name, taken) = _named(path, item);
+    return PickedCopy(
+        name: name,
+        takenAt: deriveCapturedAt(
+            fileName: name, assetCreateDate: taken, now: _clock()),
+        read: () async => (await _read(path, item)).photo,
+        picture: () async {
+          try {
+            final bytes = await _readBytes(path);
+            return bytes == null ? null : await makeMealThumbAny(bytes);
+          } catch (_) {
+            return null;
+          }
+        },
+        delete: () => _discard(path, folder));
+  }
+
+  /// A photo's name and the date the picker gives it.
+  static (String, DateTime?) _named(String path, Map<Object?, Object?> item) {
+    final rawName = item['name'];
+    final named = rawName is String ? fileBaseName(rawName) : '';
+    // Only a date a DateTime can hold: a provider may report DATE_TAKEN in
+    // micro- or nanoseconds, and reading that threw out of pick() (h1212
+    // share-4).
+    final ms = item['dateTakenMs'];
+    return (
+      named.isEmpty ? fileBaseName(path) : named,
+      ms is num && ms > 0 && ms <= _maxDateMs
+          ? DateTime.fromMillisecondsSinceEpoch(ms.toInt())
+          : null
+    );
   }
 
   Future<_Read> _read(String path, Map<Object?, Object?> item) async {
@@ -194,16 +278,7 @@ class SystemPhotoPicker {
     // §8: the 25 MB cap every intake path enforces (MainActivity refuses
     // bigger copies already; this holds if it ever does not).
     if (bytes.length > maxPhotoBytes) return const _Read(tooBig: true);
-    final rawName = item['name'];
-    final named = rawName is String ? fileBaseName(rawName) : '';
-    final name = named.isEmpty ? fileBaseName(path) : named;
-    // Only a date a DateTime can hold: a provider may report DATE_TAKEN in
-    // micro- or nanoseconds, and reading that threw out of pick() (h1212
-    // share-4).
-    final ms = item['dateTakenMs'];
-    final taken = ms is num && ms > 0 && ms <= _maxDateMs
-        ? DateTime.fromMillisecondsSinceEpoch(ms.toInt())
-        : null;
+    final (name, taken) = _named(path, item);
     // The grid's rules (§6.3 dating from the file name, then the photo's
     // own date; design G2a capture), with the picker's DATE_TAKEN as the
     // asset date. deliberate=true: the user chose it (spec §2.3). No asset
