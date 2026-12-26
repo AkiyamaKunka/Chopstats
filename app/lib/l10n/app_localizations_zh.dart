@@ -2047,7 +2047,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pickedNoAiYet => '先设置一次 AI 服务，它就能估算这张照片和以后的照片。';
 
   @override
-  String get pickedNotSentYet => '这张照片还没有发送。';
+  String get pickedNotSentYet => '还没有发送。';
 
   @override
   String get outcomeCheckServer => '请检查服务器地址';
@@ -2095,12 +2095,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get describeHint => '例如：「一碗牛肉面加一个鸡蛋」\n或「昨晚吃了一盘饺子」';
 
   @override
-  String get describeHelp =>
-      '任何语言都可以。提交后不用等：估算完成后，这一餐会自动出现在今天的列表里，之后可以修改，日期也可以改。';
+  String get describeHelp => '任何语言都可以。提交后不用等：估算完成后，会自动出现在今天的列表里，之后可以修改，日期也可以改。';
 
   @override
-  String get describeHelpOtherDay =>
-      '任何语言都可以。提交后不用等：估算完成后，这一餐会自动出现在列表里，之后可以随时修改。';
+  String get describeHelpOtherDay => '任何语言都可以。提交后不用等：估算完成后，会自动出现在列表里，之后可以随时修改。';
 
   @override
   String get describeEstimating => '估算中…';

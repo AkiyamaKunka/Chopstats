@@ -3304,7 +3304,7 @@ abstract class AppLocalizations {
   /// Log › From recent photos: in the bar under the photos, once an AI service has been set up for a photo that was picked before, but the user has not allowed sending photos to it. The button beside it is retry, which asks again.
   ///
   /// In en, this message translates to:
-  /// **'This photo has not been sent yet.'**
+  /// **'Not sent yet.'**
   String get pickedNotSentYet;
 
   /// Title of the picked-photo result dialog when the saved own-server address is not a valid web address (a typo, or no http:// in front), instead of outcomeNotSetUp: the server IS set up. The body (errBadServerAddress) says to check it for typos.
@@ -3394,13 +3394,13 @@ abstract class AppLocalizations {
   /// On the Describe page, for a meal of today.
   ///
   /// In en, this message translates to:
-  /// **'Any language works. The meal goes on today\'s list once it is estimated. You can change it there, its day too.'**
+  /// **'Any language works. What you describe goes on today\'s list once it is estimated. You can change it there, its day too.'**
   String get describeHelp;
 
   /// In place of describeHelp when the meal goes on another day than today, which the page names above or below it (describeDayLabel, describeOnDay).
   ///
   /// In en, this message translates to:
-  /// **'Any language works. The meal goes on the list once it is estimated. You can change it there.'**
+  /// **'Any language works. What you describe goes on the list once it is estimated. You can change it there.'**
   String get describeHelpOtherDay;
 
   /// No description provided for @describeEstimating.

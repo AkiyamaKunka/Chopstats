@@ -118,9 +118,9 @@ children.
   the day counts. They are kept outside your phone's backups and are never
   exported.
 - A description you sent from **Describe a meal** is kept, with the day and
-  time of its meal and of the page you sent it from, until that meal is
-  logged, so that it is not lost if the phone closes Chopstats first. One that got no usable estimate stays
-  in the app, with the reason, until you have it estimated or remove it. If
+  time of its meal, of the page you sent it from and of your last change to
+  its words, until that meal is logged, so that it is not lost if the phone
+  closes Chopstats first. One that got no usable estimate stays in the app, with the reason, until you have it estimated or remove it. If
   the phone closes the app while you are changing its words, the changed
   words are kept in its place. These too are kept outside your phone's
   backups and are never exported.
@@ -525,7 +525,7 @@ date. Questions: see *Who we are* above, or open an issue at
 - 你在「**最近照片**」里选中、还在等待检查的每张照片：它在相册里的编号、拍摄时间，以及你选中它的时间，这样即使手机先关闭了应用，这张照片也不会被忘掉。照片有了结果后，这条记录就会删除；超过一天，应用就不再检查这张照片。其中不包含任何图片，不会进入手机的备份，也不会被导出。
 - 你在「**编辑这一餐**」里用说明修正过的餐食（「**用一句话修正**」），会保存你为它发送过的说明，以及每条的发送时间。这些说明是餐食的一部分：会显示在编辑页里，在这一餐下一次发送说明时一起发送（见「发送了什么、发给谁」），并包含在导出文件和手机的备份中（iPhone 上也包括「iCloud 备份」），直到你在编辑页里删除它们，或删除这一餐。
 - 你在「**文字描述一餐**」里输入、还没有发送的文字：你切换到其他应用时，会连同这一餐的日期和时间、你输入它们的时间，在手机上保留最长一天，这样即使手机在此期间关闭了应用，这些文字也还在。你发送它们或离开那个页面时，它们会被删除。超过一天，或者你又记录了别的餐食之后，它们不会再放回输入框，应用会在下次启动时删除它们；如果之前发送的描述还在等待记录，则只看是否超过一天。这些文字不会进入手机的备份，也不会被导出。
-- 你从「**文字描述一餐**」发送的描述：会连同这一餐的日期和时间保留在手机上，直到这一餐记录完成，这样即使手机先关闭了应用，描述也不会丢失。没有得到可用估算的描述会带着原因留在应用里，直到你让它重新估算成功或把它移除。如果你正在修改它的文字时手机关闭了应用，保留的就是修改后的文字。这些描述同样不会进入手机的备份，也不会被导出。
+- 你从「**文字描述一餐**」发送的描述：会连同这一餐的日期和时间、你发送它和最后一次修改文字的时间保留在手机上，直到这一餐记录完成，这样即使手机先关闭了应用，描述也不会丢失。没有得到可用估算的描述会带着原因留在应用里，直到你让它重新估算成功或把它移除。如果你正在修改它的文字时手机关闭了应用，保留的就是修改后的文字。这些描述同样不会进入手机的备份，也不会被导出。
 
 应用不包含任何统计分析、崩溃上报、广告或追踪 SDK，也不会利用你的数据在其他应用或网站之间追踪你。
 

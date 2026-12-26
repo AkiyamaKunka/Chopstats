@@ -265,7 +265,7 @@ void main() {
       ..notifyListeners();
     await some(tester);
     expect(find.byKey(retry), findsOneWidget);
-    expect(find.text('This photo has not been sent yet.'), findsOneWidget);
+    expect(find.text('Not sent yet.'), findsOneWidget);
   });
 
   testWidgets('a double tap on Retry does not open the page of the photos',

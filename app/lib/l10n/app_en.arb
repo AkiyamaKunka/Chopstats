@@ -2066,7 +2066,7 @@
   "@pickedNoAiYet": {
     "description": "Log › From recent photos, no API key set: the text under outcomeNotSetUp, and in the bar under the photos, for a photo that was picked. The button beside it is setUpAi; once the user is back with a key, the same photo is analyzed."
   },
-  "pickedNotSentYet": "This photo has not been sent yet.",
+  "pickedNotSentYet": "Not sent yet.",
   "@pickedNotSentYet": {
     "description": "Log › From recent photos: in the bar under the photos, once an AI service has been set up for a photo that was picked before, but the user has not allowed sending photos to it. The button beside it is retry, which asks again."
   },
@@ -2098,11 +2098,11 @@
   "describeTitle": "Describe a meal",
   "describeLabel": "What did you eat?",
   "describeHint": "e.g. \"two eggs and toast with butter\"\nor \"last night: a bowl of beef noodle soup\"",
-  "describeHelp": "Any language works. The meal goes on today's list once it is estimated. You can change it there, its day too.",
+  "describeHelp": "Any language works. What you describe goes on today's list once it is estimated. You can change it there, its day too.",
   "@describeHelp": {
     "description": "On the Describe page, for a meal of today."
   },
-  "describeHelpOtherDay": "Any language works. The meal goes on the list once it is estimated. You can change it there.",
+  "describeHelpOtherDay": "Any language works. What you describe goes on the list once it is estimated. You can change it there.",
   "@describeHelpOtherDay": {
     "description": "In place of describeHelp when the meal goes on another day than today, which the page names above or below it (describeDayLabel, describeOnDay)."
   },
