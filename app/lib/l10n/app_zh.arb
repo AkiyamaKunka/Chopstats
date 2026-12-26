@@ -1345,5 +1345,10 @@
   "firstLaunchBodyMainland": "你的饮食记录保存在这台手机上；开启 iCloud 备份时，也会复制到你自己的 iCloud。\n\n照片和文字描述只有在你允许之后，才会发送给阿里云（通义千问），用来估算热量和营养。",
   "firstLaunchKeptMainland": "这个版本只使用通义千问。你之前的 AI 服务设置仍保存在这台手机上。",
   "firstLaunchButtonMainland": "开始使用",
-  "aiNumbersMainland": "热量和营养由AI生成，仅供参考"
+  "aiNumbersMainland": "热量和营养由AI生成，仅供参考",
+  "settingsRowWatchGlassesMainland": "包括智能眼镜拍的照片",
+  "captureMetaGlassesMainland": "智能眼镜",
+  "covGlassesOffCountMainland": "{count} 张智能眼镜照片（已在 设置 › 照片 里关闭）",
+  "diagGlassesIntroMainland": "过去 14 天里最近 20 张智能眼镜照片，以及每张的处理结果。不显示任何位置。",
+  "diagGlassesNoneMainland": "过去 14 天里没有智能眼镜照片。"
 }

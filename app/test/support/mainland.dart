@@ -7,7 +7,7 @@ import 'package:flutter/semantics.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 /// The AI services the edition does not offer and the companies behind
-/// them, a VPN, and a server of the user's own.
+/// them, a VPN, a server of the user's own, and the glasses by their maker.
 const foreignToMainland = [
   'Gemini',
   'Google',
@@ -28,6 +28,8 @@ const foreignToMainland = [
   'VPN',
   'your own server',
   '你自己的服务器',
+  'Meta glasses',
+  'Meta 眼镜',
 ];
 
 /// Which of [foreignToMainland] [text] names, in capitals or not.

@@ -7404,6 +7404,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'AI-generated nutrition info, for reference only'**
   String get aiNumbersMainland;
+
+  /// The edition for mainland China: settingsRowWatchGlasses without the maker's name, as on the first screen of a new user. The switch does what it does everywhere. As short as that one, which shares its line with the switch.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart glasses photos'**
+  String get settingsRowWatchGlassesMainland;
+
+  /// The edition for mainland China: captureMetaGlasses without the maker's name.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart glasses'**
+  String get captureMetaGlassesMainland;
+
+  /// The edition for mainland China: covGlassesOffCount without the maker's name. The switch it speaks of is settingsRowWatchGlassesMainland.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 smart glasses photo (switched off in Settings › Photos)} other{{count} smart glasses photos (switched off in Settings › Photos)}}'**
+  String covGlassesOffCountMainland(int count);
+
+  /// The edition for mainland China: diagGlassesIntro without the maker's name.
+  ///
+  /// In en, this message translates to:
+  /// **'The last 20 smart glasses photos from the past 14 days and what happened to each. Locations are never shown.'**
+  String get diagGlassesIntroMainland;
+
+  /// The edition for mainland China: diagGlassesNone without the maker's name.
+  ///
+  /// In en, this message translates to:
+  /// **'No smart glasses photos in the past 14 days.'**
+  String get diagGlassesNoneMainland;
 }
 
 class _AppLocalizationsDelegate

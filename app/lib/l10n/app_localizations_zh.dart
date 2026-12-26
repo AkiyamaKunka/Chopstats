@@ -4584,4 +4584,22 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get aiNumbersMainland => '热量和营养由AI生成，仅供参考';
+
+  @override
+  String get settingsRowWatchGlassesMainland => '包括智能眼镜拍的照片';
+
+  @override
+  String get captureMetaGlassesMainland => '智能眼镜';
+
+  @override
+  String covGlassesOffCountMainland(int count) {
+    return '$count 张智能眼镜照片（已在 设置 › 照片 里关闭）';
+  }
+
+  @override
+  String get diagGlassesIntroMainland =>
+      '过去 14 天里最近 20 张智能眼镜照片，以及每张的处理结果。不显示任何位置。';
+
+  @override
+  String get diagGlassesNoneMainland => '过去 14 天里没有智能眼镜照片。';
 }

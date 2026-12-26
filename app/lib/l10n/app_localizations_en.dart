@@ -5149,4 +5149,29 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get aiNumbersMainland =>
       'AI-generated nutrition info, for reference only';
+
+  @override
+  String get settingsRowWatchGlassesMainland => 'Smart glasses photos';
+
+  @override
+  String get captureMetaGlassesMainland => 'Smart glasses';
+
+  @override
+  String covGlassesOffCountMainland(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count smart glasses photos (switched off in Settings › Photos)',
+      one: '1 smart glasses photo (switched off in Settings › Photos)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get diagGlassesIntroMainland =>
+      'The last 20 smart glasses photos from the past 14 days and what happened to each. Locations are never shown.';
+
+  @override
+  String get diagGlassesNoneMainland =>
+      'No smart glasses photos in the past 14 days.';
 }

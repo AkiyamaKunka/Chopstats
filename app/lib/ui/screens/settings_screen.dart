@@ -1084,7 +1084,9 @@ class _SettingsScreenState extends State<SettingsScreen>
               switchKey: const Key('watchGlassesToggle'),
               icon: Icons.visibility_outlined,
               iconColor: theme.colorScheme.secondary,
-              title: context.l10n.settingsRowWatchGlasses,
+              title: mainlandEdition
+                  ? context.l10n.settingsRowWatchGlassesMainland
+                  : context.l10n.settingsRowWatchGlasses,
               value: _watchGlasses,
               onChanged: (v) => _toggleWatchGlasses(v),
             ),

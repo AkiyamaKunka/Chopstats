@@ -10,6 +10,9 @@ import 'package:calorie_tracker/core/mainland_edition.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
 import 'package:calorie_tracker/services/backup/backup_prefs.dart';
+import 'package:calorie_tracker/services/photo/glasses.dart'
+    show metaGlassesDevice;
+import 'package:calorie_tracker/services/photo/glasses_check.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/app.dart';
 import 'package:calorie_tracker/ui/di.dart' show createSettingsStore;
@@ -129,7 +132,11 @@ Future<void> _tour(WidgetTester tester, String lang,
         timestamp: '${today}T12:30:00.000',
         source: MealSource.appPhoto,
         imageHash: 'h2',
-        analysis: {...appliedBigMac(), 'meal_description': 'Burger'}));
+        analysis: {
+          ...appliedBigMac(),
+          'meal_description': 'Burger',
+          'capture': {'device': metaGlassesDevice},
+        }));
   signalMealsChanged();
   await tester.pumpAndSettle();
   read('Today, with meals');
@@ -204,7 +211,15 @@ Future<void> _testRuns(WidgetTester tester, String lang,
                     client: MockClient(answer)),
                 l10n: lookupAppLocalizations(Locale(lang)),
                 client: MockClient(answer)),
-            loadBackgroundRuns: () async => const []),
+            loadBackgroundRuns: () async => const [],
+            loadGlassesChecks: () async => [
+                  // The section with nothing to list has a text of its own.
+                  if (name != 'no network')
+                    GlassesCheckEntry(
+                        assetId: 'g1',
+                        at: DateTime.now(),
+                        outcome: GlassesCheckOutcome.logged),
+                ]),
         size: _tall,
         locale: Locale(lang));
     await tester.tap(find.byKey(const Key('runDiagnostics')));
@@ -256,17 +271,20 @@ void main() {
           };
       await _tour(tester, lang, read);
       expect(named.keys, _screens.skip(1), reason: 'no dialog of the edition');
-      expect(named['Settings, with About'], contains('Gemini'));
+      final glasses = lang == 'zh' ? 'Meta 眼镜' : 'Meta glasses';
+      expect(named['Settings, with About'], containsAll(['Gemini', glasses]));
+      expect(named['Today, with meals'], contains(glasses));
       expect(
           named['the API key page'],
           containsAll([
             'Gemini', 'Google', 'OpenAI', 'Claude', 'Anthropic', 'Grok', //
             'xAI', 'OpenRouter', 'DeepSeek', 'GLM',
           ]));
-      expect(named['the meal editor'], contains('Claude'));
+      expect(named['the meal editor'], containsAll(['Claude', glasses]));
       await _testRuns(tester, lang, read, chosen: AiProvider.openai);
+      expect(named['Test This Provider, no network'], contains(glasses));
       expect(named['Test This Provider, the region'],
-          containsAll(['OpenAI', 'VPN']));
+          containsAll(['OpenAI', 'VPN', glasses]));
     }, variant: _iPhone);
   }
 }

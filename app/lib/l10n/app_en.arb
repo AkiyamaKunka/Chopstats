@@ -5506,5 +5506,30 @@
   "aiNumbersMainland": "AI-generated nutrition info, for reference only",
   "@aiNumbersMainland": {
     "description": "The mainland edition's mark on numbers from the AI: under the totals on Today and in the day picture, under a meal's totals in the editor, and as the notice in an exported file. The Chinese has to contain AI生成 without a space."
+  },
+  "settingsRowWatchGlassesMainland": "Smart glasses photos",
+  "@settingsRowWatchGlassesMainland": {
+    "description": "The edition for mainland China: settingsRowWatchGlasses without the maker's name, as on the first screen of a new user. The switch does what it does everywhere. As short as that one, which shares its line with the switch."
+  },
+  "captureMetaGlassesMainland": "Smart glasses",
+  "@captureMetaGlassesMainland": {
+    "description": "The edition for mainland China: captureMetaGlasses without the maker's name."
+  },
+  "covGlassesOffCountMainland": "{count, plural, =1{1 smart glasses photo (switched off in Settings › Photos)} other{{count} smart glasses photos (switched off in Settings › Photos)}}",
+  "@covGlassesOffCountMainland": {
+    "description": "The edition for mainland China: covGlassesOffCount without the maker's name. The switch it speaks of is settingsRowWatchGlassesMainland.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diagGlassesIntroMainland": "The last 20 smart glasses photos from the past 14 days and what happened to each. Locations are never shown.",
+  "@diagGlassesIntroMainland": {
+    "description": "The edition for mainland China: diagGlassesIntro without the maker's name."
+  },
+  "diagGlassesNoneMainland": "No smart glasses photos in the past 14 days.",
+  "@diagGlassesNoneMainland": {
+    "description": "The edition for mainland China: diagGlassesNone without the maker's name."
   }
 }

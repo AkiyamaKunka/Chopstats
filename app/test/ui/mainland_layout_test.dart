@@ -84,7 +84,11 @@ void main() {
                 analyzer: FakeAnalyzer(),
                 dao: FakeDao(),
                 requestPhotoPermission: () async => true)),
-        [l.settingsWelcomeBodyMainland, l.aiModelRowMainland]);
+        [
+          l.settingsWelcomeBodyMainland,
+          l.settingsRowWatchGlassesMainland,
+          l.aiModelRowMainland,
+        ]);
     fits(
         'AI Provider',
         () => ProviderSettingsPage(settings: _qwen(), analyzer: FakeAnalyzer()),

@@ -10,11 +10,13 @@ import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
 import 'package:calorie_tracker/services/nl/executor.dart';
+import 'package:calorie_tracker/services/photo/coverage.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/di.dart' show createSettingsStore;
 import 'package:calorie_tracker/ui/diagnostics.dart';
 import 'package:calorie_tracker/ui/outcome_text.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
+import 'package:calorie_tracker/ui/screens/coverage_screen.dart';
 import 'package:calorie_tracker/ui/screens/diagnostics_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -23,6 +25,7 @@ import 'package:http/testing.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../analyzer/server_analyzer_test.dart' show MemoryKeyStore;
+import '../photo/watcher_test.dart' show FakeAsset, FakePhotoLibrary, bytesOf;
 import '../support/app_theme_harness.dart' show pumpApp;
 import '../support/mainland.dart';
 import 'fakes.dart';
@@ -234,6 +237,40 @@ void main() {
             on ? findsOneWidget : findsNothing);
         expect(find.text(l.diagEditionMainland),
             on ? findsOneWidget : findsNothing);
+      }
+    });
+
+    testWidgets('[$lang] Photo Coverage counts the glasses photos it leaves '
+        'out', (tester) async {
+      final library = FakePhotoLibrary()
+        ..assets = [
+          FakeAsset('g1', 'photo-1_singular_display_fullPicture.HEIC',
+              DateTime(2026, 7, 26, 8), bytesOf(1)),
+        ];
+      for (final on in [false, true]) {
+        debugMainlandEditionOverride = on;
+        await pumpApp(
+            tester,
+            CoverageScreen(
+                key: UniqueKey(),
+                auditor: CoverageAuditor(
+                    library: library,
+                    dao: FakeDao(),
+                    hasher: (bytes) async => 'h${bytes.first}',
+                    clock: () => DateTime(2026, 7, 26, 12),
+                    includeGlasses: () => false),
+                processPhoto: (_) => throw StateError('none is sent'),
+                requestPhotoPermission: () async => true,
+                initialLookbackDays: 2,
+                ensureConsent: (_) async => true),
+            locale: Locale(lang));
+        await tester.tap(find.byKey(const Key('runCoverageCheck')));
+        await tester.pumpAndSettle();
+        expect(
+            find.textContaining(on
+                ? l.covGlassesOffCountMainland(1)
+                : l.covGlassesOffCount(1)),
+            findsOneWidget);
       }
     });
   }

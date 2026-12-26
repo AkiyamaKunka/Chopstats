@@ -11,6 +11,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../../core/mainland_edition.dart';
 import '../../../services/photo/background_runs.dart';
 import '../../../services/photo/background_schedule.dart';
 import '../../../services/photo/glasses_check.dart'
@@ -398,7 +399,12 @@ class _GlassesChecks extends StatelessWidget {
         const SizedBox(height: 24),
         Text(l.diagGlassesTitle, style: theme.textTheme.titleMedium),
         const SizedBox(height: 4),
-        Text(entries.isEmpty ? l.diagGlassesNone : l.diagGlassesIntro,
+        Text(
+            mainlandEdition
+                ? (entries.isEmpty
+                    ? l.diagGlassesNoneMainland
+                    : l.diagGlassesIntroMainland)
+                : (entries.isEmpty ? l.diagGlassesNone : l.diagGlassesIntro),
             style: muted),
         for (final e in entries) ...[
           const SizedBox(height: 8),
