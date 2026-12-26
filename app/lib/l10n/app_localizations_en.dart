@@ -81,11 +81,37 @@ class AppLocalizationsEn extends AppLocalizations {
   String get privacyCopyAction => 'Copy';
 
   @override
+  String todayTypicalLine(String kcal) {
+    return 'Your typical day: ~$kcal kcal';
+  }
+
+  @override
+  String get todayTypicalLater =>
+      'After 2 days of meals, the ring compares today with your typical day.';
+
+  @override
+  String todayPickedChecking(int current, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: 'Analyzing the photos you picked: $current of $total',
+      one: 'Analyzing the photo you picked',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get todayPickedNote => 'The result shows here when it is ready.';
+
+  @override
   String get todayEmptyTitle => 'No meals logged yet today.';
 
   @override
   String get todayEmptyHint =>
-      'Tap \"Log\" below to add one from a photo, a description or by hand — or turn on \"Watch Camera Roll\" in Settings and new food photos log themselves.';
+      'Tap \"Log\" below to add one from a photo, a description or by hand. With \"Watch Camera Roll\" on, new food photos log themselves.';
+
+  @override
+  String get todayTurnOnWatch => 'Turn on Watch Camera Roll';
 
   @override
   String get todayEmptyHintWatching =>
@@ -2251,6 +2277,22 @@ class AppLocalizationsEn extends AppLocalizations {
       one: '1 photo taken before $date is not checked yet.',
     );
     return '$_temp0';
+  }
+
+  @override
+  String scanLoggedSomeEarlier(int count, int earlier) {
+    String _temp0 = intl.Intl.pluralLogic(
+      earlier,
+      locale: localeName,
+      other: '$count meals logged, $earlier of them on earlier days.',
+      one: '$count meals logged, 1 of them on an earlier day.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String scanLoggedEarlier(int count) {
+    return '$count meals logged on earlier days.';
   }
 
   @override

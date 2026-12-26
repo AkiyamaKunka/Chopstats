@@ -315,6 +315,19 @@ void main() {
       );
     });
 
+    test('iPhone: a meal photo that ends with the app left writes the daily '
+        'summary the phone holds inside its own time', () {
+      final pipeline = _call(init(), 'PhotoPipeline(');
+      expect(
+        pipeline,
+        _wired(r'afterSave: Platform\.isIOS \? armOsSummary : null,'),
+      );
+      expect(
+        pipeline,
+        _wired(r'backgroundTime: '),
+      );
+    });
+
     // Review r171: the restore offer's hold stopped only the catch-ups.
     // The live watcher's photos were still logged (and kept over the
     // backup's own meals by the restore), and a catch-up the hold had
@@ -539,6 +552,17 @@ void main() {
       expect(
         pipeline,
         _wired(r'scanReports: scanStatusReports\(scanStatus\),'),
+      );
+      // The meals of one scan are said in one line, once that same status
+      // is no longer checking (behaviour-tested in scan_saves_test).
+      expect(pipeline, _wired(r'notifyScanned: scanSaves\?\.add,'));
+      expect(
+        _call(init(), 'ScanSaves('),
+        _wired(
+          r'status: scanStatus, '
+          r'l10n: \(\) => localizationsFor\(settings\.appLanguage\), '
+          r'say: notify\)',
+        ),
       );
       // Retry: nothing while iCloud Backup holds the catch-up, else the
       // catch-up the hold's release runs (pinned above).

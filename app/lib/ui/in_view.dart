@@ -3,8 +3,12 @@
 /// page's top.
 library;
 
+import 'dart:async' show unawaited;
+
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/widgets.dart';
+
+import 'theme/tokens.dart' show AppMotion;
 
 /// Whether the box of [context] lies whole in what its scroll view shows,
 /// under a pinned title bar and [below] clear of the end (a button floats
@@ -52,4 +56,38 @@ void scrollToTop(BuildContext? inside) {
   final position =
       inside == null ? null : Scrollable.maybeOf(inside)?.position;
   if (position != null && position.hasPixels) position.jumpTo(0);
+}
+
+/// Takes the page of [tab] back to its top: a tap on the tab one is on
+/// already, as in the iPhone's own apps. Glides there, or is there at once
+/// when the user turned animations off. Nothing when the page has no list
+/// (still loading) or stands at its top.
+void glideToTop(BuildContext? tab) {
+  if (tab == null) return;
+  final position = _pageScroll(tab)?.position;
+  if (position == null || !position.hasPixels || position.pixels <= 0) return;
+  if (AppMotion.isOff(tab)) {
+    position.jumpTo(0);
+  } else {
+    unawaited(position.animateTo(0,
+        duration: AppMotion.standard, curve: AppMotion.curve));
+  }
+}
+
+/// The scroll view of the page under [context]: the first that goes up and
+/// down, and so not a row of chips in it, nor a list inside the page's own.
+ScrollableState? _pageScroll(BuildContext context) {
+  ScrollableState? found;
+  void look(Element element) {
+    if (found != null) return;
+    if (element case StatefulElement(state: final ScrollableState state)
+        when axisDirectionToAxis(state.axisDirection) == Axis.vertical) {
+      found = state;
+      return;
+    }
+    element.visitChildElements(look);
+  }
+
+  context.visitChildElements(look);
+  return found;
 }

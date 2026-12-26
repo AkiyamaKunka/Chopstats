@@ -17,10 +17,12 @@ import 'dart:math' show min;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../l10n.dart';
 import '../large_text.dart';
+import '../own_route.dart' show IgnoresOpeningTap, OpeningTapShield;
 import '../unit_text.dart';
 import '../theme/tokens.dart';
 import 'headings.dart';
@@ -58,9 +60,14 @@ class GroupedCard extends StatelessWidget {
     this.onTap,
     this.margin = const EdgeInsets.fromLTRB(kGroupInset, 12, kGroupInset, 0),
     this.padding = EdgeInsets.zero,
+    this.actions,
   });
   final Widget child;
   final VoidCallback? onTap;
+
+  /// More that a card with [onTap] can do, by name, in the actions menu of a
+  /// screen reader: on the node that says the card.
+  final Map<CustomSemanticsAction, VoidCallback>? actions;
   final EdgeInsetsGeometry margin;
 
   /// Inside the cell, around [child] (cards use 16; MealCard keeps 12).
@@ -90,7 +97,11 @@ class GroupedCard extends StatelessWidget {
     // A bare InkWell only adds a tap action: VoiceOver read a tappable
     // card (a Today meal) as static text, never 'button' (A11).
     if (tap != null) {
-      card = Semantics(button: true, container: true, child: card);
+      card = Semantics(
+          button: true,
+          container: true,
+          customSemanticsActions: actions,
+          child: card);
     }
     return Padding(padding: margin, child: card);
   }
@@ -875,7 +886,8 @@ class _BarTitle extends StatelessWidget {
 /// A modal sheet in the grouped style: the theme's handle and sheet
 /// colour, a title2 heading, and [builder]'s content on in-sheet cells
 /// (#FFFFFF light / #2C2C2E dark, so a dark sheet's rows stay visible).
-/// Scrolls when taller than the screen; lifts above the keyboard.
+/// Scrolls when taller than the screen; lifts above the keyboard. Takes no
+/// tap before it has stood for a moment ([_GroupedSheetRoute]).
 Future<T?> showGroupedSheet<T>(
   BuildContext context, {
   String? title,
@@ -883,21 +895,78 @@ Future<T?> showGroupedSheet<T>(
   required WidgetBuilder builder,
   bool isScrollControlled = true,
   RouteSettings? routeSettings,
-}) =>
-    showModalBottomSheet<T>(
-      context: context,
-      isScrollControlled: isScrollControlled,
-      useSafeArea: true,
-      routeSettings: routeSettings,
-      // What a tap on the area around the sheet does, for a screen reader:
-      // without it Material reads out its own name for that area, "Scrim".
-      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      builder: (context) => GroupedSheet(
-        title: title,
-        subtitle: subtitle,
-        children: [Builder(builder: builder)],
-      ),
-    );
+}) {
+  final navigator = Navigator.of(context);
+  final words = MaterialLocalizations.of(context);
+  // As showModalBottomSheet builds its route.
+  return navigator.push(_GroupedSheetRoute<T>(
+    builder: (context) => GroupedSheet(
+      title: title,
+      subtitle: subtitle,
+      children: [Builder(builder: builder)],
+    ),
+    capturedThemes:
+        InheritedTheme.capture(from: context, to: navigator.context),
+    isScrollControlled: isScrollControlled,
+    // What a tap on the area around the sheet does, for a screen reader:
+    // without it Material reads out its own name for that area, "Scrim".
+    barrierLabel: words.modalBarrierDismissLabel,
+    barrierOnTapHint: words.scrimOnTapHint(words.bottomSheetLabel),
+    modalBarrierColor: Theme.of(context).bottomSheetTheme.modalBarrierColor,
+    useSafeArea: true,
+    settings: routeSettings,
+  ));
+}
+
+/// The route of a grouped sheet. A double tap on the button that opens it
+/// (Log on Today, say) lands its second tap on whatever row has come up
+/// under the finger, or on the dimmed area, and nobody has seen either yet:
+/// a page nobody picked opened, or the sheet closed again and the button
+/// seemed to do nothing. Until the sheet has stood for
+/// [IgnoresOpeningTap.atLeast], a touch that begins anywhere on it or
+/// around it does nothing.
+class _GroupedSheetRoute<T> extends ModalBottomSheetRoute<T> {
+  _GroupedSheetRoute({
+    required super.builder,
+    super.capturedThemes,
+    required super.isScrollControlled,
+    super.barrierLabel,
+    super.barrierOnTapHint,
+    super.modalBarrierColor,
+    super.useSafeArea,
+    super.settings,
+  });
+
+  /// Runs from the moment the sheet is asked for. A ticker and no timer: it
+  /// counts the frames' own time, so a phone too busy to draw the sheet does
+  /// not use the wait up before the sheet can be seen.
+  late final AnimationController _opening = AnimationController(
+    vsync: navigator!,
+    duration: IgnoresOpeningTap.atLeast,
+    // Not a motion: as long with animations turned off.
+    animationBehavior: AnimationBehavior.preserve,
+  );
+
+  @override
+  TickerFuture didPush() {
+    _opening.forward();
+    return super.didPush();
+  }
+
+  @override
+  void dispose() {
+    _opening.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget buildPage(BuildContext context, Animation<double> animation,
+          Animation<double> secondaryAnimation) =>
+      OpeningTapShield(
+        opening: () => _opening.isAnimating,
+        child: super.buildPage(context, animation, secondaryAnimation),
+      );
+}
 
 /// A sheet's drag handle that closes the sheet through
 /// Navigator.maybePop, so a PopScope inside it (DiscardChangesGuard) asks

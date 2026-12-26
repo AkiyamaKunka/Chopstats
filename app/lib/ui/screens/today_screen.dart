@@ -33,6 +33,7 @@ import '../widgets/macro_chart.dart' show MacroPalette;
 import '../meal_in_use.dart';
 import '../meal_moved.dart';
 import '../meal_thumbs.dart';
+import '../picked_photo_queue.dart' show PickedPhotoQueue;
 import '../refresh_signal.dart';
 import '../restaurant_assist_controls.dart';
 import '../services.dart' show SettingsStore;
@@ -40,6 +41,7 @@ import '../share_day.dart';
 import '../../services/usual/usual_foods.dart';
 import '../widgets/described_meals_rows.dart';
 import '../widgets/list_head.dart';
+import '../widgets/picked_photos_row.dart';
 import '../widgets/restoring_row.dart';
 import '../widgets/usual_chip.dart';
 import '../widgets/usual_offer_card.dart'
@@ -48,6 +50,7 @@ import '../widgets/meal_card.dart';
 import '../widgets/meal_check_chip.dart';
 import '../widgets/photo_scan_row.dart';
 import '../widgets/reveal_highlight.dart';
+import '../widgets/swipe_to_delete_meal.dart';
 import 'meal_editor_screen.dart';
 import '../large_text.dart';
 import '../theme/tokens.dart';
@@ -134,8 +137,19 @@ class TodayScreen extends StatefulWidget {
   /// shows none.
   final DescribedMeals? described;
 
+  /// Turns Watch Camera Roll on as its switch in Settings does, with what
+  /// that asks first. The button under the hint of the first days; null
+  /// (tests) shows none.
+  final VoidCallback? onTurnOnWatch;
+
   /// Goes to a meal of another day, from the row of one described for it.
   final void Function(int mealId)? onShowMeal;
+
+  /// The photos picked in Recent photos: a row under the totals while they
+  /// are analyzed (widgets/picked_photos_row.dart), whose tap is
+  /// [onShowPicked]. Null (tests) shows none.
+  final PickedPhotoQueue? picked;
+  final VoidCallback? onShowPicked;
   const TodayScreen(
       {super.key,
       required this.dao,
@@ -158,7 +172,10 @@ class TodayScreen extends StatefulWidget {
       this.onShowUncheckedPhotos,
       this.similarPhotos,
       this.described,
-      this.onShowMeal});
+      this.onShowMeal,
+      this.onTurnOnWatch,
+      this.picked,
+      this.onShowPicked});
 
   @override
   State<TodayScreen> createState() => TodayScreenState();
@@ -317,6 +334,10 @@ class TodayScreenState extends State<TodayScreen>
       if (state != null && state != AppLifecycleState.resumed) return;
       reload();
     });
+  }
+
+  Future<void> _reloadIfHere() async {
+    if (mounted) await reload();
   }
 
   Future<void> reload() => _lastReload = _reload(++_reloadGen);
@@ -665,6 +686,14 @@ class TodayScreenState extends State<TodayScreen>
     ]);
   }
 
+  /// No meal today, none on the 7 days before it and no burn from a watch:
+  /// the first days, or a return after a break. The totals could only say
+  /// zero then, over the one thing there is to do.
+  bool get _nothingToTotal =>
+      !_todayMeals.any(isFoodMeal) &&
+      _priorDayTotals.isEmpty &&
+      _burnOfDay == null;
+
   Widget _loadedBody(BuildContext context) {
     final foodMeals = _todayMeals.where(isFoodMeal).toList();
     return RefreshIndicator(
@@ -672,7 +701,11 @@ class TodayScreenState extends State<TodayScreen>
       child: _withTitle(context,
           eaten: foodMeals.isEmpty ? null : todayTotals(foodMeals).cal, [
         ListHead(key: _listKey, children: [
-          _totalsHeader(context, foodMeals),
+          // One child either way: the rows under it keep their state when
+          // the totals come with the first meal.
+          _nothingToTotal
+              ? const SizedBox(width: double.infinity)
+              : _totalsHeader(context, foodMeals),
           // Under the totals, so they never move when it comes and goes.
           if (widget.scanStatus case final status?)
             PhotoScanRow(
@@ -704,6 +737,8 @@ class TodayScreenState extends State<TodayScreen>
           if (widget.described case final line?)
             DescribedMealsRows(
                 line: line, onShow: _showDescribed, now: widget.now),
+          if (widget.picked case final line?)
+            PickedPhotosRow(line: line, onShow: widget.onShowPicked),
         ]),
         // Room under the last meal for the shell's + 记录 button.
         SliverPadding(
@@ -722,15 +757,24 @@ class TodayScreenState extends State<TodayScreen>
                     ? mealRevealLine(context.l10n, meal)
                     : null,
                 inset: MealCard.margin,
-                child: MealCard(
-                  key: ValueKey('meal${meal.id}'),
+                child: SwipeToDeleteMeal(
+                  dao: widget.dao,
                   meal: meal,
-                  onTap: () => _editMeal(meal),
-                  onFoodTap: (food) => _editMeal(meal, food: food),
-                  thumb: widget.thumbs?.thumbFor(meal),
-                  assistUnseen: _assistUnseen.contains(meal.id),
-                  usualChip: _usualChip(meal),
-                  checkChip: _checkChip(meal),
+                  margin: MealCard.margin,
+                  thumbs: widget.thumbs,
+                  inUse: widget.mealInUse,
+                  onDeleted: _reloadIfHere,
+                  builder: (actions) => MealCard(
+                    key: ValueKey('meal${meal.id}'),
+                    actions: actions,
+                    meal: meal,
+                    onTap: () => _editMeal(meal),
+                    onFoodTap: (food) => _editMeal(meal, food: food),
+                    thumb: widget.thumbs?.thumbFor(meal),
+                    assistUnseen: _assistUnseen.contains(meal.id),
+                    usualChip: _usualChip(meal),
+                    checkChip: _checkChip(meal),
+                  ),
                 ),
               ),
           ]),
@@ -745,36 +789,48 @@ class TodayScreenState extends State<TodayScreen>
   ///
   /// With no AI service set up, the photo and the description the usual hint
   /// offers lead nowhere: this one says so, with the way to set one up. The
-  /// usual one advises turning on Watch Camera Roll only while that is off.
+  /// usual one advises turning on Watch Camera Roll only while that is off,
+  /// with the button for it, and only while there are no meals of the last
+  /// days ([_nothingToTotal]): not every morning again.
   /// It follows the settings, so it is right from the moment the user is
   /// back.
   Widget _empty(BuildContext context) {
+    final first = _nothingToTotal;
     EmptyState hint({bool noAi = false, bool watching = false}) {
       final l = context.l10n;
       return EmptyState(
         key: const Key('todayEmpty'),
-        icon: Icons.restaurant_rounded,
-        title: l.todayEmptyTitle,
+        icon: first && noAi
+            ? Icons.auto_awesome_rounded
+            : Icons.restaurant_rounded,
+        title: first && noAi ? l.settingsWelcomeTitle : l.todayEmptyTitle,
         message: noAi
             ? l.todayEmptyHintNoAi
             // The Play build has no Watch Camera Roll to point to
             // (core/app_channel.dart).
             : !photoLibraryInBuild
                 ? l.todayEmptyHintPlay
-                : watching
+                : watching || !first
                     ? l.todayEmptyHintWatching
                     : l.todayEmptyHint,
-        actionLabel: noAi ? l.setUpAi : null,
-        onAction: noAi ? widget.onSetUpAi : null,
+        actionLabel: noAi
+            ? l.setUpAi
+            : photoLibraryInBuild && !watching && first
+                ? l.todayTurnOnWatch
+                : null,
+        onAction: noAi ? widget.onSetUpAi : widget.onTurnOnWatch,
+        mainAction: noAi,
       );
     }
 
     final settings = widget.settings, line = widget.described;
+    final picked = widget.picked;
     return ListenableBuilder(
-      listenable: Listenable.merge([settings?.changes, line]),
+      listenable: Listenable.merge([settings?.changes, line, picked]),
       builder: (_, _) {
-        // A meal of today is on its way, with a row of its own.
-        if (line != null && line.hasOn(isoDate(_now()))) {
+        // A meal is on its way, with a row of its own.
+        if (line != null && line.hasOn(isoDate(_now())) ||
+            picked != null && picked.checking) {
           return const SizedBox.shrink();
         }
         if (settings == null) return hint();
@@ -785,9 +841,14 @@ class TodayScreenState extends State<TodayScreen>
     );
   }
 
+  /// The day's totals: the calories in the ring, and beside it protein,
+  /// carbs and fat by name, at a size to read. The eaten total stands once,
+  /// in the ring: a row that said it again beside it was the result of a sum
+  /// whose "remaining" went on 2026-08-06 (this screen reports intake, it
+  /// does not run a countdown). What the ring compares the day with is one
+  /// small line under both, and so is what it needs before it can.
   Widget _totalsHeader(BuildContext context, List<Meal> foodMeals) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final colors = AppColors.of(context);
     final palette = MacroPalette.of(context);
     final l = context.l10n;
@@ -797,39 +858,18 @@ class TodayScreenState extends State<TodayScreen>
     final burn = garmin?.activeCalories ?? 0;
     final footnote = theme.textTheme.bodySmall
         ?.copyWith(color: colors.secondaryLabel);
-    // MFP's transparent arithmetic — and it RECONCILES: typical + burn
-    // frame the arc, eaten IS the ring's centre number. With no
-    // typical day yet there is nothing to reconcile, and an Eaten row
-    // would only repeat the centre ('0 kcal today' / 'Eaten 0').
     final rows = [
-      if (typical != null) ...[
-        // Context only: what a normal day looks like for you, printed once.
-        // No headroom, no "above typical" (owner decision 2026-08-06): this
-        // screen reports intake, it does not run a countdown.
+      for (final (label, grams, dot) in [
+        (l.macroProtein, totals.protein, palette.protein),
+        (l.macroCarbs, totals.carbs, palette.carbs),
+        (l.macroFat, totals.fat, palette.fat),
+      ])
         ArithmeticRow(
-            label: l.rowTypical,
-            value: '~${formatKcal(typical)}',
-            dot: colors.tertiaryLabel),
-        if (burn > 0)
-          ArithmeticRow(
-              label: l.rowBurn,
-              value: '+${formatKcal(burn)}',
-              dot: scheme.tertiary),
-        // The eaten row is the EMPHASIZED one: it is what the ring's
-        // center restates. No remaining row — the owner tracks intake,
-        // not a countdown (2026-08-06).
-        ArithmeticRow(
-            key: const Key('arithmeticResultRow'),
-            label: l.rowEaten,
-            value: formatKcal(totals.cal.round()),
-            dot: colors.accent,
+            label: label,
+            value: '${formatGrams(grams)} g',
+            dot: dot,
             emphasized: true),
-      ],
     ];
-    // The ring's centre is the ONE hero number (U15): the eaten total used
-    // to be printed three times (centre, a 'N kcal' title, the Eaten row).
-    // The title line is now the meal count; the Eaten row stays as the
-    // result of the arithmetic.
     final summary = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -837,20 +877,15 @@ class TodayScreenState extends State<TodayScreen>
         Text(l.mealsToday(totals.meals),
             key: const Key('todayMealCount'),
             style: theme.textTheme.titleMedium?.copyWith(color: colors.label)),
-        if (rows.isNotEmpty) ...[
-          const SizedBox(height: AppSpace.s8),
-          ...rows,
-        ],
+        const SizedBox(height: AppSpace.s8),
+        ...rows,
       ],
     );
     final ring = CalorieRing(
         eatenKcal: totals.cal, typicalKcal: typical, burnKcal: burn);
-    // Hero layout (research: MFP arithmetic × Apple ring — see
-    // uiux_direction.md): ring answers "how am I doing", the rows beside it
-    // show the arithmetic that produced the answer, macro trio beneath. At
-    // accessibility sizes the rows beside the ring got a third of the card
-    // and broke a number per line (zh stress shot 18): the ring centres on
-    // top and the rows take the full width under it. The same wherever a
+    // At accessibility sizes the rows beside the ring got a third of the
+    // card and broke a number per line (zh stress shot 18): the ring centres
+    // on top and the rows take the full width under it. The same wherever a
     // row cannot keep its label and number on one line beside the ring:
     // on a 320-pt phone (Display Zoom) the rows got 96 pt and every label
     // read 'Ty…' / '日…' at the standard sizes (hunt 2026-12-12).
@@ -881,35 +916,34 @@ class TodayScreenState extends State<TodayScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           hero,
-          const SizedBox(height: AppSpace.s16),
-          MacroTrio(
-            proteinG: totals.protein,
-            carbsG: totals.carbs,
-            fatG: totals.fat,
-            proteinColor: palette.protein,
-            carbsColor: palette.carbs,
-            fatColor: palette.fat,
+          const SizedBox(height: AppSpace.s12),
+          unitText(
+            l,
+            typical == null
+                ? l.todayTypicalLater
+                : l.todayTypicalLine(formatKcal(typical)),
+            key: const Key('todayTypicalLine'),
+            style: footnote,
           ),
-          if (garmin != null && garmin.activeCalories <= 0) ...[
-            const SizedBox(height: AppSpace.cardGap),
-            Text(
-              l.garminIdleLine,
-              key: const Key('garminIdleLine'),
-              style: footnote,
-            ),
-          ],
-          if (garmin != null && garmin.activeCalories > 0) ...[
-            const SizedBox(height: AppSpace.cardGap),
-            unitText(
-              l,
-              _garminLine(context, totals.cal, garmin.activeCalories),
-              key: const Key('garminBurnLine'),
-              style: footnote,
-            ),
+          if (garmin != null) ...[
+            const SizedBox(height: AppSpace.s4),
+            if (garmin.activeCalories <= 0)
+              Text(
+                l.garminIdleLine,
+                key: const Key('garminIdleLine'),
+                style: footnote,
+              )
+            else
+              unitText(
+                l,
+                _garminLine(context, totals.cal, garmin.activeCalories),
+                key: const Key('garminBurnLine'),
+                style: footnote,
+              ),
           ],
           // The mainland edition says it once for the day, not per meal.
           if (mainlandEdition && foodMeals.any(hasAiNumbers)) ...[
-            const SizedBox(height: AppSpace.cardGap),
+            const SizedBox(height: AppSpace.s4),
             Text(
               l.aiNumbersMainland,
               key: const Key('aiNumbersLine'),

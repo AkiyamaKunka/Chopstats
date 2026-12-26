@@ -50,6 +50,7 @@ import 'background_glue.dart' show foregroundCatchUp, tellPhotoAccess;
 import 'backup_sheets.dart';
 import 'coverage_route.dart' show photoCoverageRoute;
 import 'format.dart' show PhoneClockScope, isoDate;
+import 'in_view.dart' show glideToTop;
 import 'mainland_notice.dart' show showMainlandNotice;
 import 'meal_reveal.dart';
 import 'screens/add_flow.dart';
@@ -412,6 +413,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   final GlobalKey<HistoryScreenState> _historyKey =
       GlobalKey<HistoryScreenState>();
   final GlobalKey<BodyScreenState> _bodyKey = GlobalKey<BodyScreenState>();
+
+  /// Counts the taps on Today's "Turn on Watch Camera Roll": Settings answers
+  /// each as a tap on its switch.
+  final ValueNotifier<int> _turnOnWatch = ValueNotifier(0);
 
   StreamSubscription<Uri>? _linkSub;
 
@@ -1025,6 +1030,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    _turnOnWatch.dispose();
     final reveals = widget.services.mealReveals;
     if (reveals != null) {
       FocusManager.instance.removeListener(_onRevealConditions);
@@ -1524,35 +1530,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// tab was open.
   List<Widget> _onlySelectedAnimates(List<Widget> tabs) => [
         for (final (i, tab) in tabs.indexed)
-          TickerMode(key: _tabKeys[i], enabled: i == _index, child: tab),
+          TickerMode(key: _tabPlaces[i], enabled: i == _index, child: tab),
       ];
 
-  final List<GlobalKey> _tabKeys = List.generate(4, (_) => GlobalKey());
-
-  /// Back to the top of tab [i], as a second tap on its button does on the
-  /// iPhone: the ranges and the search of History are up there, over 90 rows.
-  void _toTop(int i) {
-    ScrollPosition? page;
-    void look(Element element) {
-      if (page != null) return;
-      if (element case StatefulElement(:final ScrollableState state)
-          when state.position.axis == Axis.vertical) {
-        page = state.position;
-        return;
-      }
-      element.visitChildElements(look);
-    }
-
-    _tabKeys[i].currentContext?.visitChildElements(look);
-    final top = page;
-    if (top == null || top.pixels <= top.minScrollExtent) return;
-    if (AppMotion.isOff(context)) {
-      top.jumpTo(top.minScrollExtent);
-    } else {
-      unawaited(top.animateTo(top.minScrollExtent,
-          duration: const Duration(milliseconds: 300), curve: Curves.easeOut));
-    }
-  }
+  /// Where each tab's page stands, for a tap on the tab that is open.
+  final List<GlobalKey> _tabPlaces = [for (var i = 0; i < 4; i++) GlobalKey()];
 
   @override
   Widget build(BuildContext context) {
@@ -1592,6 +1574,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     services: s, stored: stored),
                 described: s.describedMeals,
                 onShowMeal: (id) => s.mealReveals?.request(MealReveal(id)),
+                onTurnOnWatch: () {
+                  setState(() => _index = 3);
+                  _turnOnWatch.value++;
+                },
+                picked: s.pickedPhotos,
+                onShowPicked: () => openRecentPhotos(context, s,
+                    onChanged: () async => signalMealsChanged()),
                 usual: s.usualFoods),
             HistoryScreen(
                 key: _historyKey,
@@ -1633,6 +1622,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               backgroundScanStuck: s.backgroundScanStuck,
               backgroundSchedule: s.backgroundSchedule,
               changes: s.settingsChanges,
+              turnOnWatch: _turnOnWatch,
               onProviderPageClosed: _onAiSetUpClosed,
               onFirstKeyWorks: _onFirstKeyWorks,
               restaurantAssist: s.restaurantAssist,
@@ -1667,7 +1657,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       bottomNavigationBar: _TopHairline(child: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (i) {
-          if (i == _index) _toTop(i);
+          // The tab that is open, tapped again: back to its top. Going from
+          // one tab to another leaves each where it was.
+          if (i == _index) glideToTop(_tabPlaces[i].currentContext);
           setState(() => _index = i);
           // BOTH data tabs reload on selection. They live in an IndexedStack,
           // so their state survives tab switches — and a meal logged while

@@ -26,6 +26,7 @@ import 'package:calorie_tracker/ui/screens/usual_foods_screen.dart';
 import 'package:calorie_tracker/ui/services.dart';
 import 'package:calorie_tracker/ui/widgets/grouped.dart';
 import 'package:calorie_tracker/ui/widgets/reveal_highlight.dart';
+import 'package:calorie_tracker/ui/widgets/swipe_to_delete_meal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
@@ -172,10 +173,7 @@ Set<int> _ringed(WidgetTester tester) => {
         if (tester
             .state<RevealHighlightState>(find.byWidget(e.widget))
             .lit)
-          int.parse(((e.widget as RevealHighlight).child.key!
-                  as ValueKey<String>)
-              .value
-              .substring('meal'.length)),
+          ((e.widget as RevealHighlight).child as SwipeToDeleteMeal).meal.id,
     };
 
 Finder _row(int id) => _key('mealRow$id');

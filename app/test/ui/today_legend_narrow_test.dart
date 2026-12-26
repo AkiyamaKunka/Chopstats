@@ -1,4 +1,5 @@
-// Today's ring legend (Typical / Burn / Eaten, 日常 / 消耗 / 已摄入) on a
+// The rows beside Today's ring (Protein / Carbs / Fat, 蛋白质 / 碳水 / 脂肪;
+// until 1.11 Typical / Burn / Eaten, the numbers in the story below) on a
 // narrow phone at the standard text sizes (bug hunt 2026-12-12, ui-1).
 // On a 320-pt screen (an iPhone SE 2/3 or 12/13 mini with Display Zoom,
 // an SE 1st gen on iOS 15) the rows beside the 144-pt ring got 96 pt and
@@ -39,7 +40,10 @@ import 'fakes.dart';
 
 final _now = DateTime(2026, 12, 12, 19, 30);
 
-Meal _meal(int id, int daysAgo, num kcal) {
+/// Protein, carbs and fat.
+typedef _Grams = (num, num, num);
+
+Meal _meal(int id, int daysAgo, num kcal, [_Grams grams = (30, 60, 20)]) {
   final d = isoDate(DateTime(_now.year, _now.month, _now.day - daysAgo));
   return Meal(
     id: id,
@@ -52,25 +56,27 @@ Meal _meal(int id, int daysAgo, num kcal) {
       'is_food': true,
       'meal_description': 'Lunch',
       'total_calories': kcal,
-      'total_protein_g': 30,
-      'total_carbs_g': 60,
-      'total_fat_g': 20,
+      'total_protein_g': grams.$1,
+      'total_carbs_g': grams.$2,
+      'total_fat_g': grams.$3,
     },
   );
 }
 
-/// (name, today's kcal, the prior days' kcal, Garmin active burn)
-typedef _Day = (String, num, List<num>, double);
+/// (name, today's kcal, its grams, the prior days' kcal, Garmin active burn)
+typedef _Day = (String, num, _Grams, List<num>, double);
 
-/// An ordinary day: Typical ~2,380, Burn +1,180, Eaten 2,150.
-const _Day _fourDigit = ('4-digit', 2150, [2380, 2410, 2290], 1180);
+/// An ordinary day.
+const _Day _threeDigit =
+    ('3-digit', 2150, (142, 288, 76), [2380, 2410, 2290], 1180);
 
-/// The widest numbers: Typical ~10,500, Burn +1,180, Eaten 12,345.
-const _Day _fiveDigit = ('5-digit', 12345, [10400, 10600, 10500], 1180);
+/// The widest numbers: grams of four digits.
+const _Day _fourDigit =
+    ('4-digit', 12345, (1042, 2388, 976), [10400, 10600, 10500], 1180);
 
 Widget _today(_Day day) {
-  final (_, todayKcal, prior, burn) = day;
-  final dao = FakeDao()..seed(_meal(1, 0, todayKcal));
+  final (_, todayKcal, grams, prior, burn) = day;
+  final dao = FakeDao()..seed(_meal(1, 0, todayKcal, grams));
   for (var i = 0; i < prior.length; i++) {
     dao.seed(_meal(10 + i, i + 1, prior[i]));
   }
@@ -134,7 +140,7 @@ bool _onOneLine(WidgetTester tester, ArithmeticRow row) {
 /// drawn at its full size.
 void _expectWhole(WidgetTester tester, String tag) {
   final rows = _rows(tester);
-  expect(rows, hasLength(3), reason: '$tag: typical, burn and eaten');
+  expect(rows, hasLength(3), reason: '$tag: protein, carbs and fat');
   for (final row in rows) {
     final label = _para(tester, _in(row, row.label));
     expect(label.didExceedMaxLines, isFalse,
@@ -184,7 +190,7 @@ void main() {
     ];
     for (final lang in const ['en', 'zh']) {
       for (final (width, scale) in cases) {
-        for (final day in const [_fourDigit, _fiveDigit]) {
+        for (final day in const [_threeDigit, _fourDigit]) {
           final tag = '$lang ${width.toInt()} pt ${scale}x ${day.$1}';
           testWidgets('$tag: every legend row reads whole on one line',
               (tester) async {
@@ -197,7 +203,8 @@ void main() {
                   reason: '$tag: "${row.label}" and "${row.value}" share '
                       'a line under the ring');
             }
-            if (width == 320) {
+            // At the smallest size of all the rows can fit in the 96 pt.
+            if (width == 320 && scale > 0.9) {
               expect(_stacked(tester), isTrue,
                   reason: '$tag: the ring moves above the rows');
             }
@@ -210,7 +217,7 @@ void main() {
       for (final width in const [375.0, 390.0]) {
         final tag = '$lang ${width.toInt()} pt 1.0x';
         testWidgets('$tag: the ring stays beside the rows', (tester) async {
-          await pumpToday(tester, _fourDigit, lang: lang, width: width);
+          await pumpToday(tester, _threeDigit, lang: lang, width: width);
           expect(tester.takeException(), isNull);
           expect(_stacked(tester), isFalse, reason: tag);
           _expectWhole(tester, tag);
@@ -232,7 +239,7 @@ void main() {
         (320.0, 1.65),
         (320.0, 2.0),
       ]) {
-        for (final day in const [_fourDigit, _fiveDigit]) {
+        for (final day in const [_threeDigit, _fourDigit]) {
           final tag = '$lang ${width.toInt()} pt ${scale}x ${day.$1}';
           testWidgets('$tag: every legend row reads whole on one line',
               (tester) async {
@@ -251,15 +258,15 @@ void main() {
       }
     }
 
-    // The largest size (AX5) on a 390-pt phone: 'Typical' and its number
-    // need more than the card has, 日常 and its number do not.
+    // The largest size (AX5) on a 390-pt phone: 'Protein' and its number
+    // need more than the card has, 蛋白质 and its number do not.
     for (final (lang, under) in const [
-      ('en', ['Typical']),
+      ('en', ['Protein']),
       ('zh', <String>[]),
     ]) {
       testWidgets('$lang 390 pt 3.12x: only a row without the room takes two '
           'lines, and the numbers make one column', (tester) async {
-        await pumpToday(tester, _fourDigit,
+        await pumpToday(tester, _threeDigit,
             lang: lang, width: 390, scale: 3.12);
         expect(tester.takeException(), isNull);
         _expectWhole(tester, lang);
@@ -281,7 +288,7 @@ void main() {
         final tag = '$lang ${width.toInt()} pt';
         testWidgets('$tag: the ring stays beside the rows exactly when '
             'every row fits there on one line', (tester) async {
-          await pumpToday(tester, _fourDigit, lang: lang, width: width);
+          await pumpToday(tester, _threeDigit, lang: lang, width: width);
           expect(tester.takeException(), isNull);
           final rows = _rows(tester);
           expect(rows, hasLength(3));
@@ -290,9 +297,11 @@ void main() {
             final w = _oneLine(tester, row);
             if (w > need) need = w;
           }
-          // The macro trio spans the card inside its padding.
-          final inner =
-              tester.getRect(find.byKey(const Key('macroTrio'))).width;
+          // The line of the typical day starts at the card's padding.
+          final card = tester.getRect(find.byKey(const Key('todayHero')));
+          final line =
+              tester.getRect(find.byKey(const Key('todayTypicalLine')));
+          final inner = card.width - 2 * (line.left - card.left);
           final ring = tester.getRect(find.byType(CalorieRing)).width;
           final beside = inner - ring - AppSpace.s16;
           expect(_stacked(tester), beside < need,
@@ -327,7 +336,7 @@ void main() {
           testWidgets('$tag: a row keeps its number beside its label exactly '
               'when both fit, and the numbers make one column',
               (tester) async {
-            await pumpToday(tester, _fourDigit,
+            await pumpToday(tester, _threeDigit,
                 lang: lang, width: width, scale: scale);
             expect(tester.takeException(), isNull);
             final rows = _rows(tester);

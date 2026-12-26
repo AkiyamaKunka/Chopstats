@@ -10,8 +10,6 @@ import 'package:intl/intl.dart';
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/ui/screens/today_screen.dart';
-import 'package:calorie_tracker/ui/widgets/calorie_ring.dart'
-    show ArithmeticRow;
 import 'package:calorie_tracker/ui/widgets/meal_card.dart';
 
 import 'fakes.dart';
@@ -142,11 +140,12 @@ void main() {
 
     expect(tester.takeException(), isNull);
     // median(2000, 1000) = 1500; headroom = 1500 − 400 = 1100.
-    final row = tester.widget<ArithmeticRow>(find.byType(ArithmeticRow).first);
-    expect((row.label, row.value), ('Typical', '~1,500'));
+    final line = tester.widget<Text>(find.byKey(const Key('todayTypicalLine')));
+    expect(line.data ?? line.textSpan!.toPlainText(),
+        'Your typical day: ~1,500 kcal');
     expect(find.textContaining('headroom'), findsNothing,
         reason: 'the remaining framing is gone (owner decision '
-            '2026-08-06) — the row is context only');
+            '2026-08-06) — the line is context only');
     expect(find.textContaining('1,100'), findsNothing);
   });
 

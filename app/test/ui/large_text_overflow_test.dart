@@ -558,12 +558,14 @@ void main() {
             scale: 1.0,
           );
           expect(tester.takeException(), isNull);
-          // The clock stays beside the title.
+          // The calories stand beside the title, the clock under it.
+          final title = tester.getRect(find.byKey(const Key('mealRowTitle')));
+          final total = tester.getRect(find.byKey(const Key('mealTotal')));
+          expect(total.left, greaterThanOrEqualTo(title.right));
+          expect(total.top, lessThan(title.bottom));
           expect(
-            tester.getRect(find.byKey(const Key('mealRowTime'))).left,
-            greaterThanOrEqualTo(
-              tester.getRect(find.byKey(const Key('mealRowTitle'))).right,
-            ),
+            tester.getRect(find.byKey(const Key('mealRowTime'))).top,
+            greaterThanOrEqualTo(title.bottom),
           );
         });
 
@@ -756,7 +758,7 @@ void main() {
             }
           }
           expect(
-            find.text(lang == 'zh' ? '已摄入' : 'Eaten'),
+            find.text(lang == 'zh' ? '蛋白质' : 'Protein'),
             findsOneWidget,
           );
         });
@@ -766,7 +768,7 @@ void main() {
         ) async {
           await pumpAt(tester, lang, todayWithTypical(), scale: 1.0);
           expect(tester.takeException(), isNull);
-          final row = find.byKey(const Key('arithmeticResultRow'));
+          final row = find.byType(ArithmeticRow).first;
           final w = tester.widget<ArithmeticRow>(row);
           final label = tester.getRect(
             find.descendant(of: row, matching: find.text(w.label)),

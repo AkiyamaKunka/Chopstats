@@ -68,7 +68,7 @@ String _longTitle(String lang) => lang == 'zh'
     ? '拿铁咖啡（大杯，全脂奶）和全麦三明治配水果沙拉'
     : 'Grilled chicken breast with Caesar salad and garlic croutons';
 
-/// Today with two prior days (so the arithmetic rows show), a Garmin burn,
+/// Today with two prior days (so there is a typical day), a Garmin burn,
 /// and two meals; meal 1 has a long title and is corrected.
 Widget _today(String lang) {
   final d = FakeDao()
@@ -101,6 +101,12 @@ void _expectOneLine(RenderParagraph p) {
       reason: '"${p.text.toPlainText()}" must not wrap');
 }
 
+/// The text of the line under [key].
+String _line(WidgetTester tester, String key) {
+  final text = tester.widget<Text>(find.byKey(Key(key)));
+  return text.data ?? text.textSpan!.toPlainText();
+}
+
 class _FailingDao extends FakeDao {
   bool fail = true;
 
@@ -130,7 +136,7 @@ void main() {
           expect(count.left, greaterThanOrEqualTo(ring.right));
           expect(count.top, lessThan(ring.bottom));
           final rows = find.byType(ArithmeticRow);
-          expect(rows, findsNWidgets(3), reason: 'typical, burn and eaten');
+          expect(rows, findsNWidgets(3), reason: 'protein, carbs and fat');
           for (final row in rows.evaluate()) {
             final r = tester.getRect(find.byWidget(row.widget));
             expect(r.left, greaterThanOrEqualTo(ring.right));
@@ -147,11 +153,16 @@ void main() {
               reason: 'the long title is cut with an ellipsis at 1.0x');
           // titleMedium is 17/22: two lines are 44 pt.
           expect(p.size.height, lessThanOrEqualTo(44.5));
-          // The clock stays on the title's line.
-          expect(tester.getRect(time).left,
+          // The calories stand on the title's line, whole, at the right
+          // edge; the clock is under the title.
+          final total = _inMeal(1, 'mealTotal');
+          expect(tester.getRect(total).left,
               greaterThanOrEqualTo(tester.getRect(title).right));
+          expect(tester.getRect(total).top,
+              closeTo(tester.getRect(title).top, 0.5));
+          _expectOneLine(_paragraph(tester, total));
           expect(tester.getRect(time).top,
-              lessThan(tester.getRect(title).bottom));
+              greaterThanOrEqualTo(tester.getRect(title).bottom));
           expect(tester.widget<Icon>(_inMeal(1, 'correctedBadge')).size, 15);
         }, skip: !haveIphoneFonts);
 
@@ -168,23 +179,25 @@ void main() {
           final ring = tester.getRect(find.byType(CalorieRing));
           final count = tester.getRect(find.byKey(const Key('todayMealCount')));
           expect(count.top, greaterThanOrEqualTo(ring.bottom));
-          final trio = find.byKey(const Key('macroTrio'));
-          await tester.scrollUntilVisible(trio, 200,
-              scrollable: find.byType(Scrollable).first);
-          await tester.pumpAndSettle();
-          final trioRect = tester.getRect(trio);
-          for (final row in find.byType(ArithmeticRow).evaluate()) {
-            final r = tester.getRect(find.byWidget(row.widget));
-            expect(r.width, closeTo(trioRect.width, 0.5),
+          final hero = find.byKey(const Key('todayHero'));
+          final rows = tester
+              .widgetList<ArithmeticRow>(find.byType(ArithmeticRow))
+              .toList();
+          for (final row in rows) {
+            expect(tester.getRect(find.byWidget(row)).width,
+                greaterThan(tester.getRect(hero).width * 0.8),
                 reason: 'the rows take the full width under the ring');
           }
 
-          // One macro per row: each label on one line, uncut, above the
+          // One macro per row: each name on one line, uncut, above the
           // next one.
-          final labels = tester
-              .renderObjectList<RenderParagraph>(
-                  find.descendant(of: trio, matching: find.byType(RichText)))
-              .toList();
+          final labels = [
+            for (final row in rows)
+              tester.renderObject<RenderParagraph>(find.descendant(
+                  of: find.byWidget(row),
+                  matching: find.byWidgetPredicate((w) =>
+                      w is RichText && w.text.toPlainText() == row.label)))
+          ];
           expect(labels, hasLength(3));
           for (var i = 0; i < labels.length; i++) {
             expect(labels[i].didExceedMaxLines, isFalse);
@@ -227,8 +240,8 @@ void main() {
   });
 
   group('U15: one hero number', () {
-    testWidgets('the eaten total shows in the ring centre and the Eaten row '
-        'only; the typical day in its row only', (tester) async {
+    testWidgets('the eaten total shows once, in the ring centre, and the '
+        'typical day once, in its line', (tester) async {
       final dao = FakeDao()
         ..seed(_meal(1, 0, 500))
         ..seed(_meal(2, 1, 2010))
@@ -237,28 +250,32 @@ void main() {
           tester, Scaffold(body: TodayScreen(dao: dao)));
       expect(find.byKey(const Key('todayTotalKcal')), findsNothing);
       expect(find.text('500 kcal'), findsNothing);
-      expect(find.text('500'), findsNWidgets(2));
+      expect(find.text('500'), findsOneWidget);
       expect(
           tester.widget<Text>(find.byKey(const Key('ringCenterValue'))).data,
           '500');
-      expect(tester.widget<ArithmeticRow>(
-              find.byKey(const Key('arithmeticResultRow'))).value,
-          '500');
       expect(find.text('1 meal today'), findsOneWidget);
-      // The median of 2,010 and 1,760, once: a line under the macros said
-      // 'Typical day: ~1,885 kcal' again.
+      // The median of 2,010 and 1,760.
       expect(find.textContaining('1,885'), findsOneWidget);
-      final typical =
-          tester.widget<ArithmeticRow>(find.byType(ArithmeticRow).first);
-      expect((typical.label, typical.value), ('Typical', '~1,885'));
+      expect(_line(tester, 'todayTypicalLine'),
+          'Your typical day: ~1,885 kcal');
+      expect([
+        for (final row
+            in tester.widgetList<ArithmeticRow>(find.byType(ArithmeticRow)))
+          (row.label, row.value)
+      ], [
+        ('Protein', '20 g'),
+        ('Carbs', '50 g'),
+        ('Fat', '10 g')
+      ]);
     });
 
     for (final (lang, line) in const [
       ('en', 'Active burn: ~512 kcal (Garmin)'),
       ('zh', '活动消耗：~512 千卡（Garmin）'),
     ]) {
-      testWidgets('$lang: the Garmin line stays under the macros: the Burn '
-          'row does not name the source', (tester) async {
+      testWidgets('$lang: the Garmin line stands under the typical day, and '
+          'names its source', (tester) async {
         // 500 eaten, 512 burned: no net intake to state.
         await pumpApp(tester, _today(lang),
             size: _se, locale: Locale(lang));
@@ -266,20 +283,18 @@ void main() {
         final burn = find.byKey(const Key('garminBurnLine'));
         final text = tester.widget<Text>(burn);
         expect(text.data ?? text.textSpan!.toPlainText(), line);
-        // It is the first line under the macro bars, clear of them.
         expect(
             tester.getRect(burn).top -
-                tester.getRect(find.byKey(const Key('macroTrio'))).bottom,
-            closeTo(AppSpace.cardGap, 0.5));
+                tester.getRect(find.byKey(const Key('todayTypicalLine'))).bottom,
+            closeTo(AppSpace.s4, 0.5));
       });
     }
 
-    testWidgets('an empty first day: the ring, the meal count and the empty '
-        'state, with no Eaten row repeating the centre', (tester) async {
+    testWidgets('a morning without a meal: the ring, the meal count and the '
+        'empty state', (tester) async {
       await pumpApp(tester,
-          Scaffold(body: TodayScreen(dao: FakeDao())));
+          Scaffold(body: TodayScreen(dao: FakeDao()..seed(_meal(1, 1, 900)))));
       expect(tester.takeException(), isNull);
-      expect(find.byType(ArithmeticRow), findsNothing);
       expect(find.text('0 meals today'), findsOneWidget);
       expect(
           tester.widget<Text>(find.byKey(const Key('ringCenterValue'))).data,
@@ -331,7 +346,7 @@ void main() {
     for (final lang in const ['en', 'zh']) {
       testWidgets('$lang: one translated sentence, Retry reloads',
           (tester) async {
-        final dao = _FailingDao();
+        final dao = _FailingDao()..seed(_meal(1, 1, 900));
         await pumpApp(
             tester,
             Scaffold(body: TodayScreen(dao: dao)),

@@ -16,6 +16,7 @@
 // per photo.
 import 'dart:async';
 
+import 'package:calorie_tracker/core/coerce.dart' show addCalendarDays;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
@@ -43,8 +44,8 @@ const _text = Key('photoScanText');
 const _retry = Key('photoScanRetry');
 const _hero = Key('todayHero');
 
-Meal _meal(int id, String title, num kcal) {
-  final date = isoDate(DateTime.now());
+Meal _meal(int id, String title, num kcal, {int daysAgo = 0}) {
+  final date = isoDate(addCalendarDays(DateTime.now(), -daysAgo));
   return Meal(
     id: id,
     date: date,
@@ -67,7 +68,8 @@ Widget _today(FakeDao dao, PhotoScanStatus? status,
         {Future<void> Function()? onRetry, FakeSettings? settings}) =>
     Scaffold(
         body: TodayScreen(
-            dao: dao,
+            // With a meal yesterday: a phone without any has no totals.
+            dao: dao..seed(_meal(900, 'Rice', 500, daysAgo: 1)),
             scanStatus: status,
             onRetryScan: onRetry,
             settings: settings));

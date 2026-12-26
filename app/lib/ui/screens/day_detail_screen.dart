@@ -9,20 +9,20 @@ import 'dart:async' show Timer, unawaited;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/semantics.dart' show SemanticsService;
+import 'package:flutter/semantics.dart'
+    show CustomSemanticsAction, SemanticsService;
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../core/ai_numbers.dart' show hasAiNumbers;
 import '../../core/coerce.dart' show addCalendarDays, isoDate;
 import '../../core/contracts.dart';
 import '../../core/mainland_edition.dart';
-import '../../core/coerce.dart' show safeFoodItems;
 import '../described_meals.dart';
 import '../format.dart';
 import '../in_view.dart';
 import '../l10n.dart';
-import '../unit_text.dart';
 import '../large_text.dart';
+import '../unit_text.dart';
 import '../meal_edit_logic.dart' show isRealIsoDate;
 import '../meal_in_use.dart';
 import '../meal_moved.dart';
@@ -41,8 +41,10 @@ import '../widgets/meal_thumb.dart';
 import 'meal_editor_screen.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart' show GroupedCard;
+import '../widgets/meal_card.dart' show mealFoodLines;
 import '../widgets/meal_parts.dart';
 import '../widgets/reveal_highlight.dart';
+import '../widgets/swipe_to_delete_meal.dart';
 import '../widgets/states.dart';
 import '../similar_photos.dart' show SimilarPhotos;
 
@@ -569,11 +571,22 @@ class _DayDetailScreenState extends State<DayDetailScreen>
                                     ? mealRevealLine(context.l10n, m)
                                     : null,
                                 inset: _MealRow.margin,
-                                child: _MealRow(
-                                  key: ValueKey('meal${m.id}'),
+                                child: SwipeToDeleteMeal(
+                                  dao: widget.dao,
                                   meal: m,
-                                  thumb: widget.thumbs?.thumbFor(m),
-                                  onTap: () => _openEditor(meal: m),
+                                  margin: _MealRow.margin,
+                                  thumbs: widget.thumbs,
+                                  inUse: widget.mealInUse,
+                                  onDeleted: () async {
+                                    if (mounted) await _load();
+                                  },
+                                  builder: (actions) => _MealRow(
+                                    key: ValueKey('meal${m.id}'),
+                                    meal: m,
+                                    thumb: widget.thumbs?.thumbFor(m),
+                                    actions: actions,
+                                    onTap: () => _openEditor(meal: m),
+                                  ),
                                 ),
                               ),
                           ]),
@@ -597,11 +610,18 @@ class _DayDetailScreenState extends State<DayDetailScreen>
 
 class _MealRow extends StatelessWidget {
   const _MealRow(
-      {super.key, required this.meal, required this.onTap, this.thumb});
+      {super.key,
+      required this.meal,
+      required this.onTap,
+      this.thumb,
+      this.actions});
 
   final Meal meal;
   final VoidCallback onTap;
   final Future<Uint8List?>? thumb;
+
+  /// [GroupedCard.actions].
+  final Map<CustomSemanticsAction, VoidCallback>? actions;
 
   /// Above the row's cell (a reveal's ring follows the cell).
   static const EdgeInsets margin = EdgeInsets.only(top: AppSpace.cardGap);
@@ -612,16 +632,15 @@ class _MealRow extends StatelessWidget {
     final colors = AppColors.of(context);
     final a = meal.analysis;
     final food = isFoodMeal(meal);
+    final title = mealDescription(a, fallback: context.l10n.nlUnnamedMeal);
     // What was in it, as its card on Today said on the day itself.
-    final foods = food ? safeFoodItems(a) : const <Map<String, dynamic>>[];
-    // At large text the clock beside the title took a fixed slice of the
-    // row and squeezed a Chinese title to ~2 glyphs a line; it moves under
-    // the title so the title gets the whole width next to the thumbnail.
-    final clockBelow = isLargeText(context);
+    final lines =
+        food ? mealFoodLines(context.l10n, a, title) : const <String>[];
     // A GroupedCard, like Today's meal cards: its press highlight clips to
     // the 18-pt corners (the old InkWell's radius-12 ink ran past them)
     // and VoiceOver announces the row as a button (A11).
     return GroupedCard(
+      actions: actions,
       margin: margin,
       padding: const EdgeInsets.all(AppSpace.cardPadding),
       onTap: onTap,
@@ -636,45 +655,37 @@ class _MealRow extends StatelessWidget {
             leading: thumb != null && meal.imageHash.isNotEmpty
                 ? MealThumbView(thumb: thumb, isPhotoMeal: true)
                 : null,
-            title: mealDescription(a, fallback: context.l10n.nlUnnamedMeal),
+            title: title,
             titleKey: const Key('mealRowTitle'),
+            total: mealTotalText(context.l10n, a),
             time: context.clock(meal.time),
             timeKey: const Key('mealRowTime'),
             maxTitleLines: 2,
             marker: meal.corrected ? const CorrectedMark() : null,
-            stacked: clockBelow,
+            chips: (withTotal) => food
+                ? MealNumberChips(a, showTotal: withTotal, showEaten: true)
+                : Wrap(
+                    spacing: AppSpace.s8,
+                    runSpacing: AppSpace.s4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (withTotal)
+                        MealChip(
+                            label: mealTotalText(context.l10n, a),
+                            emphasized: true),
+                      Text(context.l10n.notFoodTag,
+                          style: theme.textTheme.bodySmall
+                              ?.copyWith(color: colors.secondaryLabel)),
+                    ],
+                  ),
             showChevron: true,
           ),
-          const SizedBox(height: AppSpace.s8),
-          if (food)
-            MealNumberChips(a, showEaten: true)
-          else
-            Wrap(
-              spacing: AppSpace.s8,
-              runSpacing: AppSpace.s4,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              children: [
-                MealChip(
-                    label:
-                        '~${context.l10n.kcalAmount(displayTotalCalories(a))}',
-                    emphasized: true),
-                Text(context.l10n.notFoodTag,
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: colors.secondaryLabel)),
-              ],
-            ),
-          if (foods.isNotEmpty) ...[
+          if (lines.isNotEmpty) ...[
             const SizedBox(height: AppSpace.s8),
-            for (final item in foods)
+            for (final line in lines)
               Padding(
                 padding: const EdgeInsets.only(top: 2),
-                child: unitText(
-                    context.l10n,
-                    '• ${context.l10n.mealItemLine(
-                      '${item['name'] ?? '?'}',
-                      context.l10n.kcalAmount(
-                          displayItemCalories(item['estimated_calories'])),
-                    )}',
+                child: unitText(context.l10n, '• $line',
                     style: theme.textTheme.bodySmall),
               ),
           ],

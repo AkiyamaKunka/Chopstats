@@ -207,27 +207,9 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
   final taken = services.mealReveals?.taken;
   // Completes once the editor opened from here has left the screen.
   Future<void>? editorGone;
-  // Marks the page as the one its shortcut opens, for the shell to find it
-  // open (app.dart). The page of another day is not that one.
-  RouteSettings marked(AppShortcut page) =>
-      RouteSettings(arguments: day == null ? page : null);
   if (choice == 'photos') {
-    // Android: the system Photo Picker (Play's photo policy); null on iOS.
-    // A write that lands after Back (the undo of a wrong leftover verdict,
-    // the deduction) comes after the reload below, so it reloads again.
-    final left = Navigator.of(context).push(MaterialPageRoute<void>(
-        settings: marked(AppShortcut.photos),
-        builder: (_) => AddPhotoScreen(
-            services: services,
-            onLogged: logged.add,
-            systemPicker: platformSystemPhotoPicker(),
-            onChangedAfterClose: onChanged,
-            first: justTaken,
-            day: day)));
-    // The meal is saved, and its signal sent, before the result is on
-    // screen: Android's notifications question waits for Today, where the
-    // reload below sends the signal again.
-    await holdNotificationAsk(until: left);
+    await _recentPhotos(context, services, logged,
+        day: day, onChanged: onChanged, first: justTaken);
   } else if (choice == 'leftover') {
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => LeftoverScreen(
@@ -237,7 +219,7 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
             onChangedAfterClose: onChanged)));
   } else if (choice == 'text') {
     await Navigator.of(context).push(MaterialPageRoute<void>(
-        settings: marked(AppShortcut.text),
+        settings: _marked(AppShortcut.text, day),
         builder: (_) => AddTextScreen(
             line: services.describedMeals ??
                 DescribedMeals(
@@ -251,7 +233,7 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
   } else if (choice == 'usual') {
     // Logged again with saved numbers: no model, so no AI consent.
     await Navigator.of(context).push(MaterialPageRoute<void>(
-        settings: marked(AppShortcut.usual),
+        settings: _marked(AppShortcut.usual, day),
         builder: (_) => UsualFoodsScreen(
             usual: services.usualFoods!,
             onLogged: logged.add,
@@ -283,6 +265,47 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
   await _showLogged(services, logged, editorGone, day, taken);
   await onChanged?.call();
   return logged;
+}
+
+/// Recent photos again, from Today's row for the photos picked there
+/// (widgets/picked_photos_row.dart): they are on it in their line. It ends
+/// as [openAddFlow] does.
+Future<void> openRecentPhotos(BuildContext context, UiServices services,
+    {Future<void> Function()? onChanged}) async {
+  final logged = <int>[];
+  final taken = services.mealReveals?.taken;
+  await _recentPhotos(context, services, logged, onChanged: onChanged);
+  await _showLogged(services, logged, null, null, taken);
+  await onChanged?.call();
+}
+
+/// Marks the page as the one its shortcut opens, for the shell to find it
+/// open (app.dart). The page of another day is not that one.
+RouteSettings _marked(AppShortcut page, String? day) =>
+    RouteSettings(arguments: day == null ? page : null);
+
+/// The page of the recent photos, until it is left.
+Future<void> _recentPhotos(
+    BuildContext context, UiServices services, List<int> logged,
+    {String? day,
+    Future<void> Function()? onChanged,
+    RecentAsset? first}) async {
+  // Android: the system Photo Picker (Play's photo policy); null on iOS.
+  // A write that lands after Back (the undo of a wrong leftover verdict,
+  // the deduction) comes after the caller's reload, so it reloads again.
+  final left = Navigator.of(context).push(MaterialPageRoute<void>(
+      settings: _marked(AppShortcut.photos, day),
+      builder: (_) => AddPhotoScreen(
+          services: services,
+          onLogged: logged.add,
+          systemPicker: platformSystemPhotoPicker(),
+          onChangedAfterClose: onChanged,
+          first: first,
+          day: day)));
+  // The meal is saved, and its signal sent, before the result is on
+  // screen: Android's notifications question waits for Today, where the
+  // caller's reload sends the signal again.
+  await holdNotificationAsk(until: left);
 }
 
 /// The app goes to the last of [logged] that is still in the log (Undo

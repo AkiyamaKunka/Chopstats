@@ -172,6 +172,10 @@ class SettingsScreen extends StatefulWidget {
   /// a tab switch (API 35 emulator, 2026-10-12). Null in most tests.
   final Listenable? changes;
 
+  /// Fires for the button on Today that turns Watch Camera Roll on: the
+  /// switch here answers as to a tap, with all it asks first.
+  final Listenable? turnOnWatch;
+
   /// The user is back from the AI Provider page.
   final VoidCallback? onProviderPageClosed;
 
@@ -218,6 +222,7 @@ class SettingsScreen extends StatefulWidget {
     this.backgroundScanStuck,
     this.backgroundSchedule,
     this.changes,
+    this.turnOnWatch,
     this.onProviderPageClosed,
     this.onFirstKeyWorks,
     this.restaurantAssist,
@@ -284,6 +289,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     super.initState();
     widget.changes?.addListener(_onSettingsChanged);
     widget.summaryArms?.addListener(_probeNextSummary);
+    widget.turnOnWatch?.addListener(_turnOnWatch);
     final s = widget.settings;
     _profileController = TextEditingController(text: s.dietaryProfile);
     _lookbackDays = s.lookbackDays.clamp(1, 30); // spec §6.4 range
@@ -511,9 +517,14 @@ class _SettingsScreenState extends State<SettingsScreen>
   void dispose() {
     widget.changes?.removeListener(_onSettingsChanged);
     widget.summaryArms?.removeListener(_probeNextSummary);
+    widget.turnOnWatch?.removeListener(_turnOnWatch);
     WidgetsBinding.instance.removeObserver(this);
     _profileController.dispose();
     super.dispose();
+  }
+
+  void _turnOnWatch() {
+    if (!_watcherEnabled) unawaited(_toggleWatcher(true));
   }
 
   Future<void> _toggleWatcher(bool enable) async {

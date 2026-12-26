@@ -5,6 +5,7 @@ library;
 
 import 'dart:async' show Timer;
 
+import 'package:flutter/rendering.dart' show BoxHitTestResult, RenderProxyBox;
 import 'package:flutter/widgets.dart';
 
 /// Closes the page of [context], unless it has closed already, and nothing
@@ -53,4 +54,33 @@ mixin IgnoresOpeningTap<T extends StatefulWidget> on State<T> {
     return _atLeast.isActive ||
         route.animation?.status == AnimationStatus.forward;
   }
+}
+
+/// For a sheet on which every row, field and button starts something: a
+/// touch on [child] reaches none of them while [opening] is true. A screen
+/// reader's own actions do not go through a touch, and work at once.
+class OpeningTapShield extends SingleChildRenderObjectWidget {
+  const OpeningTapShield({super.key, required this.opening, super.child});
+
+  /// [IgnoresOpeningTap.opening], asked at each touch: nothing has to be
+  /// built again when it ends.
+  final ValueGetter<bool> opening;
+
+  @override
+  RenderObject createRenderObject(BuildContext context) =>
+      _RenderOpeningTapShield(opening);
+
+  @override
+  void updateRenderObject(BuildContext context, RenderObject renderObject) =>
+      (renderObject as _RenderOpeningTapShield).opening = opening;
+}
+
+class _RenderOpeningTapShield extends RenderProxyBox {
+  _RenderOpeningTapShield(this.opening);
+  ValueGetter<bool> opening;
+
+  @override
+  bool hitTest(BoxHitTestResult result, {required Offset position}) => opening()
+      ? size.contains(position)
+      : super.hitTest(result, position: position);
 }

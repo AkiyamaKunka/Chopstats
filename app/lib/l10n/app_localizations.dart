@@ -198,17 +198,47 @@ abstract class AppLocalizations {
   /// **'Copy'**
   String get privacyCopyAction;
 
+  /// Today, the small line at the foot of the totals card: the median day of the last 7, which the ring compares today with. Context only: not a goal, no 'left' and no 'over'.
+  ///
+  /// In en, this message translates to:
+  /// **'Your typical day: ~{kcal} kcal'**
+  String todayTypicalLine(String kcal);
+
+  /// Today, in the place of todayTypicalLine while fewer than 2 of the last 7 days have meals: why the ring is empty.
+  ///
+  /// In en, this message translates to:
+  /// **'After 2 days of meals, the ring compares today with your typical day.'**
+  String get todayTypicalLater;
+
+  /// Today, the first line of the row under the totals while photos picked in Recent photos are analyzed and that screen was left. current is the one being analyzed, from 1. No full stop: todayPickedNote is the line under it. The form for one photo is also what a screen reader calls the row.
+  ///
+  /// In en, this message translates to:
+  /// **'{total, plural, =1{Analyzing the photo you picked} other{Analyzing the photos you picked: {current} of {total}}}'**
+  String todayPickedChecking(int current, int total);
+
+  /// Today, the second, smaller line of the todayPickedChecking row. A tap on the row opens Recent photos.
+  ///
+  /// In en, this message translates to:
+  /// **'The result shows here when it is ready.'**
+  String get todayPickedNote;
+
   /// No description provided for @todayEmptyTitle.
   ///
   /// In en, this message translates to:
   /// **'No meals logged yet today.'**
   String get todayEmptyTitle;
 
-  /// No description provided for @todayEmptyHint.
+  /// Today with no meal yet and none in the last 7 days, while Watch Camera Roll is off. The todayTurnOnWatch button stands under it. Uses fabLog and settingsRowWatch.
   ///
   /// In en, this message translates to:
-  /// **'Tap \"Log\" below to add one from a photo, a description or by hand — or turn on \"Watch Camera Roll\" in Settings and new food photos log themselves.'**
+  /// **'Tap \"Log\" below to add one from a photo, a description or by hand. With \"Watch Camera Roll\" on, new food photos log themselves.'**
   String get todayEmptyHint;
+
+  /// Button under todayEmptyHint: goes to Settings and turns the settingsRowWatch switch on, which asks what it always asks first.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on Watch Camera Roll'**
+  String get todayTurnOnWatch;
 
   /// todayEmptyHint while Watch Camera Roll is on: without the advice to turn it on. Uses fabLog.
   ///
@@ -3131,7 +3161,7 @@ abstract class AppLocalizations {
   /// **'The meal you described wasn\'t logged.'**
   String get describedNotLogged;
 
-  /// One description that held several meals. count is 2 or more.
+  /// One description that held several meals, or a scan of the phone's photos (Watch Camera Roll) that logged several. count is 2 or more.
   ///
   /// In en, this message translates to:
   /// **'{count} meals logged — ~{kcal} kcal'**
@@ -3460,6 +3490,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =1{1 photo taken before {date} is not checked yet.} other{Up to {count} photos taken before {date} are not checked yet.}}'**
   String todayScanUnchecked(int count, String date);
+
+  /// Message once a scan of the phone's photos (Watch Camera Roll) is over that logged several meals, not all of one day: a photo's meal goes to the day the photo was taken, so these are not all on Today. count is 2 or more; earlier is how many are of a day before today. describedLoggedMany and describedLoggedManyOnDay are for meals of one day.
+  ///
+  /// In en, this message translates to:
+  /// **'{earlier, plural, =1{{count} meals logged, 1 of them on an earlier day.} other{{count} meals logged, {earlier} of them on earlier days.}}'**
+  String scanLoggedSomeEarlier(int count, int earlier);
+
+  /// As scanLoggedSomeEarlier, when none of the meals is of today.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} meals logged on earlier days.'**
+  String scanLoggedEarlier(int count);
 
   /// History tab error state when the query fails; shown with a Retry button.
   ///

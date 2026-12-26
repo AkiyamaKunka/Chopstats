@@ -75,11 +75,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String get privacyCopyAction => '复制';
 
   @override
+  String todayTypicalLine(String kcal) {
+    return '你平时一天 ~$kcal 千卡';
+  }
+
+  @override
+  String get todayTypicalLater => '记录 2 天后，圆环会显示今天和平时的对比。';
+
+  @override
+  String todayPickedChecking(int current, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '正在分析你选的照片：第 $current 张，共 $total 张',
+      one: '正在分析你选的照片',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get todayPickedNote => '分析好后会在这里显示结果。';
+
+  @override
   String get todayEmptyTitle => '今天还没有记录。';
 
   @override
   String get todayEmptyHint =>
-      '点击下方「记录」，用照片、文字或手动输入添加一餐；也可以在设置里打开「监控相册」，新的食物照片会自动记录。';
+      '点击下方「记录」，用照片、文字或手动输入添加一餐。打开「监控相册」后，新拍的食物照片会自动记录。';
+
+  @override
+  String get todayTurnOnWatch => '打开「监控相册」';
 
   @override
   String get todayEmptyHintWatching => '点击下方「记录」，用照片、文字或手动输入添加一餐。';
@@ -2063,6 +2088,16 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String todayScanUnchecked(int count, String date) {
     return '$date之前拍的照片，最多有 $count 张还没有检查。';
+  }
+
+  @override
+  String scanLoggedSomeEarlier(int count, int earlier) {
+    return '已记录 $count 餐，其中 $earlier 餐是今天之前的。';
+  }
+
+  @override
+  String scanLoggedEarlier(int count) {
+    return '已记录 $count 餐，都是今天之前的。';
   }
 
   @override
