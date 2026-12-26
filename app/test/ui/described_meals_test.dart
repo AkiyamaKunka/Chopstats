@@ -11,6 +11,7 @@ import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/local_store.dart';
 import 'package:calorie_tracker/ui/described_meals.dart';
+import 'package:calorie_tracker/ui/lighter_model.dart';
 import 'package:calorie_tracker/ui/refresh_signal.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -339,14 +340,17 @@ void main() {
       await tester.pump();
       expect(ai.describedTexts, hasLength(1));
       expect(reason(last.entries.single),
-          _en.errQuotaPausedText('Tomorrow 2:05 AM'));
+          _en.describedQuotaPausedLighter(
+              'Tomorrow 2:05 AM', lighterGeminiModel));
       expect(reason(last.entries.single, _zh),
-          _zh.errQuotaPausedText('明天 02:05'),
+          _zh.describedQuotaPausedLighter('明天 02:05', lighterGeminiModel),
           reason: 'in any language');
 
       now = DateTime(2026, 12, 23, 0, 30);
       final entry = (await start(tester)).entries.single;
       expect(entry.state, DescribedState.failed);
+      settings.model = lighterGeminiModel; // its own limit: nothing to offer
+      settings.isQuotaPaused = true;
       expect(reason(entry), _en.errQuotaPausedText('Today 2:05 AM'));
       settings.isQuotaPaused = false; // it is over, or there is a new key
       expect(reason(entry), isNull, reason: 'nothing holds it any more');

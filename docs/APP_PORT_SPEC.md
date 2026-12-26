@@ -491,9 +491,13 @@ App REST equivalent — `POST https://generativelanguage.googleapis.com/v1beta/m
       {"inline_data": {"mime_type": "image/jpeg", "data": "<base64 of normalized JPEG>"}}
     ]
   }],
-  "generationConfig": {"response_mime_type": "application/json"}
+  "generationConfig": {"response_mime_type": "application/json"},
+  "store": false
 }
 ```
+
+`store: false` (the app only) keeps the request out of the logs of the key's Google project, which
+a paid project created since 2026-10-26 fills by default.
 
 Text-handler call: same, with a single text part. Extract
 `candidates[0].content.parts[0].text` and feed it to the JSON parser (§3.4).
@@ -523,6 +527,8 @@ Port `analyze_food_photo_with_retries` (`telegram_bot.py:1286-1380`) in simplifi
     available for this project" or `SERVICE_DISABLED` (the Gemini API is not turned on for the
     project) (`_is_gemini_project_blocked`) → `project_blocked`: Google refuses the key's project,
     so a new key in it does not help.
+  - the free tier's quota with `LIMIT: 0` (`_is_gemini_model_not_free`) → `model_error`: the free
+    tier does not have the model (the pro model), so there is nothing to wait for and no pause.
   - daily free-tier quota (`_is_daily_free_tier_quota_error`, `telegram_bot.py:906-915`: text
     contains `GENERATEREQUESTSPERDAYPERPROJECTPERMODEL-FREETIER`, or
     `GENERATE_CONTENT_FREE_TIER_REQUESTS` together with `PERDAY`/`PER DAY`/`LIMIT: 20`) →
@@ -532,7 +538,7 @@ Port `analyze_food_photo_with_retries` (`telegram_bot.py:1286-1380`) in simplifi
     `UNAVAILABLE`/`DEADLINE`/`TIMEOUT`/`CONNECTION`/`503` → `network_service`;
     `INVALID_ARGUMENT`/`MODEL_NOT_FOUND`/`NOT_FOUND` → `model_error`; else `unknown`.
 - **Retryable** = `RESOURCE_EXHAUSTED`/`429`/`UNAVAILABLE`/`503` and neither daily-quota,
-  billing nor project-blocked (`_is_retryable_gemini_error`). Retry delay: parse the server's `retryDelay: "Ns"` / `retry in Ns` /
+  billing, project-blocked nor a model the free tier does not have (`_is_retryable_gemini_error`). Retry delay: parse the server's `retryDelay: "Ns"` / `retry in Ns` /
   `retry in Nms` hint from the error body, ceil to int, clamp to
   [1, `GEMINI_RETRY_MAX_DELAY_SECONDS`=60]; default `GEMINI_RETRY_BASE_DELAY_SECONDS`=5
   (`telegram_bot.py:852-869`, `123-124`).
@@ -542,7 +548,9 @@ Port `analyze_food_photo_with_retries` (`telegram_bot.py:1286-1380`) in simplifi
   count can start late), and never later than now + `GEMINI_DAILY_QUOTA_COOLDOWN_SECONDS`
   (default 12 h, `telegram_bot.py:125`, `978-988`). `shared/vectors/gemini_errors.json` pins both
   sides. In the app another Gemini model ends the pause, because Google counts each model on its
-  own; on the server a model change is a restart, which clears it. While paused: skip photo analysis entirely (`telegram_bot.py:1316-1319`) and refuse
+  own; on the server a model change is a restart, which clears it. While that pause holds, the app
+  offers the lighter model (`gemini-3.5-flash-lite`) with one tap wherever it says so: AI Provider,
+  the answer to a picked photo, Today's rows (`ui/lighter_model.dart`). While paused: skip photo analysis entirely (`telegram_bot.py:1316-1319`) and refuse
   NL text requests with an explanation showing pause-until and time remaining
   (`telegram_bot.py:4253-4261`, summary format `951-966`). Photos arriving during a pause are kept
   with status `failed` and the user is offered keep-for-retry vs discard

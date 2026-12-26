@@ -560,7 +560,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsAiFooterPaused.
   ///
   /// In en, this message translates to:
-  /// **'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider on the AI Provider page.'**
+  /// **'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the model, key or provider on the AI Provider page.'**
   String get settingsAiFooterPaused;
 
   /// No description provided for @providerQuotaPaused.
@@ -574,6 +574,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Analyses are paused until {time} — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
   String providerQuotaPausedUntil(String time);
+
+  /// Under a text that says that Gemini's daily limit pauses the analyses (the banner on the AI Provider page, Today's row of waiting photos), over the button lighterModelUse. Google counts each model's requests on its own. {model} is a model's name, e.g. gemini-3.5-flash-lite.
+  ///
+  /// In en, this message translates to:
+  /// **'The lighter model {model} has its own daily limit. Switch to it to go on now.'**
+  String lighterModelOffer(String model);
+
+  /// Button under a text that names the lighter model: the app uses it from now on, and goes on with what waits. Without the name, which breaks in the middle at the largest text sizes.
+  ///
+  /// In en, this message translates to:
+  /// **'Use lighter model'**
+  String get lighterModelUse;
+
+  /// Message after a tap on lighterModelUse. The names are those of settingsRowAiProvider and typeApiKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Now using {model}. You can change it back in Settings › AI Provider › API Key.'**
+  String lighterModelInUse(String model);
 
   /// No description provided for @settingsAiFooter.
   ///
@@ -1322,7 +1340,7 @@ abstract class AppLocalizations {
   /// No description provided for @modelHelperGlm.
   ///
   /// In en, this message translates to:
-  /// **'Default: {model} (free tier). glm-4.6v is the stronger paid model.'**
+  /// **'Default: {model} (free tier). glm-5.3-flash is stronger and paid.'**
   String modelHelperGlm(String model);
 
   /// Replaces {free} in the model picker's curated labels (provider_page.dart kKnownModels), e.g. "glm-4.6v-flash — FREE, default". English carries no Chinese text (owner decision R-F11, 2026-10-29).
@@ -2456,7 +2474,7 @@ abstract class AppLocalizations {
   /// No description provided for @diagFixQuota.
   ///
   /// In en, this message translates to:
-  /// **'Wait it out (photos are kept), or change the key or provider to resume immediately.'**
+  /// **'Wait it out (photos are kept), or change the model, key or provider to resume immediately.'**
   String get diagFixQuota;
 
   /// No description provided for @diagQuotaOk.
@@ -2999,6 +3017,16 @@ abstract class AppLocalizations {
   /// **'Analysis is paused — the daily quota is used up (until {time}), so this photo was not sent. Log this meal yourself now, or pick the photo again after that. To resume sooner, turn on billing or raise the quota for your key and run Test This Provider, or switch to another key or provider (Settings › AI Provider).'**
   String outcomeQuotaPausedPickMsg(String time);
 
+  /// outcomeQuotaPausedPickMsg while the app can offer Gemini's lighter model, over the buttons lighterModelUse and logManually. {model} and {lighter} are model names (gemini-3.8-flash, gemini-3.5-flash-lite); {time} is when the pause lifts (dayTimeLabel, e.g. 'Tomorrow 12:05 AM').
+  ///
+  /// In en, this message translates to:
+  /// **'The daily limit of {model} is used up until {time}, so this photo was not sent. The lighter model {lighter} has its own daily limit: switch to it to analyze the photo now, or log this meal yourself.'**
+  String outcomeQuotaPausedLighterMsg(
+    String model,
+    String time,
+    String lighter,
+  );
+
   /// No description provided for @outcomeQuotaPausedPickMsgNoTime.
   ///
   /// In en, this message translates to:
@@ -3293,6 +3321,12 @@ abstract class AppLocalizations {
   /// **'The provider rejected the model — check the model name in Settings.'**
   String get errBadModel;
 
+  /// The failure line for a photo or a chat message when Gemini refuses the selected model because the free tier does not have it (the pro model): waiting does not help, nothing was used up.
+  ///
+  /// In en, this message translates to:
+  /// **'Google has no free requests for this model. Choose another model in Settings, or turn on billing in Google AI Studio.'**
+  String get errModelNotFree;
+
   /// No description provided for @errBadModelDoubao.
   ///
   /// In en, this message translates to:
@@ -3326,8 +3360,14 @@ abstract class AppLocalizations {
   /// A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that met Gemini's daily limit and so started the pause, in place of nlErrorContactingAi. It was sent, so this must not say that nothing was sent: nlQuotaPaused says that of the requests after it. Also the row of every described meal that waits for the limit to end, sent or not. {time} names the day and the clock, such as Tomorrow 2:05 AM.
   ///
   /// In en, this message translates to:
-  /// **'Gemini\'s daily limit was reached, so requests are paused until {time}. To go on now, change the key or provider in Settings.'**
+  /// **'Gemini\'s daily limit was reached, so requests are paused until {time}. To go on now, change the model, key or provider in Settings.'**
   String errQuotaPausedText(String time);
+
+  /// errQuotaPausedText in the row of a described meal, while the app can offer Gemini's lighter model, over the buttons lighterModelUse and describedEdit. {time} as there; {model} is a model's name, e.g. gemini-3.5-flash-lite.
+  ///
+  /// In en, this message translates to:
+  /// **'Gemini\'s daily limit was reached, so requests are paused until {time}. The lighter model {model} has its own daily limit: switch to it to go on now.'**
+  String describedQuotaPausedLighter(String time, String model);
 
   /// No description provided for @errBadResponse.
   ///
@@ -6545,7 +6585,7 @@ abstract class AppLocalizations {
   /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. settingsAiFooterPaused without 'New photos are kept and retried automatically'. Then no scan or catch-up runs (and the Play version has no Photo Coverage either), so a photo picked or shared during the pause is not analyzed and nothing retries it; the add flow says so too (outcomeQuotaPausedPickMsg).
   ///
   /// In en, this message translates to:
-  /// **'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider on the AI Provider page.'**
+  /// **'Analyses are paused — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the model, key or provider on the AI Provider page.'**
   String get settingsAiFooterPausedPlay;
 
   /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. providerQuotaPaused (the banner on the AI Provider page itself) without 'New photos are kept and retried automatically', which nothing does then.
@@ -6575,7 +6615,7 @@ abstract class AppLocalizations {
   /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. diagFixQuota (Test This Provider, the fix line under a quota pause) without '(photos are kept)'.
   ///
   /// In en, this message translates to:
-  /// **'Wait it out and add photos again afterwards (they are not analyzed meanwhile), or change the key or provider to resume immediately.'**
+  /// **'Wait it out and add photos again afterwards (they are not analyzed meanwhile), or change the model, key or provider to resume immediately.'**
   String get diagFixQuotaPlay;
 
   /// The snackbar for a photo that failed for good, when Photo Coverage may not list it: in the Google Play build, which has no Photo Coverage; for a shared photo, which need not be in the phone's library; and for one picked in Log whose screen was closed before the answer, which may be older than the days Photo Coverage looks back. Otherwise outcomeFailedFinalMsg. {reason} is the failure line, a whole sentence. What to do then holds for all three: a photo added again on purpose is analyzed again.

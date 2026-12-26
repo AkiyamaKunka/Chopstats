@@ -753,6 +753,33 @@ void main() {
       }
     });
 
+    test("Claude's older models give way too, with a date in the name or "
+        'without', () async {
+      for (final (name, day) in [
+        ('claude-sonnet-4-20250514', DateTime(2026, 6, 15)),
+        ('claude-opus-4-20250514', DateTime(2026, 6, 15)),
+        ('claude-opus-4-1', DateTime(2026, 8, 5)),
+        ('claude-opus-4-1-20250805', DateTime(2026, 8, 5)),
+        ('claude-sonnet-4-5', DateTime(2026, 11, 30)),
+        ('claude-sonnet-4-5-20250929', DateTime(2026, 11, 30)),
+        ('claude-opus-4-5', DateTime(2027, 1, 22)),
+        ('claude-opus-4-5-20251101', DateTime(2027, 1, 22)),
+      ]) {
+        final prefs = await stored({
+          'settings.provider': 'anthropic',
+          'settings.anthropic_model': name,
+        });
+        final before = day.subtract(const Duration(minutes: 1));
+        expect((await loadAt(before, prefs)).activeModel, name);
+        expect((await loadAt(day, prefs, background: true)).activeModel,
+            AppSettings.defaultAnthropicModel, reason: name);
+        expect((await loadAt(day, prefs)).activeModel,
+            AppSettings.defaultAnthropicModel, reason: name);
+        expect(prefs.containsKey('settings.anthropic_model'), isFalse,
+            reason: name);
+      }
+    });
+
     test('a model that still answers stays, picked or typed', () async {
       for (final (key, name) in [
         ('settings.qwen_model', 'qwen3.7-plus'),
@@ -760,6 +787,8 @@ void main() {
         // Exact names only: this one is a user's own deployment.
         ('settings.qwen_model', 'qwen3-vl-flash-2026-01-22-9439a8e1eafa'),
         ('settings.openai_model', 'gpt-6.1-sol'),
+        ('settings.anthropic_model', 'claude-haiku-4-5'),
+        ('settings.anthropic_model', 'claude-opus-5-5'),
         ('settings.openrouter_model', 'openai/gpt-4o-mini'),
       ]) {
         final prefs = await stored({key: name});
@@ -774,6 +803,14 @@ void main() {
       for (final (key, name, lastMinute, get, fallback) in [
         ('settings.qwen_model', 'qwen3-vl-plus', DateTime(2027, 2, 28, 23, 59),
             (AppSettings s) => s.qwenModel, AppSettings.defaultQwenModel),
+        ('settings.qwen_model', 'qwen3.5-plus', DateTime(2027, 1, 18, 23, 59),
+            (AppSettings s) => s.qwenModel, AppSettings.defaultQwenModel),
+        ('settings.qwen_model', 'qwen3.5-flash',
+            DateTime(2027, 2, 28, 23, 59),
+            (AppSettings s) => s.qwenModel, AppSettings.defaultQwenModel),
+        ('settings.openai_model', 'gpt-5.4-nano',
+            DateTime(2027, 3, 31, 23, 59),
+            (AppSettings s) => s.openaiModel, AppSettings.defaultOpenaiModel),
         ('settings.openai_model', 'gpt-4o', DateTime(2027, 1, 13, 23, 59),
             (AppSettings s) => s.openaiModel, AppSettings.defaultOpenaiModel),
         ('settings.openai_model', 'gpt-4o-mini', DateTime(2027, 1, 13, 23, 59),

@@ -18,7 +18,9 @@
 ///    photo that was simply not food is a photo checked, and says nothing.
 ///  * While a pause holds every photo (the daily limit, a refused key, an
 ///    empty balance), a Retry could send nothing: "3 photos are not checked
-///    yet." over the sentence Settings has for it, and no button.
+///    yet." over the sentence Settings has for it, and no button. The daily
+///    limit of a Gemini model is that model's own: there the row offers the
+///    lighter one, whose button also starts the catch-up (lighter_model.dart).
 ///  * When none of these has anything to say and photos from before the
 ///    look-back window are not sent by themselves (catch_up_reach.dart):
 ///    "Up to 34 photos taken before Dec 16 are not checked yet." and Photo
@@ -55,6 +57,8 @@ class PhotoScanRow extends StatefulWidget {
       required this.status,
       this.onRetry,
       this.pausedText,
+      this.lighterModel,
+      this.onUseLighter,
       this.onShowUnchecked});
 
   final PhotoScanStatus status;
@@ -67,6 +71,13 @@ class PhotoScanRow extends StatefulWidget {
   /// (auto_scan_paused.dart), asked while the scan is held
   /// ([PhotoScanStatus.canRetry]).
   final String? Function(AppLocalizations l)? pausedText;
+
+  /// The model that could check the photos while [pausedText] holds, asked
+  /// with it; null, or a null answer: none.
+  final String? Function()? lighterModel;
+
+  /// Puts that model in use, for the user's tap. [onRetry] follows.
+  final Future<void> Function(String model)? onUseLighter;
 
   /// Opens Photo Coverage over the days of [PhotoScanStatus.unchecked];
   /// null shows no button.
@@ -160,11 +171,13 @@ class _PhotoScanRowState extends State<PhotoScanRow> {
     setState(() => _shown = next);
   }
 
-  Future<void> _retry() async {
+  /// [lighter]: the model to check them with, put in use first.
+  Future<void> _retry([String? lighter]) async {
     final retry = widget.onRetry;
     if (retry == null || _retrying) return;
     setState(() => _retrying = true);
     try {
+      if (lighter != null) await widget.onUseLighter?.call(lighter);
       await retry();
     } catch (_) {
       // The catch-up reports through the status; nothing to say here.
@@ -201,6 +214,7 @@ class _PhotoScanRowState extends State<PhotoScanRow> {
     final Widget? lead;
     final String line;
     String? caption;
+    String? lighter;
     String? label;
     String? value;
     switch (_shown) {
@@ -226,6 +240,11 @@ class _PhotoScanRowState extends State<PhotoScanRow> {
         line = caption == null
             ? _waitingLine(l)
             : l.todayScanWaiting(status.waitingCount);
+        if (caption != null &&
+            widget.onRetry != null &&
+            widget.onUseLighter != null) {
+          lighter = widget.lighterModel?.call();
+        }
       case _Shown.unchecked:
         lead = Icon(Icons.photo_library_outlined,
             size: 22, color: colors.secondaryLabel);
@@ -283,6 +302,14 @@ class _PhotoScanRowState extends State<PhotoScanRow> {
                                 style: theme.textTheme.bodySmall?.copyWith(
                                     color: colors.secondaryLabel)),
                           ),
+                        if (lighter != null)
+                          Padding(
+                            padding: const EdgeInsets.only(top: AppSpace.s8),
+                            child: Text(l.lighterModelOffer(lighter),
+                                key: const Key('photoScanLighterOffer'),
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colors.secondaryLabel)),
+                          ),
                       ],
                     ),
                   ),
@@ -297,6 +324,14 @@ class _PhotoScanRowState extends State<PhotoScanRow> {
                 key: const Key('photoScanRetry'),
                 onPressed: _retrying ? null : _retry,
                 child: Text(l.retry),
+              ),
+            ],
+            if (lighter != null) ...[
+              const SizedBox(height: AppSpace.s12),
+              FilledButton.tonal(
+                key: const Key('photoScanUseLighter'),
+                onPressed: _retrying ? null : () => _retry(lighter),
+                child: Text(l.lighterModelUse),
               ),
             ],
             if (_shown == _Shown.unchecked && showUnchecked != null) ...[

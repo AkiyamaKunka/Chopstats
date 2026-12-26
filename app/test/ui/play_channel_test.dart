@@ -227,12 +227,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       return tester
-          .widget<Text>(
-            find.descendant(
-              of: find.byKey(const Key('quotaPauseBanner')),
-              matching: find.byType(Text),
-            ),
-          )
+          .widget<Text>(find.byKey(const Key('quotaPauseText')))
           .data!;
     }
 
@@ -541,12 +536,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         return tester
-            .widget<Text>(
-              find.descendant(
-                of: find.byKey(const Key('quotaPauseBanner')),
-                matching: find.byType(Text),
-              ),
-            )
+            .widget<Text>(find.byKey(const Key('quotaPauseText')))
             .data!;
       }
 

@@ -44,6 +44,7 @@ import '../own_route.dart';
 import '../photo_pipeline.dart';
 import '../picked_photo_queue.dart';
 import '../l10n.dart';
+import '../lighter_model.dart';
 import '../unit_text.dart';
 import '../large_text.dart';
 import '../meal_reveal.dart' show MealReveal, revealForMeal;
@@ -809,10 +810,15 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
   }
 
   /// Retry on the bar.
-  Future<void> _retry() async {
+  /// [lighter]: the model to send them with, put in use first.
+  Future<void> _retry([String? lighter]) async {
     if (_busy) return;
     _askingConsent = true;
-    final allowed = await ensureAiConsent(context, widget.services.settings);
+    final settings = widget.services.settings;
+    final allowed = await ensureAiConsent(context, settings);
+    if (allowed && lighter != null && mounted) {
+      await useLighterModel(context, settings, lighter);
+    }
     _askingConsent = false;
     if (!allowed || !mounted || _analyzing) return;
     _goOn();
@@ -1097,6 +1103,10 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     // (B8).
     final quotaPaused =
         failed && outcome.errorKind == AnalysisErrorKind.quotaPaused;
+    // But the limit is one model's, and the lighter one has its own: with
+    // that one the photo can be sent now.
+    final settings = widget.services.settings;
+    final lighter = lighterModelForPicked(settings, outcome);
     // A transient failure RELEASED the photo, and nothing re-offers a
     // picked photo by itself (the automatic scan is off by default and
     // never looks past its window): the dialog offers the retry instead of
@@ -1129,9 +1139,11 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
             ? l.fixAction
             : null;
     final String body;
-    if (quotaPaused) {
+    if (lighter != null) {
+      body = lighterModelPickedText(l, settings, lighter);
+    } else if (quotaPaused) {
       body = pickedFailureText(l, outcome,
-          pausedUntil: widget.services.settings.quotaPauseUntil);
+          pausedUntil: settings.quotaPauseUntil);
     } else if (outcome.kind == PhotoOutcomeKind.saved) {
       body = outcomeSavedLine(l, outcome);
     } else {
@@ -1197,17 +1209,24 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
               onPressed: () => Navigator.of(ctx).pop('separate'),
               child: Text(l.editorSimilarLogSeparately),
             ),
-          if (setUpLabel != null) ...[
+          if (setUpLabel != null || lighter != null) ...[
             TextButton(
               key: const Key('logManuallyButton'),
               onPressed: () => Navigator.of(ctx).pop('manual'),
               child: Text(l.logManually),
             ),
-            FilledButton(
-              key: const Key('setUpAiButton'),
-              onPressed: () => Navigator.of(ctx).pop('setUp'),
-              child: Text(setUpLabel),
-            ),
+            if (setUpLabel != null)
+              FilledButton(
+                key: const Key('setUpAiButton'),
+                onPressed: () => Navigator.of(ctx).pop('setUp'),
+                child: Text(setUpLabel),
+              )
+            else
+              FilledButton(
+                key: const Key('useLighterModel'),
+                onPressed: () => Navigator.of(ctx).pop('lighter'),
+                child: Text(l.lighterModelUse),
+              ),
           ] else if (canLogManually)
             FilledButton(
               key: const Key('logManuallyButton'),
@@ -1234,7 +1253,14 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
       }
       if (!mounted || _popped) return;
     }
-    if (choice == 'retry' || choice == 'setUp' || choice == 'separate') {
+    if (choice == 'lighter') {
+      await useLighterModel(context, widget.services.settings, lighter!);
+      if (!mounted || _popped) return;
+    }
+    if (choice == 'retry' ||
+        choice == 'setUp' ||
+        choice == 'lighter' ||
+        choice == 'separate') {
       // The consent first, as for the pick itself: the recipient may have
       // been stopped or switched since (that is one reason a photo comes
       // back unsent — photo_pipeline.dart AiSendGate), and a Retry that
@@ -1447,7 +1473,11 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
       appBar: AppBar(title: PageTitle(context.l10n.addPhotosTitle)),
       // Not with the overlay, which says the same about its own photo.
       bottomNavigationBar: PickedPhotosBar.isNeeded(_line) && !_analyzing
-          ? PickedPhotosBar(line: _line, onRetry: _retry, onView: _view)
+          ? PickedPhotosBar(
+              line: _line,
+              onRetry: _retry,
+              onUseLighter: _retry,
+              onView: _view)
           : null,
       body: Stack(
         children: [

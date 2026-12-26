@@ -326,13 +326,35 @@
   "settingsWelcomeTitle": "Set up AI to start logging",
   "settingsWelcomeBody": "Pick a provider, get its API key and paste it. You see at once whether the key works.\nThen turn on Watch Camera Roll and new food photos log themselves.",
   "settingsSectionAi": "AI",
-  "settingsAiFooterPaused": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider on the AI Provider page.",
+  "settingsAiFooterPaused": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the model, key or provider on the AI Provider page.",
   "providerQuotaPaused": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.",
   "providerQuotaPausedUntil": "Analyses are paused until {time} — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.",
   "@providerQuotaPausedUntil": {
     "description": "Banner on the AI Provider page itself, so unlike settingsAiFooterPaused it does not point at that page. {time} is when the pause lifts, with its day, as timeToday and timeTomorrow write it ('Tomorrow 4:00 PM'), or further out the month and day before the clock ('Dec 4 4:00 PM').",
     "placeholders": {
       "time": {
+        "type": "String"
+      }
+    }
+  },
+  "lighterModelOffer": "The lighter model {model} has its own daily limit. Switch to it to go on now.",
+  "@lighterModelOffer": {
+    "description": "Under a text that says that Gemini's daily limit pauses the analyses (the banner on the AI Provider page, Today's row of waiting photos), over the button lighterModelUse. Google counts each model's requests on its own. {model} is a model's name, e.g. gemini-3.5-flash-lite.",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "lighterModelUse": "Use lighter model",
+  "@lighterModelUse": {
+    "description": "Button under a text that names the lighter model: the app uses it from now on, and goes on with what waits. Without the name, which breaks in the middle at the largest text sizes."
+  },
+  "lighterModelInUse": "Now using {model}. You can change it back in Settings › AI Provider › API Key.",
+  "@lighterModelInUse": {
+    "description": "Message after a tap on lighterModelUse. The names are those of settingsRowAiProvider and typeApiKey.",
+    "placeholders": {
+      "model": {
         "type": "String"
       }
     }
@@ -774,7 +796,7 @@
       }
     }
   },
-  "modelHelperGlm": "Default: {model} (free tier). glm-4.6v is the stronger paid model.",
+  "modelHelperGlm": "Default: {model} (free tier). glm-5.3-flash is stronger and paid.",
   "modelFreeMark": "FREE",
   "@modelFreeMark": {
     "description": "Replaces {free} in the model picker's curated labels (provider_page.dart kKnownModels), e.g. \"glm-4.6v-flash — FREE, default\". English carries no Chinese text (owner decision R-F11, 2026-10-29)."
@@ -1217,7 +1239,7 @@
       }
     }
   },
-  "diagFixQuota": "Wait it out (photos are kept), or change the key or provider to resume immediately.",
+  "diagFixQuota": "Wait it out (photos are kept), or change the model, key or provider to resume immediately.",
   "diagQuotaOk": "No quota pause is active.",
   "diagBgRunsTitle": "Recent background scans",
   "@diagBgRunsTitle": {
@@ -1588,6 +1610,21 @@
       }
     }
   },
+  "outcomeQuotaPausedLighterMsg": "The daily limit of {model} is used up until {time}, so this photo was not sent. The lighter model {lighter} has its own daily limit: switch to it to analyze the photo now, or log this meal yourself.",
+  "@outcomeQuotaPausedLighterMsg": {
+    "description": "outcomeQuotaPausedPickMsg while the app can offer Gemini's lighter model, over the buttons lighterModelUse and logManually. {model} and {lighter} are model names (gemini-3.8-flash, gemini-3.5-flash-lite); {time} is when the pause lifts (dayTimeLabel, e.g. 'Tomorrow 12:05 AM').",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      },
+      "lighter": {
+        "type": "String"
+      }
+    }
+  },
   "outcomeQuotaPausedPickMsgNoTime": "Analysis is paused — the daily quota is used up, so this photo was not sent. Log this meal yourself now, or pick the photo again later. To resume sooner, turn on billing or raise the quota for your key and run Test This Provider, or switch to another key or provider (Settings › AI Provider).",
   "outcomeUndoLeftover": "Not leftovers, log as a new meal",
   "outcomeUndoLeftoverDone": "Deduction undone — the earlier meal is back as it was.",
@@ -1789,6 +1826,10 @@
   "errQuotaPaused": "Analysis is paused: the daily quota was hit. The photo is kept and retried later.",
   "errNetwork": "Could not reach the provider (network or service issue). The photo is kept and retried later.",
   "errBadModel": "The provider rejected the model — check the model name in Settings.",
+  "errModelNotFree": "Google has no free requests for this model. Choose another model in Settings, or turn on billing in Google AI Studio.",
+  "@errModelNotFree": {
+    "description": "The failure line for a photo or a chat message when Gemini refuses the selected model because the free tier does not have it (the pro model): waiting does not help, nothing was used up."
+  },
   "errBadModelDoubao": "Doubao cannot find this model — Ark needs the exact versioned ID from its model list, and the model must be activated in the Volcengine console.",
   "errBadModelQwen": "The key is fine, but Alibaba Cloud does not let it use this model. In the Model Studio console, check that the service is activated and that this key has access to the model, or choose another model in Settings.",
   "@errBadModelQwen": {
@@ -1797,11 +1838,23 @@
   "errBadModelOpenRouter": "OpenRouter cannot find this model — use the full slug from openrouter.ai/models (vendor/model) and pick a model that accepts images.",
   "errBilling": "The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider's console, then you can analyze this photo again.",
   "errBillingText": "The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider's console.",
-  "errQuotaPausedText": "Gemini's daily limit was reached, so requests are paused until {time}. To go on now, change the key or provider in Settings.",
+  "errQuotaPausedText": "Gemini's daily limit was reached, so requests are paused until {time}. To go on now, change the model, key or provider in Settings.",
   "@errQuotaPausedText": {
     "description": "A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that met Gemini's daily limit and so started the pause, in place of nlErrorContactingAi. It was sent, so this must not say that nothing was sent: nlQuotaPaused says that of the requests after it. Also the row of every described meal that waits for the limit to end, sent or not. {time} names the day and the clock, such as Tomorrow 2:05 AM.",
     "placeholders": {
       "time": {
+        "type": "String"
+      }
+    }
+  },
+  "describedQuotaPausedLighter": "Gemini's daily limit was reached, so requests are paused until {time}. The lighter model {model} has its own daily limit: switch to it to go on now.",
+  "@describedQuotaPausedLighter": {
+    "description": "errQuotaPausedText in the row of a described meal, while the app can offer Gemini's lighter model, over the buttons lighterModelUse and describedEdit. {time} as there; {model} is a model's name, e.g. gemini-3.5-flash-lite.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      },
+      "model": {
         "type": "String"
       }
     }
@@ -4544,7 +4597,7 @@
   "@coachEmptyOnDayPlay": {
     "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmptyOnDay without 'it lands here automatically'."
   },
-  "settingsAiFooterPausedPlay": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider on the AI Provider page.",
+  "settingsAiFooterPausedPlay": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the model, key or provider on the AI Provider page.",
   "@settingsAiFooterPausedPlay": {
     "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. settingsAiFooterPaused without 'New photos are kept and retried automatically'. Then no scan or catch-up runs (and the Play version has no Photo Coverage either), so a photo picked or shared during the pause is not analyzed and nothing retries it; the add flow says so too (outcomeQuotaPausedPickMsg)."
   },
@@ -4569,7 +4622,7 @@
   "@diagFixPhotoTempPlay": {
     "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. diagFixPhotoTemp (Test This Provider, the fix line under a temporary photo failure) without 'photos are kept and retried automatically'."
   },
-  "diagFixQuotaPlay": "Wait it out and add photos again afterwards (they are not analyzed meanwhile), or change the key or provider to resume immediately.",
+  "diagFixQuotaPlay": "Wait it out and add photos again afterwards (they are not analyzed meanwhile), or change the model, key or provider to resume immediately.",
   "@diagFixQuotaPlay": {
     "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. diagFixQuota (Test This Provider, the fix line under a quota pause) without '(photos are kept)'."
   },

@@ -303,7 +303,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsAiFooterPaused =>
-      '分析已暂停 — 已达 Gemini 当日上限（免费额度每天只能处理有限的请求）。新照片会保留并自动重试。想立即恢复：在 Google AI Studio 开通付费后运行「测试当前服务」，或在 AI 服务页更换 Key 或服务。';
+      '分析已暂停 — 已达 Gemini 当日上限（免费额度每天只能处理有限的请求）。新照片会保留并自动重试。想立即恢复：在 Google AI Studio 开通付费后运行「测试当前服务」，或在 AI 服务页更换模型、Key 或服务。';
 
   @override
   String get providerQuotaPaused =>
@@ -312,6 +312,19 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String providerQuotaPausedUntil(String time) {
     return '分析已暂停到 $time — 已达 Gemini 当日上限（免费额度每天只能处理有限的请求）。新照片会保留并自动重试。想立即恢复：在 Google AI Studio 开通付费后运行「测试当前服务」，或更换 Key 或服务。';
+  }
+
+  @override
+  String lighterModelOffer(String model) {
+    return '更轻量的模型 $model 有单独的每日上限，改用它现在就能继续。';
+  }
+
+  @override
+  String get lighterModelUse => '改用轻量模型';
+
+  @override
+  String lighterModelInUse(String model) {
+    return '已改用 $model。想改回时，到「设置 › AI 服务 › API Key」里选择模型。';
   }
 
   @override
@@ -785,7 +798,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String modelHelperGlm(String model) {
-    return '默认：$model（免费档）。glm-4.6v 是更强的付费模型。';
+    return '默认：$model（免费档）。glm-5.3-flash 更强，按量付费。';
   }
 
   @override
@@ -1445,7 +1458,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get diagFixQuota => '等待恢复（照片会保留），或更换 Key / 服务立即恢复。';
+  String get diagFixQuota => '等待恢复（照片会保留），或更换模型 / Key / 服务立即恢复。';
 
   @override
   String get diagQuotaOk => '没有额度暂停。';
@@ -1774,6 +1787,15 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String outcomeQuotaPausedLighterMsg(
+    String model,
+    String time,
+    String lighter,
+  ) {
+    return '$model 今天的额度已用完（$time 恢复），这张照片没有发送。更轻量的模型 $lighter 有单独的每日上限：改用它就能马上分析这张照片，也可以先手动记录这一餐。';
+  }
+
+  @override
   String get outcomeQuotaPausedPickMsgNoTime =>
       '分析已暂停 —— 今天的额度已用完，这张照片没有发送。可以先手动记录这一餐，或稍后再选这张照片。想提前恢复：为 Key 开通付费或提高额度后点「测试当前服务」，或换一个 Key 或服务（设置 › AI 服务）。';
 
@@ -1950,6 +1972,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get errBadModel => '服务不接受这个模型 —— 请在设置里检查模型名。';
 
   @override
+  String get errModelNotFree =>
+      'Google 没有为这个模型提供免费额度。请在设置里换一个模型，或在 Google AI Studio 开通付费。';
+
+  @override
   String get errBadModelDoubao =>
       '豆包找不到这个模型 —— 方舟需要模型列表里带版本号的完整 ID，并要先在火山引擎控制台的「开通管理」里开通。';
 
@@ -1970,7 +1996,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String errQuotaPausedText(String time) {
-    return 'Gemini 今天的额度已用完，暂停到$time。想现在继续，可以在设置里更换 Key 或服务。';
+    return 'Gemini 今天的额度已用完，暂停到$time。想现在继续，可以在设置里更换模型、Key 或服务。';
+  }
+
+  @override
+  String describedQuotaPausedLighter(String time, String model) {
+    return 'Gemini 今天的额度已用完，暂停到$time。更轻量的模型 $model 有单独的每日上限，改用它现在就能继续。';
   }
 
   @override
@@ -3998,7 +4029,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsAiFooterPausedPlay =>
-      '分析已暂停 — 已达 Gemini 当日上限（免费额度每天只能处理有限的请求）。现在添加的照片不会被分析：可以先手动记录这一餐，或等暂停结束后重新添加照片。想立即恢复：在 Google AI Studio 开通付费后运行「测试当前服务」，或在 AI 服务页更换 Key 或服务。';
+      '分析已暂停 — 已达 Gemini 当日上限（免费额度每天只能处理有限的请求）。现在添加的照片不会被分析：可以先手动记录这一餐，或等暂停结束后重新添加照片。想立即恢复：在 Google AI Studio 开通付费后运行「测试当前服务」，或在 AI 服务页更换模型、Key 或服务。';
 
   @override
   String get providerQuotaPausedPlay =>
@@ -4016,7 +4047,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagFixPhotoTempPlay => '通常是限流或服务器繁忙 —— 一分钟后再试，没有被分析的照片请重新添加。';
 
   @override
-  String get diagFixQuotaPlay => '等暂停结束后再重新添加照片（期间照片不会被分析），或更换 Key / 服务立即恢复。';
+  String get diagFixQuotaPlay =>
+      '等暂停结束后再重新添加照片（期间照片不会被分析），或更换模型 / Key / 服务立即恢复。';
 
   @override
   String outcomeFailedKeptMsgPlay(String reason) {

@@ -4,7 +4,9 @@
 ///
 ///  * On its way to the AI: a spinner, the words, "Estimating…", and an x.
 ///  * Not estimated: the words and the reason, with Retry, Edit text and an
-///    x. It stays until the user does something about it.
+///    x. It stays until the user does something about it. While the daily
+///    limit of a Gemini model holds it, the lighter model stands in the
+///    place of Retry (lighter_model.dart): Retry could send nothing.
 ///  * Logged: "Meal logged: Beef noodle soup — ~650 kcal" in the place of the
 ///    words, for [DescribedMeals.loggedFor]; a tap goes to the meal. Its card
 ///    is in the list by then, and the row goes.
@@ -27,6 +29,7 @@ import '../described_meals.dart';
 import '../in_view.dart';
 import '../l10n.dart';
 import '../large_text.dart' show isLargeText;
+import '../lighter_model.dart';
 import '../screens/add_flow.dart' show editDescription;
 import '../screens/day_detail_screen.dart' show dayTitle;
 import '../../core/coerce.dart' show otherDay;
@@ -228,10 +231,16 @@ class _DescribedRowState extends State<_DescribedRow> {
 
   /// The AI may be another one than the user allowed when they described the
   /// meal: asked again, as before every send (App Store 5.1.2(i)).
-  Future<void> _retry() async {
+  ///
+  /// [lighter]: the model to send it with, put in use first.
+  Future<void> _retry([String? lighter]) async {
     if (_askingConsent) return;
     _askingConsent = true;
-    final allowed = await ensureAiConsent(context, widget.line.settings);
+    final settings = widget.line.settings;
+    final allowed = await ensureAiConsent(context, settings);
+    if (allowed && lighter != null && mounted) {
+      await useLighterModel(context, settings, lighter);
+    }
     _askingConsent = false;
     if (!allowed) return;
     widget.line.retry(widget.entry);
@@ -275,6 +284,7 @@ class _DescribedRowState extends State<_DescribedRow> {
     final logged = entry.state == DescribedState.logged;
     final failed = entry.state == DescribedState.failed;
     final day = widget.namesDay && !logged ? otherDay(entry.day, now) : null;
+    final lighter = failed ? widget.line.lighterFor(entry) : null;
 
     final line = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -351,11 +361,18 @@ class _DescribedRowState extends State<_DescribedRow> {
                   spacing: AppSpace.s8,
                   runSpacing: AppSpace.s8,
                   children: [
-                    FilledButton.tonal(
-                      key: const Key('describedRetry'),
-                      onPressed: _retry,
-                      child: Text(l.retry),
-                    ),
+                    if (lighter == null)
+                      FilledButton.tonal(
+                        key: const Key('describedRetry'),
+                        onPressed: _retry,
+                        child: Text(l.retry),
+                      )
+                    else
+                      FilledButton.tonal(
+                        key: const Key('describedUseLighter'),
+                        onPressed: () => _retry(lighter),
+                        child: Text(l.lighterModelUse),
+                      ),
                     TextButton(
                       key: const Key('describedEdit'),
                       onPressed: () => editDescription(

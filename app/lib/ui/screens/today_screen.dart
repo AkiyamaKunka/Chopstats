@@ -30,6 +30,7 @@ import '../auto_scan_paused.dart';
 import '../described_meals.dart';
 import '../in_view.dart';
 import '../l10n.dart';
+import '../lighter_model.dart';
 import '../unit_text.dart';
 import '../widgets/calorie_ring.dart';
 import '../widgets/day_report.dart';
@@ -753,6 +754,15 @@ class TodayScreenState extends State<TodayScreen>
                 pausedText: switch (widget.settings) {
                   null => null,
                   final settings => (l) => autoScanPausedText(l, settings),
+                },
+                lighterModel: switch (widget.settings) {
+                  null => null,
+                  final settings => () => lighterModelFor(settings),
+                },
+                onUseLighter: switch (widget.settings) {
+                  null => null,
+                  final settings => (model) =>
+                      useLighterModel(context, settings, model),
                 }),
           if (widget.described case final line?)
             DescribedMealsRows(
