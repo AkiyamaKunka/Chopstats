@@ -259,7 +259,7 @@ void main() {
 
   group('first-run card', () {
     for (final lang in const ['en', 'zh']) {
-      testWidgets('$lang: a button that opens the AI Provider page', (
+      testWidgets('$lang: a button that opens the page the key goes into', (
         tester,
       ) async {
         final handle = tester.ensureSemantics();
@@ -281,27 +281,31 @@ void main() {
 
         await tester.tap(card);
         await tester.pumpAndSettle();
-        expect(find.byType(ProviderSettingsPage), findsOneWidget);
-        expect(
-          find.byKey(const Key('testProviderButton')),
-          findsOneWidget,
-          reason: 'the Test step is on the page the card opens',
-        );
+        expect(find.byType(ApiKeyProviderPage), findsOneWidget);
+        expect(find.byKey(const Key('apiKeyGet')), findsOneWidget);
+        expect(find.byKey(const Key('apiKeyPaste')), findsOneWidget);
         handle.dispose();
       });
     }
 
-    // The card itself opens the AI Provider page now, so its copy must
-    // not still send the user to a row below it (run-7 E2E-5).
+    // The card itself opens the page the key goes into, so its copy must
+    // not still send the user to a row below it (run-7 E2E-5), nor to Test
+    // This Provider on another page: the key is checked where it is pasted.
     testWidgets('the body does not point at a row below the card', (
       tester,
     ) async {
       final en = lookupAppLocalizations(const Locale('en'));
       final zh = lookupAppLocalizations(const Locale('zh'));
-      expect(en.settingsWelcomeBody, isNot(contains('below')));
-      expect(en.settingsWelcomeBody, contains('Test This Provider'));
-      expect(zh.settingsWelcomeBody, isNot(contains('下方')));
-      expect(zh.settingsWelcomeBody, contains('测试当前服务'));
+      for (final body in [en.settingsWelcomeBody, en.settingsWelcomeBodyPlay]) {
+        expect(body, isNot(contains('below')));
+        expect(body, isNot(contains('Test This Provider')));
+        expect(body, contains('whether the key works'));
+      }
+      for (final body in [zh.settingsWelcomeBody, zh.settingsWelcomeBodyPlay]) {
+        expect(body, isNot(contains('下方')));
+        expect(body, isNot(contains('测试当前服务')));
+        expect(body, contains('Key 是否有效'));
+      }
     });
 
     testWidgets('the title no longer promises "one step"', (tester) async {

@@ -29,6 +29,7 @@ import 'package:calorie_tracker/services/assist/meal_assist.dart'
     show AssistWhereNow;
 import 'package:calorie_tracker/ui/app.dart';
 import 'package:calorie_tracker/ui/restaurant_assist_controls.dart';
+import 'package:calorie_tracker/ui/screens/settings/api_key_page.dart';
 import 'package:calorie_tracker/ui/screens/settings/provider_page.dart'
     show ProviderSettingsPage;
 import 'package:calorie_tracker/ui/screens/settings/restaurant_section.dart';
@@ -702,11 +703,11 @@ void main() {
       expect(settings.restaurantAssistConsentRecipient, 'openrouter');
     });
 
-    // The first-run card (no key yet) opened its own copy of the page:
-    // without the assist, so Test This Provider showed no restaurant
-    // lookups or AI confidence, and with no question on the way back.
-    testWidgets('the first-run card opens the AI provider page as the row '
-        'does, and coming back with another recipient asks at once',
+    // The first-run card (no key yet) opened its own copy of the AI provider
+    // page, without the assist, and with no question on the way back. It now
+    // opens the page behind it, where a service is chosen as well.
+    testWidgets('coming back with another recipient from the page the '
+        'first-run card opens asks at once',
         (tester) async {
       final settings = _planSettings()
         ..provider = 'anthropic' // no key for it yet: the card shows
@@ -715,15 +716,9 @@ void main() {
         ..restaurantAssistConsentRecipient = 'anthropic';
       final c = _Controls(_anthropic);
       await pump(tester, settings, c);
-      final screen = tester.widget<SettingsScreen>(find.byType(SettingsScreen));
       await tester.tap(find.byKey(const Key('firstRunCard')));
       await tester.pumpAndSettle();
-      final page = tester
-          .widget<ProviderSettingsPage>(find.byType(ProviderSettingsPage));
-      expect(page.dao, same(screen.dao),
-          reason: "Test This Provider's AI confidence counts");
-      expect(page.restaurantAssist, same(screen.restaurantAssist),
-          reason: "Test This Provider's restaurant lookups");
+      expect(find.byType(ApiKeyProviderPage), findsOneWidget);
       // The user picked OpenRouter on the page, and comes back.
       settings.provider = 'openrouter';
       c.support = _openrouter;
@@ -743,8 +738,8 @@ void main() {
     // not built, and the question came from that group's state.
     for (final opener in const ['firstRunCard', 'aiProviderRow']) {
       testWidgets('at a large text size, coming back to the top of Settings '
-          'from the AI provider page ($opener) with another recipient still '
-          'asks at once', (tester) async {
+          'from the page $opener opens with another recipient still asks at '
+          'once', (tester) async {
         final settings = _planSettings()
           ..provider = 'anthropic'
           ..restaurantAssist = 'auto'
@@ -772,7 +767,11 @@ void main() {
             reason: 'the group is below the screen, not built');
         await tester.tap(find.byKey(Key(opener)));
         await tester.pumpAndSettle();
-        expect(find.byType(ProviderSettingsPage), findsOneWidget);
+        expect(
+            find.byType(opener == 'firstRunCard'
+                ? ApiKeyProviderPage
+                : ProviderSettingsPage),
+            findsOneWidget);
         // The user picked OpenRouter on the page, and comes back.
         settings.provider = 'openrouter';
         c.support = _openrouter;

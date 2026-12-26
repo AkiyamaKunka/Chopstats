@@ -37,6 +37,7 @@ import 'package:calorie_tracker/ui/widgets/meal_result_sheet.dart';
 import 'package:calorie_tracker/ui/widgets/states.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -231,6 +232,30 @@ void main() {
       expect(w.processed.last.deliberate, isTrue);
       expect(w.picker.loadedOriginals, ['a0'],
           reason: 'the photo was not read, or picked, again');
+      expect(find.byType(MealResultSheet), findsOneWidget);
+    });
+
+    testWidgets('Paste and Done do the same: the photo goes on',
+        (tester) async {
+      const key = 'AIzaSyD-EXAMPLE0123456789abcdefghijklmn';
+      tester.binding.defaultBinaryMessenger.setMockMethodCallHandler(
+          SystemChannels.platform,
+          (call) async => call.method == 'Clipboard.getData'
+              ? <String, Object?>{'text': key}
+              : null);
+      addTearDown(() => tester.binding.defaultBinaryMessenger
+          .setMockMethodCallHandler(SystemChannels.platform, null));
+      final w = _World(_fresh());
+      await _pick(tester, w.services);
+      await _tap(tester, _setUp);
+      await _tap(tester, find.byKey(const Key('apiKeyPaste')));
+      expect(w.settings.apiKey, key);
+      expect(w.processed, hasLength(1), reason: 'nothing goes by itself');
+      await _tap(tester, find.byKey(const Key('apiKeyDone')));
+      expect(find.byType(ApiKeyProviderPage), findsNothing);
+      await _tap(tester, find.byKey(const Key('aiConsentAllow')));
+      expect(w.processed, hasLength(2));
+      expect(w.processed.last.assetId, 'a0');
       expect(find.byType(MealResultSheet), findsOneWidget);
     });
 

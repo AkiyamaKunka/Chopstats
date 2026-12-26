@@ -646,6 +646,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (mainlandEdition) _askConsentUpdateWhenIdle();
   }
 
+  /// The first key works: on to Today, where Log is.
+  void _onFirstKeyWorks() {
+    setState(() => _index = 0);
+    unawaited(_todayKey.currentState?.reload());
+  }
+
   /// The mainland edition's one dialog, from when it is due until it is
   /// closed. What the shell asks otherwise comes after it.
   Future<void>? _mainlandNotice;
@@ -1466,6 +1472,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               backgroundSchedule: s.backgroundSchedule,
               changes: s.settingsChanges,
               onProviderPageClosed: _onAiSetUpClosed,
+              onFirstKeyWorks: _onFirstKeyWorks,
               restaurantAssist: s.restaurantAssist,
               cloudBackup: s.cloudBackup,
               androidBackupNote: Platform.isAndroid,

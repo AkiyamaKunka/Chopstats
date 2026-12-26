@@ -58,7 +58,7 @@ class DiagResult {
 }
 
 /// Providers whose endpoints sit outside the mainland-China firewall.
-const Set<String> _vpnNeeded = {'gemini', 'openai', 'anthropic', 'xai'};
+const Set<String> providersBehindVpn = {'gemini', 'openai', 'anthropic', 'xai'};
 
 const Map<String, String> _probeUrls = {
   'gemini': 'https://generativelanguage.googleapis.com/',
@@ -230,7 +230,7 @@ class ProviderDiagnostics {
                 ? l.diagFixServerCertificate
                 : notHttps
                     ? l.diagFixServerNotHttps
-                    : _vpnNeeded.contains(provider)
+                    : providersBehindVpn.contains(provider)
                         ? l.diagFixVpn
                         : isServer
                             ? l.diagFixServerUnreachable

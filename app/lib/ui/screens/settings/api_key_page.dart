@@ -1,20 +1,35 @@
 /// The API-key connection type (user-designed IA, 2026-08-02 v2: each
-/// connection type gets its OWN page). Six vendors as a checkmark list;
+/// connection type gets its OWN page). The vendors as a checkmark list;
 /// the selected vendor's key + model configuration appears below it.
 /// Pay-per-photo, key on this phone.
+///
+/// The key takes three taps: a button opens the page where the service makes
+/// keys ([apiKeyPages]), Paste takes the copied key out of whatever came
+/// with it, and the page asks the service whether the key works.
 library;
 
-import 'dart:async' show scheduleMicrotask;
+import 'dart:async' show Timer, scheduleMicrotask, unawaited;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart' show HapticFeedback;
+import 'package:flutter/services.dart'
+    show Clipboard, ClipboardData, HapticFeedback;
+import 'package:url_launcher/url_launcher.dart' as launcher;
 
+import '../../../core/api_key_paste.dart';
+import '../../../core/app_channel.dart' show photoLibraryInBuild;
+import '../../../core/cjk_spacing.dart';
+import '../../../core/contracts.dart'
+    show AnalyzerService, KeyProbe, KeyProbeResult;
 import '../../../core/mainland_edition.dart';
+import '../../../services/analyzer/api_key_chars.dart';
 import '../../ai_consent.dart';
 import '../../services.dart' show SettingsStore;
 import '../../l10n.dart';
+import '../../large_text.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/grouped.dart';
+import '../../widgets/small_spinner.dart';
+import 'api_key_status.dart';
 import 'settings_kit.dart';
 import 'provider_page.dart'
     show
@@ -28,9 +43,18 @@ import 'provider_page.dart'
         noteLabel,
         providerLabel;
 
+/// Pops `true` when the user left it by Done, with a key that works.
 class ApiKeyProviderPage extends StatefulWidget {
-  const ApiKeyProviderPage({super.key, required this.settings});
+  const ApiKeyProviderPage(
+      {super.key, required this.settings, this.analyzer, this.openUrl});
   final SettingsStore settings;
+
+  /// Asks the service in use whether a key pasted or typed here works; null:
+  /// no key is checked.
+  final AnalyzerService? analyzer;
+
+  /// Opens a page in the browser; null is the system's own way.
+  final Future<bool> Function(Uri)? openUrl;
 
   @override
   State<ApiKeyProviderPage> createState() => _ApiKeyProviderPageState();
@@ -57,6 +81,32 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   /// Show the key while checking a paste (U5); hidden by default.
   bool _keyVisible = false;
 
+  /// The key field's text before the last edit of it.
+  String _keyText = '';
+
+  /// On the key field and on the line under it, to bring them into view.
+  final GlobalKey _keyFieldPlace = GlobalKey();
+  final GlobalKey _statusPlace = GlobalKey();
+
+  /// The line under the key field: the check under way, its answer, a tap on
+  /// Paste that found no key, or a key of another service, which is not
+  /// saved. At most one of them ([_forgetCheck]).
+  bool _checking = false;
+  KeyProbe? _answer;
+  bool _nothingPasted = false;
+  ({String provider, String key})? _othersKey;
+
+  /// The key asked about last: the same one is not asked about again on its
+  /// own.
+  String? _askedAbout;
+
+  /// Counts the checks: an answer about a key that is no longer the one in
+  /// the field is dropped.
+  int _checkRun = 0;
+
+  /// Asks a moment after the last typed character.
+  Timer? _typed;
+
   /// Whether the page was last drawn as the mainland edition's, which lists
   /// its own services only.
   bool _drawnForMainland = mainlandEdition;
@@ -79,7 +129,8 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   void _showProvider() {
     final settings = widget.settings;
     _shownFor = settings.provider;
-    _keyController.text = _apiActive ? settings.apiKey : '';
+    _keyController.text = _keyText = _apiActive ? settings.apiKey : '';
+    _forgetCheck();
     _modelController.text = settings.model;
     _customModel = !isCuratedModel(settings.provider, settings.model);
     _modelEditFor = null;
@@ -93,8 +144,9 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   void _onSettingsChanged() {
     if (!mounted || _choosing) return;
     if (widget.settings.provider == _shownFor) {
-      // The same one in use, but the list of them can be another by now.
-      if (_drawnForMainland != mainlandEdition) setState(() {});
+      // The same one in use, but the list of them can be another by now, and
+      // the line under the key can name one that is no longer on it.
+      if (_drawnForMainland != mainlandEdition) setState(_forgetCheck);
       return;
     }
     setState(_showProvider);
@@ -108,8 +160,230 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     await widget.settings.update(apiKey: value.trim());
   }
 
+  /// Nothing is said under the key field any more, and an answer still on
+  /// its way is dropped.
+  void _forgetCheck() {
+    _typed?.cancel();
+    _checkRun++;
+    _checking = false;
+    _answer = null;
+    _nothingPasted = false;
+    _othersKey = null;
+    _askedAbout = null;
+  }
+
+  /// How many characters of [now] an edit put in at once, [before] being the
+  /// text until then: what is pasted over an old key counts whole.
+  static int _newCharacters(String before, String now) {
+    final most = before.length < now.length ? before.length : now.length;
+    var start = 0;
+    while (start < most && before[start] == now[start]) {
+      start++;
+    }
+    var end = 0;
+    while (end < most - start &&
+        before[before.length - 1 - end] == now[now.length - 1 - end]) {
+      end++;
+    }
+    return now.length - start - end;
+  }
+
+  /// The key field was edited, by typing or by the keyboard's own Paste,
+  /// which brings along what was copied around the key.
+  void _onKeyEdited(String provider, String value) {
+    final pasted = _newCharacters(_keyText, value) >= apiKeyMinLength;
+    _keyText = value;
+    if (_drawnForMainland) {
+      unawaited(_saveKey(provider, value));
+      return;
+    }
+    final clean = pasted ? apiKeyFromPaste(value) : null;
+    final key = clean ?? value.trim();
+    if (clean != null && clean != value) {
+      _keyText = clean;
+      _keyController.value = TextEditingValue(
+          text: clean,
+          selection: TextSelection.collapsed(offset: clean.length));
+    }
+    final owner = apiKeyOwner(key);
+    setState(() {
+      _forgetCheck();
+      if (owner != null && owner != provider) {
+        _othersKey = (provider: owner, key: key);
+      }
+    });
+    if (_othersKey != null) {
+      _show(_statusPlace);
+      // Its first characters were saved as typed, before they said whose it
+      // is.
+      final settings = widget.settings;
+      if (settings.provider == provider &&
+          settings.apiKey.isNotEmpty &&
+          key.startsWith(settings.apiKey)) {
+        unawaited(_saveKey(provider, ''));
+      }
+      return;
+    }
+    unawaited(_saveKey(provider, key));
+    _typed = Timer(const Duration(seconds: 1), () => _check(provider));
+  }
+
+  /// The edit of the key field is over: Done on the keyboard, or a tap
+  /// anywhere else.
+  Future<void> _endKeyEdit(String provider) async {
+    if (_othersKey != null) return;
+    await _saveKey(provider, _keyController.text);
+    if (mounted) await _check(provider);
+  }
+
+  /// Reads the clipboard, here and nowhere else on this page, and puts the
+  /// key in it into the field.
+  Future<void> _paste(String provider) async {
+    String? text;
+    try {
+      text = (await Clipboard.getData(Clipboard.kTextPlain))?.text;
+    } catch (_) {
+      // Refused, or not a text.
+    }
+    if (!mounted || _shownFor != provider) return;
+    final key = apiKeyFromPaste(text);
+    final owner = key == null ? null : apiKeyOwner(key);
+    if (key == null || (owner != null && owner != provider)) {
+      setState(() {
+        _forgetCheck();
+        if (key == null) {
+          _nothingPasted = true;
+        } else {
+          _othersKey = (provider: owner!, key: key);
+        }
+      });
+      _show(_statusPlace);
+      return;
+    }
+    await _takeKey(provider, key);
+  }
+
+  /// Puts [key] into the field, saves it and asks about it.
+  Future<void> _takeKey(String provider, String key) async {
+    FocusManager.instance.primaryFocus?.unfocus();
+    setState(() {
+      _forgetCheck();
+      _keyController.text = _keyText = key;
+    });
+    await _saveKey(provider, key);
+    if (mounted) await _check(provider);
+  }
+
+  /// Chooses the service [key] belongs to, as a tap on its row does, with the
+  /// same question where one is due, and takes the key there.
+  Future<void> _takeKeyTo(String provider, String key) async {
+    await _selectProvider(provider);
+    if (!mounted || _shownFor != provider) return;
+    await _takeKey(provider, key);
+  }
+
+  /// Asks the service itself whether the saved key works: a request with the
+  /// key and one word, the first step of Test This Provider. No photo and
+  /// nothing about a meal is in it, so it needs no consent of its own, and
+  /// it gives none for later. Nothing waits for the answer: the key is saved
+  /// before it, and the page can be left.
+  Future<void> _check(String provider, {bool again = false}) async {
+    _typed?.cancel();
+    final analyzer = widget.analyzer;
+    final settings = widget.settings;
+    final key = _keyController.text.trim();
+    if (analyzer == null ||
+        mainlandEdition ||
+        _othersKey != null ||
+        key.length < apiKeyMinLength ||
+        settings.provider != provider ||
+        settings.apiKey.trim() != key ||
+        (!again && key == _askedAbout)) {
+      return;
+    }
+    setState(() {
+      _forgetCheck();
+      _checking = true;
+      _askedAbout = key;
+    });
+    _show(_statusPlace);
+    final run = _checkRun;
+    KeyProbe answer;
+    try {
+      answer = await analyzer.probeKey(key);
+    } catch (_) {
+      answer = const KeyProbe(KeyProbeResult.unclear);
+    }
+    if (!mounted || run != _checkRun) return;
+    if (answer.result == KeyProbeResult.ok) {
+      // As in Test This Provider: photos that waited for a working key go on.
+      try {
+        await settings.credentialsProven(reachedGeneration: true);
+      } catch (_) {}
+      if (!mounted || run != _checkRun) return;
+    }
+    setState(() {
+      _checking = false;
+      _answer = answer;
+    });
+    _show(_statusPlace);
+  }
+
+  /// Another model is in use: when the key works and only the model was
+  /// missing, ask again.
+  void _checkNewModel(String provider) {
+    if (_answer?.result == KeyProbeResult.modelNotFound) {
+      unawaited(_check(provider, again: true));
+    }
+  }
+
+  /// Opens the page where [provider]'s keys are made. The key field is in
+  /// view when the user is back with the key.
+  Future<void> _openKeyPage(String provider) async {
+    final address = apiKeyPages[provider]!;
+    final open = widget.openUrl ??
+        (uri) => launcher.launchUrl(uri,
+            mode: launcher.LaunchMode.externalApplication);
+    var opened = false;
+    try {
+      opened = await open(Uri.parse(address));
+    } catch (_) {}
+    if (!mounted) return;
+    if (opened) {
+      _show(_keyFieldPlace);
+      return;
+    }
+    // The address itself, which can be copied, keeps the page in reach. The
+    // bar leaves on its own, except under a screen reader.
+    ScaffoldMessenger.of(context).showSnackBar(SnackBar(
+        persist: MediaQuery.accessibleNavigationOf(context),
+        duration: const Duration(seconds: 8),
+        content: Text(context.l10n.pageOpenFailed(address)),
+        action: SnackBarAction(
+            key: const Key('apiKeyPageCopy'),
+            label: context.l10n.privacyCopyAction,
+            onPressed: () =>
+                Clipboard.setData(ClipboardData(text: address)))));
+  }
+
+  /// Moves the page, once it is drawn, as little as shows [place] whole and
+  /// clear of the home indicator. On most phones the key field is at the end
+  /// of the first screen, and what is said about the key comes under it.
+  void _show(GlobalKey place) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      final box = place.currentContext?.findRenderObject();
+      if (!mounted || box is! RenderBox || !box.hasSize) return;
+      box.showOnScreen(
+          rect: Rect.fromLTWH(0, 0, box.size.width,
+              box.size.height + MediaQuery.paddingOf(context).bottom + 8),
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOut);
+    });
+  }
+
   @override
   void dispose() {
+    _typed?.cancel();
     _changes.removeListener(_onSettingsChanged);
     // Leaving the page with a model edit not saved yet saves it, once this
     // frame is done: a store notifying from here would rebuild its
@@ -140,7 +414,9 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   /// model at each request.
   Future<void> _saveModelEdit() async {
     final model = _takeModelEdit();
-    if (model != null) await widget.settings.update(model: model);
+    if (model == null) return;
+    await widget.settings.update(model: model);
+    if (mounted) _checkNewModel(_shownFor);
   }
 
   /// The model typed and not saved yet, once; null when there is nothing
@@ -184,6 +460,12 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     // Key/model fields are provider-scoped: reload them from the newly
     // selected provider's stored values.
     setState(_showProvider);
+    // The key is what comes next: on a small phone all of it is below the
+    // list, and the tap seemed to do nothing. Under a screen reader the page
+    // stays where the user is in it.
+    if (_keyText.isEmpty && !MediaQuery.accessibleNavigationOf(context)) {
+      _show(_keyFieldPlace);
+    }
   }
 
   String _modelHelperText(BuildContext context) {
@@ -200,20 +482,207 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     };
   }
 
-  /// Where the key comes from — the footer's job.
-  String _keyFooter(BuildContext context) =>
-      switch (widget.settings.provider) {
-        'gemini' => context.l10n.apiKeyFooterGemini,
-        'openai' => context.l10n.apiKeyFooterOpenai,
-        'anthropic' => context.l10n.apiKeyFooterAnthropic,
-        'qwen' => context.l10n.apiKeyFooterQwen,
-        'doubao' => context.l10n.apiKeyFooterDoubao,
-        'glm' => context.l10n.apiKeyFooterGlm,
-        'deepseek' => context.l10n.apiKeyFooterDeepseek,
-        'xai' => context.l10n.apiKeyFooterXai,
-        'openrouter' => context.l10n.apiKeyFooterOpenrouter,
-        _ => context.l10n.apiKeyFooterDefault,
-      };
+  /// How to get a key, while there is none, and what to know about the
+  /// service's keys — the footer's job.
+  String _keyFooter(BuildContext context) {
+    final l = context.l10n;
+    final provider = widget.settings.provider;
+    // One service and no button above the field: the text names the place.
+    if (_drawnForMainland && provider == 'qwen') {
+      return l.apiKeyFooterQwenMainland;
+    }
+    final about = switch (provider) {
+      'gemini' => l.apiKeyFooterGemini,
+      'openai' => l.apiKeyFooterOpenai,
+      'anthropic' => l.apiKeyFooterAnthropic,
+      'qwen' => l.apiKeyFooterQwen,
+      'doubao' => l.apiKeyFooterDoubao,
+      'glm' => l.apiKeyFooterGlm,
+      'deepseek' => l.apiKeyFooterDeepseek,
+      'xai' => l.apiKeyFooterXai,
+      'openrouter' => l.apiKeyFooterOpenrouter,
+      _ => l.apiKeyFooterDefault,
+    };
+    final site = apiKeySites[provider];
+    if (_drawnForMainland || site == null || _keyController.text.isNotEmpty) {
+      return about;
+    }
+    return '${joinCjkSpaces(l.apiKeyHowTo(site, providerLabel(provider)))}'
+        '\n\n$about';
+  }
+
+  /// The way to the page where a key is made: the first thing to do without
+  /// a key, and still there with one.
+  Widget _getKeyButton(BuildContext context, String provider) {
+    final label = Text(
+        joinCjkSpaces(context.l10n.apiKeyGet(providerLabel(provider))),
+        textAlign: TextAlign.center);
+    const icon = Icon(Icons.open_in_new_rounded, size: 18);
+    void open() => _openKeyPage(provider);
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppSpace.rowH, AppSpace.s8, AppSpace.rowH, AppSpace.s8),
+      child: SizedBox(
+        width: double.infinity,
+        child: MergeSemantics(
+          child: Semantics(
+            link: true,
+            child: _keyController.text.isEmpty
+                ? FilledButton.icon(
+                    key: const Key('apiKeyGet'),
+                    onPressed: open,
+                    iconAlignment: IconAlignment.end,
+                    icon: icon,
+                    label: label)
+                : FilledButton.tonalIcon(
+                    key: const Key('apiKeyGet'),
+                    onPressed: open,
+                    iconAlignment: IconAlignment.end,
+                    icon: icon,
+                    label: label),
+          ),
+        ),
+      ),
+    );
+  }
+
+  bool get _canPaste => !_drawnForMainland && _keyController.text.isEmpty;
+
+  /// In large text Paste would leave the field's label half of the width: it
+  /// is a row of its own then.
+  bool _pasteBelow(BuildContext context) => _canPaste && isLargeText(context);
+
+  Widget _pasteRow(BuildContext context, String provider) => Padding(
+        padding: const EdgeInsets.symmetric(
+            horizontal: AppSpace.rowH, vertical: AppSpace.s8),
+        child: SizedBox(
+          width: double.infinity,
+          child: FilledButton.tonal(
+              key: const Key('apiKeyPaste'),
+              onPressed: () => _paste(provider),
+              child: Text(context.l10n.apiKeyPaste)),
+        ),
+      );
+
+  Widget _showKeyButton(AppLocalizations l) => IconButton(
+        key: const Key('apiKeyVisibility'),
+        tooltip: _keyVisible ? l.apiKeyHide : l.apiKeyShow,
+        icon: Icon(_keyVisible
+            ? Icons.visibility_off_outlined
+            : Icons.visibility_outlined),
+        onPressed: () => setState(() => _keyVisible = !_keyVisible),
+      );
+
+  /// The key field, with Paste in it while it is empty.
+  Widget _keyField(BuildContext context, String provider) {
+    final l = context.l10n;
+    return KeyedSubtree(
+      key: _keyFieldPlace,
+      child: cellField(TextField(
+        key: const Key('apiKeyField'),
+        controller: _keyController,
+        obscureText: !_keyVisible,
+        autocorrect: false,
+        // Show key turns obscuring off, and with it Android's
+        // no-suggestions/password flags: the keyboard offered suggestions
+        // and could learn the secret into its dictionary. Off for good,
+        // shown or not.
+        enableSuggestions: false,
+        enableIMEPersonalizedLearning: false,
+        // Saves as you type — a paste-then-switch-tab can never lose the
+        // key.
+        onChanged: (v) => _onKeyEdited(provider, v),
+        onSubmitted: (_) => _endKeyEdit(provider),
+        onTapOutside: (_) => _endKeyEdit(provider),
+        decoration: cellFieldDecoration(
+          context,
+          labelText: l.apiKeyLabel(providerLabel(provider)),
+        ).copyWith(
+          // An empty field has no key to look at, only one to take.
+          suffixIcon: _pasteBelow(context)
+              ? null
+              : _canPaste
+              ? TextButton(
+                  key: const Key('apiKeyPaste'),
+                  onPressed: () => _paste(provider),
+                  child: Text(l.apiKeyPaste),
+                )
+              : _drawnForMainland
+              ? _showKeyButton(l)
+              : Row(mainAxisSize: MainAxisSize.min, children: [
+                  // A new key goes over the old one: no need to clear it.
+                  IconButton(
+                    key: const Key('apiKeyReplace'),
+                    tooltip: l.apiKeyPasteNew,
+                    icon: const Icon(Icons.content_paste_rounded),
+                    onPressed: () => _paste(provider),
+                  ),
+                  _showKeyButton(l),
+                ]),
+        ),
+      )),
+    );
+  }
+
+  /// The line under the key field; null when there is nothing to say.
+  Widget? _keyStatus(BuildContext context, String provider) {
+    final l = context.l10n;
+    const key = Key('apiKeyStatus');
+    if (_checking) {
+      return KeyStatusRow(
+          key: key, mark: const SmallSpinner(size: 20), title: l.apiKeyChecking);
+    }
+    Widget pasteButton() => FilledButton.tonal(
+        key: const Key('apiKeyPasteAgain'),
+        onPressed: () => _paste(provider),
+        child: Text(l.apiKeyPaste));
+    if (_nothingPasted) {
+      return KeyStatusRow.news(context,
+          key: key,
+          news: KeyNews.wait,
+          title: l.apiKeyPasteNothing,
+          detail: l.apiKeyPasteNothingFix(apiKeySites[provider]!),
+          // The empty field has its own.
+          action: _keyController.text.isEmpty ? null : pasteButton());
+    }
+    if (_othersKey case final others?) {
+      return KeyStatusRow.news(context,
+          key: key,
+          news: KeyNews.wait,
+          title: joinCjkSpaces(l.apiKeyOfOther(providerLabel(others.provider))),
+          detail:
+              joinCjkSpaces(l.apiKeyOfOtherNotSaved(providerLabel(provider))),
+          action: FilledButton.tonal(
+              key: const Key('apiKeySwitch'),
+              onPressed: () => _takeKeyTo(others.provider, others.key),
+              child: Text(joinCjkSpaces(
+                  l.apiKeySwitchTo(providerLabel(others.provider))))));
+    }
+    final answer = _answer;
+    if (answer == null) return null;
+    final verdict = keyVerdict(l,
+        provider: provider,
+        model: widget.settings.model,
+        probe: answer,
+        keepsPhotos: photoLibraryInBuild && widget.settings.watcherEnabled);
+    return KeyStatusRow.news(context,
+        key: key,
+        news: verdict.news,
+        title: verdict.title,
+        detail: verdict.detail,
+        action: switch (verdict.step) {
+          null => null,
+          KeyStep.done => FilledButton(
+              key: const Key('apiKeyDone'),
+              onPressed: () => Navigator.of(context).pop(true),
+              child: Text(l.resultDone)),
+          KeyStep.retry => FilledButton.tonal(
+              key: const Key('apiKeyRetry'),
+              onPressed: () => _check(provider, again: true),
+              child: Text(l.retry)),
+          KeyStep.paste => pasteButton(),
+        });
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -258,41 +727,13 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
           GroupedSection(
             header: context.l10n.apiKeyHeader,
             footer: _keyFooter(context),
+            separatorInset: AppSpace.separatorInset,
             children: [
-              cellField(TextField(
-                key: const Key('apiKeyField'),
-                controller: _keyController,
-                obscureText: !_keyVisible,
-                autocorrect: false,
-                // Show key turns obscuring off, and with it Android's
-                // no-suggestions/password flags: the keyboard offered
-                // suggestions and could learn the secret into its
-                // dictionary. Off for good, shown or not.
-                enableSuggestions: false,
-                enableIMEPersonalizedLearning: false,
-                // Saves as you type — a paste-then-switch-tab can never
-                // lose the key.
-                onChanged: (v) => _saveKey(provider, v),
-                onSubmitted: (v) => _saveKey(provider, v),
-                onTapOutside: (_) => _saveKey(provider, _keyController.text),
-                decoration: cellFieldDecoration(
-                  context,
-                  labelText: context.l10n
-                      .apiKeyLabel(providerLabel(settings.provider)),
-                ).copyWith(
-                  suffixIcon: IconButton(
-                    key: const Key('apiKeyVisibility'),
-                    tooltip: _keyVisible
-                        ? context.l10n.apiKeyHide
-                        : context.l10n.apiKeyShow,
-                    icon: Icon(_keyVisible
-                        ? Icons.visibility_off_outlined
-                        : Icons.visibility_outlined),
-                    onPressed: () =>
-                        setState(() => _keyVisible = !_keyVisible),
-                  ),
-                ),
-              )),
+              if (!mainland) _getKeyButton(context, provider),
+              _keyField(context, provider),
+              if (_pasteBelow(context)) _pasteRow(context, provider),
+              if (_keyStatus(context, provider) case final status?)
+                KeyedSubtree(key: _statusPlace, child: status),
             ],
           ),
           GroupedSection(
@@ -356,6 +797,7 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
                       _customModel = false;
                       _modelController.text = v;
                     });
+                    _checkNewModel(provider);
                   },
                   ),
                 ),
