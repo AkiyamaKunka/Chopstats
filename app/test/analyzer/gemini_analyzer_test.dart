@@ -130,6 +130,62 @@ void main() {
       expect(parts[1]['inline_data']['data'], base64Encode(photo));
     });
 
+    group('a Google that does not take `store`', () {
+      setUp(GeminiAnalyzer.resetStoreRefused);
+      tearDown(GeminiAnalyzer.resetStoreRefused);
+      final refused = http.Response(
+          jsonEncode({
+            'error': {
+              'code': 400,
+              'message': 'Invalid JSON payload received. Unknown name '
+                  '"store": Cannot find field.',
+              'status': 'INVALID_ARGUMENT',
+            }
+          }),
+          400);
+      bool asks(http.Request r) =>
+          (jsonDecode(r.body) as Map<String, dynamic>).containsKey('store');
+
+      test('gets the photo once more without it, and is not asked again',
+          () async {
+        final s = await freshSettings();
+        final h =
+            Harness(s, [refused, ok(foodJson), ok(foodJson)]);
+        final out = await h.analyzer.analyzePhoto(photo);
+        expect(out.error, isNull);
+        expect(out.analysis!['total_calories'], 120);
+        expect(h.requests.map(asks), [true, false]);
+        expect(h.sleeps, isEmpty, reason: 'at once');
+
+        await h.analyzer.analyzePhoto(photo);
+        expect(h.requests.map(asks), [true, false, false]);
+      });
+
+      test('a 400 for another reason goes to the user as it is', () async {
+        final s = await freshSettings();
+        final h = Harness(s, [
+          http.Response(
+              '{"error": {"message": "API key not valid.", '
+              '"status": "INVALID_ARGUMENT"}}',
+              400),
+        ]);
+        final out = await h.analyzer.analyzePhoto(photo);
+        expect(out.error, isNotNull);
+        expect(h.requests, hasLength(1));
+      });
+
+      test('refused both ways: the field is asked for again next time',
+          () async {
+        final s = await freshSettings();
+        final h = Harness(s, [refused, refused, ok(foodJson)]);
+        final out = await h.analyzer.analyzePhoto(photo);
+        expect(out.error, isNotNull);
+        expect(h.requests, hasLength(2));
+        await h.analyzer.analyzePhoto(photo);
+        expect(asks(h.requests.last), isTrue);
+      });
+    });
+
     test('dietary profile appends to the photo prompt only (spec §1.3)',
         () async {
       final s = await freshSettings();

@@ -22,8 +22,8 @@
 ///    pause is ended there. The daily limit of a Gemini model is that
 ///    model's own: there the row offers the lighter one, whose button also
 ///    starts the catch-up (lighter_model.dart). A pause met before the app
-///    was opened keeps the scan from looking for photos: "Photos are not
-///    being logged automatically" over the same.
+///    was opened keeps the scan from looking for photos: "Automatic logging is
+///    paused" over the same.
 ///  * While the app may not see every photo: that new photos are not logged
 ///    automatically, and the way to full access.
 ///  * When none of these has anything to say and photos from before the

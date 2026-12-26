@@ -77,11 +77,11 @@ void main() {
   for (final (lang, title, why) in const [
     (
       'en',
-      'Photos are not being logged automatically',
+      'Automatic logging is paused',
       'Watch Camera Roll is waiting (the daily quota was hit). Photos are '
           'kept; next try: '
     ),
-    ('zh', '照片暂时不会自动记录', '监控相册正在等待（今天的额度已用完）。照片都会保留，'),
+    ('zh', '自动记录已暂停', '监控相册正在等待（今天的额度已用完）。照片都会保留，'),
   ]) {
     testWidgets('$lang: the daily limit was hit before the app was opened: '
         'Today says so, and it goes by itself', (tester) async {

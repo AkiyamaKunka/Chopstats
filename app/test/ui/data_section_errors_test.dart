@@ -178,6 +178,7 @@ void main() {
       await tester.tap(find.byKey(const Key('importButton')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('importField')), _valid);
+      await tester.pump(); // Import is grey until there is something in it
       dao.hold = Completer();
       await tester.tap(find.byKey(const Key('importConfirm')));
       await tester.pump(const Duration(seconds: 1));
@@ -215,6 +216,7 @@ void main() {
       await tester.tap(find.byKey(const Key('importButton')));
       await tester.pumpAndSettle();
       await tester.enterText(find.byKey(const Key('importField')), _valid);
+      await tester.pump(); // Import is grey until there is something in it
       dao.hold = Completer();
       await tester.tap(find.byKey(const Key('importConfirm')));
       await tester.pump(const Duration(seconds: 1));
