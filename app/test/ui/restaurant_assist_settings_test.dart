@@ -132,7 +132,7 @@ class _HeldSettings extends FakeSettings {
   }
 }
 
-/// Back from Settings. [midSlide]: stops while Settings is still sliding
+/// Back from the page. [midSlide]: stops while the page is still sliding
 /// away (still mounted, its route already popped).
 Future<void> _back(WidgetTester tester, NavigatorState navigator,
     {required bool midSlide}) async {
@@ -140,12 +140,19 @@ Future<void> _back(WidgetTester tester, NavigatorState navigator,
   if (midSlide) {
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 50));
-    expect(find.byType(SettingsScreen), findsOneWidget,
-        reason: 'Settings is still sliding away');
+    expect(find.byType(RestaurantAssistPage), findsOneWidget,
+        reason: 'the page is still sliding away');
   } else {
     await tester.pumpAndSettle();
-    expect(find.byType(SettingsScreen), findsNothing);
+    expect(find.byType(RestaurantAssistPage), findsNothing);
   }
+}
+
+/// Settings › Restaurant nutrition, where the switches are.
+Future<void> _openRestaurant(WidgetTester tester) async {
+  await tester.ensureVisible(find.byKey(const Key('restaurantRow')));
+  await tester.tap(find.byKey(const Key('restaurantRow')));
+  await tester.pumpAndSettle();
 }
 
 FakeSettings _planSettings({String url = 'https://bitewise.example.test'}) =>
@@ -170,10 +177,11 @@ void main() {
   setUp(debugResetRestaurantConsentSheet);
 
   Future<void> pump(WidgetTester tester, FakeSettings settings, _Controls c,
-      {Locale locale = const Locale('en')}) async {
+      {Locale locale = const Locale('en'), bool open = true}) async {
     tester.view.physicalSize = const Size(800, 3200);
     tester.view.devicePixelRatio = 1.0;
     addTearDown(tester.view.reset);
+    await tester.pumpWidget(const SizedBox()); // a page left open goes
     await tester.pumpWidget(MaterialApp(
       locale: locale,
       localizationsDelegates: AppLocalizations.localizationsDelegates,
@@ -190,9 +198,13 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
+    if (open) await _openRestaurant(tester);
   }
 
   Future<void> pickMode(WidgetTester tester, String mode) async {
+    if (find.byKey(const Key('restaurantModeRow')).evaluate().isEmpty) {
+      await _openRestaurant(tester);
+    }
     await tester.ensureVisible(find.byKey(const Key('restaurantModeRow')));
     await tester.tap(find.byKey(const Key('restaurantModeRow')));
     await tester.pumpAndSettle();
@@ -205,7 +217,8 @@ void main() {
       find.descendant(of: sheet(), matching: find.textContaining(text));
   String footer(WidgetTester tester) => tester
       .widgetList<Text>(find.descendant(
-          of: find.byType(SettingsScreen), matching: find.byType(Text)))
+          of: find.byType(RestaurantAssistPage),
+          matching: find.byType(Text)))
       .map((t) => t.data ?? '')
       .firstWhere((t) => t.startsWith('When your AI is unsure') ||
           t.startsWith('当 AI 对餐厅餐'));
@@ -255,7 +268,7 @@ void main() {
       final settings = _planSettings();
       final c = _Controls(_plan);
       await pump(tester, settings, c);
-      expect(find.text('Restaurant nutrition'), findsOneWidget);
+      expect(find.text('Restaurant nutrition'), findsWidgets);
       expect(
           find.descendant(
               of: find.byKey(const Key('restaurantModeRow')),
@@ -485,16 +498,8 @@ void main() {
         final navigator =
             tester.state<NavigatorState>(find.byType(Navigator));
         unawaited(navigator.push(MaterialPageRoute<void>(
-          builder: (_) => Scaffold(
-            body: SettingsScreen(
-              settings: settings,
-              analyzer: FakeAnalyzer(),
-              dao: FakeDao(),
-              requestPhotoPermission: () async => true,
-              changes: settings,
-              restaurantAssist: c.controls,
-            ),
-          ),
+          builder: (_) => RestaurantAssistPage(
+              settings: settings, controls: c.controls),
         )));
         await tester.pumpAndSettle();
         await pickMode(tester, 'off');
@@ -536,16 +541,8 @@ void main() {
         final navigator =
             tester.state<NavigatorState>(find.byType(Navigator));
         unawaited(navigator.push(MaterialPageRoute<void>(
-          builder: (_) => Scaffold(
-            body: SettingsScreen(
-              settings: settings,
-              analyzer: FakeAnalyzer(),
-              dao: FakeDao(),
-              requestPhotoPermission: () async => true,
-              changes: settings,
-              restaurantAssist: c.controls,
-            ),
-          ),
+          builder: (_) => RestaurantAssistPage(
+              settings: settings, controls: c.controls),
         )));
         await tester.pumpAndSettle();
         final row = find.byKey(const Key('clearLearnedPlacesRow'));
@@ -676,7 +673,7 @@ void main() {
         ..restaurantAssistConsentAt = DateTime(2026, 10, 1)
         ..restaurantAssistConsentRecipient = 'anthropic';
       final c = _Controls(_anthropic);
-      await pump(tester, settings, c);
+      await pump(tester, settings, c, open: false);
       final before = restaurantLookupSupport(c.controls).recipientStamp;
       expect(before, 'anthropic');
       Future<void> askIfChanged() => promptIfRestaurantRecipientChanged(
@@ -715,7 +712,7 @@ void main() {
         ..restaurantAssistConsentAt = DateTime(2026, 10, 1)
         ..restaurantAssistConsentRecipient = 'anthropic';
       final c = _Controls(_anthropic);
-      await pump(tester, settings, c);
+      await pump(tester, settings, c, open: false);
       await tester.tap(find.byKey(const Key('firstRunCard')));
       await tester.pumpAndSettle();
       expect(find.byType(ApiKeyProviderPage), findsOneWidget);
@@ -733,9 +730,8 @@ void main() {
       expect(settings.restaurantAssistConsentRecipient, 'openrouter');
     });
 
-    // The Settings list builds its groups as they scroll near: at the larger
-    // text sizes the restaurant group is far below the AI row and the card,
-    // not built, and the question came from that group's state.
+    // The question comes from Settings itself, whose list builds its rows as
+    // they scroll near, not from the page with the switches.
     for (final opener in const ['firstRunCard', 'aiProviderRow']) {
       testWidgets('at a large text size, coming back to the top of Settings '
           'from the page $opener opens with another recipient still asks at '
@@ -764,7 +760,7 @@ void main() {
             scale: 2);
         expect(find.byType(RestaurantAssistSection, skipOffstage: false),
             findsNothing,
-            reason: 'the group is below the screen, not built');
+            reason: 'its page is not open');
         await tester.tap(find.byKey(Key(opener)));
         await tester.pumpAndSettle();
         expect(
@@ -788,21 +784,32 @@ void main() {
       });
     }
 
-    // The list matches unkeyed rows by place: without its key the group
-    // was built anew when the first-run card above it left, and asked the
-    // own server about lookups again.
-    testWidgets('the group keeps its state when the first-run card leaves',
-        (tester) async {
-      final settings = _planSettings()..apiKey = ''; // the card shows
+    testWidgets('Settings has one row for it, with its state; its switches '
+        'are on the page behind it', (tester) async {
+      Finder row(String value) => find.descendant(
+          of: find.byKey(const Key('restaurantRow')),
+          matching: find.text(value));
+      final settings = _planSettings();
       final c = _Controls(_plan, server: AssistServerState.ready);
-      await pump(tester, settings, c);
-      expect(find.byKey(const Key('firstRunCard')), findsOneWidget);
-      expect(find.byType(RestaurantAssistSection), findsOneWidget);
+      await pump(tester, settings, c, open: false);
+      expect(row('Off'), findsOneWidget);
+      expect(find.byKey(const Key('restaurantModeRow')), findsNothing);
+      expect(c.serverAsks, 0, reason: 'asked when the page is opened');
+
+      await _openRestaurant(tester);
       expect(c.serverAsks, 1);
-      await settings.update(apiKey: 'k');
+      await pickMode(tester, 'auto');
+      await tester.tap(find.byKey(const Key('restaurantConsentUseLocation')));
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('firstRunCard')), findsNothing);
-      expect(c.serverAsks, 1, reason: 'the group was not built anew');
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
+      expect(row('When unsure'), findsOneWidget);
+
+      // The own server moved: nothing is looked up until this is answered.
+      settings.restaurantAssistConsentRecipient = 'claude_plan:ffffffff';
+      settings.notifyListeners();
+      await tester.pumpAndSettle();
+      expect(row('Paused'), findsOneWidget);
     });
 
     testWidgets('another server is another recipient', (tester) async {
@@ -1263,6 +1270,38 @@ void main() {
       });
     }
 
+    testWidgets('the server updated meanwhile: back in the app, the line goes',
+        (tester) async {
+      const line = 'Your server needs an update for this feature.';
+      Future<void> awayAndBack() async {
+        for (final state in const [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await tester.pumpAndSettle();
+      }
+
+      final settings = _planSettings();
+      final c = _Controls(_plan, server: AssistServerState.outdated);
+      await pump(tester, settings, c);
+      expect(c.serverAsks, 1);
+      await awayAndBack();
+      expect(footer(tester), contains(line), reason: 'still too old');
+      expect(c.serverAsks, 2);
+      c.server = AssistServerState.ready;
+      await awayAndBack();
+      expect(footer(tester), isNot(contains(line)));
+      expect(c.serverAsks, 3);
+      await awayAndBack();
+      expect(c.serverAsks, 3, reason: 'nothing to look at again');
+    });
+
     // Review (run 6): lookups are for US meals only; say so where nothing
     // would be looked up on this phone as it is set now.
     testWidgets('US meals only, always; on Shanghai time, nothing is looked '
@@ -1472,7 +1511,7 @@ void main() {
     Finder row() => find.byKey(const Key('aiStopSharingRow'));
     Finder dialog() => find.byKey(const Key('aiStopSharingDialog'));
     Finder modeValue(String label) => find.descendant(
-        of: find.byKey(const Key('restaurantModeRow')),
+        of: find.byKey(const Key('restaurantRow')),
         matching: find.text(label));
 
     Future<void> open(WidgetTester tester) async {
@@ -1493,7 +1532,7 @@ void main() {
         (tester) async {
       final settings = assist('anthropic', 'auto', 'anthropic');
       final c = _Controls(_anthropic);
-      await pump(tester, settings, c);
+      await pump(tester, settings, c, open: false);
       expect(restaurantConsentCovers(settings, _anthropic), isTrue);
       expect(modeValue('When unsure'), findsOneWidget);
 
@@ -1527,7 +1566,7 @@ void main() {
         ..watcherEnabled = true
         ..watcherDisclosureSeen = true;
       final c = _Controls(_plan);
-      await pump(tester, settings, c);
+      await pump(tester, settings, c, open: false);
       await open(tester);
       expect(find.text(bodyWithLookups('Claude (server)')), findsOneWidget);
       await confirm(tester);
@@ -1550,8 +1589,8 @@ void main() {
         'plan (the address changed): Off and forgotten', (tester) async {
       final settings = assist('server', 'auto', 'claude_plan:ffffffff');
       final c = _Controls(_plan);
-      await pump(tester, settings, c);
-      expect(find.byKey(const Key('restaurantPausedRow')), findsOneWidget);
+      await pump(tester, settings, c, open: false);
+      expect(find.text('Paused'), findsOneWidget);
       await open(tester);
       expect(find.text(bodyWithLookups('Claude (server)')), findsOneWidget);
       await confirm(tester);
@@ -1569,8 +1608,8 @@ void main() {
         'one): Off, and that other consent is kept', (tester) async {
       final settings = assist('anthropic', 'auto', 'openrouter');
       final c = _Controls(_anthropic);
-      await pump(tester, settings, c);
-      expect(find.byKey(const Key('restaurantPausedRow')), findsOneWidget);
+      await pump(tester, settings, c, open: false);
+      expect(find.text('Paused'), findsOneWidget);
       await open(tester);
       expect(find.text(bodyWithLookups('Claude')), findsOneWidget);
       await confirm(tester);
@@ -1583,7 +1622,7 @@ void main() {
       expect(settings.restaurantAssistUpdates, 1);
       expect(settings.hasAiConsent('anthropic'), isFalse);
       expect(restaurantConsentCovers(settings, _anthropic), isFalse);
-      expect(find.byKey(const Key('restaurantPausedRow')), findsNothing);
+      expect(find.text('Paused'), findsNothing);
       expect(find.text(doneWithLookups('Claude')), findsOneWidget);
     });
 
@@ -1600,7 +1639,7 @@ void main() {
         ..restaurantAssistConsentAt = consentAt
         ..restaurantAssistConsentRecipient = 'anthropic';
       final c = _Controls(const LookupSupport.unsupported('needs_l1'));
-      await pump(tester, settings, c);
+      await pump(tester, settings, c, open: false);
       await open(tester);
       expect(find.text(plainBody('Gemini')), findsOneWidget);
       expect(find.textContaining('restaurant lookups'), findsNothing);
@@ -1623,7 +1662,7 @@ void main() {
         (tester) async {
       final settings = assist('anthropic', 'off', 'anthropic');
       final c = _Controls(_anthropic);
-      await pump(tester, settings, c);
+      await pump(tester, settings, c, open: false);
       await open(tester);
       expect(find.text(plainBody('Claude')), findsOneWidget,
           reason: 'nothing the user sees on is switched off');
@@ -1652,7 +1691,7 @@ void main() {
         'lookups back on; turning them on asks', (tester) async {
       final settings = assist('anthropic', 'auto', 'anthropic');
       final c = _Controls(_anthropic);
-      await pump(tester, settings, c);
+      await pump(tester, settings, c, open: false);
       await open(tester);
       await confirm(tester);
       await settings.setAiConsent('anthropic', granted: true);
@@ -1673,7 +1712,7 @@ void main() {
     testWidgets('Cancel writes nothing', (tester) async {
       final settings = assist('anthropic', 'auto', 'anthropic');
       final c = _Controls(_anthropic);
-      await pump(tester, settings, c);
+      await pump(tester, settings, c, open: false);
       await open(tester);
       await tester.tap(find.descendant(
           of: dialog(), matching: find.text('Cancel')));
@@ -1696,7 +1735,7 @@ void main() {
         ..watcherEnabled = true
         ..watcherDisclosureSeen = true;
       final c = _Controls(_anthropic);
-      await pump(tester, settings, c);
+      await pump(tester, settings, c, open: false);
       await open(tester);
       final seen = <({String mode, String? consent, bool ai, bool watcher})>[];
       settings.addListener(() => seen.add((
@@ -1730,7 +1769,7 @@ void main() {
         'cut off', (tester) async {
       final settings = assist('server', 'auto', 'claude_plan:0a1b2c3d');
       final c = _Controls(_plan);
-      await pump(tester, settings, c);
+      await pump(tester, settings, c, open: false);
       tester.view.physicalSize = const Size(800, 300);
       await tester.pumpAndSettle();
       await open(tester);
@@ -1753,7 +1792,7 @@ void main() {
     testWidgets('中文: the dialog and the snackbar', (tester) async {
       final settings = assist('server', 'auto', 'claude_plan:0a1b2c3d');
       final c = _Controls(_plan);
-      await pump(tester, settings, c, locale: const Locale('zh'));
+      await pump(tester, settings, c, locale: const Locale('zh'), open: false);
       await open(tester);
       expect(
           // No space between two Chinese characters (core/cjk_spacing.dart).
@@ -1985,7 +2024,7 @@ void main() {
       final settings = _planSettings();
       final c = _Controls(_plan);
       await pump(tester, settings, c, locale: const Locale('zh'));
-      expect(find.text('餐厅营养'), findsOneWidget);
+      expect(find.text('餐厅营养'), findsWidgets);
       expect(find.text('查询餐厅营养'), findsOneWidget);
       expect(footer(tester), contains('查询会发送到你自己的服务器'));
       expect(footer(tester), contains('公布的数值只作为建议'));

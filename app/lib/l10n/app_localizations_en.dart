@@ -348,14 +348,29 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsSectionPhotos => 'Photos';
 
   @override
-  String settingsPhotosFooter(int days) {
+  String settingsPhotosFooterOff(String provider, int days) {
     String _temp0 = intl.Intl.pluralLogic(
       days,
       locale: localeName,
       other: '$days days',
       one: 'day',
     );
-    return 'Watch Camera Roll logs new food photos by itself. It also checks earlier photos, as many days back as you choose here (up to 30 days for photos missed during a pause). While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last $_temp0 — are sent to the AI service you chose.';
+    return 'Logs new food photos by itself. While it is on, new photos are sent to $provider, food or not. Turning it on also sends the photos of the last $_temp0.';
+  }
+
+  @override
+  String settingsPhotosFooterOnIos(String provider) {
+    return 'New photos are sent to $provider, food or not. They are checked when you open Chopstats, or when iOS gives it a short turn in the background.';
+  }
+
+  @override
+  String settingsPhotosFooterOnAndroid(String provider) {
+    return 'New photos are sent to $provider, food or not. They are checked when you open Chopstats, and in the background when Android allows it.';
+  }
+
+  @override
+  String settingsPhotosFooterOnOpen(String provider) {
+    return 'New photos are sent to $provider, food or not. They are checked when you open Chopstats.';
   }
 
   @override
@@ -363,6 +378,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsRowWatchGlasses => 'Meta glasses photos';
+
+  @override
+  String get settingsNearCopiesFooter =>
+      'Of two almost identical photos taken within 3 minutes, usually only one is sent.';
 
   @override
   String get settingsRowSkipNearCopies => 'Skip near-copy photos';
@@ -492,7 +511,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get settingsRowLookback => 'Backfill Lookback';
+  String get settingsRowLookback => 'Check Earlier Photos';
 
   @override
   String lookbackDays(int count) {
@@ -509,16 +528,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsRowCoverage => 'Photo Coverage';
 
   @override
-  String get settingsSectionReport => 'Report';
+  String get settingsRowCoverageHint => 'Find photos that were not logged';
 
   @override
-  String get settingsRowDailySummary => 'Daily summary';
+  String get settingsRowDailySummary => 'Daily Summary';
 
   @override
-  String get settingsRowReportTime => 'Report Time';
+  String get settingsRowReportTime => 'Summary Time';
 
   @override
-  String get settingsRowNextSummary => 'Next summary';
+  String get settingsRowNextSummary => 'Next Summary';
 
   @override
   String timeToday(String time) {
@@ -632,11 +651,11 @@ class AppLocalizationsEn extends AppLocalizations {
   String get languageSheetTitle => 'Language';
 
   @override
-  String get lookbackSheetTitle => 'Backfill lookback';
+  String get lookbackSheetTitle => 'Check earlier photos';
 
   @override
   String get lookbackSheetHint =>
-      'How many days catch-up scans look back. Photos missed during a pause or without a network are checked later, up to 30 days back; if more than 20 wait, Today tells you instead.';
+      'How many days back Chopstats looks for food photos it has not checked yet. Photos missed during a pause or without a network are checked later, up to 30 days back; if more than 20 wait, Today tells you instead.';
 
   @override
   String lookbackSheetHintSends(String provider) {
@@ -1272,7 +1291,7 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get settingsRowGoal => 'Daily calorie goal';
+  String get settingsRowGoal => 'Daily Calorie Goal';
 
   @override
   String get goalSheetTitle => 'Daily calorie goal';
@@ -1282,7 +1301,10 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get goalFooter =>
-      'The daily summary measures against this. Leave it empty and it compares against your typical day instead.';
+      'A notification each day with what you ate, next to your goal, or to your typical day if you set none.';
+
+  @override
+  String get summaryOffFooter => 'A notification each day with what you ate.';
 
   @override
   String get goalFieldLabel => 'kcal per day';
@@ -1582,6 +1604,46 @@ class AppLocalizationsEn extends AppLocalizations {
   ) {
     return 'Photos: $listed listed, $read read, $processed processed, $logged logged, $later left for later';
   }
+
+  @override
+  String diagBgRunLoggedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count photos logged',
+      one: '1 photo logged',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String diagBgRunLaterCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count left for the next scan',
+      one: '1 left for the next scan',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String diagBgRunNoneLogged(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count photos checked, none logged',
+      one: '1 photo checked, none logged',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get diagBgRunNoNewPhotos => 'No new photos';
+
+  @override
+  String get diagBgRunsIntroShort =>
+      'What the last scans did while the app was closed, newest first.';
 
   @override
   String diagBgRunAlreadyLogged(int count) {
@@ -2396,6 +2458,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get editorErrDate => 'Date must be a real YYYY-MM-DD date.';
+
+  @override
+  String get editorTimeTitle => 'Time';
 
   @override
   String get editorErrTime => 'Time must look like 07:30 PM.';
@@ -3282,6 +3347,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get restaurantModeSheetTitle => 'Restaurant nutrition lookup';
 
   @override
+  String get restaurantRowPaused => 'Paused';
+
+  @override
   String get restaurantModeOff => 'Off';
 
   @override
@@ -3328,6 +3396,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get restaurantRecipientOpenrouter =>
       'Lookups go to OpenRouter, which passes them on to the maker of the model you picked, and to its search partner Exa.';
+
+  @override
+  String get restaurantWorksWith =>
+      'It works with Claude, OpenRouter, or your own server with Claude.';
 
   @override
   String restaurantUnsupported(String provider) {
@@ -3900,6 +3972,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Nothing is being copied to iCloud Drive, so your meals would not come back after a reinstall, or on a new iPhone that does not get this iPhone\'s data from a backup or a transfer. Before either, export a file, then import it afterwards. API keys are never included, and the developer receives nothing.';
 
   @override
+  String get backupICloudFooterQuota =>
+      'Your meals are not reaching iCloud, so they may not come back after a reinstall, or on a new iPhone that does not get this iPhone\'s data from a backup or a transfer. Free some iCloud storage, or export a file before either and import it afterwards. API keys are never included, and the developer receives nothing.';
+
+  @override
   String get backupAndroidFooter =>
       'Android\'s own backup can keep your food log in your Google account, but not your API keys or server upload key: on a new phone you enter them again. On Android 9 and later that backup is end-to-end encrypted with this phone\'s screen lock (PIN, pattern or password); without a screen lock, or on Android 8.1 and earlier, your log is not backed up. To move to a new phone, use Export Data, then Save to Device, and import that file on the new phone. Import merges: meals already here are left alone.';
 
@@ -4147,10 +4223,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get backupDone => 'Backed up.';
 
   @override
+  String get backupDoneUploading =>
+      'Saved to iCloud Drive. Keep this iPhone online until it has uploaded.';
+
+  @override
   String get backupActionFailed => 'That did not work. Try again later.';
 
   @override
-  String get backupCombineDone => 'Combined the two copies and backed up.';
+  String get backupCombineDone =>
+      'Combined the two copies. Keep this iPhone online until the backup has uploaded.';
 
   @override
   String get backupTurnOffTitle => 'Turn off iCloud Backup?';

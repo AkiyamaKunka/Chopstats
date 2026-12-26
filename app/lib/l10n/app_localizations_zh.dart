@@ -337,8 +337,23 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsSectionPhotos => '照片';
 
   @override
-  String settingsPhotosFooter(int days) {
-    return '监控相册会自动记录新的食物照片，也会检查之前几天的照片，检查几天可以在这里选择（暂停期间漏掉的照片最多往回 30 天）。开启监控相册时，之后的新照片，以及最近 $days 天内的照片，都会发送给你选择的 AI 服务。';
+  String settingsPhotosFooterOff(String provider, int days) {
+    return '自动记录新的食物照片。开启后，新照片（不论是不是食物）都会发送给 $provider；打开时还会发送最近 $days 天的照片。';
+  }
+
+  @override
+  String settingsPhotosFooterOnIos(String provider) {
+    return '新照片（不论是不是食物）都会发送给 $provider。你打开动筷日记时会检查，iOS 给它后台时间时也会检查。';
+  }
+
+  @override
+  String settingsPhotosFooterOnAndroid(String provider) {
+    return '新照片（不论是不是食物）都会发送给 $provider。你打开动筷日记时会检查，Android 允许时也会在后台检查。';
+  }
+
+  @override
+  String settingsPhotosFooterOnOpen(String provider) {
+    return '新照片（不论是不是食物）都会发送给 $provider。你打开动筷日记时会检查。';
   }
 
   @override
@@ -346,6 +361,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsRowWatchGlasses => '包括 Meta 眼镜拍的照片';
+
+  @override
+  String get settingsNearCopiesFooter => '3 分钟内拍的两张几乎相同的照片，通常只发送一张。';
 
   @override
   String get settingsRowSkipNearCopies => '跳过几乎相同的照片';
@@ -467,7 +485,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get settingsRowLookback => '补扫天数';
+  String get settingsRowLookback => '检查之前的照片';
 
   @override
   String lookbackDays(int count) {
@@ -478,7 +496,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsRowCoverage => '照片覆盖检查';
 
   @override
-  String get settingsSectionReport => '报告';
+  String get settingsRowCoverageHint => '查找没有记录下来的照片';
 
   @override
   String get settingsRowDailySummary => '每日总结';
@@ -599,11 +617,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get languageSheetTitle => '语言';
 
   @override
-  String get lookbackSheetTitle => '补扫天数';
+  String get lookbackSheetTitle => '检查之前的照片';
 
   @override
   String get lookbackSheetHint =>
-      '补扫时往回检查多少天的照片。因为暂停或没有网络而漏掉的照片，之后会补上，最多往回 30 天；如果超过 20 张，会改为在「今天」提示你。';
+      '往回几天查找还没检查过的食物照片。因为暂停或没有网络而漏掉的照片，之后会补上，最多往回 30 天；如果超过 20 张，会改为在「今天」提示你。';
 
   @override
   String lookbackSheetHintSends(String provider) {
@@ -1216,7 +1234,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get goalNotSet => '未设置';
 
   @override
-  String get goalFooter => '每日总结会以此为基准。留空则与你的日常水平比较。';
+  String get goalFooter => '每天发一条通知，总结当天吃了多少，并与你的目标比较；没有设置目标时，与你平常的一天比较。';
+
+  @override
+  String get summaryOffFooter => '每天发一条通知，总结当天吃了多少。';
 
   @override
   String get goalFieldLabel => '千卡 / 天';
@@ -1491,6 +1512,27 @@ class AppLocalizationsZh extends AppLocalizations {
   ) {
     return '照片：列出 $listed，读取 $read，处理完 $processed，记录 $logged，留待之后 $later';
   }
+
+  @override
+  String diagBgRunLoggedCount(int count) {
+    return '已记录 $count 张照片';
+  }
+
+  @override
+  String diagBgRunLaterCount(int count) {
+    return '$count 张留到下次扫描';
+  }
+
+  @override
+  String diagBgRunNoneLogged(int count) {
+    return '检查了 $count 张照片，没有新记录';
+  }
+
+  @override
+  String get diagBgRunNoNewPhotos => '没有新照片';
+
+  @override
+  String get diagBgRunsIntroShort => 'App 关闭时，最近几次扫描做了什么，最新的在前。';
 
   @override
   String diagBgRunAlreadyLogged(int count) {
@@ -2241,6 +2283,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorErrDate => '日期必须是真实存在的 YYYY-MM-DD 日期。';
 
   @override
+  String get editorTimeTitle => '时间';
+
+  @override
   String get editorErrTime => '时间格式应类似 07:30 PM。';
 
   @override
@@ -2989,6 +3034,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get restaurantModeSheetTitle => '查询餐厅营养';
 
   @override
+  String get restaurantRowPaused => '已暂停';
+
+  @override
   String get restaurantModeOff => '关闭';
 
   @override
@@ -3032,6 +3080,9 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get restaurantRecipientOpenrouter =>
       '查询会发送给 OpenRouter（再由它转交给你所选模型的厂商）及其搜索合作方 Exa。';
+
+  @override
+  String get restaurantWorksWith => '可用于 Claude、OpenRouter，或你自己服务器上的 Claude。';
 
   @override
   String restaurantUnsupported(String provider) {
@@ -3563,6 +3614,10 @@ class AppLocalizationsZh extends AppLocalizations {
       '现在没有任何内容复制到 iCloud 云盘，所以重新安装动筷日记后，或者在没有从这台 iPhone 的备份恢复或传输数据的新 iPhone 上，你的餐食都不会回来。在那之前，请先导出一个文件，之后再导入。API Key 绝不会包含在内，开发者也收不到任何内容。';
 
   @override
+  String get backupICloudFooterQuota =>
+      '你的餐食现在传不到 iCloud，所以重新安装动筷日记后，或者在没有从这台 iPhone 的备份恢复或传输数据的新 iPhone 上，可能找不回来。请清出一些 iCloud 储存空间，或者在那之前先导出一个文件，之后再导入。API Key 绝不会包含在内，开发者也收不到任何内容。';
+
+  @override
   String get backupAndroidFooter =>
       'Android 自带的备份可以把饮食记录保存在你的 Google 账户里，但不包括 API Key 和服务器上传密钥：在新手机上需要重新输入。在 Android 9 及以上版本上，这份备份会用手机的屏幕锁定（PIN 码、图案或密码）进行端到端加密；没有设置屏幕锁定时，或在 Android 8.1 及更早的版本上，饮食记录不会被备份。换手机时，请用「导出数据」→「保存到设备…」存一个文件，再在新手机上导入。导入会合并：已有的餐不会被改动。';
 
@@ -3728,10 +3783,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backupDone => '已备份。';
 
   @override
+  String get backupDoneUploading => '已存入 iCloud 云盘。上传完成前，请让这台 iPhone 保持联网。';
+
+  @override
   String get backupActionFailed => '没有成功，请稍后再试。';
 
   @override
-  String get backupCombineDone => '已合并两份备份并完成备份。';
+  String get backupCombineDone => '两份备份已合并。上传完成前，请让这台 iPhone 保持联网。';
 
   @override
   String get backupTurnOffTitle => '关闭 iCloud 备份？';

@@ -539,8 +539,9 @@ void main() {
         'A tap on that row opens *${en.diagBgRunsTitle}*',
         'Please include the version shown at the bottom of '
             '${en.tabSettings}.',
-        'Settings › ${en.settingsSectionPhotos} › '
-            '**${en.settingsRowLookback}**',
+        // The name up to 1.11, which this page describes; the app says
+        // en.settingsRowLookback now. To change with the page.
+        'Settings › ${en.settingsSectionPhotos} › **Backfill Lookback**',
         'Settings › **${en.settingsRowCoverage}**, choose up to '
             '$widestLookbackDays days and tap **${en.covRun}**',
       ]) {
@@ -557,7 +558,7 @@ void main() {
       expect(
           chinese,
           contains('「${zh.tabSettings} › ${zh.settingsSectionPhotos} › '
-              '${zh.settingsRowLookback}」'));
+              '补扫天数」'));
       expect(
           chinese,
           contains('「${zh.tabSettings} › ${zh.settingsRowCoverage}」，把天数调大'

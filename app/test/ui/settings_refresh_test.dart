@@ -772,7 +772,9 @@ void main() {
         ),
         size: const Size(390, 1600),
       );
-      await _scrollTo(tester, find.byKey(const Key('restaurantModeRow')));
+      await _scrollTo(tester, find.byKey(const Key('restaurantRow')));
+      await tester.tap(find.byKey(const Key('restaurantRow')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('restaurantModeRow')));
       await tester.pumpAndSettle();
       expectCurrent(tester, {
@@ -987,21 +989,23 @@ void main() {
     for (final (lang, sends, plain) in const [
       (
         'en',
-        'How many days catch-up scans look back. Photos missed during a '
+        'How many days back Chopstats looks for food photos it has not '
+            'checked yet. Photos missed during a '
             'pause or without a network are checked later, up to 30 days '
             'back; if more than 20 wait, Today tells you instead.\n'
             'With more days, the photos of the added days that were not '
             'checked yet are sent to Gemini too, one AI request each.',
-        'How many days catch-up scans look back. Photos missed during a '
+        'How many days back Chopstats looks for food photos it has not '
+            'checked yet. Photos missed during a '
             'pause or without a network are checked later, up to 30 days '
             'back; if more than 20 wait, Today tells you instead.',
       ),
       (
         'zh',
-        '补扫时往回检查多少天的照片。因为暂停或没有网络而漏掉的照片，之后会补上，最多往回 '
+        '往回几天查找还没检查过的食物照片。因为暂停或没有网络而漏掉的照片，之后会补上，最多往回 '
             '30 天；如果超过 20 张，会改为在「今天」提示你。\n'
             '天数调多后，新增那几天里还没检查过的照片也会发送给 Gemini，每张一次 AI 请求。',
-        '补扫时往回检查多少天的照片。因为暂停或没有网络而漏掉的照片，之后会补上，最多往回 '
+        '往回几天查找还没检查过的食物照片。因为暂停或没有网络而漏掉的照片，之后会补上，最多往回 '
             '30 天；如果超过 20 张，会改为在「今天」提示你。',
       ),
     ]) {
@@ -1136,7 +1140,7 @@ void main() {
     });
   });
 
-  group('limited Photos access is said in the footer (U7)', () {
+  group('limited Photos access is said under the switch (U7)', () {
     for (final lang in const ['en', 'zh']) {
       final l = lookupAppLocalizations(Locale(lang));
 
@@ -1219,7 +1223,7 @@ void main() {
         );
       }
 
-      testWidgets('the link under the footer: Allow all clears the line', (
+      testWidgets('the button under the line: Allow all clears the line', (
         tester,
       ) async {
         await pumpLimited(tester, PhotoAccessFix.full);
@@ -1232,9 +1236,9 @@ void main() {
         expect(link, findsNothing);
       }, variant: android);
 
-      // Review (finding 12a): the line above the link said to go to the
+      // Review (finding 12a): the line above it said to go to the
       // Settings app.
-      testWidgets('the line above the link does not send the user to the '
+      testWidgets('the line above the button does not send the user to the '
           'Settings app', (tester) async {
         await pumpLimited(tester, PhotoAccessFix.answered);
         expect(find.textContaining(l.watcherLimitedFooter), findsOneWidget);
@@ -1274,11 +1278,22 @@ void main() {
         expect(find.textContaining(l.watcherLimitedFooter), findsNothing);
       }, variant: android);
 
-      testWidgets('iOS: no link; Fix still opens Settings', (tester) async {
+      testWidgets('iOS: the line says where to fix it, and its button goes '
+          'there', (tester) async {
         await pumpLimited(tester, PhotoAccessFix.full);
-        expect(find.byKey(const Key('photosAllowAllLink')), findsNothing);
-        expect(find.textContaining(l.watcherLimitedFooterIos), findsOneWidget,
-            reason: 'iOS keeps the line that says where to fix it');
+        final line = find.text(l.watcherLimitedFooterIos);
+        expect(tester.widget<Text>(line).style?.color,
+            tester.element(line).colors.danger);
+        // Right under the switch it is about.
+        expect(
+            tester.getTopLeft(line).dy,
+            lessThan(tester
+                .getTopLeft(find.text(l.settingsRowLookback))
+                .dy));
+        expect(find.text(l.openSystemSettings), findsOneWidget);
+        await tester.tap(find.byKey(const Key('photosAllowAllLink')));
+        await tester.pumpAndSettle();
+        expect((reselects, opened), (0, 1));
       }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
     });
 

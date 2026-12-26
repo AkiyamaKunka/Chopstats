@@ -23,6 +23,7 @@ import 'package:calorie_tracker/ui/screens/settings/api_key_page.dart';
 import 'package:calorie_tracker/ui/screens/settings/provider_page.dart'
     show ProviderSettingsPage;
 import 'package:calorie_tracker/ui/screens/settings/subscription_page.dart';
+import 'package:calorie_tracker/ui/screens/settings/restaurant_section.dart';
 import 'package:calorie_tracker/ui/screens/settings_screen.dart';
 import 'package:calorie_tracker/ui/widgets/grouped.dart' show GroupedRow;
 import 'package:flutter/material.dart';
@@ -175,17 +176,42 @@ void main() {
           keys: const [
             'aiProviderRow',
             'aiStopSharingRow',
-            'watchGlassesRow',
-            'skipNearCopiesRow',
+            'dietaryProfileRow',
+            'restaurantRow',
             'backgroundScanRow',
-            'restaurantModeRow',
-            'restaurantPausedRow',
+            'skipNearCopiesRow',
+            'watchGlassesRow',
             'reportTimeTile',
             'nextSummaryRow',
             'calorieGoalTile',
-            'dietaryProfileRow',
             'languageRow',
           ],
+        );
+      });
+
+      testWidgets('Restaurant nutrition', (tester) async {
+        await sweep(
+          tester,
+          lang,
+          page: () => RestaurantAssistPage(
+            settings: FakeSettings(apiKey: 'k')
+              ..provider = 'server'
+              ..serverBackend = 'claude'
+              ..restaurantAssist = 'auto'
+              ..restaurantAssistConsentAt = DateTime(2026, 10, 1)
+              ..restaurantAssistConsentRecipient = 'claude_plan:ffffffff',
+            controls: RestaurantAssistControls(
+              lookupSupport: () => const LookupSupport(
+                supported: true,
+                recipient: LookupRecipient.claudePlan,
+                locationAllowed: true,
+                recipientHostTag: '0a1b2c3d',
+              ),
+              clearLearnedPlaces: () async => true,
+              locationSupported: true,
+            ),
+          ),
+          keys: const ['restaurantModeRow', 'restaurantPausedRow'],
         );
       });
 

@@ -133,7 +133,8 @@ void main() {
       expect(find.text(_en.settingsRowWatch), findsNothing);
       expect(find.text(_en.settingsRowLookback), findsNothing);
       expect(find.text(_en.settingsRowCoverage), findsNothing);
-      expect(find.textContaining(_en.settingsPhotosFooter(2)), findsNothing);
+      expect(find.textContaining('new photos are sent to'), findsNothing);
+      expect(find.textContaining('New photos are sent to'), findsNothing);
       // No glasses switch, so no line about its default either.
       expect(find.textContaining(_en.watchGlassesAndroidNote), findsNothing);
       expect(library.fullAccessAsks, 0);

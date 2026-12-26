@@ -95,7 +95,7 @@ void main() {
         .color;
 
     testWidgets('iOS refused the request: the row reads "Not scheduled" in '
-        'red, and the footer says why and what happens now', (tester) async {
+        'red, and the line under it says why and what happens now', (tester) async {
       _tallView(tester);
       await tester.pumpWidget(settings(schedule: _refused()));
       await tester.pumpAndSettle();
@@ -112,13 +112,6 @@ void main() {
           'open or leave it; until then, new photos are logged when you '
           'open the app.',
         ),
-        findsOneWidget,
-      );
-      // Still under it: when iOS runs a scan it does hold a request for.
-      // (2026-11-28: the hint now says when new photos are checked, iOS's
-      // short background turn among them; settings_validation_test.)
-      expect(
-        find.textContaining('when iOS gives it a short background turn'),
         findsOneWidget,
       );
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
@@ -378,7 +371,10 @@ void main() {
             // twice: large, and in the bar once collapsed).
             expect(find.text(l.settingsRowBackgroundScan), findsWidgets);
             expect(page, findsOneWidget);
-            expect(find.text(l.diagBgStopBudget), findsOneWidget);
+            expect(
+              find.textContaining(l.diagBgRunLoggedCount(1)),
+              findsOneWidget,
+            );
             expect(
               find.text(l.diagBgRunLeftWhy(l.diagBgLeftDeadline(1))),
               findsOneWidget,

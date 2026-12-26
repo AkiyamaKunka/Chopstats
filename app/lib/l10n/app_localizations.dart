@@ -611,11 +611,29 @@ abstract class AppLocalizations {
   /// **'Photos'**
   String get settingsSectionPhotos;
 
-  /// Photos section footer. {days} is the current lookback window: turning the watcher on sweeps it right away, so photos taken before the user agreed are sent too.
+  /// Photos section footer while Watch Camera Roll is off. {days} is the current lookback window: turning the watcher on sweeps it right away, so photos taken before the user agreed are sent too.
   ///
   /// In en, this message translates to:
-  /// **'Watch Camera Roll logs new food photos by itself. It also checks earlier photos, as many days back as you choose here (up to 30 days for photos missed during a pause). While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last {days, plural, =1{day} other{{days} days}} — are sent to the AI service you chose.'**
-  String settingsPhotosFooter(int days);
+  /// **'Logs new food photos by itself. While it is on, new photos are sent to {provider}, food or not. Turning it on also sends the photos of the last {days, plural, =1{day} other{{days} days}}.'**
+  String settingsPhotosFooterOff(String provider, int days);
+
+  /// Photos section footer while Watch Camera Roll is on, iPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'New photos are sent to {provider}, food or not. They are checked when you open Chopstats, or when iOS gives it a short turn in the background.'**
+  String settingsPhotosFooterOnIos(String provider);
+
+  /// The same on Android.
+  ///
+  /// In en, this message translates to:
+  /// **'New photos are sent to {provider}, food or not. They are checked when you open Chopstats, and in the background when Android allows it.'**
+  String settingsPhotosFooterOnAndroid(String provider);
+
+  /// The same while the phone does not let the app work in the background.
+  ///
+  /// In en, this message translates to:
+  /// **'New photos are sent to {provider}, food or not. They are checked when you open Chopstats.'**
+  String settingsPhotosFooterOnOpen(String provider);
 
   /// No description provided for @settingsRowWatch.
   ///
@@ -628,6 +646,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Meta glasses photos'**
   String get settingsRowWatchGlasses;
+
+  /// Last line of the Settings > Photos footer while Watch Camera Roll and settingsRowSkipNearCopies are both on: what that switch does.
+  ///
+  /// In en, this message translates to:
+  /// **'Of two almost identical photos taken within 3 minutes, usually only one is sent.'**
+  String get settingsNearCopiesFooter;
 
   /// Settings > Photos switch under Meta glasses photos (the near-copy rule, on by default): an automatic photo that looks the same as one taken within 3 minutes of it, which already has a verdict, is not sent or logged; Edit meal shows it under that meal (editorSimilarPhotos). Off: every photo is sent as before. Photos added on purpose are never skipped. Kept short: the title shares its line with the switch, and 'Skip near-copies of a photo' was cut at 375 and 390 pt (row_fit_layout_test).
   ///
@@ -782,7 +806,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsRowLookback.
   ///
   /// In en, this message translates to:
-  /// **'Backfill Lookback'**
+  /// **'Check Earlier Photos'**
   String get settingsRowLookback;
 
   /// No description provided for @lookbackDays.
@@ -797,28 +821,28 @@ abstract class AppLocalizations {
   /// **'Photo Coverage'**
   String get settingsRowCoverage;
 
-  /// No description provided for @settingsSectionReport.
+  /// No description provided for @settingsRowCoverageHint.
   ///
   /// In en, this message translates to:
-  /// **'Report'**
-  String get settingsSectionReport;
+  /// **'Find photos that were not logged'**
+  String get settingsRowCoverageHint;
 
   /// No description provided for @settingsRowDailySummary.
   ///
   /// In en, this message translates to:
-  /// **'Daily summary'**
+  /// **'Daily Summary'**
   String get settingsRowDailySummary;
 
   /// No description provided for @settingsRowReportTime.
   ///
   /// In en, this message translates to:
-  /// **'Report Time'**
+  /// **'Summary Time'**
   String get settingsRowReportTime;
 
   /// No description provided for @settingsRowNextSummary.
   ///
   /// In en, this message translates to:
-  /// **'Next summary'**
+  /// **'Next Summary'**
   String get settingsRowNextSummary;
 
   /// No description provided for @timeToday.
@@ -1010,13 +1034,13 @@ abstract class AppLocalizations {
   /// No description provided for @lookbackSheetTitle.
   ///
   /// In en, this message translates to:
-  /// **'Backfill lookback'**
+  /// **'Check earlier photos'**
   String get lookbackSheetTitle;
 
   /// No description provided for @lookbackSheetHint.
   ///
   /// In en, this message translates to:
-  /// **'How many days catch-up scans look back. Photos missed during a pause or without a network are checked later, up to 30 days back; if more than 20 wait, Today tells you instead.'**
+  /// **'How many days back Chopstats looks for food photos it has not checked yet. Photos missed during a pause or without a network are checked later, up to 30 days back; if more than 20 wait, Today tells you instead.'**
   String get lookbackSheetHint;
 
   /// A line of its own below lookbackSheetHint, in the Backfill lookback sheet, while Watch Camera Roll is on. Setting more days scans them at once, or once automatic logging runs again when it is paused, so the text names no time. {provider} is the AI Provider row's name for it.
@@ -2024,7 +2048,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsRowGoal.
   ///
   /// In en, this message translates to:
-  /// **'Daily calorie goal'**
+  /// **'Daily Calorie Goal'**
   String get settingsRowGoal;
 
   /// No description provided for @goalSheetTitle.
@@ -2042,8 +2066,14 @@ abstract class AppLocalizations {
   /// No description provided for @goalFooter.
   ///
   /// In en, this message translates to:
-  /// **'The daily summary measures against this. Leave it empty and it compares against your typical day instead.'**
+  /// **'A notification each day with what you ate, next to your goal, or to your typical day if you set none.'**
   String get goalFooter;
+
+  /// No description provided for @summaryOffFooter.
+  ///
+  /// In en, this message translates to:
+  /// **'A notification each day with what you ate.'**
+  String get summaryOffFooter;
 
   /// No description provided for @goalFieldLabel.
   ///
@@ -2524,6 +2554,36 @@ abstract class AppLocalizations {
     int logged,
     int later,
   );
+
+  /// Settings › Photos › Background scan, a scan's own line: how many photos it logged. Followed by diagBgRunLaterCount when some are left.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 photo logged} other{{count} photos logged}}'**
+  String diagBgRunLoggedCount(int count);
+
+  /// Settings › Photos › Background scan, a scan's own line: how many photos it left for a later scan.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 left for the next scan} other{{count} left for the next scan}}'**
+  String diagBgRunLaterCount(int count);
+
+  /// Settings › Photos › Background scan, a scan's own line when it checked photos, logged none and left none.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 photo checked, none logged} other{{count} photos checked, none logged}}'**
+  String diagBgRunNoneLogged(int count);
+
+  /// Settings › Photos › Background scan, a scan's own line when there was no new photo to check.
+  ///
+  /// In en, this message translates to:
+  /// **'No new photos'**
+  String get diagBgRunNoNewPhotos;
+
+  /// Settings › Photos › Background scan, under 'Recent background scans' (the test page shows diagBgRunsIntro, with more detail).
+  ///
+  /// In en, this message translates to:
+  /// **'What the last scans did while the app was closed, newest first.'**
+  String get diagBgRunsIntroShort;
 
   /// Diagnostics › Recent background scans, under the counts line (diagBgRunCounts), only when the number is above 0: photos the scan listed and did not read again because an earlier scan had already checked each one (it is a meal, or is not food, and so on).
   ///
@@ -3765,6 +3825,12 @@ abstract class AppLocalizations {
   /// **'Date must be a real YYYY-MM-DD date.'**
   String get editorErrDate;
 
+  /// No description provided for @editorTimeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Time'**
+  String get editorTimeTitle;
+
   /// No description provided for @editorErrTime.
   ///
   /// In en, this message translates to:
@@ -4830,6 +4896,12 @@ abstract class AppLocalizations {
   /// **'Restaurant nutrition lookup'**
   String get restaurantModeSheetTitle;
 
+  /// No description provided for @restaurantRowPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get restaurantRowPaused;
+
   /// Restaurant lookup mode: never.
   ///
   /// In en, this message translates to:
@@ -4907,6 +4979,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Lookups go to OpenRouter, which passes them on to the maker of the model you picked, and to its search partner Exa.'**
   String get restaurantRecipientOpenrouter;
+
+  /// No description provided for @restaurantWorksWith.
+  ///
+  /// In en, this message translates to:
+  /// **'It works with Claude, OpenRouter, or your own server with Claude.'**
+  String get restaurantWorksWith;
 
   /// Footer line when the selected AI service has no lookup. provider is its display name.
   ///
@@ -5808,6 +5886,12 @@ abstract class AppLocalizations {
   /// **'Nothing is being copied to iCloud Drive, so your meals would not come back after a reinstall, or on a new iPhone that does not get this iPhone\'s data from a backup or a transfer. Before either, export a file, then import it afterwards. API keys are never included, and the developer receives nothing.'**
   String get backupICloudFooterOff;
 
+  /// Footer of Settings › Your Data on iPhone while the user's iCloud storage is full: the backup is written on the phone but cannot upload (an older one may still be in iCloud), so it says to free storage, or to export a file before reinstalling or changing phones.
+  ///
+  /// In en, this message translates to:
+  /// **'Your meals are not reaching iCloud, so they may not come back after a reinstall, or on a new iPhone that does not get this iPhone\'s data from a backup or a transfer. Free some iCloud storage, or export a file before either and import it afterwards. API keys are never included, and the developer receives nothing.'**
+  String get backupICloudFooterQuota;
+
   /// Footer of Settings › Your Data on Android (there is no automatic backup file on Android). Says Android's own Auto Backup can restore the food log from the Google account but not the keys, and that Export Data › Save to Device… is how to move phones. The keys part holds together with the backup rules that keep flutter_secure_storage's preference files out of cloud backup and device transfer (res/xml/data_extraction_rules.xml and backup_rules.xml, the native lane's PR #62): on a build without them those encrypted files do travel, though another phone cannot decrypt them. The screen-lock sentence holds together with the same files' end-to-end-only rules (owner decision 5, 2026-11-20): disableIfNoEncryptionCapabilities on the cloud-backup section for Android 12 and later, requireFlags clientSideEncryption on the includes of res/xml-v28/backup_rules.xml for Android 9 to 11, and for Android 8.1 and earlier, which cannot encrypt a backup end to end, res/xml/backup_rules.xml, which includes none of the app's data (a transfer to a new phone carries none there either; from Android 9 a transfer is not affected). Keep this text and those rules in step.
   ///
   /// In en, this message translates to:
@@ -6078,11 +6162,17 @@ abstract class AppLocalizations {
   /// **'Replace'**
   String get backupReplaceAction;
 
-  /// Snackbar after a backup the user started.
+  /// Snackbar after a backup the user started, once iCloud has it.
   ///
   /// In en, this message translates to:
   /// **'Backed up.'**
   String get backupDone;
+
+  /// Snackbar after a backup the user started was written on this iPhone; iCloud uploads it later, and only then is it safe to erase or change the phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved to iCloud Drive. Keep this iPhone online until it has uploaded.'**
+  String get backupDoneUploading;
 
   /// Snackbar when a backup action failed.
   ///
@@ -6093,7 +6183,7 @@ abstract class AppLocalizations {
   /// Snackbar after Combine the Two Copies.
   ///
   /// In en, this message translates to:
-  /// **'Combined the two copies and backed up.'**
+  /// **'Combined the two copies. Keep this iPhone online until the backup has uploaded.'**
   String get backupCombineDone;
 
   /// Sheet shown when the switch is turned off.

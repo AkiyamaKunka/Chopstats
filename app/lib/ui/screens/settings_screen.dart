@@ -4,7 +4,8 @@
 /// backfill window), daily-report time, dietary profile, and the data
 /// section (export to a file, import by merge — settings/data_section.dart).
 /// Restaurant nutrition (design R7a) is its own widget,
-/// settings/restaurant_section.dart, shown when the app wires the assist.
+/// settings/restaurant_section.dart, a page of its own behind a row, shown
+/// when the app wires the assist.
 library;
 
 import 'dart:async' show unawaited;
@@ -76,7 +77,7 @@ Uri privacyPolicyPage({String site = mainlandSite}) => Uri.parse(
 /// How long a snackbar that carries an action stays up.
 const _actionSnackBarDuration = Duration(seconds: 8);
 
-/// The Photos footer line for a background scan iOS holds no request for:
+/// The line for a background scan iOS holds no request for:
 /// why iOS refused the last one ([BackgroundRefusal]), that the app asks
 /// again by itself, and what still logs photos meanwhile. 'unavailable' is
 /// iOS not taking background requests from the app at the moment; any
@@ -133,12 +134,12 @@ class SettingsScreen extends StatefulWidget {
   final Future<bool?> Function()? backgroundRefreshEnabled;
 
   /// Whether the recorded background runs say the scan is stuck: the row
-  /// turns red and the Photos footer says to open the app once.
+  /// turns red and a line under it says to open the app once.
   final Future<bool> Function()? backgroundScanStuck;
 
   /// iOS: what iOS last said about the request for the next background
   /// scan (background_schedule.dart). Refused: the row reads 'Not
-  /// scheduled' and the Photos footer says why. Null probe or answer
+  /// scheduled' and a line under it says why. Null probe or answer
   /// (Android, tests): nothing is said.
   final Future<BackgroundSchedule?> Function()? backgroundSchedule;
 
@@ -153,7 +154,7 @@ class SettingsScreen extends StatefulWidget {
 
   /// Fires when settings change (AppServices.settingsChanges). The app
   /// shell's rebuild keeps this same screen instance, so without listening
-  /// the Photos footer showed a pause armed or lifted mid-view only after
+  /// the Photos group showed a pause armed or lifted mid-view only after
   /// a tab switch (API 35 emulator, 2026-10-12). Null in most tests.
   final Listenable? changes;
 
@@ -164,8 +165,8 @@ class SettingsScreen extends StatefulWidget {
   /// works: the next thing is a meal, which is logged on Today.
   final VoidCallback? onFirstKeyWorks;
 
-  /// The restaurant assist (design R7a): its Settings group and consent
-  /// sheets. Null hides the group (most tests).
+  /// The restaurant assist (design R7a): its row, page and consent
+  /// sheets. Null hides the row (most tests).
   final RestaurantAssistControls? restaurantAssist;
 
   /// iCloud Backup's rows in Your Data (iPhone). Null hides them.
@@ -446,7 +447,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     try {
       limited = !await lib.hasFullAccess();
     } catch (_) {
-      return; // unknown: keep the footer as it was
+      return; // unknown: leave the group as it was
     }
     if (!mounted || limited == _photosLimited) return;
     setState(() => _photosLimited = limited);
@@ -533,7 +534,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       // regardless, silently. Say so, with a path to fix it.
       final lib = widget.photoLibrary;
       final limited = lib != null && !await lib.hasFullAccess();
-      _photosLimited = limited; // the footer line; setState follows below
+      _photosLimited = limited; // its notice; setState follows below
       if (limited) {
         if (!mounted) return;
         final canFix =
@@ -599,7 +600,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// The Fix for photo access that is not full: on Android the reselect
   /// dialog (reselectPhotoAccess), or system settings when it cannot help
   /// (no access before or after it: a permanent denial, below Android 14,
-  /// an error); on iOS system settings. Then the footer line re-reads the
+  /// an error); on iOS system settings. Then the notice re-reads the
   /// access.
   Future<void> _fixPhotoAccess() async {
     final open = widget.openSystemSettings;
@@ -721,7 +722,10 @@ class _SettingsScreenState extends State<SettingsScreen>
       minute: parts.length > 1 ? (int.tryParse(parts[1]) ?? 0) : 0,
     );
     final picked =
-        await showAppTimePicker(context: context, initialTime: initial);
+        await showAppTimePicker(
+            context: context,
+            initialTime: initial,
+            title: context.l10n.settingsRowReportTime);
     if (picked == null || !mounted) return;
     final formatted = '${picked.hour.toString().padLeft(2, '0')}:'
         '${picked.minute.toString().padLeft(2, '0')}';
@@ -757,17 +761,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           SliverList.list(children: [
             ..._aiSection(theme),
             ..._photoSection(theme),
-            // Not in the mainland edition: the lookups are other services'.
-            if (widget.restaurantAssist != null && !mainlandEdition)
-              RestaurantAssistSection(
-                // The list matches unkeyed rows by place: keyed, the group
-                // keeps its state when the first-run card above it leaves.
-                key: const ValueKey('restaurantAssistSection'),
-                settings: widget.settings,
-                controls: widget.restaurantAssist!,
-              ),
             ..._reportSection(theme),
-            ..._profileSection(theme),
             ..._languageSection(theme),
             DataSection(
                 dao: widget.dao,
@@ -949,75 +943,140 @@ class _SettingsScreenState extends State<SettingsScreen>
                 showChevron: false,
                 onTap: _stopSharing,
               ),
+            _dietaryProfileRow(theme),
+            // Not in the mainland edition: the lookups are other services'.
+            if (widget.restaurantAssist case final assist?
+                when !mainlandEdition)
+              _restaurantRow(theme, assist),
           ],
         ),
   ];
 
-  /// The Photos footer, plus on iOS why the 后台扫描 time is what it is:
-  /// iOS alone picks when BGAppRefresh launches the scan (a few times a
-  /// day, AppDelegate.swift), and a swipe-away in the app switcher stops
-  /// every launch until the next open — so a time that stopped advancing
-  /// looked exactly like the real bug run 4 chased through this row.
-  /// Said under the group, Apple-style, so the row value stays short
-  /// (d5458ca title fit). Not over the Off remedy, which already says what
-  /// to do, and not on Android: WorkManager survives a swipe-away there.
+  /// The Photos footer: who gets the photos and, while Watch Camera Roll is
+  /// on, when they are checked. What is wrong stands in the group itself
+  /// ([_photosNotice], [_backgroundScanNotice]), and how iOS hands out
+  /// background time on the Background scan page.
   String _photosFooter() {
     final l10n = context.l10n;
-    final explainIos = _showBackgroundScanRow &&
-        !_backgroundRefreshOff &&
-        defaultTargetPlatform == TargetPlatform.iOS;
-    final footer = explainIos
-        ? '${l10n.settingsPhotosFooter(_lookbackDays)}\n'
-            '${mainlandEdition ? l10n.backgroundScanIosHintMainland : l10n.backgroundScanIosHint}'
-        : l10n.settingsPhotosFooter(_lookbackDays);
-    // A rejected key / blocked region latched the automatic scan (perhaps
+    final s = widget.settings;
+    final provider = providerDisplayLabel(l10n, s.provider, s.serverBackend);
+    final android = defaultTargetPlatform == TargetPlatform.android;
+    final text = !_watcherEnabled
+        ? l10n.settingsPhotosFooterOff(provider, _lookbackDays)
+        // With the phone's own switch for it off, there is no background
+        // check to promise.
+        : _backgroundRefreshOff
+            ? l10n.settingsPhotosFooterOnOpen(provider)
+            : android
+                ? l10n.settingsPhotosFooterOnAndroid(provider)
+                : l10n.settingsPhotosFooterOnIos(provider);
+    // Android: why Meta glasses photos starts off there (owner decision 8,
+    // AppSettings.defaultWatchGlasses): no food check on the phone.
+    return [
+      joinCjkSpaces(text),
+      // What the near-copy switch does: its name alone does not say which
+      // photos are left out.
+      if (_watcherEnabled && _skipNearCopies) l10n.settingsNearCopiesFooter,
+      if (android) l10n.watchGlassesAndroidNote,
+    ].join('\n');
+  }
+
+  /// What keeps Watch Camera Roll from logging, right under its switch: one
+  /// thing at a time, the one to fix first, with the button that leads to
+  /// the fix. Null while nothing does.
+  Widget? _photosNotice(ThemeData theme) {
+    if (!_watcherEnabled) return null;
+    final l10n = context.l10n;
+    // Not full access: the switch is on, but photos taken from now on are
+    // outside what the app may read, so they are never logged. Android asks
+    // again in place; iOS leads to the Settings app.
+    if (_photosLimited) {
+      final canFix =
+          _fixesPhotoAccessInPlace || widget.openSystemSettings != null;
+      return _noticeRow(
+        theme,
+        icon: Icons.no_photography_outlined,
+        text: _fixesPhotoAccessInPlace
+            ? l10n.watcherLimitedFooter
+            : l10n.watcherLimitedFooterIos,
+        textKey: const Key('photosLimitedNotice'),
+        buttonKey: const Key('photosAllowAllLink'),
+        buttonLabel: _fixesPhotoAccessInPlace
+            ? l10n.watcherAllowAllPhotos
+            : l10n.openSystemSettings,
+        onPressed: canFix ? _fixPhotoAccess : null,
+      );
+    }
+    // A rejected key, a blocked region … latched the automatic scan (perhaps
     // in a background run, which has no snackbar): without this line the
-    // scan just stops, silently, for up to a day.
-    final paused = _watcherEnabled
-        ? _autoScanPausedText() ?? _autoScanRestingText()
-        : null;
-    // The runs keep starting but log nothing (backgroundScanLooksStuck):
-    // the launch time alone looked healthy through the Oct 11 and Oct 15
-    // stalls. Not over the Off remedy, which says what to do already.
-    final stuck = _watcherEnabled &&
-            _backgroundStuck &&
-            !_backgroundRefreshOff &&
-            widget.lastBackgroundScan != null
-        ? l10n.backgroundScanStuck
-        : null;
+    // scan just stops, silently, for up to a day. A used-up limit or a busy
+    // service only waits: nothing to fix, so neither red nor a button.
+    final paused = _autoScanPausedText();
+    final text = paused ?? _autoScanRestingText();
+    if (text == null) return null;
+    final fix = paused == null
+        ? AutoScanFix.none
+        : autoScanPausedFix(widget.settings);
+    return _noticeRow(
+      theme,
+      icon: fix == AutoScanFix.none
+          ? Icons.hourglass_empty_rounded
+          : Icons.pause_circle_outline,
+      text: text,
+      textKey: const Key('photosPausedNotice'),
+      warning: fix != AutoScanFix.none,
+      buttonKey: const Key('photosPausedFix'),
+      buttonLabel: fix == AutoScanFix.dietaryProfile
+          ? l10n.settingsRowDietaryProfile
+          : l10n.settingsRowAiProvider,
+      onPressed: switch (fix) {
+        AutoScanFix.none => null,
+        AutoScanFix.dietaryProfile => _openProfilePage,
+        AutoScanFix.provider => _openProviderPage,
+      },
+    );
+  }
+
+  /// Why the Background scan row above it is red. Not over the Off remedy,
+  /// whose row says what to do already.
+  Widget? _backgroundScanNotice(ThemeData theme) {
+    if (!_showBackgroundScanRow || _backgroundRefreshOff) return null;
+    final l10n = context.l10n;
     // iOS holds no request for the next background scan (it refused the
     // last one): until it takes one, no background scan can run, and the
     // row's time would only say when the last one did (2026-11-28). Said
     // with what the app does about it and what still works.
-    final notScheduled = _showBackgroundScanRow && _backgroundNotScheduled
-        ? backgroundNotScheduledLine(l10n, _backgroundSchedule?.refusal)
-        : null;
-    // Android: no scan has started for a day. In place of the line above,
+    if (_backgroundNotScheduled) {
+      return _noticeRow(theme,
+          icon: Icons.info_outline,
+          text: backgroundNotScheduledLine(l10n, _backgroundSchedule?.refusal),
+          warning: false);
+    }
+    // Android: no scan has started for a day. In place of the line below,
     // which only says to open the app.
-    final heldSince = _backgroundHeldSince;
-    final scan = heldSince == null
-        ? stuck
-        : l10n.backgroundScanHeldBack(
-            AppFormats.shortDate(context, isoDate(heldSince)));
-    // Not full access: the switch is on, but photos taken from now on are
-    // outside what the app may read, so they are never logged.
-    // Android: the link under the footer fixes it in place, so the line
-    // does not send the user to the Settings app (review, 2026-11-13).
-    final limited = _watcherEnabled && _photosLimited
-        ? (_fixesPhotoAccessInPlace
-            ? l10n.watcherLimitedFooter
-            : l10n.watcherLimitedFooterIos)
+    if (_backgroundHeldSince case final since?) {
+      return _noticeRow(
+        theme,
+        icon: Icons.battery_alert_outlined,
+        text: l10n.backgroundScanHeldBack(
+            AppFormats.shortDate(context, isoDate(since))),
+        buttonKey: const Key('backgroundHeldOpenSettings'),
+        buttonLabel: l10n.openSystemSettings,
+        onPressed: widget.openSystemSettings,
+      );
+    }
+    // The runs keep starting but log nothing (backgroundScanLooksStuck):
+    // the launch time alone looked healthy through the Oct 11 and Oct 15
+    // stalls.
+    return _backgroundStuck
+        ? _noticeRow(theme,
+            icon: Icons.info_outline,
+            text: l10n.backgroundScanStuck,
+            warning: false)
         : null;
-    // Android: why Meta glasses photos starts off there (owner decision 8,
-    // AppSettings.defaultWatchGlasses): no food check on the phone.
-    final glasses = defaultTargetPlatform == TargetPlatform.android
-        ? l10n.watchGlassesAndroidNote
-        : null;
-    return [?limited, ?paused, ?notScheduled, ?scan, footer, ?glasses]
-        .join('\n');
   }
 
-  /// Whether the 后台扫描 row (and its iOS footer line) shows: only while
+  /// Whether the 后台扫描 row shows: only while
   /// Watch Camera Roll is on. On iOS (U21) the background job still
   /// records its launches with it off, so a fresh install showed 'Not run
   /// yet', a time, or a red 'Off' for a scan it does not want — each read
@@ -1063,24 +1122,6 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// Coverage alike.
   List<Widget> _photoSection(ThemeData theme) => [
         if (photoLibraryInBuild) ..._photoGroup(theme),
-        // Android: under the footer's 'can't see all your photos' line,
-        // the fix itself (the reselect dialog), not a trip to App info.
-        if (photoLibraryInBuild &&
-            _watcherEnabled &&
-            _photosLimited &&
-            _fixesPhotoAccessInPlace)
-          Padding(
-            padding: const EdgeInsets.fromLTRB(
-                kGroupInset + AppSpace.s4, 0, kGroupInset, 0),
-            child: Align(
-              alignment: AlignmentDirectional.centerStart,
-              child: TextButton(
-                key: const Key('photosAllowAllLink'),
-                onPressed: _fixPhotoAccess,
-                child: Text(context.l10n.watcherAllowAllPhotos),
-              ),
-            ),
-          ),
       ];
 
   List<Widget> _photoGroup(ThemeData theme) => [
@@ -1096,37 +1137,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               value: _watcherEnabled,
               onChanged: (v) => _toggleWatcher(v),
             ),
-            // Design G3: photos recognized as taken with Meta glasses. Off,
-            // the automatic scan does not offer them at all; on, an iPhone
-            // checks each one for food on the phone before anything is
-            // sent (docs/PRIVACY.md). On by default on iPhone, off on
-            // Android, which has no such check (AppSettings.
-            // defaultWatchGlasses; the footer's last line says why).
-            GroupedToggleRow(
-              key: const Key('watchGlassesRow'),
-              switchKey: const Key('watchGlassesToggle'),
-              icon: Icons.visibility_outlined,
-              iconColor: theme.colorScheme.secondary,
-              title: mainlandEdition
-                  ? context.l10n.settingsRowWatchGlassesMainland
-                  : context.l10n.settingsRowWatchGlasses,
-              value: _watchGlasses,
-              onChanged: (v) => _toggleWatchGlasses(v),
-            ),
-            // The near-copy rule (core/near_copy.dart, 2026-11-30): an
-            // automatic photo that looks the same as one taken within
-            // minutes of it, which already has a verdict, is neither sent
-            // nor logged; Edit meal shows it under that meal. On by
-            // default; off, every photo is sent as before.
-            GroupedToggleRow(
-              key: const Key('skipNearCopiesRow'),
-              switchKey: const Key('skipNearCopiesToggle'),
-              icon: Icons.filter_none_outlined,
-              iconColor: theme.colorScheme.primary,
-              title: context.l10n.settingsRowSkipNearCopies,
-              value: _skipNearCopies,
-              onChanged: (v) => _toggleSkipNearCopies(v),
-            ),
+            ?_photosNotice(theme),
             GroupedRow(
               icon: Icons.history,
               iconColor: theme.colorScheme.tertiary,
@@ -1140,7 +1151,7 @@ class _SettingsScreenState extends State<SettingsScreen>
               GroupedRow(
                 key: const Key('backgroundScanRow'),
                 icon: Icons.update,
-                // Stuck only while the watcher is on, like its footer line.
+                // Stuck only while the watcher is on, like its line below.
                 iconColor: _backgroundRefreshOff ||
                         _backgroundNotScheduled ||
                         _backgroundHeldSince != null ||
@@ -1160,7 +1171,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                 // tap away.
                 // iOS holds no request for the next scan: that beats the
                 // last run's time too, which says nothing about the next
-                // one (the footer says why and what happens now).
+                // one (the line below says why and what happens now).
                 value: _backgroundRefreshOff
                     ? _backgroundOffLabel()
                     : _backgroundNotScheduled
@@ -1173,12 +1184,49 @@ class _SettingsScreenState extends State<SettingsScreen>
                     ? () => widget.openSystemSettings!()
                     : _openBackgroundScans,
               ),
+            // Under the row it explains, and only when nothing above it is
+            // the first thing to fix.
+            if (_photosNotice(theme) == null) ?_backgroundScanNotice(theme),
+            // The near-copy rule (core/near_copy.dart, 2026-11-30): an
+            // automatic photo that looks the same as one taken within
+            // minutes of it, which already has a verdict, is neither sent
+            // nor logged; Edit meal shows it under that meal. On by
+            // default; off, every photo is sent as before. Only the watcher
+            // reads it, so it comes with it.
+            if (_watcherEnabled)
+              GroupedToggleRow(
+                key: const Key('skipNearCopiesRow'),
+                switchKey: const Key('skipNearCopiesToggle'),
+                icon: Icons.filter_none_outlined,
+                iconColor: theme.colorScheme.primary,
+                title: context.l10n.settingsRowSkipNearCopies,
+                value: _skipNearCopies,
+                onChanged: (v) => _toggleSkipNearCopies(v),
+              ),
+            // Design G3: photos recognized as taken with Meta glasses. Off,
+            // the automatic scan does not offer them at all; on, an iPhone
+            // checks each one for food on the phone before anything is
+            // sent (docs/PRIVACY.md). On by default on iPhone, off on
+            // Android, which has no such check (AppSettings.
+            // defaultWatchGlasses; the footer's last line says why).
+            GroupedToggleRow(
+              key: const Key('watchGlassesRow'),
+              switchKey: const Key('watchGlassesToggle'),
+              icon: Icons.visibility_outlined,
+              iconColor: theme.colorScheme.secondary,
+              title: mainlandEdition
+                  ? context.l10n.settingsRowWatchGlassesMainland
+                  : context.l10n.settingsRowWatchGlasses,
+              value: _watchGlasses,
+              onChanged: (v) => _toggleWatchGlasses(v),
+            ),
             if (widget.coverage != null && widget.processPhoto != null)
               GroupedRow(
                 key: const Key('coverageCheckTile'),
                 icon: Icons.fact_check_outlined,
                 iconColor: theme.colorScheme.secondary,
                 title: context.l10n.settingsRowCoverage,
+                subtitle: Text(context.l10n.settingsRowCoverageHint),
                 onTap: () => Navigator.of(context).push(photoCoverageRoute(
                   auditor: widget.coverage!,
                   processPhoto: widget.processPhoto!,
@@ -1293,8 +1341,9 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// Daily summary on/off, its time, the goal.
   List<Widget> _reportSection(ThemeData theme) => [
         GroupedSection(
-          header: context.l10n.settingsSectionReport,
-          footer: context.l10n.goalFooter,
+          footer: _summaryEnabled
+              ? context.l10n.goalFooter
+              : context.l10n.summaryOffFooter,
           children: [
             GroupedToggleRow(
               switchKey: const Key('summaryToggle'),
@@ -1340,17 +1389,19 @@ class _SettingsScreenState extends State<SettingsScreen>
                   showChevron: false,
                 ),
             ],
-            GroupedRow(
-              key: const Key('calorieGoalTile'),
-              icon: Icons.flag_outlined,
-              iconColor: theme.colorScheme.secondary,
-              title: context.l10n.settingsRowGoal,
-              value: widget.settings.calorieGoal > 0
-                  ? context.l10n
-                      .kcalAmount(formatKcal(widget.settings.calorieGoal))
-                  : context.l10n.goalNotSet,
-              onTap: _pickCalorieGoal,
-            ),
+            // Only the summary reads the goal: it goes and comes with it.
+            if (_summaryEnabled)
+              GroupedRow(
+                key: const Key('calorieGoalTile'),
+                icon: Icons.flag_outlined,
+                iconColor: theme.colorScheme.secondary,
+                title: context.l10n.settingsRowGoal,
+                value: widget.settings.calorieGoal > 0
+                    ? context.l10n
+                        .kcalAmount(formatKcal(widget.settings.calorieGoal))
+                    : context.l10n.goalNotSet,
+                onTap: _pickCalorieGoal,
+              ),
           ],
         ),
   ];
@@ -1391,6 +1442,32 @@ class _SettingsScreenState extends State<SettingsScreen>
     Future<void> Function()? onPressed,
   }) {
     final open = widget.openSystemSettings;
+    return _noticeRow(
+      theme,
+      icon: icon,
+      text: hint,
+      textKey: hintKey,
+      buttonKey: buttonKey,
+      buttonLabel: buttonLabel ?? context.l10n.openSystemSettings,
+      onPressed: open == null ? null : onPressed ?? open,
+    );
+  }
+
+  /// A line inside a group about something that is not working: red when the
+  /// user has to do something, grey when it goes on by itself. With
+  /// [onPressed], the button that leads to the fix.
+  Widget _noticeRow(
+    ThemeData theme, {
+    required IconData icon,
+    required String text,
+    Key? textKey,
+    bool warning = true,
+    Key? buttonKey,
+    String? buttonLabel,
+    Future<void> Function()? onPressed,
+  }) {
+    final color =
+        warning ? context.colors.danger : context.colors.secondaryLabel;
     return Padding(
       padding: const EdgeInsets.fromLTRB(16, 10, 16, 12),
       child: Column(
@@ -1399,23 +1476,25 @@ class _SettingsScreenState extends State<SettingsScreen>
           Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              Icon(icon, size: 18, color: context.colors.danger),
-              const SizedBox(width: 8),
+              // As a row's badge, it leaves the largest text its whole width.
+              if (!isLargeText(context)) ...[
+                Icon(icon, size: 18, color: color),
+                const SizedBox(width: 8),
+              ],
               Expanded(
                 child: Text(
-                  hint,
-                  key: hintKey,
-                  style: theme.textTheme.bodySmall
-                      ?.copyWith(color: context.colors.danger),
+                  text,
+                  key: textKey,
+                  style: theme.textTheme.bodySmall?.copyWith(color: color),
                 ),
               ),
             ],
           ),
-          if (open != null) ...[
+          if (onPressed != null) ...[
             const SizedBox(height: 8),
             FilledButton.tonal(
               key: buttonKey,
-              onPressed: () => (onPressed ?? open)(),
+              onPressed: () => onPressed(),
               child: Text(buttonLabel ?? context.l10n.openSystemSettings),
             ),
           ],
@@ -1437,30 +1516,49 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (mounted) setState(() {});
   }
 
-  /// Dietary profile appended to the photo prompt (§1.3).
-  List<Widget> _profileSection(ThemeData theme) => [
-        GroupedSection(
-          header: context.l10n.settingsSectionProfile,
-          children: [
-            GroupedRow(
-              key: const Key('dietaryProfileRow'),
-              icon: Icons.person_outline,
-              iconColor: theme.colorScheme.secondary,
-              title: context.l10n.settingsRowDietaryProfile,
-              value: widget.settings.dietaryProfile.trim().isEmpty
-                  ? context.l10n.profileNotSet
-                  : context.l10n.profileSet,
-              onTap: () async {
-                await Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) =>
-                      ProfileSettingsPage(settings: widget.settings),
-                ));
-                if (mounted) setState(() {}); // Set/Not set refresh
-              },
-            ),
-          ],
-        ),
-  ];
+  /// Dietary profile appended to the photo prompt (§1.3): with the AI
+  /// provider, as only the AI reads it.
+  Widget _dietaryProfileRow(ThemeData theme) => GroupedRow(
+        key: const Key('dietaryProfileRow'),
+        icon: Icons.person_outline,
+        iconColor: theme.colorScheme.secondary,
+        title: context.l10n.settingsRowDietaryProfile,
+        value: widget.settings.dietaryProfile.trim().isEmpty
+            ? context.l10n.profileNotSet
+            : context.l10n.profileSet,
+        onTap: _openProfilePage,
+      );
+
+  Future<void> _openProfilePage() async {
+    await Navigator.of(context).push(MaterialPageRoute(
+      builder: (_) => ProfileSettingsPage(settings: widget.settings),
+    ));
+    if (mounted) setState(() {}); // Set/Not set refresh
+  }
+
+  /// Restaurant nutrition's state; its switches are a page of their own
+  /// ([RestaurantAssistPage]).
+  Widget _restaurantRow(ThemeData theme, RestaurantAssistControls controls) {
+    final l = context.l10n;
+    final paused = restaurantAssistPaused(l, widget.settings, controls);
+    return GroupedRow(
+      key: const Key('restaurantRow'),
+      icon: Icons.restaurant_outlined,
+      iconColor:
+          paused ? theme.colorScheme.error : theme.colorScheme.tertiary,
+      title: l.settingsSectionRestaurant,
+      value: paused
+          ? l.restaurantRowPaused
+          : restaurantModeLabel(l, widget.settings.restaurantAssist),
+      onTap: () async {
+        await Navigator.of(context).push(MaterialPageRoute(
+          builder: (_) => RestaurantAssistPage(
+              settings: widget.settings, controls: controls),
+        ));
+        if (mounted) setState(() {}); // the mode, or 'Paused' answered
+      },
+    );
+  }
 
   String _languageLabel(BuildContext context) =>
       switch (widget.settings.appLanguage) {
@@ -1488,7 +1586,6 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   List<Widget> _languageSection(ThemeData theme) => [
         GroupedSection(
-          header: context.l10n.settingsRowLanguage,
           // The Units row rides the language section and only exists in
           // the ENGLISH UI: the Chinese UI is always metric (user
           // decision 2026-08-03), so offering the choice there would be

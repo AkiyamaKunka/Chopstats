@@ -295,7 +295,7 @@ void main() {
       (const Locale('en'), 'Skip near-copy photos'),
       (const Locale('zh'), '跳过几乎相同的照片'),
     ]) {
-      testWidgets('${locale.languageCode}: under Meta glasses photos, on by '
+      testWidgets('${locale.languageCode}: with Watch Camera Roll, on by '
           'default, and it switches the setting off and on', (tester) async {
         tester.view.physicalSize = const Size(800, 3000);
         tester.view.devicePixelRatio = 1.0;
@@ -314,19 +314,20 @@ void main() {
         final row = find.byKey(const Key('skipNearCopiesRow'));
         expect(find.descendant(of: row, matching: find.text(title)),
             findsOneWidget);
-        expect(
-            tester.getTopLeft(row).dy,
-            greaterThan(
-                tester.getTopLeft(find.byKey(const Key('watchGlassesRow'))).dy));
         final toggle = find.byKey(const Key('skipNearCopiesToggle'));
         expect(tester.widget<Switch>(toggle).value, isTrue);
         await tester.tap(toggle);
         await tester.pumpAndSettle();
         expect(settings.skipNearCopies, isFalse);
         expect(tester.widget<Switch>(toggle).value, isFalse);
+        // The footer says what the switch does while it does it.
+        final said = find.textContaining(
+            lookupAppLocalizations(locale).settingsNearCopiesFooter);
+        expect(said, findsNothing);
         await tester.tap(row);
         await tester.pumpAndSettle();
         expect(settings.skipNearCopies, isTrue);
+        expect(said, findsOneWidget);
       });
     }
   });

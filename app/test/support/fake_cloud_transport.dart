@@ -43,6 +43,9 @@ class FakeCloudTransport implements BackupTransport {
   bool gathered = true;
   Duration live = const Duration(minutes: 5);
   bool uploaded = true;
+
+  /// What iCloud says about an upload that failed ('quota').
+  String? uploadError;
   Duration? backgroundLeft;
 
   /// Writes and deletes that landed, in order (`write <path>`).
@@ -127,6 +130,7 @@ class FakeCloudTransport implements BackupTransport {
                 path: p,
                 downloading: notDownloaded.contains(p),
                 uploaded: uploaded,
+                uploadError: uploadError,
                 hasConflicts: conflictVersions[p]?.isNotEmpty ?? false),
         ],
       );

@@ -3462,6 +3462,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       context: context,
       initialTime: TimeOfDay(
           hour: parsed?.hour ?? 12, minute: parsed?.minute ?? 0),
+      title: context.l10n.editorTimeTitle,
     );
     if (picked == null || !mounted) return;
     setState(() => _draft.time = formatClock(DateTime(
