@@ -306,10 +306,10 @@ void main() {
           expect(
             tester.takeException(),
             isNull,
-            reason: 'a legend entry overflowed the meal card',
+            reason: 'a legend entry overflowed the card',
           );
           final card = find.ancestor(
-            of: find.byKey(const Key('mealRow1')),
+            of: find.byKey(const Key('macroLegend')),
             matching: find.byType(GroupedCard),
           );
           final legend = find.descendant(

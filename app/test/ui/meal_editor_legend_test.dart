@@ -144,10 +144,10 @@ void main() {
     await pumpApp(
         tester, DayDetailScreen(dao: dao, date: '2026-12-04', now: _clock),
         size: const Size(390, 2400));
-    // The day's total and the meal's own bar.
-    expect(find.text('Protein 9 g · 34%'), findsNWidgets(2));
-    expect(find.text('Carbs 9 g · 33%'), findsNWidgets(2));
-    expect(find.text('Fat 4 g · 33%'), findsNWidgets(2));
+    // The day's total.
+    expect(find.text('Protein 9 g · 34%'), findsOneWidget);
+    expect(find.text('Carbs 9 g · 33%'), findsOneWidget);
+    expect(find.text('Fat 4 g · 33%'), findsOneWidget);
   });
 
   testWidgets('a meal with no breakdown still says so', (tester) async {
@@ -175,9 +175,9 @@ void main() {
     await pumpApp(
         tester, DayDetailScreen(dao: dao, date: '2026-12-04', now: _clock),
         size: const Size(390, 2400));
-    // The day's total and the meal's own bar.
-    expect(find.text('Protein 50 g · 45%'), findsNWidgets(2));
-    expect(find.text('Fat 5 g · 10%'), findsNWidgets(2));
+    // The day's total.
+    expect(find.text('Protein 50 g · 45%'), findsOneWidget);
+    expect(find.text('Fat 5 g · 10%'), findsOneWidget);
     expect(find.text('Protein 45%'), findsNothing);
   });
 }

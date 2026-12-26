@@ -130,6 +130,17 @@ Future<void> _pick(WidgetTester tester, Object range) async {
   await tester.pumpAndSettle();
 }
 
+/// What the chart's chosen bar says, in the average's place.
+final _reading = find.byKey(const Key('historyChosen'));
+
+/// Opens what bar [i] stands for: of many bars the first tap only reads one.
+Future<void> _openBar(WidgetTester tester, int i) async {
+  await _tapBar(tester, i);
+  if (_reading.evaluate().isEmpty) return;
+  await tester.tap(_reading);
+  await tester.pumpAndSettle();
+}
+
 /// Taps bar [i] of the chart on screen.
 Future<void> _tapBar(WidgetTester tester, int i) async {
   final rect = tester.getRect(find.byKey(const Key('calorieTrendChart')));
@@ -168,13 +179,13 @@ void main() {
   setUpAll(loadIphoneFonts);
 
   group('the ranges', () {
-    testWidgets('30 days first; each reads its own dates, and All only when '
-        'it is chosen', (tester) async {
+    testWidgets('30 days first; each reads its own dates and as many before '
+        'them, in one read, and All only when it is chosen', (tester) async {
       final handle = tester.ensureSemantics();
       final dao = _Dao(_daily(3));
       await _pumpHistory(tester, dao);
       expect(_chosen(tester), 30);
-      expect(dao.reads, ['2026-11-22..2026-12-22']);
+      expect(dao.reads, ['2026-10-23..2026-12-22']);
 
       await _pick(tester, 7);
       expect(_chosen(tester), 7);
@@ -183,8 +194,8 @@ void main() {
       await _pick(tester, 'All');
       expect(_chosen(tester), 'All');
       expect(dao.reads.skip(1), [
-        '2026-12-15..2026-12-22',
-        '2026-09-23..2026-12-22',
+        '2026-12-08..2026-12-22',
+        '2026-06-25..2026-12-22',
         '..',
       ]);
 
@@ -201,14 +212,10 @@ void main() {
       ]);
       await _pumpHistory(tester, dao);
       expect(_average(tester), 'Average: ~1,500 kcal / day');
-      expect(_filled(tester, _day('2026-12-10')), 1);
-      expect(_filled(tester, _day('2026-12-20')), 0.5);
 
       await _pick(tester, 7);
       expect(_average(tester), 'Average: ~1,000 kcal / day');
       expect(_day('2026-12-10'), findsNothing);
-      expect(_filled(tester, _day('2026-12-20')), 1,
-          reason: 'against the highest row of this range');
 
       await _pick(tester, 90);
       expect(_average(tester), 'Average: ~3,000 kcal / day');
@@ -243,7 +250,7 @@ void main() {
       await tester.pump(const Duration(minutes: 3));
       await tester.pumpAndSettle();
       expect(_chosen(tester), 7);
-      expect(dao.reads, ['2026-12-16..2026-12-23']);
+      expect(dao.reads, ['2026-12-09..2026-12-23']);
       expect(find.descendant(of: _day('2026-12-22'), matching: find.text('Today')),
           findsOneWidget);
       handle.dispose();
@@ -348,6 +355,196 @@ void main() {
     });
   });
 
+  testWidgets('under the average: how it differs from as many days before; '
+      'not in All', (tester) async {
+    final dao = _Dao([
+      for (var i = 0; i < 60; i++)
+        _meal(isoDate(DateTime(2026, 12, 21 - i)), i < 30 ? 1900 : 1849),
+    ]);
+    const line = Key('historyChange');
+    String said() => tester.widget<Text>(find.byKey(line)).data!;
+    await _pumpHistory(tester, dao);
+    expect(said(), 'Up 51 kcal from the 30 days before.');
+    await _pick(tester, 7);
+    expect(said(), 'The same as the 7 days before.');
+    await _pick(tester, 90);
+    expect(find.byKey(line), findsNothing, reason: 'no days before these');
+    await _pick(tester, 'All');
+    expect(find.byKey(line), findsNothing);
+
+    await _pumpHistory(
+        tester,
+        _Dao([
+          for (var i = 0; i < 60; i++)
+            _meal(isoDate(DateTime(2026, 12, 21 - i)), i < 30 ? 1700 : 2849),
+        ]),
+        key: UniqueKey(),
+        locale: const Locale('zh'));
+    expect(find.bySemanticsLabel('比之前 30 天少 1,149 千卡。'), findsOneWidget);
+  });
+
+  group('a bar that is read before it is opened', () {
+    Meal named(String date, String name, num kcal, String time) {
+      final m = _meal(date, kcal);
+      return Meal(
+          id: 0,
+          date: date,
+          time: time,
+          timestamp: m.timestamp,
+          source: m.source,
+          imageHash: 'h$date$name',
+          analysis: {...m.analysis, 'meal_description': name});
+    }
+
+    _Dao log() => _Dao([
+          for (final m in _daily(30))
+            if (m.date != '2026-12-10' && m.date != '2026-12-12') m,
+          named('2026-12-10', 'Ramen', 700, '7:00 PM'),
+          named('2026-12-10', 'Oatmeal', 834, '8:00 AM'),
+        ]);
+    // Bar 0 is 22 November.
+    const tenth = 18;
+    const twelfth = 20;
+
+    testWidgets('a tap says its day, its calories and its meals in the '
+        'average\'s place, and the page stays still; a tap on that opens it',
+        (tester) async {
+      await _pumpHistory(tester, log());
+      expect(_reading, findsNothing);
+      final chart = find.byKey(const Key('calorieTrendChart'));
+      final place = tester.getRect(chart);
+
+      await _tapBar(tester, tenth);
+      expect(find.byKey(const Key('addMealToDay')), findsNothing);
+      Finder says(String text) => find.descendant(
+          of: _reading, matching: find.textContaining(text));
+      expect(says('Thursday, Dec 10  ~1,534 kcal'), findsOneWidget);
+      expect(says('Oatmeal · Ramen'), findsOneWidget);
+      expect(find.byKey(const Key('historyAverage')), findsNothing);
+      expect(tester.getRect(chart), place);
+
+      await _tapBar(tester, twelfth);
+      expect(says('Saturday, Dec 12  no meals logged'), findsOneWidget);
+      expect(tester.getRect(chart), place);
+
+      await tester.tap(_reading);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('addMealToDay')), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(says('Saturday, Dec 12'), findsOneWidget,
+          reason: 'Back comes to the bar that was read');
+    });
+
+    testWidgets('a second tap, or another range, brings the average back',
+        (tester) async {
+      await _pumpHistory(tester, log());
+      await _tapBar(tester, tenth);
+      expect(_reading, findsOneWidget);
+      await _tapBar(tester, tenth);
+      expect(_reading, findsNothing);
+      expect(find.byKey(const Key('historyAverage')), findsOneWidget);
+
+      await _tapBar(tester, tenth);
+      await _pick(tester, 90);
+      await _pick(tester, 30);
+      expect(_reading, findsNothing);
+    });
+
+    testWidgets('each bar the finger comes over is felt; a drag up scrolls',
+        (tester) async {
+      final felt = <Object?>[];
+      final messenger = tester.binding.defaultBinaryMessenger;
+      messenger.setMockMethodCallHandler(SystemChannels.platform, (call) async {
+        if (call.method == 'HapticFeedback.vibrate') felt.add(call.arguments);
+        return null;
+      });
+      addTearDown(() =>
+          messenger.setMockMethodCallHandler(SystemChannels.platform, null));
+      await _pumpHistory(tester, log(), size: const Size(390, 844));
+      final chart = tester.getRect(find.byKey(const Key('calorieTrendChart')));
+      final bar = chart.width / 30;
+      final finger = await tester.startGesture(chart.center);
+      for (var i = 1; i <= 8; i++) {
+        await finger.moveBy(Offset(bar / 2, 0));
+        await tester.pump();
+      }
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(_reading, findsOneWidget);
+      expect(felt.length, inInclusiveRange(2, 5));
+      expect(felt.toSet(), {'HapticFeedbackType.selectionClick'});
+
+      await _tapBar(tester, 0);
+      felt.clear();
+      await tester.dragFrom(chart.center, const Offset(4, -200));
+      await tester.pumpAndSettle();
+      expect(felt, isEmpty);
+      expect(tester.getRect(find.byKey(const Key('calorieTrendChart'))).top,
+          lessThan(chart.top - 100));
+    });
+
+    testWidgets('7 days: a bar is as wide as a finger, and a tap opens its '
+        'day', (tester) async {
+      await _pumpHistory(tester, log());
+      await _pick(tester, 7);
+      expect(_chart(tester).barLabels,
+          ['Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Today']);
+      await _tapBar(tester, 0);
+      expect(find.byKey(const Key('addMealToDay')), findsOneWidget);
+    });
+
+    testWidgets('a week and a month say that it is the average day',
+        (tester) async {
+      await _pumpHistory(tester, _Dao(_daily(300)));
+      await _pick(tester, 90);
+      await _tapBar(tester, 3);
+      expect(
+          find.descendant(
+              of: _reading, matching: find.text('Average per day')),
+          findsOneWidget);
+      expect(
+          find.descendant(
+              of: _reading,
+              matching: find.text('Oct 13 – Oct 19  ~1,000 kcal')),
+          findsOneWidget);
+    });
+  });
+
+  testWidgets('a day\'s row says what was eaten', (tester) async {
+    final handle = tester.ensureSemantics();
+    await _pumpHistory(tester, _Dao([
+      _meal('2026-12-20', 1000),
+      _meal('2026-12-20', 1100),
+    ]));
+    expect(tester.getSemantics(_day('2026-12-20')).label,
+        contains('Lunch · Lunch'));
+    handle.dispose();
+  });
+
+  group('the calendar', () {
+    testWidgets('opens any day: one before the first meal, over an empty log '
+        'too', (tester) async {
+      for (final dao in [_Dao(), _Dao(_daily(2))]) {
+        await _pumpHistory(tester, dao,
+            key: UniqueKey(), size: const Size(390, 844));
+        await tester.tap(find.byTooltip('Go to a day'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('3').last);
+        await tester.pumpAndSettle();
+        await tester.tap(find.text('OK'));
+        await tester.pumpAndSettle();
+        expect(
+            find.descendant(
+                of: find.byType(AppBar),
+                matching: find.text('Thursday, Dec 3')),
+            findsOneWidget);
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+      }
+    });
+  });
+
   group('while a range is read', () {
     testWidgets('it is chosen at once; the old numbers are faint, take no '
         'tap and are not read out', (tester) async {
@@ -385,7 +582,7 @@ void main() {
       final handle = tester.ensureSemantics();
       final dao = _Dao([_meal('2026-12-20', 1000), _meal('2020-01-01', 5000)])
         ..held[''] = Completer()
-        ..held['2026-12-15'] = Completer();
+        ..held['2026-12-08'] = Completer();
       await _pumpHistory(tester, dao);
       await tester.tap(_segment('All'));
       await tester.pump();
@@ -398,7 +595,7 @@ void main() {
       expect(find.byKey(const Key('historyMonth2020-01')), findsNothing,
           reason: 'All landed after a tap on 7 days');
 
-      dao.held['2026-12-15']!.complete();
+      dao.held['2026-12-08']!.complete();
       await tester.pumpAndSettle();
       expect(_chosen(tester), 7);
       expect(_average(tester), 'Average: ~1,000 kcal / day');
@@ -411,12 +608,12 @@ void main() {
       final dao = _Dao(_daily(3));
       final key = GlobalKey<HistoryScreenState>();
       await _pumpHistory(tester, dao, key: key);
-      dao.held['2026-11-22'] = Completer();
+      dao.held['2026-10-23'] = Completer();
       unawaited(key.currentState!.reload());
       await tester.pump();
       expect(tester.widget<SliverOpacity>(find.byType(SliverOpacity)).opacity,
           1);
-      dao.held['2026-11-22']!.complete();
+      dao.held['2026-10-23']!.complete();
       await tester.pumpAndSettle();
     });
   });
@@ -427,8 +624,8 @@ void main() {
       final dao = _Dao([_meal('2026-12-20', 1000), _meal('2026-12-01', 3000)]);
       final key = GlobalKey<HistoryScreenState>();
       await _pumpHistory(tester, dao, key: key);
-      final month = dao.held['2026-11-22'] = Completer();
-      final week = dao.held['2026-12-15'] = Completer();
+      final month = dao.held['2026-10-23'] = Completer();
+      final week = dao.held['2026-12-08'] = Completer();
       // What a pull waits for, its spinner turning.
       var over = false;
       unawaited(key.currentState!.reload().then((_) => over = true));
@@ -464,7 +661,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(InlineError), findsNothing);
       expect(_average(tester), 'Average: ~1,000 kcal / day');
-      expect(dao.reads.last, '2026-09-23..2026-12-22');
+      expect(dao.reads.last, '2026-06-25..2026-12-22');
       handle.dispose();
     });
 
@@ -474,13 +671,13 @@ void main() {
       await _pumpHistory(tester, dao);
       expect(find.byType(InlineError), findsOneWidget);
       dao.fail = false;
-      dao.held['2026-12-15'] = Completer();
+      dao.held['2026-12-08'] = Completer();
       await tester.tap(_segment(7));
       await tester.pump();
       expect(find.byType(InlineError), findsNothing);
       expect(find.byType(LoadingState), findsOneWidget);
       expect(_segment(7), findsOneWidget);
-      dao.held['2026-12-15']!.complete();
+      dao.held['2026-12-08']!.complete();
       await tester.pumpAndSettle();
       expect(_average(tester), 'Average: ~1,000 kcal / day');
     });
@@ -503,7 +700,9 @@ void main() {
       final dao = _Dao();
       final key = GlobalKey<HistoryScreenState>();
       await _pumpHistory(tester, dao, key: key, size: const Size(390, 844));
-      expect(find.text('No meals logged in the past 30 days.'), findsOneWidget);
+      expect(find.text('No meals yet. Every day you log will be listed here.'),
+          findsOneWidget,
+          reason: 'not "in the past 30 days", as if there were older ones');
       expect(_segment(30), findsNothing);
 
       dao.put(_meal('2026-12-21', 650));
@@ -522,6 +721,32 @@ void main() {
       expect(_segment('All'), findsOneWidget);
     });
   });
+
+  testWidgets('at the largest text no weekday or month of a row is cut inside',
+      (tester) async {
+    final dao = _Dao([
+      for (var i = 0; i < 7; i++) _meal('2026-12-${14 + i}', 1000),
+      for (var i = 1; i <= 12; i++)
+        _meal('2025-${i.toString().padLeft(2, '0')}-10', 1000),
+    ]);
+    for (final width in const [320.0, 375.0]) {
+      await _pumpHistory(tester, dao,
+          key: UniqueKey(), size: Size(width, 9000), scale: 3.12);
+      for (final range in const [30, 'All']) {
+        await _pick(tester, range);
+        final rows = find.byType(GroupedRow);
+        expect(rows, findsNWidgets(range == 30 ? 8 : 13));
+        for (final e in find
+            .descendant(of: rows, matching: find.byType(RichText))
+            .evaluate()) {
+          final text = e.renderObject! as RenderParagraph;
+          expect(text.getMinIntrinsicWidth(double.infinity),
+              lessThanOrEqualTo(text.constraints.maxWidth),
+              reason: '${text.text.toPlainText()} at $width pt');
+        }
+      }
+    }
+  }, skip: !haveIphoneFonts);
 
   group('90 days', () {
     testWidgets('week bars over day rows under their months; a bar opens its '
@@ -542,13 +767,15 @@ void main() {
         '2026-12-15': 1000,
       });
       expect(_ends(tester), ('Nov 12', 'Today'));
-      expect(find.text("Each bar is one week's daily average."),
+      expect(
+          find.text("Each bar is one week's daily average. "
+              'Tap a bar to see that week.'),
           findsOneWidget);
       expect(find.text('December 2026'), findsOneWidget);
       expect(find.text('November 2026'), findsOneWidget);
       expect(find.byType(GroupedRow), findsNWidgets(40));
 
-      await _tapBar(tester, 4);
+      await _openBar(tester, 4);
       expect(_title('Dec 8 – Dec 14'), findsWidgets);
       expect(_average(tester), 'Average: ~1,107 kcal / day',
           reason: 'what the bar said');
@@ -568,6 +795,35 @@ void main() {
       await tester.pumpAndSettle();
       expect(_title('History'), findsWidgets);
       expect(_chart(tester).dayTotals, hasLength(6));
+    });
+
+    testWidgets('to a screen reader each week is a button with its dates and '
+        'its average, which opens it', (tester) async {
+      final handle = tester.ensureSemantics();
+      // Nothing from 1 to 7 December.
+      final dao = _Dao([
+        for (final m in _daily(40))
+          if (m.date.compareTo('2026-12-01') < 0 ||
+              m.date.compareTo('2026-12-07') > 0)
+            m,
+      ]);
+      await _pumpHistory(tester, dao);
+      expect(find.semantics.byLabel(RegExp('Average: ~1,000')).evaluate(),
+          hasLength(1),
+          reason: 'a day bar has its row: only the headline says it');
+      await _pick(tester, 90);
+      final empty =
+          find.semantics.byLabel('Dec 1 – Dec 7, no meals logged').evaluate();
+      expect(empty, hasLength(1));
+      final week = find.semantics
+          .byLabel('Dec 8 – Dec 14, Average: ~1,000 kcal / day')
+          .evaluate()
+          .single;
+      expect(week.getSemanticsData().flagsCollection.isButton, isTrue);
+      week.owner!.performAction(week.id, SemanticsAction.tap);
+      await tester.pumpAndSettle();
+      expect(_title('Dec 8 – Dec 14'), findsWidgets);
+      handle.dispose();
     });
 
     testWidgets('a screen reader counts its rows through, across the months',
@@ -591,9 +847,10 @@ void main() {
       await _pick(tester, 90);
       expect(find.byType(GroupedRow, skipOffstage: false).evaluate().length,
           lessThan(30));
-      await tester.scrollUntilVisible(_day('2026-09-23'), 600,
-          scrollable: find.byType(Scrollable).first);
-      expect(find.text('September 2026'), findsOneWidget);
+      for (final last in [find.text('September 2026'), _day('2026-09-23')]) {
+        await tester.scrollUntilVisible(last, 300,
+            scrollable: find.byType(Scrollable).first);
+      }
       expect(tester.takeException(), isNull);
     });
 
@@ -603,7 +860,7 @@ void main() {
       final dao = _Dao(_daily(90));
       await _pumpHistory(tester, dao, clock: clock);
       await _pick(tester, 90);
-      await _tapBar(tester, 0);
+      await _openBar(tester, 0);
       expect(_title('Sep 23 – Sep 28'), findsWidgets);
       final before = _chart(tester).dayTotals;
       expect(before['2026-09-23'], 1000);
@@ -648,6 +905,7 @@ void main() {
       final row = tester.getSemantics(march).getSemanticsData();
       expect(row.label, 'March 2026\nAverage: ~700 kcal / day');
       expect(row.flagsCollection.isButton, isTrue);
+      expect(_filled(tester, march), 0.7, reason: 'against the highest row');
 
       await tester.tap(march);
       await tester.pumpAndSettle();
@@ -660,14 +918,36 @@ void main() {
       await tester.pumpAndSettle();
 
       // Its bar opens the same page.
-      await _tapBar(tester, chart.dayTotals.keys.toList().indexOf('2026-03-01'));
+      await _openBar(tester, chart.dayTotals.keys.toList().indexOf('2026-03-01'));
       expect(_title('March 2026'), findsWidgets);
       await tester.pageBack();
       await tester.pumpAndSettle();
       await _pick(tester, 7);
-      expect(dao.reads.last, '2026-12-15..2026-12-22',
+      expect(dao.reads.last, '2026-12-08..2026-12-22',
           reason: 'its own days: the page of March is closed');
       handle.dispose();
+    });
+
+    testWidgets('a double tap on a month opens the month, not a day in it',
+        (tester) async {
+      final dao = longLog();
+      await _pumpHistory(tester, dao, size: const Size(390, 844));
+      await _pick(tester, 'All');
+      final row = find.byKey(const Key('historyMonth2026-12'));
+      await tester.ensureVisible(row);
+      await tester.pumpAndSettle();
+      final at = tester.getCenter(row);
+      await tester.tapAt(at);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tapAt(at);
+      await tester.pumpAndSettle();
+      expect(_title('December 2026'), findsWidgets);
+      expect(find.byKey(const Key('addMealToDay')), findsNothing);
+      // Once it stands, a day of it opens.
+      await tester.tap(find.byType(GroupedRow).first);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('addMealToDay')), findsOneWidget);
     });
 
     testWidgets('a day of another year has the year on its page; its row '
@@ -724,7 +1004,7 @@ void main() {
       expect(bars['2026-03-01'], 0);
 
       // Its empty place in the chart opens its days too.
-      await _tapBar(tester, bars.keys.toList().indexOf('2026-03-01'));
+      await _openBar(tester, bars.keys.toList().indexOf('2026-03-01'));
       expect(_title('March 2026'), findsWidgets);
       expect(find.text('No meals logged.'), findsOneWidget);
       expect(find.byType(GroupedRow), findsNWidgets(31));
@@ -821,8 +1101,8 @@ void main() {
   });
 
   group('the average day\'s protein, carbs and fat', () {
-    testWidgets('stand between the average and the chart, in every range and '
-        'on a month\'s page', (tester) async {
+    testWidgets('stand under the chart, in every range and on a month\'s '
+        'page', (tester) async {
       final dao = _Dao([
         for (var i = 1; i <= 100; i++)
           _meal(isoDate(DateTime(2026, 12, 21 - i)), 1600,
@@ -834,13 +1114,11 @@ void main() {
       expect(find.text('Carbs 190 g · 48%'), findsOneWidget);
       expect(find.text('Fat 52 g · 29%'), findsOneWidget);
       final bar = tester.getRect(find.byKey(const Key('macroBar')));
-      expect(bar.top,
+      final chart =
+          tester.getRect(find.byKey(const Key('calorieTrendChart')));
+      expect(chart.top,
           greaterThan(tester.getRect(find.byKey(const Key('historyAverage'))).bottom));
-      expect(
-          tester.getRect(find.byKey(const Key('macroLegend'))).bottom,
-          lessThan(tester
-              .getRect(find.byKey(const Key('calorieTrendChart')))
-              .top));
+      expect(bar.top, greaterThan(chart.bottom));
 
       await _pick(tester, 'All');
       expect(find.textContaining('Protein 70 g'), findsOneWidget,

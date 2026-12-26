@@ -17,7 +17,9 @@ library;
 import 'dart:math' as math;
 
 import 'package:flutter/foundation.dart' show listEquals;
+import 'package:flutter/gestures.dart' show DragStartBehavior;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsProperties;
 
 import '../../core/leftover_logic.dart' show largestRemainder;
 import '../app_formats.dart';
@@ -316,7 +318,8 @@ double trendChartHeight(
 /// average as a reference line. Single series → one hue, no legend (the
 /// title names it); value labels only on the peak and the latest day, and
 /// a quiet date axis: the first day at the left, Today (or the last day)
-/// at the right.
+/// at the right. A few bars can have a label and their value each
+/// ([barLabels]).
 class CalorieTrendChart extends StatelessWidget {
   const CalorieTrendChart({
     super.key,
@@ -326,6 +329,10 @@ class CalorieTrendChart extends StatelessWidget {
     this.average,
     this.startLabel,
     this.endLabel,
+    this.barLabels,
+    this.chosen,
+    this.onChoose,
+    this.barNames,
   });
 
   /// date (YYYY-MM-DD) → kcal. Rendered in ascending date order, one
@@ -340,6 +347,15 @@ class CalorieTrendChart extends StatelessWidget {
   final double height;
   final void Function(String date)? onDayTap;
 
+  /// The bar that is read at the top of the card: it keeps its colour and
+  /// the others go faint. Null: none is.
+  final String? chosen;
+
+  /// In place of [onDayTap] where a bar is narrower than a finger: a tap
+  /// chooses a bar, a finger sliding sideways each bar it comes over, and a
+  /// tap on the one that is chosen none (null).
+  final ValueChanged<String?>? onChoose;
+
   /// The dashed reference line's value. Null → mean of every entry. A
   /// caller that pads gap days with 0 passes its own mean so the line
   /// still matches the days-with-data average it prints.
@@ -349,6 +365,15 @@ class CalorieTrendChart extends StatelessWidget {
   /// and at the right. Null: the first and the last bar's day.
   final String? startLabel;
   final String? endLabel;
+
+  /// What stands under each bar, oldest first; every bar then has its value
+  /// over it too. When one of them is wider than its bar's place (at a large
+  /// text size), the chart is labelled as without them.
+  final List<String>? barLabels;
+  /// What a screen reader says of each bar, in the order of the dates: a
+  /// button that does what a tap on the bar does. For bars that no row under
+  /// the chart stands for; null: those rows say it all.
+  final List<String>? barNames;
 
   /// Chart labels follow Dynamic Type up to 2x; past that they would eat
   /// the plot (design spec: text never shrinks except in the ring and
@@ -399,14 +424,27 @@ class CalorieTrendChart extends StatelessWidget {
           // and the action merged into the caption below, making
           // "平均：约 … 千卡 / 天" an activatable element that opened an
           // arbitrary day. The day rows under the chart are the accessible
-          // drill-down.
+          // drill-down, and [barNames] for bars without a row.
           excludeFromSemantics: true,
-          onTapUp: onDayTap == null
+          onTapUp: onDayTap == null && onChoose == null
               ? null
               : (details) {
                   final i = _indexAt(details.localPosition.dx, width, dates.length);
-                  if (i != null) onDayTap!(dates[i]);
+                  if (i == null) return;
+                  if (onChoose case final choose?) {
+                    choose(dates[i] == chosen ? null : dates[i]);
+                  } else {
+                    onDayTap!(dates[i]);
+                  }
                 },
+          // Sideways only: a drag up or down scrolls the page.
+          dragStartBehavior: DragStartBehavior.down,
+          onHorizontalDragStart: onChoose == null
+              ? null
+              : (details) => _slide(details.localPosition.dx, width, dates),
+          onHorizontalDragUpdate: onChoose == null
+              ? null
+              : (details) => _slide(details.localPosition.dx, width, dates),
           child: SizedBox(
             height: totalHeight,
             width: width,
@@ -414,6 +452,8 @@ class CalorieTrendChart extends StatelessWidget {
               key: const Key('calorieTrendChart'),
               painter: _TrendPainter(
                 values: values,
+                barNames: barNames,
+                onBarTap: onDayTap == null ? null : (i) => onDayTap!(dates[i]),
                 maxValue: maxV,
                 average: avg,
                 // The accent, NOT protein blue: colour follows the ENTITY
@@ -427,6 +467,8 @@ class CalorieTrendChart extends StatelessWidget {
                 labelHeight: labelHeight,
                 startLabel: start,
                 endLabel: end,
+                barLabels: barLabels,
+                chosen: chosen == null ? null : dates.indexOf(chosen!),
                 textDirection: textDirection,
                 textScaler: textScaler,
               ),
@@ -435,6 +477,13 @@ class CalorieTrendChart extends StatelessWidget {
         );
       },
     );
+  }
+
+  /// A finger that has slid past an end of the chart stays on its last bar.
+  void _slide(double dx, double width, List<String> dates) {
+    final i = _indexAt(dx.clamp(0, math.max(0, width - 1)).toDouble(), width,
+        dates.length);
+    if (i != null && dates[i] != chosen) onChoose!(dates[i]);
   }
 
   static int? _indexAt(double dx, double width, int count) {
@@ -458,6 +507,10 @@ class _TrendPainter extends CustomPainter {
     required this.textDirection,
     this.startLabel,
     this.endLabel,
+    this.barLabels,
+    this.chosen,
+    this.barNames,
+    this.onBarTap,
     this.textScaler = TextScaler.noScaling,
   });
 
@@ -479,12 +532,49 @@ class _TrendPainter extends CustomPainter {
   final double labelHeight;
   final String? startLabel;
   final String? endLabel;
+  final List<String>? barLabels;
+
+  /// The place in [values] of the bar that keeps its colour; null: all do.
+  final int? chosen;
+
+  /// [CalorieTrendChart.barNames], and what a bar's button does.
+  final List<String>? barNames;
+  final void Function(int index)? onBarTap;
   final TextDirection textDirection;
   final TextScaler textScaler;
+
+  @override
+  SemanticsBuilderCallback? get semanticsBuilder {
+    final names = barNames;
+    if (names == null) return null;
+    return (size) {
+      final slot = size.width / names.length;
+      return [
+        for (final (i, name) in names.indexed)
+          CustomPainterSemantics(
+            rect: Rect.fromLTWH(slot * i, 0, slot, size.height),
+            properties: SemanticsProperties(
+              label: name,
+              textDirection: textDirection,
+              button: onBarTap != null,
+              onTap: onBarTap == null ? null : () => onBarTap!(i),
+            ),
+          ),
+      ];
+    };
+  }
+
+  /// A new painter's taps open what its own chart shows.
+  @override
+  bool shouldRebuildSemantics(_TrendPainter old) =>
+      barNames != null || old.barNames != null;
 
   /// A slot's bar never gets wider than this: with only a few days in the
   /// span, full-slot bars read as blocks, not a trend.
   static const double maxBarWidth = 28;
+
+  /// How much of its colour a bar keeps while another one is chosen.
+  static const double _faint = 0.35;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -522,6 +612,7 @@ class _TrendPainter extends CustomPainter {
     }
 
     final fill = Paint()..color = bar;
+    final faint = Paint()..color = Color.lerp(labelBacking, bar, _faint)!;
     var maxIndex = 0;
     for (var i = 1; i < values.length; i++) {
       if (values[i] > values[maxIndex]) maxIndex = i;
@@ -536,7 +627,7 @@ class _TrendPainter extends CustomPainter {
           topLeft: const Radius.circular(AppRadius.xs),
           topRight: const Radius.circular(AppRadius.xs),
         ),
-        fill,
+        chosen == null || chosen == i ? fill : faint,
       );
     }
 
@@ -573,6 +664,24 @@ class _TrendPainter extends CustomPainter {
 
     final painters = <TextPainter>[];
     try {
+      final axisY = layout.axisBand.top + kTrendLabelGap;
+      if (barLabels case final under? when under.length == values.length) {
+        final names = [for (final name in under) _text(name)];
+        final numbers = [
+          for (final v in values) v > 0 ? _text(formatKcal(v)) : null,
+        ];
+        painters.addAll([...names, ...numbers.nonNulls]);
+        // A gap to the next one, or two labels read as one.
+        if (painters.every((tp) => tp.width <= slot - 4)) {
+          for (var i = 0; i < values.length; i++) {
+            if (numbers[i] case final tp?) paintLabel(tp, placeLabel(i, tp));
+            names[i].paint(canvas,
+                Offset(i * slot + (slot - names[i].width) / 2, axisY));
+          }
+          return;
+        }
+      }
+
       Rect? peakRect;
       if (values[maxIndex] > 0) {
         final tp = _text(formatKcal(values[maxIndex]));
@@ -586,14 +695,18 @@ class _TrendPainter extends CustomPainter {
         painters.add(tp);
         final rect = placeLabel(latest, tp);
         // Beside the peak's label there is no room for a second one: the
-        // day rows below carry every value anyway.
-        if (peakRect == null || !rect.inflate(2).overlaps(peakRect)) {
+        // day rows below carry every value anyway. Nor where a neighbour's
+        // bar is taller: over that one it read as its value (breakfast's 346
+        // on top of yesterday's 1,865).
+        final own = math.max(
+            0.0, plot.bottom - barHeight(latest) - tp.height - 2);
+        if ((rect.top - own).abs() < 0.5 &&
+            (peakRect == null || !rect.inflate(2).overlaps(peakRect))) {
           paintLabel(tp, rect);
         }
       }
 
       // The date axis, under the baseline.
-      final axisY = layout.axisBand.top + kTrendLabelGap;
       final end = endLabel == null ? null : _text(endLabel!);
       final start = startLabel == null ? null : _text(startLabel!);
       if (end != null) {
@@ -634,6 +747,8 @@ class _TrendPainter extends CustomPainter {
       old.labelHeight != labelHeight ||
       old.startLabel != startLabel ||
       old.endLabel != endLabel ||
+      !listEquals(old.barLabels, barLabels) ||
+      old.chosen != chosen ||
       old.textDirection != textDirection ||
       old.textScaler != textScaler;
 }

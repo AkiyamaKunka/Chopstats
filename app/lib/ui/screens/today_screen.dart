@@ -6,8 +6,7 @@ library;
 
 import 'dart:async' show Timer, unawaited;
 
-import 'package:flutter/foundation.dart'
-    show ValueListenable, defaultTargetPlatform;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '../../core/ai_numbers.dart' show hasAiNumbers;
@@ -21,12 +20,6 @@ import '../../services/garmin_client.dart';
 import '../../services/meal_checks_done.dart' show MealChecksDone;
 import '../../services/photo/scan_status.dart' show PhotoScanStatus;
 import '../format.dart';
-import 'dart:io' show Directory, File;
-import 'dart:ui' as ui show Image;
-
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
-
 import '../ai_setup.dart' show aiSetUp;
 import '../auto_scan_paused.dart';
 import '../described_meals.dart';
@@ -35,14 +28,15 @@ import '../l10n.dart';
 import '../lighter_model.dart';
 import '../unit_text.dart';
 import '../widgets/calorie_ring.dart';
-import '../widgets/day_report.dart';
 import '../widgets/grouped.dart' show GroupedCard, appLargeTitleBar;
 import '../widgets/macro_chart.dart' show MacroPalette;
 import '../meal_in_use.dart';
+import '../meal_moved.dart';
 import '../meal_thumbs.dart';
 import '../refresh_signal.dart';
 import '../restaurant_assist_controls.dart';
 import '../services.dart' show SettingsStore;
+import '../share_day.dart';
 import '../../services/usual/usual_foods.dart';
 import '../widgets/described_meals_rows.dart';
 import '../widgets/list_head.dart';
@@ -54,7 +48,6 @@ import '../widgets/meal_card.dart';
 import '../widgets/meal_check_chip.dart';
 import '../widgets/photo_scan_row.dart';
 import '../widgets/reveal_highlight.dart';
-import '../widgets/small_spinner.dart';
 import 'meal_editor_screen.dart';
 import '../large_text.dart';
 import '../theme/tokens.dart';
@@ -571,6 +564,9 @@ class TodayScreenState extends State<TodayScreen>
     // shell's listener re-arms it (and refreshes History).
     signalMealsChanged();
     if (mounted) await reload();
+    if (!mounted) return;
+    await tellIfMoved(context, widget.dao, meal,
+        now: _now(), onShowMeal: widget.onShowMeal);
   }
 
   @override
@@ -601,14 +597,10 @@ class TodayScreenState extends State<TodayScreen>
             // Report-to-my-coach (user request 2026-08-02): the whole day
             // as ONE tall image, straight into the share sheet.
             if (_todayMeals.where(isFoodMeal).isNotEmpty)
-              IconButton(
-                key: const Key('shareDayButton'),
-                icon: _sharing
-                    ? const SmallSpinner(size: 18)
-                    : const Icon(Icons.ios_share),
-                tooltip: context.l10n.shareDayTooltip,
-                onPressed: _sharing ? null : _shareDay,
-              ),
+              shareDayButton(
+                  sharing: _sharing,
+                  tooltip: context.l10n.shareDayTooltip,
+                  onShare: _shareDay),
           ],
         ),
         ...slivers,
@@ -618,103 +610,23 @@ class TodayScreenState extends State<TodayScreen>
 
   bool _sharing = false;
 
-  /// Render today as one tall PNG and open the system share sheet. The
-  /// image holds the day's meal photos, names and kcal, so it is not left
-  /// in the cache (h1212 priv-2), as an export is not
-  /// (settings/data_section.dart): older ones go before it is written. On
-  /// Android, share_plus (13.3.1, Share.kt) shares a copy it makes in its
-  /// share_plus/ folder before the sheet opens (and empties that folder at
-  /// the next share), so this one goes once the sheet closes. iOS shares
-  /// the file itself, which the app it goes to may read after the sheet
-  /// closes: it stays until the next Share day. One that was never shared
-  /// (a failure, or Today closed while it was drawn) goes at once.
+  /// Today as a picture (ui/share_day.dart).
   Future<void> _shareDay() async {
     setState(() => _sharing = true);
-    final theme = Theme.of(context); // captured before any await
-    final locale = Localizations.localeOf(context);
-    File? file;
-    try {
-      // The day the list was read for, which is what the image draws: just
-      // past midnight, before the roll's reload, still the day before. Its
-      // name, subject and printed date said the new day (r3time3-1).
-      final today = _loadedDay ?? isoDate(_now());
-      final foodMeals = _todayMeals.where(isFoodMeal).toList();
-      // Read with the list, before the first await: the roll's reload can
-      // land while the photos are read, and the image then had the new
-      // day's typical day (a window holding the day drawn) and burn.
-      final typical = typicalDayKcal(_priorDayTotals);
-      final burn = _burnOfDay?.activeCalories ?? 0;
-      // Pre-decode every thumbnail so the report paints in one frame.
-      final report = <ReportMeal>[];
-      for (final meal in foodMeals) {
-        ui.Image? thumb;
-        if (meal.imageHash.isNotEmpty) {
-          thumb = await decodeThumb(await widget.dao.mealThumb(meal.id));
-        }
-        report.add(ReportMeal(meal: meal, thumb: thumb));
-      }
-      final png = await renderDayReport(
-        date: today,
-        meals: report,
-        typicalKcal: typical,
-        burnKcal: burn,
-        theme: theme,
-        locale: locale,
-      );
-      final dir = await getTemporaryDirectory();
-      _sweepDayImages(dir);
-      final written = file = File('${dir.path}/intake_$today.png');
-      await written.writeAsBytes(png, flush: true);
-      if (!mounted) {
-        _deleteQuietly(written);
-        return;
-      }
-      await SharePlus.instance.share(ShareParams(
-        files: [XFile(written.path, mimeType: 'image/png')],
-        subject: '${context.l10n.reportTitle} $today',
-      ));
-      if (defaultTargetPlatform == TargetPlatform.android) {
-        _deleteQuietly(written);
-      }
-    } catch (e) {
-      if (file != null) _deleteQuietly(file);
-      // The raw error is for the log; the snackbar says one translated
-      // sentence, as Day detail and Photo Coverage do (L4). Its text is
-      // English and technical: a read's statement and a meal's id, a
-      // file's path, the share sheet's own message.
-      debugPrint('Share day: failed: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(context.l10n.shareDayFailed)));
-      }
-    } finally {
-      if (mounted) setState(() => _sharing = false);
-    }
-  }
-
-  /// The name Share day writes its image under: `intake_YYYY-MM-DD.png`.
-  static final RegExp _dayImageName =
-      RegExp(r'^intake_\d{4}-\d{2}-\d{2}\.png$');
-
-  /// Images an earlier Share day left in [dir], and share_plus's copies of
-  /// them in its share_plus/ folder there.
-  static void _sweepDayImages(Directory dir) {
-    for (final d in [dir, Directory('${dir.path}/share_plus')]) {
-      try {
-        if (!d.existsSync()) continue;
-        for (final f in d.listSync()) {
-          if (f is File && _dayImageName.hasMatch(f.path.split('/').last)) {
-            _deleteQuietly(f);
-          }
-        }
-      } catch (_) {}
-    }
-  }
-
-  static void _deleteQuietly(File file) {
-    try {
-      if (file.existsSync()) file.deleteSync();
-    } catch (_) {}
+    await shareDay(context,
+        dao: widget.dao,
+        // The day the list was read for, which is what the image draws: just
+        // past midnight, before the roll's reload, still the day before. Its
+        // name, subject and printed date said the new day (r3time3-1).
+        day: _loadedDay ?? isoDate(_now()),
+        foodMeals: _todayMeals.where(isFoodMeal).toList(),
+        failed: context.l10n.shareDayFailed,
+        // Read with the list, before the first await: the roll's reload can
+        // land while the photos are read, and the image then had the new
+        // day's typical day (a window holding the day drawn) and burn.
+        typicalKcal: typicalDayKcal(_priorDayTotals),
+        burnKcal: _burnOfDay?.activeCalories ?? 0);
+    if (mounted) setState(() => _sharing = false);
   }
 
   Widget _body(BuildContext context) {

@@ -5,8 +5,8 @@ import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '../../core/history_logic.dart';
-import '../app_formats.dart';
 import '../l10n.dart';
+import '../own_route.dart' show IgnoresOpeningTap;
 import '../widgets/grouped.dart';
 import '../widgets/history_body.dart';
 import '../widgets/states.dart';
@@ -14,7 +14,7 @@ import '../widgets/states.dart';
 /// Opened by a week's or month's bar, or a month's row. It draws what the
 /// tab under it has read, so its numbers are the bar's, and every reload of
 /// the tab (a day closed, a meal saved, midnight) reaches it.
-class HistoryPeriodScreen extends StatelessWidget {
+class HistoryPeriodScreen extends StatefulWidget {
   const HistoryPeriodScreen({
     super.key,
     required this.period,
@@ -31,19 +31,24 @@ class HistoryPeriodScreen extends StatelessWidget {
   final Future<void> Function() reload;
   final OpenDay openDay;
 
-  /// 'March 2026', or a week by its first and last day.
-  String _title(BuildContext context, DateTime? now) {
-    if (period.step == HistoryStep.month) {
-      return AppFormats.month(context, period.first);
-    }
-    final first = AppFormats.shortDate(context, period.first, now: now);
-    if (period.first == period.last) return first;
-    return '$first – ${AppFormats.shortDate(context, period.last, now: now)}';
+  @override
+  State<HistoryPeriodScreen> createState() => _HistoryPeriodScreenState();
+}
+
+class _HistoryPeriodScreenState extends State<HistoryPeriodScreen>
+    with IgnoresOpeningTap<HistoryPeriodScreen> {
+  HistoryEntry get period => widget.period;
+  Future<void> Function() get reload => widget.reload;
+
+  /// Not for the second tap of a double tap on the month's row: it lands on
+  /// whatever day has come up under the finger.
+  Future<void> _openDay(String date, {int? revealMealId}) async {
+    if (!opening) await widget.openDay(date, revealMealId: revealMealId);
   }
 
   @override
   Widget build(BuildContext context) => ValueListenableBuilder(
-        valueListenable: read,
+        valueListenable: widget.read,
         builder: (context, read, _) => Scaffold(
           backgroundColor: pageColor(context),
           body: ContentWidthCap(
@@ -52,7 +57,7 @@ class HistoryPeriodScreen extends StatelessWidget {
               child: CustomScrollView(
                 physics: const AlwaysScrollableScrollPhysics(),
                 slivers: [
-                  appLargeTitleBar(context, title: _title(context, read?.at)),
+                  appLargeTitleBar(context, title: periodName(context, period, read?.at)),
                   if (read == null)
                     SliverToBoxAdapter(
                       child: InlineError(
@@ -65,7 +70,7 @@ class HistoryPeriodScreen extends StatelessWidget {
                     SliverHistoryBody(
                       summary: HistorySummary.period(period, read.days, read.at),
                       now: read.at,
-                      openDay: openDay,
+                      openDay: _openDay,
                       openPeriod: null,
                     ),
                 ],

@@ -120,9 +120,9 @@ void main() {
         DayDetailScreen(
             dao: FakeDao()..seed(_bowl()), date: _today, now: _clock),
         size: const Size(390, 1600));
-    // The day's total and the meal's own bar.
+    // The day's total; the meal has its chips, as on Today.
     for (final text in ['Protein 48 g · 37%', 'Carbs 59 g · 46%', 'Fat 9.4 g · 17%']) {
-      expect(find.text(text), findsNWidgets(2), reason: text);
+      expect(find.text(text), findsOneWidget, reason: text);
     }
   });
 

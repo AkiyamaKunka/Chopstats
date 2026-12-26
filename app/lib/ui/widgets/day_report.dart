@@ -46,9 +46,8 @@ const double kReportPixelRatio = 3;
 
 /// The report's date line: the absolute, localized date with its weekday
 /// ('Fri, Oct 30, 2026' / '2026年10月30日周五'), never 'Today' (U14). The
-/// share flow always reports today, so the relative label made every
-/// image read 'Today' once saved or forwarded. A value that is not a real
-/// ISO date is shown as stored.
+/// relative label made every image read 'Today' once saved or forwarded. A
+/// value that is not a real ISO date is shown as stored.
 String reportDateLabel(String date, {String? localeName}) {
   if (!isRealIsoDate(date)) return date;
   final parsed = DateTime.tryParse(date);

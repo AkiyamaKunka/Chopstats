@@ -134,7 +134,12 @@ _Painted _paintedChart(WidgetTester tester) {
 }
 
 Future<void> _pumpChart(WidgetTester tester, Map<String, num> totals,
-    {double scale = 1.0, double width = 300}) async {
+    {double scale = 1.0,
+    double width = 300,
+    List<String>? barLabels,
+    ValueChanged<String?>? choose,
+    String? chosen}) async {
+  var now = chosen;
   await tester.pumpWidget(MaterialApp(
     home: MediaQuery(
       data: MediaQueryData(textScaler: TextScaler.linear(scale)),
@@ -143,7 +148,19 @@ Future<void> _pumpChart(WidgetTester tester, Map<String, num> totals,
           alignment: Alignment.topLeft,
           child: SizedBox(
             width: width,
-            child: CalorieTrendChart(dayTotals: totals),
+            child: StatefulBuilder(
+              builder: (context, setState) => CalorieTrendChart(
+                dayTotals: totals,
+                barLabels: barLabels,
+                chosen: now,
+                onChoose: choose == null
+                    ? null
+                    : (date) {
+                        choose(date);
+                        setState(() => now = date);
+                      },
+              ),
+            ),
           ),
         ),
       ),
@@ -251,6 +268,49 @@ void main() {
       expect(p.valueLabels, isNotEmpty, reason: 'the peak is always labelled');
     });
 
+    testWidgets('a number stands on its own bar only: none for a short last '
+        'day beside a tall one', (tester) async {
+      final totals = <String, num>{
+        for (var i = 1; i <= 30; i++)
+          '2026-09-${i.toString().padLeft(2, '0')}': 1500 + (i * 37) % 300,
+      };
+      totals['2026-09-10'] = 2575;
+      totals['2026-09-29'] = 1865;
+      totals['2026-09-30'] = 346;
+      await _pumpChart(tester, totals);
+      final p = _paintedChart(tester);
+      expect(p.valueLabels, hasLength(1), reason: 'the peak');
+      expect(p.valueLabels.single.center.dx,
+          moreOrLessEquals(p.bars[9].center.dx, epsilon: 1));
+
+      // With room beside it, the last day has its number.
+      await _pumpChart(tester, const {'2026-09-29': 1865, '2026-09-30': 346});
+      final two = _paintedChart(tester);
+      expect(two.valueLabels, hasLength(2));
+      expect(two.bars.last.top - two.valueLabels.last.bottom,
+          inInclusiveRange(1.5, 2.5));
+    });
+
+    testWidgets('dense month: the latest number is left out where only the '
+        'bar before it could hold it up', (tester) async {
+      Map<String, num> month(num yesterday, num today) => {
+            for (var i = 1; i <= 28; i++)
+              '2026-09-${i.toString().padLeft(2, '0')}': i == 10 ? 2600 : 1500,
+            '2026-09-29': yesterday,
+            '2026-09-30': today,
+          };
+      await _pumpChart(tester, month(1834, 1115));
+      expect(_paintedChart(tester).valueLabels, hasLength(1),
+          reason: "today's 1,115 stood on yesterday's bar of 1,834");
+      await _pumpChart(tester, month(1115, 1834));
+      final p = _paintedChart(tester);
+      expect(p.valueLabels, hasLength(2));
+      final latest = p.valueLabels
+          .reduce((a, b) => a.center.dx > b.center.dx ? a : b);
+      expect(p.bars.last.top - latest.bottom, inInclusiveRange(1.5, 3.0),
+          reason: 'on its own bar');
+    });
+
     testWidgets('label values read like every other total: 2,575 not 2575 '
         '(L3)', (tester) async {
       await _pumpChart(tester, const {'2026-10-01': 2575, '2026-10-02': 0});
@@ -274,6 +334,81 @@ void main() {
       // shows up as width.
       expect(p.valueLabels.single.width, widthOf('2,575'));
       expect(widthOf('2,575'), isNot(widthOf('2575')));
+    });
+  });
+
+  group('a few bars with a label each', () {
+    const week = {
+      '2026-12-15': 1800,
+      '2026-12-16': 2100,
+      '2026-12-17': 0,
+      '2026-12-18': 1950,
+      '2026-12-19': 2400,
+      '2026-12-20': 1700,
+      '2026-12-21': 346,
+    };
+    const names = ['Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun', 'Today'];
+
+    testWidgets('every bar has its number over it and its name under it',
+        (tester) async {
+      await _pumpChart(tester, week, barLabels: names, width: 480);
+      final p = _paintedChart(tester);
+      expect(p.bars, hasLength(6));
+      expect(p.axisLabels, hasLength(7));
+      expect(p.valueLabels, hasLength(6), reason: 'none on the empty day');
+      for (final (i, bar) in p.bars.indexed) {
+        final number = p.valueLabels[i];
+        expect(number.center.dx, moreOrLessEquals(bar.center.dx, epsilon: 1));
+        expect(bar.top - number.bottom, inInclusiveRange(1.5, 2.5));
+      }
+    });
+
+    testWidgets('one that is too wide for its bar\'s place: the two ends are '
+        'named, as in a long chart', (tester) async {
+      await _pumpChart(tester, week,
+          barLabels: names, width: 480, scale: 2);
+      expect(_paintedChart(tester).axisLabels, hasLength(2));
+    });
+  });
+
+  group('a chart to choose a bar in', () {
+    final month = {
+      for (var i = 1; i <= 30; i++)
+        '2026-09-${i.toString().padLeft(2, '0')}': 1500,
+    };
+
+    /// The middle of day [d]'s place, half way up.
+    Offset at(WidgetTester tester, int d) {
+      final r = tester.getRect(find.byKey(const Key('calorieTrendChart')));
+      return Offset(r.left + r.width / 30 * (d - 0.5), r.center.dy);
+    }
+
+    testWidgets('a tap chooses a bar, a second one none; a finger that '
+        'slides chooses each bar once, and stays on the last',
+        (tester) async {
+      final chosen = <String?>[];
+      await _pumpChart(tester, month, choose: chosen.add);
+      await tester.tapAt(at(tester, 4));
+      await tester.pump();
+      await tester.tapAt(at(tester, 4));
+      await tester.pump();
+      expect(chosen, ['2026-09-04', null]);
+
+      chosen.clear();
+      final finger = await tester.startGesture(at(tester, 27));
+      for (final d in const [28, 28, 29, 30, 34]) {
+        await finger.moveTo(at(tester, d));
+        await tester.pump();
+      }
+      await finger.up();
+      // From where it came down, then where it was seen to slide.
+      expect(chosen, ['2026-09-27', '2026-09-29', '2026-09-30']);
+    });
+
+    testWidgets('the chosen bar keeps its colour, the others go faint',
+        (tester) async {
+      await _pumpChart(tester, month, choose: (_) {}, chosen: '2026-09-04');
+      expect(_paintedChart(tester).bars, hasLength(1));
     });
   });
 
@@ -373,7 +508,8 @@ void main() {
           .children!
           .whereType<TextSpan>()
           .singleWhere((s) => s.text == '1,909');
-      expect(number.style!.fontWeight, FontWeight.w600);
+      expect(number.style!.fontWeight, FontWeight.w700);
+      expect(number.style!.fontSize, 28);
       expect(number.style!.fontFeatures,
           contains(const FontFeature.tabularFigures()));
       // Above the chart, inside the same card.
@@ -389,7 +525,8 @@ void main() {
       await pumpApp(tester, Scaffold(body: HistoryScreen(dao: FakeDao())),
           size: const Size(375, 667), scale: 3.1);
       expect(find.byType(EmptyState), findsOneWidget);
-      final text = find.text('No meals logged in the past 30 days.');
+      final text =
+          find.text('No meals yet. Every day you log will be listed here.');
       expect(text, findsOneWidget);
       expect(tester.widget<Text>(text).textAlign, TextAlign.center);
       final r = tester.getRect(text);

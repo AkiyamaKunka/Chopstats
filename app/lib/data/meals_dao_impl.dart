@@ -358,11 +358,18 @@ class SqfliteMealsDao
 
   Future<List<DayIntake>> _readDayIntakes(String? from, String? to) async {
     final days = <String, DayIntake>{};
-    await for (final page
-        in _mealPages(const ['id', 'date', 'analysis'], from: from, to: to)) {
+    await for (final page in _mealPages(
+        const ['id', 'date', 'time', 'analysis'],
+        from: from,
+        to: to)) {
       for (final row in page) {
         addToDayIntakes(days, row['date'] as String,
-            coerceStoredAnalysis(row['analysis']));
+            coerceStoredAnalysis(row['analysis']),
+            // Bytes, from an import: a meal without a clock.
+            time: switch (row['time']) {
+              final String time => time,
+              _ => '',
+            });
       }
     }
     return List.unmodifiable(days.values);

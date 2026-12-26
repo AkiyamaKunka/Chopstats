@@ -1524,8 +1524,35 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// tab was open.
   List<Widget> _onlySelectedAnimates(List<Widget> tabs) => [
         for (final (i, tab) in tabs.indexed)
-          TickerMode(enabled: i == _index, child: tab),
+          TickerMode(key: _tabKeys[i], enabled: i == _index, child: tab),
       ];
+
+  final List<GlobalKey> _tabKeys = List.generate(4, (_) => GlobalKey());
+
+  /// Back to the top of tab [i], as a second tap on its button does on the
+  /// iPhone: the ranges and the search of History are up there, over 90 rows.
+  void _toTop(int i) {
+    ScrollPosition? page;
+    void look(Element element) {
+      if (page != null) return;
+      if (element case StatefulElement(:final ScrollableState state)
+          when state.position.axis == Axis.vertical) {
+        page = state.position;
+        return;
+      }
+      element.visitChildElements(look);
+    }
+
+    _tabKeys[i].currentContext?.visitChildElements(look);
+    final top = page;
+    if (top == null || top.pixels <= top.minScrollExtent) return;
+    if (AppMotion.isOff(context)) {
+      top.jumpTo(top.minScrollExtent);
+    } else {
+      unawaited(top.animateTo(top.minScrollExtent,
+          duration: const Duration(milliseconds: 300), curve: Curves.easeOut));
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1578,6 +1605,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 // for that day.
                 onAddMeal: (context, day) => openAddFlow(context, s,
                     day: day, onChanged: () async => signalMealsChanged()),
+                onShowMeal: (id) => s.mealReveals?.request(MealReveal(id)),
                 described: s.describedMeals,
                 noteCorrector: noteCorrectorOf(s.executor)),
             BodyScreen(key: _bodyKey, dao: s.dao, settings: s.settings),
@@ -1639,6 +1667,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       bottomNavigationBar: _TopHairline(child: NavigationBar(
         selectedIndex: _index,
         onDestinationSelected: (i) {
+          if (i == _index) _toTop(i);
           setState(() => _index = i);
           // BOTH data tabs reload on selection. They live in an IndexedStack,
           // so their state survives tab switches — and a meal logged while

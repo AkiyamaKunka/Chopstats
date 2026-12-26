@@ -183,9 +183,12 @@ Meal mealFromRow(Map<String, Object?> row) => Meal(
 /// Adds a meal's stored [analysis] to its [date]'s sums in [days]
 /// ([MealsDao.dayIntakes]). Food only, and each number coerced and never
 /// below zero: the calories are those `dailyCalorieTotals` (ui/format.dart)
-/// gives for the same meals, the grams those `safeMacro` charts.
+/// gives for the same meals, the grams those `safeMacro` charts. [time], the
+/// meal's clock as stored, gives its name its place in the day: where
+/// `byMealClock` puts the meal, one without a clock last.
 void addToDayIntakes(
-    Map<String, DayIntake> days, String date, Map<String, dynamic> analysis) {
+    Map<String, DayIntake> days, String date, Map<String, dynamic> analysis,
+    {String time = ''}) {
   if (!isFoodTruthy(analysis['is_food'])) return;
   num counted(String key) {
     final v = safeNumber(analysis[key]);
@@ -197,6 +200,15 @@ void addToDayIntakes(
   final carbs = counted('total_carbs_g');
   final fat = counted('total_fat_g');
   final day = days[date] ?? DayIntake(date: date);
+  var named = day.named;
+  if (storedMealName(analysis) case final name?) {
+    final clock = parseClock(time);
+    final minute =
+        clock == null ? 24 * 60 + 1 : clock.hour * 60 + clock.minute;
+    final later = named.indexWhere((meal) => meal.minute > minute);
+    named = [...named]
+      ..insert(later < 0 ? named.length : later, (minute: minute, name: name));
+  }
   days[date] = DayIntake(
     date: date,
     kcal: day.kcal + kcal,
@@ -205,12 +217,15 @@ void addToDayIntakes(
     fatG: day.fatG + fat,
     kcalWithMacros:
         day.kcalWithMacros + (protein + carbs + fat > 0 ? kcal : 0),
+    named: named,
   );
 }
 
 /// The names of a stored meal ([MealsDao.mealNames]), or null when it is not
 /// food. The chain's are there while its published numbers are, as on the
-/// meal's card.
+/// meal's card. The restaurant on a receipt or an order, and the brand on a
+/// package, are there whenever the photo named them: the AI keeps both out
+/// of the meal's own name.
 MealName? mealNameOf(
     int id, String date, String time, Map<String, dynamic> analysis) {
   if (!isFoodTruthy(analysis['is_food'])) return null;
@@ -223,7 +238,14 @@ MealName? mealNameOf(
       for (final item in safeFoodItems(analysis))
         if (item['name'] case final String name when name.trim().isNotEmpty)
           name.trim(),
-      ...appliedChainNames(analysis),
+      ...{
+        ...appliedChainNames(analysis),
+        for (final name in [
+          cleanOrderMerchant(analysis['order_merchant']),
+          for (final item in safeFoodItems(analysis)) cleanBrand(item['brand']),
+        ])
+          if (name.isNotEmpty) name,
+      },
     ],
     kcal: analysis['total_calories'],
   );

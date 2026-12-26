@@ -449,6 +449,76 @@ void main() {
   // With breakfast alone in it, today pulls every average down until
   // dinner: 2,000 kcal a day reads 1,771 over 7 days at 9:00, and 1,200 for
   // the month on its 2nd.
+  group('the average against that of as many days before', () {
+    ({int days, int kcal})? change(HistoryRange range, List<DayIntake> days) =>
+        HistorySummary.range(range, days, now).change;
+    final yesterday = DateTime(2026, 12, 20);
+
+    test('how many kcal more or less, as the two are printed', () {
+      final log = [
+        ..._every(DateTime(2026, 12, 8), DateTime(2026, 12, 14), kcal: 1800.9),
+        ..._every(DateTime(2026, 12, 15), yesterday, kcal: 1700.2),
+        _day('2026-12-21', 300),
+      ];
+      expect(change(HistoryRange.days7, log), (days: 7, kcal: -100),
+          reason: 'today is in neither');
+      expect(change(HistoryRange.days7, [
+        for (final d in log) _day(d.date, 1800),
+      ]), (days: 7, kcal: 0));
+      expect(change(HistoryRange.all, log), isNull);
+    });
+
+    test('nothing older than the days before counts', () {
+      final log = [
+        ..._every(DateTime(2026, 11, 1), DateTime(2026, 12, 7), kcal: 9000),
+        ..._every(DateTime(2026, 12, 8), yesterday, kcal: 1500),
+      ];
+      expect(change(HistoryRange.days7, log), (days: 7, kcal: 0));
+      expect(_rows(HistorySummary.range(HistoryRange.days7, log, now)),
+          hasLength(7));
+    });
+
+    test('only with three days of meals in each, and half as many before', () {
+      final now6 = _every(DateTime(2026, 12, 15), yesterday);
+      List<DayIntake> before(int n) =>
+          _every(DateTime(2026, 12, 15 - n), DateTime(2026, 12, 14));
+      expect(change(HistoryRange.days7, now6), isNull);
+      expect(change(HistoryRange.days7, [...before(2), ...now6]), isNull);
+      expect(change(HistoryRange.days7, [...before(3), ...now6]), isNotNull);
+      expect(
+          change(HistoryRange.days7, [
+            ...before(7),
+            _day('2026-12-19', 900),
+            _day('2026-12-20', 900),
+          ]),
+          isNull);
+      expect(
+          change(HistoryRange.days30, [
+            ..._every(DateTime(2026, 11, 15), DateTime(2026, 11, 21)),
+            ..._every(DateTime(2026, 11, 22), yesterday),
+          ]),
+          isNull,
+          reason: 'a log of five weeks: 7 days say nothing about 29');
+    });
+  });
+
+  test('a day says what was eaten on it, in its bar and its row', () {
+    const names = [(minute: 480, name: 'Oatmeal'), (minute: 750, name: 'Ramen')];
+    final days = [
+      const DayIntake(date: '2026-12-19', kcal: 900, named: names),
+      _day('2026-12-21', 300),
+      const DayIntake(date: '2026-13-40', kcal: 100, named: names),
+    ];
+    final s = _all(days, now);
+    expect(s.bars.map((b) => b.names), [
+      ['Oatmeal', 'Ramen'], isEmpty, isEmpty,
+    ]);
+    expect({
+      for (final section in s.sections)
+        for (final row in section.rows) row.first: row.names.length,
+    }, {'2026-12-21': 0, '2026-12-20': 0, '2026-12-19': 2, '2026-13-40': 2});
+  });
+
   group('today, while it is still going on,', () {
     /// 2,000 kcal on each of the 200 days before [at], and [soFar] today.
     List<DayIntake> log(DateTime at, num soFar) => [
@@ -540,6 +610,38 @@ void main() {
             [DateTime? at]) =>
         HistorySummary.period(
             HistoryEntry(HistoryStep.week, first, last), days, at ?? now);
+
+    test('the log\'s first month takes in a meal moved to before its first '
+        'day', () {
+      // Opened from its row while the log began on 12 August.
+      const august = HistoryEntry(HistoryStep.month, '2026-08-12', '2026-08-31');
+      final s = HistorySummary.period(
+          august,
+          [
+            _day('2026-07-30', 9000),
+            _day('2026-08-05', 3000),
+            _day('2026-08-12', 1000),
+          ],
+          now);
+      expect(_text(s.bars).first, '2026-08-05=3000');
+      expect(s.bars, hasLength(27));
+      expect(s.average!.kcal, 2000);
+      // Nothing moved: still from the 12th.
+      expect(
+          HistorySummary.period(august, [_day('2026-08-12', 1000)], now)
+              .bars
+              .first
+              .first,
+          '2026-08-12');
+      // A week keeps the days it is named by.
+      expect(
+          _text(page('2026-08-12', '2026-08-18', [
+            _day('2026-08-05', 3000),
+            _day('2026-08-12', 1000),
+          ]).bars)
+              .first,
+          '2026-08-12=1000');
+    });
 
     test('has every day of it, and the average of those with meals', () {
       final s = page('2026-11-03', '2026-11-09', [

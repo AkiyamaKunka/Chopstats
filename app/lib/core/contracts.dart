@@ -153,6 +153,7 @@ final class DayIntake {
     this.carbsG = 0,
     this.fatG = 0,
     this.kcalWithMacros = 0,
+    this.named = const [],
   });
 
   /// As stored: an import can leave text here that is not a date.
@@ -166,6 +167,13 @@ final class DayIntake {
   /// meal typed in with calories only has none, and a day full of those
   /// would read as a day without protein.
   final num kcalWithMacros;
+
+  /// Those of its meals that have a name, in the order they were eaten in;
+  /// [minute] is the meal's clock.
+  final List<({int minute, String name})> named;
+
+  /// What was eaten, for a list of days.
+  List<String> get names => [for (final meal in named) meal.name];
 }
 
 /// Persistence seam (spec §2, §5 read shapes).
