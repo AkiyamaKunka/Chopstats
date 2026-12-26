@@ -215,8 +215,10 @@ class _SubscriptionProviderPageState
 
   /// The mainland edition has no server of the user's own. The App Store's
   /// answer can turn it on while this page is open: the page closes, with
-  /// what is open on top of it. The server stays as it is saved.
+  /// what is open on top of it. The server stays as it is saved: an address
+  /// still being typed is dropped, which leaving the page would save.
   void _leave() {
+    _serverUrlEdited = false;
     final route = ModalRoute.of(context);
     if (route == null || !route.isActive) return;
     Navigator.of(context)

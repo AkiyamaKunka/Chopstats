@@ -459,5 +459,22 @@ void main() {
       expect(app.hasAiConsent(aiConsentRoute('server', 'doubao')), isFalse);
       expect(tester.takeException(), isNull);
     });
+
+    onIphone('"Your own server" closes without saving an address that is '
+        'still being typed', (tester) async {
+      final settings = await load(tester, 'server');
+      await pumpApp(
+          tester,
+          ProviderSettingsPage(settings: settings, analyzer: FakeAnalyzer()),
+          size: _tall);
+      await tester.tap(find.byKey(_serverRow));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+          find.byKey(const Key('serverUrlField')), 'https://two');
+      await answer(tester, mainland: true);
+      expect(find.byType(SubscriptionProviderPage), findsNothing);
+      await answer(tester, mainland: false);
+      expect(app.serverBaseUrl, 'https://one.example');
+    });
   });
 }
