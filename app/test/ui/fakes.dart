@@ -350,6 +350,8 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
   @override
   bool skipNearCopies;
   @override
+  bool mealCards = true;
+  @override
   String dietaryProfile;
   @override
   String serverBaseUrl = '';
@@ -548,6 +550,7 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
     bool? watcherDisclosureSeen,
     bool? watchGlasses,
     bool? skipNearCopies,
+    bool? mealCards,
     String? dietaryProfile,
     String? serverBaseUrl,
     String? serverBackend,
@@ -583,6 +586,7 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
     }
     if (watchGlasses != null) this.watchGlasses = watchGlasses;
     if (skipNearCopies != null) this.skipNearCopies = skipNearCopies;
+    if (mealCards != null) this.mealCards = mealCards;
     if (dietaryProfile != null) this.dietaryProfile = dietaryProfile;
     if (serverBaseUrl != null) this.serverBaseUrl = serverBaseUrl;
     if (serverBackend != null) this.serverBackend = serverBackend;

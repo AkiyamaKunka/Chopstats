@@ -942,8 +942,12 @@ sum printed through `report_number`, §5.1).
 
 ### 5.5 Daily report (`daily_report.py:347-494`)
 
-Generated per target date, by the server only (the app's daily reminder has a short text of its
-own, `services/report/coach_summary.dart`). Structure, in order:
+Generated per target date, by the server only. The app's daily summary has a short text of its own
+(`services/report/coach_summary.dart`): the day's calories, the goal or the typical day to compare
+them with, the meals and the protein, and no verdict. Set for a time before noon it is about the
+day before. The phone holds the cards of the next evenings, so one comes with the app not opened;
+after three evenings in a row with no meal there is none until the next meal
+(`ui/os_summary.dart`). The server's report, in order:
 
 1. **Header**: `📊 Daily Calorie Report`, date as `strftime("%A, %B %d, %Y")`.
 2. No food meals → "No meals logged today." (+ fitness sections) and stop. A server without the

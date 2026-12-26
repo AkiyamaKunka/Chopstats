@@ -1,7 +1,7 @@
 // The daily coach notification's WORDS (user request 2026-08-06). These
 // run on a lock screen where the user cannot tap "undo", so every branch
-// is pinned: which reference is used, when a day counts as on-target, and
-// that a high day is never shaming.
+// is pinned: which reference is used, that nothing is graded, and what an
+// empty day says.
 import 'package:calorie_tracker/services/report/coach_summary.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -14,16 +14,13 @@ String _fmt(num v) {
 final strings = CoachStrings(
   title: (k) => 'Today: $k kcal',
   titleYesterday: (k) => 'Yesterday: $k kcal',
-  empty: 'Nothing logged today.',
-  emptyYesterday: 'Nothing logged yesterday.',
-  underGoal: (d) => '$d kcal under your goal',
-  underTypical: (d) => '$d kcal below your usual day',
-  partialGoal: (d) => '$d kcal under your goal — missed a meal?',
-  partialTypical: (d) => '$d kcal below your usual day — missed a meal?',
-  onTarget: 'Right on target today.',
-  onTypical: 'Right around your usual day.',
-  overGoal: (d) => '$d kcal over your goal today',
-  overTypical: (d) => '$d kcal above your usual today',
+  emptyTitle: 'Today: no meals',
+  emptyTitleYesterday: 'Yesterday: no meals',
+  empty: 'Open the app.',
+  emptyLast: 'Next one after your next meal.',
+  dayGoal: (g) => 'Your goal: $g',
+  dayTypical: (t) => 'Your usual day: $t',
+  partial: 'Missed a meal?',
   noReference: 'Logged and counted.',
   detail: (m, p) => '$m meals · $p g protein',
 );
@@ -49,83 +46,54 @@ void main() {
   test('the GOAL wins when set, even with a median available', () {
     final s = build(eaten: 1600, goal: 2000, typical: 2600);
     expect(s.reference, CoachReference.goal);
-    expect(s.deltaKcal, -400);
-    expect(s.body, contains('400 kcal under your goal'));
-    expect(s.body, isNot(contains('usual')));
+    expect(s.body, 'Your goal: 2,000\n3 meals · 100 g protein');
   });
 
   test('no goal falls back to the typical-day median', () {
     final s = build(eaten: 1600, typical: 2000);
     expect(s.reference, CoachReference.typical);
-    expect(s.body, contains('400 kcal below your usual day'));
+    expect(s.body, 'Your usual day: 2,000\n3 meals · 100 g protein');
   });
 
-  test('an over day informs without shaming', () {
-    final s = build(eaten: 2600, typical: 2000);
-    expect(s.deltaKcal, 600);
-    expect(s.body, contains('600 kcal above your usual today'));
-    // The tone contract: no failure language on a high day.
-    for (final word in ['fail', 'bad', 'too much', 'over-eat', 'guilty']) {
-      expect(s.body.toLowerCase(), isNot(contains(word)));
-    }
+  test('the day is not graded: the same words for 1,010 as for 3,400 kcal',
+      () {
+    // 1,010 kcal used to be 'a real cut', 3,400 'one day'.
+    final bodies = {
+      for (final eaten in [1010, 1600, 1950, 2000, 2100, 2600, 3400])
+        build(eaten: eaten, goal: 2000).body,
+    };
+    expect(bodies, {'Your goal: 2,000\n3 meals · 100 g protein'});
   });
 
-  test('near the reference reads as on-target, not a fake deficit', () {
-    // 60 kcal is inside the band — an estimate's noise floor.
-    expect(build(eaten: 1940, goal: 2000).body,
-        contains('Right on target'));
-    expect(build(eaten: 2060, goal: 2000).body,
-        contains('Right on target'));
-    // Just outside it is a real difference again.
-    expect(build(eaten: 1850, goal: 2000).body, contains('under your goal'));
-  });
-
-  test('an in-band day with NO goal never claims a target was hit', () {
-    // A user who left the goal empty is measured against their usual day;
-    // "on target" would credit them with a target they never set.
-    for (final eaten in [1950, 2000, 2080]) {
-      final s = build(eaten: eaten, typical: 2000);
-      expect(s.reference, CoachReference.typical);
-      expect(s.body, contains('Right around your usual day'));
-      expect(s.body.toLowerCase(), isNot(contains('target')));
-    }
-    // With a goal the same day still reads as on target.
-    expect(build(eaten: 1950, goal: 2000, typical: 2000).body,
-        contains('Right on target'));
-  });
-
-  test('a day with no meals says so and never invents a deficit', () {
+  test('a day with no meals says so, and gives no number', () {
     final s = build(eaten: 0, meals: 0, goal: 2000);
-    expect(s.body, 'Nothing logged today.');
-    expect(s.deltaKcal, 0,
-        reason: 'an unlogged day is not a 2,000 kcal cut');
+    expect(s.title, 'Today: no meals');
+    expect(s.body, 'Open the app.');
   });
 
-  test('a mostly-unlogged day is not praised as a cut', () {
-    // One 180 kcal snack against a 2,000 goal used to read "1,820 kcal
-    // under your goal — that's a real cut": the very day the empty branch
-    // refuses to invent a deficit for. Far under the reference is far
-    // more likely missing meals, so the line asks instead of praising.
-    final snack = build(eaten: 180, meals: 1, goal: 2000);
-    expect(snack.body,
-        contains('1,820 kcal under your goal — missed a meal?'));
-    expect(snack.deltaKcal, -1820, reason: 'the number itself is honest');
+  test('the last card before the summary goes quiet says when the next '
+      'comes', () {
+    final s = buildCoachSummary(
+      eatenKcal: 0,
+      mealCount: 0,
+      proteinG: 0,
+      strings: strings,
+      formatKcal: _fmt,
+      lastBeforeQuiet: true,
+    );
+    expect(s.body, 'Open the app.\nNext one after your next meal.');
+  });
+
+  test('a day under half of the reference asks about missing meals', () {
+    expect(build(eaten: 180, meals: 1, goal: 2000).body,
+        'Your goal: 2,000\n1 meals · 100 g protein\nMissed a meal?');
     // Meals logged with no calorie estimate total 0 kcal.
-    final unknown = build(eaten: 0, meals: 2, goal: 2000);
-    expect(unknown.body,
-        contains('2,000 kcal under your goal — missed a meal?'));
-    expect(build(eaten: 400, typical: 2000).body,
-        contains('1,600 kcal below your usual day — missed a meal?'));
-    // A real cut above half the reference keeps the normal line.
-    expect(build(eaten: 1100, goal: 2000).body,
-        allOf(contains('900 kcal under your goal'),
-            isNot(contains('missed a meal'))));
-    expect(build(eaten: 1600, goal: 2000).body,
-        allOf(contains('400 kcal under your goal'),
-            isNot(contains('missed a meal'))));
-    // Exactly half is not "far under".
+    expect(build(eaten: 0, meals: 2, goal: 2000).body,
+        endsWith('Missed a meal?'));
+    expect(build(eaten: 400, typical: 2000).body, endsWith('Missed a meal?'));
+    // Half is not under half.
     expect(build(eaten: 1000, goal: 2000).body,
-        isNot(contains('missed a meal')));
+        isNot(contains('Missed a meal?')));
   });
 
   test('no goal and no median yet: honest, still useful', () {
@@ -154,9 +122,7 @@ void main() {
     expect(s.body, isNot(contains('Infinity')));
   });
 
-  test('a catch-up empty day says YESTERDAY in the body too', () {
-    // Field bug 2026-08-18: the real catch-up notification read
-    // "昨天：0 千卡" over a body that still said "nothing logged TODAY".
+  test('a catch-up card for a day with no meals names yesterday', () {
     final s = buildCoachSummary(
       eatenKcal: 0,
       mealCount: 0,
@@ -166,9 +132,8 @@ void main() {
       formatKcal: _fmt,
       forYesterday: true,
     );
-    expect(s.title, 'Yesterday: 0 kcal');
-    expect(s.body, 'Nothing logged yesterday.');
-    expect(s.body, isNot(contains('today')));
+    expect(s.title, 'Yesterday: no meals');
+    expect(s.body, 'Open the app.');
   });
 
   test('the detail line reports meals and protein', () {

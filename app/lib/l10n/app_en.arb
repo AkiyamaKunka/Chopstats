@@ -345,6 +345,10 @@
   "@settingsRowWatchGlasses": {
     "description": "Settings > Photos switch under Watch Camera Roll (design G3): whether the automatic scan logs photos taken with Meta glasses (recognized by file name, album or EXIF). Off: they are not offered; photos added on purpose still are. Kept short: the title shares its line with the switch, and 'Include Meta glasses photos' was cut at 390 pt (row_fit_layout_test)."
   },
+  "settingsRowMealCards": "Meal alerts",
+  "@settingsRowMealCards": {
+    "description": "Settings > Photos switch under Watch Camera Roll, shown while that is on: a notification for each meal logged automatically (mealCardSavedTitle). On by default. The daily summary has its own switch. Kept short: the title shares its line with the switch, and 'notifications' broke inside the word at the largest text size."
+  },
   "settingsRowSkipNearCopies": "Skip near-copy photos",
   "@settingsRowSkipNearCopies": {
     "description": "Settings > Photos switch under Meta glasses photos (the near-copy rule, on by default): an automatic photo that looks the same as one taken within 3 minutes of it, which already has a verdict, is not sent or logged; Edit meal shows it under that meal (editorSimilarPhotos). Off: every photo is sent as before. Photos added on purpose are never skipped. Kept short: the title shares its line with the switch, and 'Skip near-copies of a photo' was cut at 375 and 390 pt (row_fit_layout_test)."
@@ -518,6 +522,14 @@
     }
   },
   "nextSummaryNone": "Not scheduled",
+  "nextSummaryAfterMeal": "After your next meal",
+  "@nextSummaryAfterMeal": {
+    "description": "Settings › Daily summary, the value of settingsRowNextSummary while the summary is quiet: nothing was logged for three evenings in a row, so the next one comes once a meal is logged again. Short: a row value."
+  },
+  "summaryMorningFooter": "Before noon, the summary is about the day before.",
+  "@summaryMorningFooter": {
+    "description": "Settings › Daily summary, a second footer line while the summary's time (settingsRowReportTime) is before 12:00: the summary then reports the day that ended, not the one that has just begun."
+  },
   "timeYesterday": "Yesterday {time}",
   "@timeYesterday": {
     "placeholders": {
@@ -936,59 +948,43 @@
       }
     }
   },
-  "coachEmpty": "Nothing logged today. Snap your next meal and it lands here automatically.",
-  "coachEmptyYesterday": "Nothing logged yesterday. Snap your next meal and it lands here automatically.",
-  "coachUnderGoal": "{delta} kcal under your goal — that's a real cut. Discipline like this compounds. 💪",
-  "@coachUnderGoal": {
+  "coachEmptyTitle": "Today: no meals logged",
+  "@coachEmptyTitle": {
+    "description": "Daily summary card title for a day with no meals, in place of coachTitle ('0 kcal' is a number nobody ate). coachEmpty or coachEmptyPlay stands under it."
+  },
+  "coachEmptyTitleYesterday": "Yesterday: no meals logged",
+  "@coachEmptyTitleYesterday": {
+    "description": "coachEmptyTitle for a summary about the day before."
+  },
+  "coachEmpty": "If you took photos of your meals, open Chopstats to log them.",
+  "@coachEmpty": {
+    "description": "Daily summary card body for a day with no meals while Watch Camera Roll is on. The photos of that day may still be waiting (the phone ran no background scan, or the scan is paused): opening the app logs them, or says what is wrong. The title names the day."
+  },
+  "coachEmptyLast": "The next summary comes after your next meal.",
+  "@coachEmptyLast": {
+    "description": "Second line of the daily summary card on the third evening in a row with nothing logged: the last card until a meal is logged again."
+  },
+  "coachDayGoal": "Your goal: {goal} kcal a day",
+  "@coachDayGoal": {
+    "description": "First line of the daily summary: the goal to compare the title's number with. Deliberately no difference, no praise and no comment.",
     "placeholders": {
-      "delta": {
+      "goal": {
         "type": "String"
       }
     }
   },
-  "coachUnderTypical": "{delta} kcal below your usual day. Strong work — that's the kind of day that moves the needle.",
-  "@coachUnderTypical": {
+  "coachDayTypical": "Your typical day: about {typical} kcal",
+  "@coachDayTypical": {
+    "description": "coachDayGoal without a goal: the typical day (the median of the seven days before) to compare with.",
     "placeholders": {
-      "delta": {
+      "typical": {
         "type": "String"
       }
     }
   },
-  "coachPartialGoal": "{delta} kcal under your goal — any meals not logged yet? Add them in Chopstats.",
-  "@coachPartialGoal": {
-    "description": "Coach line for a day logged far below the goal: more likely missing meals than a real cut, so it invites them instead of praising a deficit.",
-    "placeholders": {
-      "delta": {
-        "type": "String"
-      }
-    }
-  },
-  "coachPartialTypical": "{delta} kcal below your usual day — any meals not logged yet? Add them in Chopstats.",
-  "@coachPartialTypical": {
-    "description": "Coach line for a day logged far below the usual day: more likely missing meals than a real cut.",
-    "placeholders": {
-      "delta": {
-        "type": "String"
-      }
-    }
-  },
-  "coachOnTarget": "Right on target. Consistency beats intensity — keep stacking days like this.",
-  "coachOnTypical": "Right around your usual day. Consistency beats intensity — keep stacking days like this.",
-  "coachOverGoal": "{delta} kcal over your goal. One day doesn't undo a week — just keep going.",
-  "@coachOverGoal": {
-    "placeholders": {
-      "delta": {
-        "type": "String"
-      }
-    }
-  },
-  "coachOverTypical": "{delta} kcal above your usual. Worth knowing, not worth worrying about — the next meal's a clean slate.",
-  "@coachOverTypical": {
-    "placeholders": {
-      "delta": {
-        "type": "String"
-      }
-    }
+  "coachPartial": "Is a meal missing? Add it in Chopstats.",
+  "@coachPartial": {
+    "description": "Last line of the daily summary when less than half of the goal or of the typical day is logged. A question, not a judgment."
   },
   "coachNoReference": "Logged and counted. A few more days and I can tell you how this compares to your usual.",
   "coachDetail": "{meals, plural, =1{1 meal} other{{meals} meals}} · {protein} g protein",
@@ -1780,6 +1776,24 @@
   },
   "errServerBusy": "Your server is busy with another analysis — the photo is kept and retried later.",
   "mealCardAutoTitle": "🍽️ Meal logged automatically",
+  "mealCardSavedTitle": "🍽️ Logged ~{kcal} kcal",
+  "@mealCardSavedTitle": {
+    "description": "Title of the notification for a meal logged automatically: the calories, with the meal's name and mealCardPhotoTaken under it. mealCardAutoTitle for one without calories.",
+    "placeholders": {
+      "kcal": {
+        "type": "String"
+      }
+    }
+  },
+  "mealCardPhotoTaken": "Photo taken: {time}",
+  "@mealCardPhotoTaken": {
+    "description": "Last line of the notification for a meal logged automatically, or changed by a photo of the leftovers. The phone can hold the scan for hours, so the card's own time is not the meal's. {time}: '12:41 PM', or 'Dec 24 7:12 PM' for a photo of another day.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "mealCardLeftoverTitle": "🍽️ Leftovers deducted",
   "notificationChannelName": "Daily summary",
   "@notificationChannelName": {
@@ -2678,7 +2692,54 @@
       }
     }
   },
-  "autoScanPausedTitle": "Photos are not being logged automatically",
+  "autoScanNoticeKey": "The AI service rejected your API key. Change it in Settings › AI Provider. Your photos are kept.",
+  "@autoScanNoticeKey": {
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept. autoScanPausedKey is the long text the app itself shows."
+  },
+  "autoScanNoticeKeyUnsendable": "Your saved API key has a character that can't be sent. Paste the key again in Settings › AI Provider. Your photos are kept.",
+  "@autoScanNoticeKeyUnsendable": {
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept."
+  },
+  "autoScanNoticeRegion": "{provider} is not available from this network. Once it is, run Test This Provider in Settings › AI Provider. Your photos are kept.",
+  "@autoScanNoticeRegion": {
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "autoScanNoticeBilling": "Your {provider} account is out of credit or at its spending limit. Your photos are kept and are logged once that is settled.",
+  "@autoScanNoticeBilling": {
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "autoScanNoticeAccount": "{provider} does not let your account use the service yet. Its console says why. Your photos are kept.",
+  "@autoScanNoticeAccount": {
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "autoScanNoticeModel": "The selected model can't be used. Choose another in Settings › AI Provider. Your photos are kept.",
+  "@autoScanNoticeModel": {
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept."
+  },
+  "autoScanNoticeServer": "Your server can't run its AI. Your photos are kept and are logged once it can again.",
+  "@autoScanNoticeServer": {
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept."
+  },
+  "autoScanNoticeProfile": "Your dietary profile is too long for your server. Shorten it in Settings › Dietary Profile. Your photos are kept.",
+  "@autoScanNoticeProfile": {
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept."
+  },
+  "autoScanPausedTitle": "Automatic logging is paused",
   "watcherLimitedAccess": "Only selected photos are shared, so new food photos won't be seen automatically. Allow access to all photos for automatic logging.",
   "watcherLimitedFooter": "Chopstats can't see all your photos, so new photos are not logged automatically.",
   "@watcherLimitedFooter": {
@@ -4462,7 +4523,7 @@
   },
   "notificationsAllowAction": "Allow notifications",
   "@notificationsAllowAction": {
-    "description": "Settings › Daily summary, Android 13+: the button under notificationsOffHint while the app has never asked for the notification permission. Tapping it shows Android's own permission dialog (asked once); after that the button reads openSystemSettings and opens the app's notification settings."
+    "description": "Settings › Daily summary: the button under notificationsOffHint while the app has not asked for the notification permission (on iPhone, since it was opened). Tapping it shows the system's own permission dialog (asked once); after that the button reads openSystemSettings and opens the app's notification settings."
   },
   "notificationMealChannelName": "Logged meals",
   "@notificationMealChannelName": {
@@ -4478,7 +4539,7 @@
   },
   "coachWeekday": "{weekday, select, mon{Mon} tue{Tue} wed{Wed} thu{Thu} fri{Fri} sat{Sat} sun{Sun} other{}}",
   "@coachWeekday": {
-    "description": "Android daily summary card: the short weekday name of the day the card describes, put in coachTitleOnDay. The weekday is one of mon, tue, wed, thu, fri, sat, sun.",
+    "description": "Daily summary card: the short weekday name of the day the card describes, put in coachTitleOnDay and coachEmptyTitleOnDay. The weekday is one of mon, tue, wed, thu, fri, sat, sun.",
     "placeholders": {
       "weekday": {
         "type": "String"
@@ -4487,7 +4548,7 @@
   },
   "coachTitleOnDay": "{day}: {kcal} kcal",
   "@coachTitleOnDay": {
-    "description": "Android daily summary card title, naming the day it describes (coachWeekday) instead of 'Today' or 'Yesterday': an inexact alarm can come after midnight, and a card re-fired after a reboot can come the next morning. Same shape as coachTitle.",
+    "description": "Daily summary card title, naming the day it describes (coachWeekday) instead of 'Today' or 'Yesterday': on Android an inexact alarm can come after midnight, and a card re-fired after a reboot can come the next morning; on both phones several cards can lie unread together. Same shape as coachTitle.",
     "placeholders": {
       "day": {
         "type": "String"
@@ -4497,9 +4558,14 @@
       }
     }
   },
-  "coachEmptyOnDay": "Nothing logged that day. Snap your next meal and it lands here automatically.",
-  "@coachEmptyOnDay": {
-    "description": "Android daily summary card body for a day with nothing logged, under coachTitleOnDay; says 'that day' rather than 'today' because the card may come late. Also the text of the nights armed ahead, which are rebuilt whenever something is logged."
+  "coachEmptyTitleOnDay": "{day}: no meals logged",
+  "@coachEmptyTitleOnDay": {
+    "description": "coachEmptyTitle naming the day (coachWeekday), as coachTitleOnDay does. Also the title of the nights armed ahead, which are rebuilt whenever something is logged.",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
   },
   "diagBgRunNotFinished": "Not finished yet — still running, or stopped since; last step: {step}.",
   "@diagBgRunNotFinished": {
@@ -4574,17 +4640,9 @@
       }
     }
   },
-  "coachEmptyPlay": "Nothing logged today. Log your next meal from a photo, a description or by hand.",
+  "coachEmptyPlay": "Log your next meal from a photo, a description or by hand.",
   "@coachEmptyPlay": {
-    "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmpty without 'it lands here automatically', which is not so then."
-  },
-  "coachEmptyYesterdayPlay": "Nothing logged yesterday. Log your next meal from a photo, a description or by hand.",
-  "@coachEmptyYesterdayPlay": {
-    "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmptyYesterday without 'it lands here automatically'."
-  },
-  "coachEmptyOnDayPlay": "Nothing logged that day. Log your next meal from a photo, a description or by hand.",
-  "@coachEmptyOnDayPlay": {
-    "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmptyOnDay without 'it lands here automatically'."
+    "description": "coachEmpty where nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off."
   },
   "settingsAiFooterPausedPlay": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the model, key or provider on the AI Provider page.",
   "@settingsAiFooterPausedPlay": {

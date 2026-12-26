@@ -605,6 +605,12 @@ abstract class AppLocalizations {
   /// **'Meta glasses photos'**
   String get settingsRowWatchGlasses;
 
+  /// Settings > Photos switch under Watch Camera Roll, shown while that is on: a notification for each meal logged automatically (mealCardSavedTitle). On by default. The daily summary has its own switch. Kept short: the title shares its line with the switch, and 'notifications' broke inside the word at the largest text size.
+  ///
+  /// In en, this message translates to:
+  /// **'Meal alerts'**
+  String get settingsRowMealCards;
+
   /// Settings > Photos switch under Meta glasses photos (the near-copy rule, on by default): an automatic photo that looks the same as one taken within 3 minutes of it, which already has a verdict, is not sent or logged; Edit meal shows it under that meal (editorSimilarPhotos). Off: every photo is sent as before. Photos added on purpose are never skipped. Kept short: the title shares its line with the switch, and 'Skip near-copies of a photo' was cut at 375 and 390 pt (row_fit_layout_test).
   ///
   /// In en, this message translates to:
@@ -808,6 +814,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Not scheduled'**
   String get nextSummaryNone;
+
+  /// Settings › Daily summary, the value of settingsRowNextSummary while the summary is quiet: nothing was logged for three evenings in a row, so the next one comes once a meal is logged again. Short: a row value.
+  ///
+  /// In en, this message translates to:
+  /// **'After your next meal'**
+  String get nextSummaryAfterMeal;
+
+  /// Settings › Daily summary, a second footer line while the summary's time (settingsRowReportTime) is before 12:00: the summary then reports the day that ended, not the one that has just begun.
+  ///
+  /// In en, this message translates to:
+  /// **'Before noon, the summary is about the day before.'**
+  String get summaryMorningFooter;
 
   /// No description provided for @timeYesterday.
   ///
@@ -1847,65 +1865,47 @@ abstract class AppLocalizations {
   /// **'Yesterday: {kcal} kcal'**
   String coachTitleYesterday(String kcal);
 
-  /// No description provided for @coachEmpty.
+  /// Daily summary card title for a day with no meals, in place of coachTitle ('0 kcal' is a number nobody ate). coachEmpty or coachEmptyPlay stands under it.
   ///
   /// In en, this message translates to:
-  /// **'Nothing logged today. Snap your next meal and it lands here automatically.'**
+  /// **'Today: no meals logged'**
+  String get coachEmptyTitle;
+
+  /// coachEmptyTitle for a summary about the day before.
+  ///
+  /// In en, this message translates to:
+  /// **'Yesterday: no meals logged'**
+  String get coachEmptyTitleYesterday;
+
+  /// Daily summary card body for a day with no meals while Watch Camera Roll is on. The photos of that day may still be waiting (the phone ran no background scan, or the scan is paused): opening the app logs them, or says what is wrong. The title names the day.
+  ///
+  /// In en, this message translates to:
+  /// **'If you took photos of your meals, open Chopstats to log them.'**
   String get coachEmpty;
 
-  /// No description provided for @coachEmptyYesterday.
+  /// Second line of the daily summary card on the third evening in a row with nothing logged: the last card until a meal is logged again.
   ///
   /// In en, this message translates to:
-  /// **'Nothing logged yesterday. Snap your next meal and it lands here automatically.'**
-  String get coachEmptyYesterday;
+  /// **'The next summary comes after your next meal.'**
+  String get coachEmptyLast;
 
-  /// No description provided for @coachUnderGoal.
+  /// First line of the daily summary: the goal to compare the title's number with. Deliberately no difference, no praise and no comment.
   ///
   /// In en, this message translates to:
-  /// **'{delta} kcal under your goal — that\'s a real cut. Discipline like this compounds. 💪'**
-  String coachUnderGoal(String delta);
+  /// **'Your goal: {goal} kcal a day'**
+  String coachDayGoal(String goal);
 
-  /// No description provided for @coachUnderTypical.
+  /// coachDayGoal without a goal: the typical day (the median of the seven days before) to compare with.
   ///
   /// In en, this message translates to:
-  /// **'{delta} kcal below your usual day. Strong work — that\'s the kind of day that moves the needle.'**
-  String coachUnderTypical(String delta);
+  /// **'Your typical day: about {typical} kcal'**
+  String coachDayTypical(String typical);
 
-  /// Coach line for a day logged far below the goal: more likely missing meals than a real cut, so it invites them instead of praising a deficit.
+  /// Last line of the daily summary when less than half of the goal or of the typical day is logged. A question, not a judgment.
   ///
   /// In en, this message translates to:
-  /// **'{delta} kcal under your goal — any meals not logged yet? Add them in Chopstats.'**
-  String coachPartialGoal(String delta);
-
-  /// Coach line for a day logged far below the usual day: more likely missing meals than a real cut.
-  ///
-  /// In en, this message translates to:
-  /// **'{delta} kcal below your usual day — any meals not logged yet? Add them in Chopstats.'**
-  String coachPartialTypical(String delta);
-
-  /// No description provided for @coachOnTarget.
-  ///
-  /// In en, this message translates to:
-  /// **'Right on target. Consistency beats intensity — keep stacking days like this.'**
-  String get coachOnTarget;
-
-  /// No description provided for @coachOnTypical.
-  ///
-  /// In en, this message translates to:
-  /// **'Right around your usual day. Consistency beats intensity — keep stacking days like this.'**
-  String get coachOnTypical;
-
-  /// No description provided for @coachOverGoal.
-  ///
-  /// In en, this message translates to:
-  /// **'{delta} kcal over your goal. One day doesn\'t undo a week — just keep going.'**
-  String coachOverGoal(String delta);
-
-  /// No description provided for @coachOverTypical.
-  ///
-  /// In en, this message translates to:
-  /// **'{delta} kcal above your usual. Worth knowing, not worth worrying about — the next meal\'s a clean slate.'**
-  String coachOverTypical(String delta);
+  /// **'Is a meal missing? Add it in Chopstats.'**
+  String get coachPartial;
 
   /// No description provided for @coachNoReference.
   ///
@@ -3299,6 +3299,18 @@ abstract class AppLocalizations {
   /// **'🍽️ Meal logged automatically'**
   String get mealCardAutoTitle;
 
+  /// Title of the notification for a meal logged automatically: the calories, with the meal's name and mealCardPhotoTaken under it. mealCardAutoTitle for one without calories.
+  ///
+  /// In en, this message translates to:
+  /// **'🍽️ Logged ~{kcal} kcal'**
+  String mealCardSavedTitle(String kcal);
+
+  /// Last line of the notification for a meal logged automatically, or changed by a photo of the leftovers. The phone can hold the scan for hours, so the card's own time is not the meal's. {time}: '12:41 PM', or 'Dec 24 7:12 PM' for a photo of another day.
+  ///
+  /// In en, this message translates to:
+  /// **'Photo taken: {time}'**
+  String mealCardPhotoTaken(String time);
+
   /// No description provided for @mealCardLeftoverTitle.
   ///
   /// In en, this message translates to:
@@ -4365,10 +4377,58 @@ abstract class AppLocalizations {
   /// **'Watch Camera Roll is paused: the key is fine, but {provider} does not let your account use the service yet. Photos are kept — once that is settled in the provider\'s console, a passing Test This Provider or one photo added via Log › From recent photos resumes it now (next try: {time}).'**
   String autoScanPausedAccount(String provider, String time);
 
+  /// Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept. autoScanPausedKey is the long text the app itself shows.
+  ///
+  /// In en, this message translates to:
+  /// **'The AI service rejected your API key. Change it in Settings › AI Provider. Your photos are kept.'**
+  String get autoScanNoticeKey;
+
+  /// Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept.
+  ///
+  /// In en, this message translates to:
+  /// **'Your saved API key has a character that can\'t be sent. Paste the key again in Settings › AI Provider. Your photos are kept.'**
+  String get autoScanNoticeKeyUnsendable;
+
+  /// Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept.
+  ///
+  /// In en, this message translates to:
+  /// **'{provider} is not available from this network. Once it is, run Test This Provider in Settings › AI Provider. Your photos are kept.'**
+  String autoScanNoticeRegion(String provider);
+
+  /// Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept.
+  ///
+  /// In en, this message translates to:
+  /// **'Your {provider} account is out of credit or at its spending limit. Your photos are kept and are logged once that is settled.'**
+  String autoScanNoticeBilling(String provider);
+
+  /// Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept.
+  ///
+  /// In en, this message translates to:
+  /// **'{provider} does not let your account use the service yet. Its console says why. Your photos are kept.'**
+  String autoScanNoticeAccount(String provider);
+
+  /// Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept.
+  ///
+  /// In en, this message translates to:
+  /// **'The selected model can\'t be used. Choose another in Settings › AI Provider. Your photos are kept.'**
+  String get autoScanNoticeModel;
+
+  /// Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server can\'t run its AI. Your photos are kept and are logged once it can again.'**
+  String get autoScanNoticeServer;
+
+  /// Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept.
+  ///
+  /// In en, this message translates to:
+  /// **'Your dietary profile is too long for your server. Shorten it in Settings › Dietary Profile. Your photos are kept.'**
+  String get autoScanNoticeProfile;
+
   /// No description provided for @autoScanPausedTitle.
   ///
   /// In en, this message translates to:
-  /// **'Photos are not being logged automatically'**
+  /// **'Automatic logging is paused'**
   String get autoScanPausedTitle;
 
   /// No description provided for @watcherLimitedAccess.
@@ -6434,7 +6494,7 @@ abstract class AppLocalizations {
   /// **'Battery use is Restricted — the daily summary can\'t be delivered.'**
   String get summaryBatteryRestrictedHint;
 
-  /// Settings › Daily summary, Android 13+: the button under notificationsOffHint while the app has never asked for the notification permission. Tapping it shows Android's own permission dialog (asked once); after that the button reads openSystemSettings and opens the app's notification settings.
+  /// Settings › Daily summary: the button under notificationsOffHint while the app has not asked for the notification permission (on iPhone, since it was opened). Tapping it shows the system's own permission dialog (asked once); after that the button reads openSystemSettings and opens the app's notification settings.
   ///
   /// In en, this message translates to:
   /// **'Allow notifications'**
@@ -6458,23 +6518,23 @@ abstract class AppLocalizations {
   /// **'Allow access to all photos'**
   String get watcherAllowAllPhotos;
 
-  /// Android daily summary card: the short weekday name of the day the card describes, put in coachTitleOnDay. The weekday is one of mon, tue, wed, thu, fri, sat, sun.
+  /// Daily summary card: the short weekday name of the day the card describes, put in coachTitleOnDay and coachEmptyTitleOnDay. The weekday is one of mon, tue, wed, thu, fri, sat, sun.
   ///
   /// In en, this message translates to:
   /// **'{weekday, select, mon{Mon} tue{Tue} wed{Wed} thu{Thu} fri{Fri} sat{Sat} sun{Sun} other{}}'**
   String coachWeekday(String weekday);
 
-  /// Android daily summary card title, naming the day it describes (coachWeekday) instead of 'Today' or 'Yesterday': an inexact alarm can come after midnight, and a card re-fired after a reboot can come the next morning. Same shape as coachTitle.
+  /// Daily summary card title, naming the day it describes (coachWeekday) instead of 'Today' or 'Yesterday': on Android an inexact alarm can come after midnight, and a card re-fired after a reboot can come the next morning; on both phones several cards can lie unread together. Same shape as coachTitle.
   ///
   /// In en, this message translates to:
   /// **'{day}: {kcal} kcal'**
   String coachTitleOnDay(String day, String kcal);
 
-  /// Android daily summary card body for a day with nothing logged, under coachTitleOnDay; says 'that day' rather than 'today' because the card may come late. Also the text of the nights armed ahead, which are rebuilt whenever something is logged.
+  /// coachEmptyTitle naming the day (coachWeekday), as coachTitleOnDay does. Also the title of the nights armed ahead, which are rebuilt whenever something is logged.
   ///
   /// In en, this message translates to:
-  /// **'Nothing logged that day. Snap your next meal and it lands here automatically.'**
-  String get coachEmptyOnDay;
+  /// **'{day}: no meals logged'**
+  String coachEmptyTitleOnDay(String day);
 
   /// Diagnostics › Recent background scans: an entry with no end time that the next scan has not labelled yet — the newest, which may still be running, or may have been stopped by the system since. Once a later scan starts it is labelled and reads diagBgRunKilled. {step} is one of the diagBgStage* words.
   ///
@@ -6548,23 +6608,11 @@ abstract class AppLocalizations {
   /// **'Your server rejected this request ({code}). Update the app and the server to matching versions, then log the photo again.'**
   String errServerRejectedPlay(String code);
 
-  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmpty without 'it lands here automatically', which is not so then.
+  /// coachEmpty where nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off.
   ///
   /// In en, this message translates to:
-  /// **'Nothing logged today. Log your next meal from a photo, a description or by hand.'**
+  /// **'Log your next meal from a photo, a description or by hand.'**
   String get coachEmptyPlay;
-
-  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmptyYesterday without 'it lands here automatically'.
-  ///
-  /// In en, this message translates to:
-  /// **'Nothing logged yesterday. Log your next meal from a photo, a description or by hand.'**
-  String get coachEmptyYesterdayPlay;
-
-  /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmptyOnDay without 'it lands here automatically'.
-  ///
-  /// In en, this message translates to:
-  /// **'Nothing logged that day. Log your next meal from a photo, a description or by hand.'**
-  String get coachEmptyOnDayPlay;
 
   /// Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. settingsAiFooterPaused without 'New photos are kept and retried automatically'. Then no scan or catch-up runs (and the Play version has no Photo Coverage either), so a photo picked or shared during the pause is not analyzed and nothing retries it; the add flow says so too (outcomeQuotaPausedPickMsg).
   ///

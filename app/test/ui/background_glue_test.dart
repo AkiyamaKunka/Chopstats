@@ -42,7 +42,8 @@ import 'package:calorie_tracker/ui/refresh_signal.dart';
 import 'package:calorie_tracker/ui/background_glue.dart';
 import 'package:calorie_tracker/ui/coach_strings.dart'
     show localizationsFor, notificationChannelFor;
-import 'package:calorie_tracker/ui/outcome_text.dart' show autoScanPausedLine;
+import 'package:calorie_tracker/ui/outcome_text.dart'
+    show autoScanPausedNotice;
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/play_channel.dart'
     show watchRetiredNoticeOwed;
@@ -3243,9 +3244,8 @@ void main() {
       expect(cards.single.$1, l.autoScanPausedTitle);
       expect(
           cards.single.$2,
-          autoScanPausedLine(l,
+          autoScanPausedNotice(l,
               kind: 'rejectedKey',
-              until: settings.analysisBlockedUntil!,
               provider: settings.provider.name,
               serverBackend: settings.serverBackend));
       await run();
@@ -3681,6 +3681,155 @@ void main() {
       final l = localizationsFor(settings.appLanguage);
       expect(cards, [(l.autoScanPausedTitle, null)]);
     });
+  });
+
+  // Every card said 'Meal logged automatically' in its bold line, and none
+  // which photo it was about: last night's dinner, logged at 8:00, read
+  // like a meal eaten just now.
+  group('the meal card (mealCardText)', () {
+    const pasta = PhotoOutcome(
+        PhotoOutcomeKind.saved, 'Meal logged: Pasta — ~650 kcal',
+        analysis: {'is_food': true, 'meal_description': 'Pasta'},
+        detail: 'Pasta — ~650 kcal',
+        mealName: 'Pasta',
+        kcal: '650');
+    final now = DateTime(2026, 12, 25, 23, 5);
+
+    test('the calories in the title, the meal and when its photo was taken '
+        'under it', () {
+      expect(
+          mealCardText(localizationsFor('en'), pasta,
+              taken: DateTime(2026, 12, 25, 12, 41), now: now),
+          (title: '🍽️ Logged ~650 kcal', body: 'Pasta\nPhoto taken: 12:41 PM'));
+      expect(
+          mealCardText(localizationsFor('zh'), pasta,
+              taken: DateTime(2026, 12, 25, 12, 41), now: now),
+          (title: '🍽️ 已记录约 650 千卡', body: 'Pasta\n拍摄时间：12:41'));
+    });
+
+    test('a photo of another day: with the date, true whenever it is read',
+        () {
+      for (final (lang, line) in [
+        ('en', 'Photo taken: Dec 24 7:12 PM'),
+        ('zh', '拍摄时间：12月24日 19:12'),
+      ]) {
+        expect(
+            mealCardText(localizationsFor(lang), pasta,
+                    taken: DateTime(2026, 12, 24, 19, 12), now: now)
+                .body,
+            endsWith(line));
+      }
+    });
+
+    test('no capture time: no line about it; no calories: the old title', () {
+      final l = localizationsFor('en');
+      expect(
+          mealCardText(
+              l,
+              const PhotoOutcome(PhotoOutcomeKind.saved, 'Meal logged: x',
+                  mealName: 'Soup', kcal: '?'),
+              now: now),
+          (title: l.mealCardAutoTitle, body: 'Soup'));
+      expect(mealCardText(l, pasta, now: now).body, 'Pasta');
+      expect(
+          mealCardText(
+              l,
+              const PhotoOutcome(PhotoOutcomeKind.saved, 'Meal logged: x',
+                  detail: 'Soup'),
+              now: now),
+          (title: l.mealCardAutoTitle, body: 'Soup'));
+    });
+
+    test('a leftover card keeps its title and says which photo too', () {
+      expect(
+          mealCardText(
+              localizationsFor('en'),
+              const PhotoOutcome(PhotoOutcomeKind.leftoverApplied, 'x',
+                  mealName: 'Noodles', kcal: '300', deductedKcal: 300),
+              taken: DateTime(2026, 12, 25, 13, 5),
+              now: now),
+          (
+            title: '🍽️ Leftovers deducted',
+            body: 'Noodles — −300 kcal, now ~300 kcal\nPhoto taken: 1:05 PM'
+          ));
+    });
+
+    // iOS has one switch for all of the app's notifications, so without
+    // this one the daily summary went with them.
+    test('Meal alerts off: no card for a meal or leftovers, but the '
+        'notice that logging stopped comes', () async {
+      final settings = await settingsWith(key: 'k');
+      await settings.setMealCards(false);
+      final cards = <String>[];
+      Future<void> run(PhotoPipeline Function() pipeline, int n) async =>
+          headlessBackfillWith(
+            settings: settings,
+            prefs: await SharedPreferences.getInstance(),
+            intake: EmittingIntake()..batch = [for (var i = 1; i <= n; i++) photo(i)],
+            pipeline: () async => pipeline(),
+            showMealCard: (t, _, {payload}) async => cards.add(t),
+            clock: () => now,
+          );
+      await run(
+          () => _ScriptedPipeline([
+                pasta,
+                const PhotoOutcome(PhotoOutcomeKind.leftoverApplied, 'x',
+                    mealName: 'Noodles', kcal: '300', deductedKcal: 300),
+              ]),
+          2);
+      expect(cards, isEmpty);
+      await run(
+          () => PhotoPipeline(
+              dao: FakeDao(),
+              analyzer: FakeAnalyzer()
+                ..nextPhotoOutcome = const AnalysisOutcome(
+                    error: 'The provider rejected the API key. Check Settings.',
+                    wall: Duration.zero),
+              latch: autoScanLatchFor(settings)),
+          1);
+      expect(cards, ['Automatic logging is paused']);
+    });
+
+    test('a photo the scan logs carries its own time to the card', () async {
+      final cards = <(String, String)>[];
+      final settings = await settingsWith(key: 'k');
+      await headlessBackfillWith(
+        settings: settings,
+        prefs: await SharedPreferences.getInstance(),
+        intake: EmittingIntake()
+          ..batch = [
+            IntakePhoto(Uint8List.fromList([1]), 'a1', 'IMG_1.jpg',
+                capturedAt: DateTime(2026, 12, 25, 12, 41))
+          ],
+        pipeline: () async => _ScriptedPipeline([pasta]),
+        showMealCard: (t, b, {payload}) async => cards.add((t, b)),
+        clock: () => now,
+      );
+      expect(cards,
+          [('🍽️ Logged ~650 kcal', 'Pasta\nPhoto taken: 12:41 PM')]);
+    });
+  });
+
+  // Cut on a lock screen before it said what to do.
+  test('the notice that logging stopped is short, for every reason', () {
+    for (final (lang, longest) in [('en', 135), ('zh', 60)]) {
+      final l = localizationsFor(lang);
+      expect(l.autoScanPausedTitle.length, lessThan(30));
+      for (final kind in [
+        'rejectedKey', 'unsendableKey', 'regionBlocked', 'billing', //
+        'accountBlocked', 'profileTooLong', 'badModel', 'modelRefused',
+        'serverNotReady',
+      ]) {
+        final body = autoScanPausedNotice(l,
+            kind: kind, provider: 'gemini', serverBackend: 'claude')!;
+        expect(body.length, lessThanOrEqualTo(longest), reason: body);
+        expect(body, contains(lang == 'zh' ? '照片都会保留' : 'photos are kept'));
+      }
+      expect(
+          autoScanPausedNotice(l,
+              kind: 'quota', provider: 'gemini', serverBackend: 'claude'),
+          isNull);
+    }
   });
 
   // The Play push (UX screenshot 06): 'Meal logged: Pasta — ~650 kcal'
@@ -4198,7 +4347,7 @@ void main() {
             prefs: prefs,
             settings: s,
             notifier: notifier,
-            openDao: () async => FakeDao(),
+            openDao: () async => FakeDao()..seed(_thursday),
             ios: ios,
             now: () => at);
 
@@ -4223,15 +4372,15 @@ void main() {
       });
       await rearm(s, prefs);
       expect(armed.first.$3, DateTime(2026, 11, 13, 20, 0));
-      expect(armed.first.$2, '周五：0 千卡');
-      expect(armed, hasLength(ReportNotifier.dailySetSize));
+      expect(armed.first.$2, '周五：没有记录');
+      expect(armed, hasLength(3), reason: 'the third day without a meal is last');
     });
 
-    test('iOS too, one card', () async {
+    test('iOS too', () async {
       final (s, prefs) = await loaded({'settings.report_time': '21:30'});
       SharedPreferences.setMockInitialValues({'settings.report_time': '22:15'});
       await rearm(s, prefs, ios: true);
-      expect(armed.single.$3, DateTime(2026, 11, 13, 22, 15));
+      expect(armed.first.$3, DateTime(2026, 11, 13, 22, 15));
     });
 
     test('a store that cannot be read: the run\'s own copy', () async {
@@ -4365,12 +4514,12 @@ void main() {
           prefs: prefs,
           settings: s,
           notifier: notifier,
-          openDao: () async => FakeDao(),
+          openDao: () async => FakeDao()..seed(_thursday),
           ios: false,
           now: () => at,
           languageAgreedAtStart: agreedAtStart);
       await rearm();
-      expect(armed.first, '周五：0 千卡');
+      expect(armed.first, '周五：没有记录');
 
       // The app opened during the run and agreed with Android again: the
       // stored language is the newer word (this engine's locales are as
@@ -4379,7 +4528,7 @@ void main() {
       SharedPreferences.setMockInitialValues(
           {...values, 'app_language.android_agreed': 'en@1@2@4'});
       await rearm();
-      expect(armed.first, 'Fri: 0 kcal');
+      expect(armed.first, 'Fri: no meals logged');
     });
   });
 
@@ -5183,3 +5332,15 @@ class _ThrowingPrefs extends Fake implements SharedPreferences {
   @override
   Future<void> reload() async => throw StateError('store unreadable');
 }
+
+/// Thursday's lunch, for the summaries armed on Friday the 13th: with no
+/// meal in the days before, none is armed.
+final _thursday = Meal(
+  id: 1,
+  date: '2026-11-12',
+  time: '12:00 PM',
+  timestamp: '2026-11-12T12:00:00',
+  source: 'app_photo',
+  imageHash: '',
+  analysis: const {'is_food': true, 'total_calories': 500},
+);

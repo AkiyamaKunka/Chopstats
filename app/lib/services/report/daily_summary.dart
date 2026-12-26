@@ -62,25 +62,30 @@ class DailySummaryDeps {
 /// remembers. Beyond that it is stale, and silence is better.
 const Duration kSummaryGraceWindow = Duration(hours: 8);
 
-/// Summary slots before this hour describe the day that just ended — the
-/// app's previous-night rule (a photo taken before 04:00 may also be a
-/// leftover from the night before, photo_pipeline.dart).
-const int kSummaryNightEndsHour = 4;
+/// Summary slots before this hour describe the day that just ended. It was
+/// 04:00: a summary at 08:00, set to be read over breakfast, was about the
+/// day that had hardly begun, and said there were no meals every morning.
+const int kSummaryMorningEndsHour = 12;
 
 /// The calendar day a summary for [slot] describes (C16/C40): the slot's
-/// own day, or for a slot from 00:00 to 03:59 the day before — a 00:30
-/// summary is about the day that just ended, not the half hour since
-/// midnight, which always read 'Today: 0 kcal'. Calendar arithmetic
+/// own day, or for a slot before noon the day before. Calendar arithmetic
 /// (addCalendarDays), never 24 h, so a DST day is still one day.
 ///
-/// [slotHour]: the hour the user set. Pass it: on the night DST starts
-/// where clocks jump at 03:00 (Europe/Athens) a 03:30 slot does not exist
-/// and [slot] normalises to 04:30, whose own hour would say 'not a night
-/// slot' (review, 2026-11-13). Without it, [slot]'s hour.
+/// [slotHour]: the hour the user set. Without it, [slot]'s hour, which the
+/// night DST starts can move on by one (review, 2026-11-13).
 DateTime summaryDayFor(DateTime slot, {int? slotHour}) =>
-    (slotHour ?? slot.hour) < kSummaryNightEndsHour
+    summaryIsAboutDayBefore(slotHour ?? slot.hour)
         ? addCalendarDays(slot, -1)
         : DateTime(slot.year, slot.month, slot.day);
+
+/// Whether a summary set for [hour] is about the day before (Settings says
+/// so under the time).
+bool summaryIsAboutDayBefore(int hour) => hour < kSummaryMorningEndsHour;
+
+/// After this many evenings in a row with nothing logged the summary goes
+/// quiet until the next meal (ui/os_summary.dart): it said 'Today: 0 kcal'
+/// evening after evening to someone on holiday.
+const int kSummaryQuietAfterDays = 3;
 
 /// Whether a summary about [day], said at [at], is about yesterday (or
 /// earlier) and must be worded so.
@@ -103,19 +108,21 @@ DateTime? lastSlotWithinGrace(int hour, int minute, DateTime now) {
   return yesterday;
 }
 
-/// Android's card titles name the day ('Thu: 1,850 kcal', '周四：…')
-/// instead of 'Today' / 'Yesterday': an inexact alarm can come after
+/// Card titles that name the day ('Thu: 1,850 kcal', '周四：…') instead of
+/// 'Today' / 'Yesterday'. Android's: an inexact alarm can come after
 /// midnight, and a card the boot receiver re-fires can come the next
-/// morning, so 'Today' could name the wrong day (review, 2026-11-13). The
-/// empty-day line says 'that day' for the same reason.
+/// morning, so 'Today' could name the wrong day (review, 2026-11-13). On
+/// both phones the nights armed ahead, whose cards can lie unread together.
 class SummaryDayNaming {
   const SummaryDayNaming(
-      {required this.dayName, required this.title, required this.empty});
+      {required this.dayName, required this.title, required this.emptyTitle});
 
   /// 'Thu' / '周四' for [day].
   final String Function(DateTime day) dayName;
   final String Function(String day, String kcal) title;
-  final String empty;
+
+  /// The title of a day with no meals.
+  final String Function(String day) emptyTitle;
 }
 
 /// Post the pending summary if one is due and unposted. Returns true when a
@@ -126,7 +133,7 @@ class SummaryDayNaming {
 /// run is often the first chance the app gets. That late run used to be
 /// dropped (today's slot hasn't arrived, so nothing matched) and the day was
 /// lost for good; it is now caught up within [kSummaryGraceWindow] and
-/// titled "Yesterday" so it never names the wrong day. A slot before 04:00
+/// titled "Yesterday" so it never names the wrong day. A slot before noon
 /// covers the day before it ([summaryDayFor]), titled "Yesterday" too.
 Future<bool> maybePostDailySummary(DailySummaryDeps deps) async {
   final now = deps.now();
@@ -168,7 +175,7 @@ Future<bool> maybePostDailySummary(DailySummaryDeps deps) async {
 /// with nothing logged yet, and the empty-day line is the honest content
 /// until the user logs something and the card is re-armed.
 ///
-/// [onDay]: Android's day-named wording ([SummaryDayNaming]).
+/// [onDay]: the day-named wording ([SummaryDayNaming]).
 Future<CoachSummary> summaryForDay({
   required MealsDao dao,
   required DateTime day,
@@ -211,21 +218,24 @@ Future<CoachSummary> summaryForDay({
       : _namedFor(summary, day, onDay, empty: food.isEmpty);
 }
 
-/// The card for a day nothing is logged on yet — a night armed ahead
-/// (os_summary.dart) — built without the database: the empty-day line.
+/// The card for a day with nothing logged, built without the database.
+/// [last]: the last one before the summary goes quiet
+/// ([kSummaryQuietAfterDays]), which says when the next comes.
 CoachSummary emptyDaySummary({
   required DateTime day,
-  required int calorieGoal,
   required CoachStrings strings,
+  bool forYesterday = false,
   SummaryDayNaming? onDay,
+  bool last = false,
 }) {
   final summary = buildCoachSummary(
     eatenKcal: 0,
     mealCount: 0,
     proteinG: 0,
-    goalKcal: calorieGoal,
     strings: strings,
     formatKcal: formatKcal,
+    forYesterday: forYesterday,
+    lastBeforeQuiet: last,
   );
   return onDay == null
       ? summary
@@ -235,10 +245,11 @@ CoachSummary emptyDaySummary({
 CoachSummary _namedFor(CoachSummary s, DateTime day, SummaryDayNaming onDay,
         {required bool empty}) =>
     CoachSummary(
-      title: onDay.title(onDay.dayName(day), formatKcal(s.eaten)),
-      body: empty ? onDay.empty : s.body,
+      title: empty
+          ? onDay.emptyTitle(onDay.dayName(day))
+          : onDay.title(onDay.dayName(day), formatKcal(s.eaten)),
+      body: s.body,
       eaten: s.eaten,
-      deltaKcal: s.deltaKcal,
       reference: s.reference,
     );
 

@@ -1210,13 +1210,13 @@ void planTuningTests() {
           dao: FakeDao(),
           requestPhotoPermission: () async => true,
           notificationsEnabled: () async => false,
-          nextSummaryAt: () async => null,
+          nextSummaryAt: () async => DateTime.now(),
           openSystemSettings: () async {},
         ));
 
     testWidgets(
         'off persists through the store and hides the time row, the '
-        'armed-slot row and the notifications-off remedy', (tester) async {
+        'notifications-off remedy', (tester) async {
       _tallView(tester);
       final settings = FakeSettings(apiKey: 'k');
       await tester.pumpWidget(screen(settings));
@@ -1226,8 +1226,9 @@ void planTuningTests() {
       await tester.pumpAndSettle();
       expect(toggle, findsOneWidget);
       expect(find.byKey(const Key('reportTimeTile')), findsOneWidget);
-      expect(find.byKey(const Key('nextSummaryRow')), findsOneWidget);
       expect(find.byKey(const Key('notificationsOffHint')), findsOneWidget);
+      expect(find.byKey(const Key('nextSummaryRow')), findsNothing,
+          reason: 'a time under "can\'t be delivered" says that it comes');
 
       await tester.tap(toggle);
       await tester.pumpAndSettle();
@@ -1263,7 +1264,78 @@ void planTuningTests() {
     });
   });
 
+  testWidgets('Meal alerts: under Watch Camera Roll while that is on',
+      (tester) async {
+    _tallView(tester);
+    final settings = FakeSettings(apiKey: 'k', watcherEnabled: true);
+    await tester.pumpWidget(_wrap(SettingsScreen(
+      settings: settings,
+      analyzer: FakeAnalyzer(),
+      dao: FakeDao(),
+      requestPhotoPermission: () async => true,
+    )));
+    await tester.pumpAndSettle();
+    final toggle = find.byKey(const Key('mealCardsToggle'));
+    expect(tester.widget<Switch>(toggle).value, isTrue);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(settings.mealCards, isFalse);
+    expect(settings.summaryEnabled, isTrue);
+    await tester.tap(find.byKey(const Key('watcherToggle')));
+    await tester.pumpAndSettle();
+    expect(toggle, findsNothing);
+  });
+
   group('next-summary row (2026-09-30)', () {
+    testWidgets('quiet after days without a meal: says when the next comes, '
+        'and follows once one is logged', (tester) async {
+      _tallView(tester);
+      final arms = ValueNotifier(0);
+      addTearDown(arms.dispose);
+      DateTime? next;
+      await tester.pumpWidget(_wrap(SettingsScreen(
+        settings: FakeSettings(apiKey: 'k'),
+        analyzer: FakeAnalyzer(),
+        dao: FakeDao(),
+        requestPhotoPermission: () async => true,
+        nextSummaryAt: () async => next,
+        summaryWaitsForMeal: () => next == null,
+        summaryArms: arms,
+      )));
+      await tester.pumpAndSettle();
+      expect(find.text('After your next meal'), findsOneWidget);
+      expect(find.text('Not scheduled'), findsNothing);
+      final now = DateTime.now();
+      next = DateTime(now.year, now.month, now.day + 1, 21, 30);
+      arms.value++; // a meal logged on Today armed it
+      await tester.pumpAndSettle();
+      expect(find.text('Tomorrow 9:30 PM'), findsOneWidget);
+      expect(find.text('After your next meal'), findsNothing);
+    });
+
+    testWidgets('a time in the morning says which day the summary is about',
+        (tester) async {
+      _tallView(tester);
+      const line = 'Before noon, the summary is about the day before.';
+      for (final (time, shown) in [
+        ('08:00', true),
+        ('11:59', true),
+        ('12:00', false),
+        ('21:30', false),
+      ]) {
+        await tester.pumpWidget(_wrap(SettingsScreen(
+          key: UniqueKey(),
+          settings: FakeSettings(apiKey: 'k')..reportTime = time,
+          analyzer: FakeAnalyzer(),
+          dao: FakeDao(),
+          requestPhotoPermission: () async => true,
+        )));
+        await tester.pumpAndSettle();
+        expect(find.textContaining(line), shown ? findsOneWidget : findsNothing,
+            reason: time);
+      }
+    });
+
     // A fresh key per pump: the probe runs in initState, and a same-typed
     // widget at the same slot would otherwise keep the old State.
     Widget screen({Future<DateTime?> Function()? next}) =>
@@ -1695,6 +1767,9 @@ void planTuningTests() {
       // Settings' cut the 'Background scan' title (row_fit_layout_test).
       expect(find.text('Off'), findsOneWidget);
       expect(find.text('Not run yet'), findsNothing);
+      await tester
+          .ensureVisible(find.byKey(const Key('backgroundScanRow')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('backgroundScanRow')));
       await tester.pump();
       expect(opened, 1);
@@ -1724,6 +1799,9 @@ void planTuningTests() {
       expect(find.text('Restricted'), findsOneWidget);
       expect(find.text('Off'), findsNothing);
       expect(find.text('Not run yet'), findsNothing);
+      await tester
+          .ensureVisible(find.byKey(const Key('backgroundScanRow')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('backgroundScanRow')));
       await tester.pump();
       expect(opened, 1);
@@ -1748,6 +1826,9 @@ void planTuningTests() {
       await tester.pumpAndSettle();
       expect(find.text('Not run yet'), findsOneWidget);
       expect(find.text('Restricted'), findsNothing);
+      await tester
+          .ensureVisible(find.byKey(const Key('backgroundScanRow')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('backgroundScanRow')));
       await tester.pumpAndSettle();
       expect(opened, 0);
@@ -1782,7 +1863,13 @@ void planTuningTests() {
           openSystemSettings: open,
         ));
 
-    testWidgets('off → hint + system-settings button', (tester) async {
+    testWidgets('iOS, asked long ago (no dialog comes): the button opens '
+        'system settings', (tester) async {
+      debugRequestNotificationPermission = () async => false;
+      addTearDown(() {
+        debugRequestNotificationPermission = null;
+        debugForgetNotificationAsk();
+      });
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -1791,12 +1878,13 @@ void planTuningTests() {
           enabled: () async => false, open: () async => opened++));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('notificationsOffHint')), findsOneWidget);
-      expect(find.text('Open system settings'), findsOneWidget);
+      expect(find.text('Allow notifications'), findsOneWidget);
       await tester.ensureVisible(
           find.byKey(const Key('notificationsOffOpenSettings')));
       await tester.tap(find.byKey(const Key('notificationsOffOpenSettings')));
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(opened, 1);
+      expect(find.text('Open system settings'), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     // The Play push (2026-11-13): Android 13+ asks once, in context
@@ -1817,6 +1905,7 @@ void planTuningTests() {
       });
       tearDown(() {
         debugRequestNotificationPermission = null;
+        debugForgetNotificationAsk();
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(backgroundRestrictionChannel, null);
       });
@@ -1971,8 +2060,7 @@ void planTuningTests() {
         expect(requests, 0);
       }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-      testWidgets('iOS: the switches never ask (iOS asks at init)',
-          (tester) async {
+      testWidgets('iOS: switching the summary on asks too', (tester) async {
         _tallView(tester);
         final settings = FakeSettings(apiKey: 'k', summaryEnabled: false);
         await tester.pumpWidget(_wrap(SettingsScreen(
@@ -1985,7 +2073,7 @@ void planTuningTests() {
         await tester.tap(find.byKey(const Key('summaryToggle')));
         await tester.pumpAndSettle();
         expect(settings.summaryEnabled, isTrue);
-        expect(requests, 0);
+        expect(requests, 1);
       }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
     });
 

@@ -28,6 +28,7 @@ import '../../services/photo/background_schedule.dart'
 import '../../services/photo/background_time.dart' show appEngineInForeground;
 import '../../services/photo/coverage.dart';
 import '../../services/photo/photo_library.dart';
+import '../../services/report/daily_summary.dart' show summaryIsAboutDayBefore;
 import '../../services/report/notification_permission.dart';
 import '../ai_consent.dart';
 import '../ai_setup.dart' show aiKeyMissing;
@@ -124,6 +125,13 @@ class SettingsScreen extends StatefulWidget {
   /// null PROBE hides the row (tests, older wiring).
   final Future<DateTime?> Function()? nextSummaryAt;
 
+  /// Whether nothing is armed because nothing was logged for some days: the
+  /// next summary comes after the next meal ([nextSummaryAt] is null then).
+  final bool Function()? summaryWaitsForMeal;
+
+  /// Told when the summary was armed again: [nextSummaryAt] is asked again.
+  final Listenable? summaryArms;
+
   /// When the OS last launched the background photo scan; null = never.
   /// A null PROBE hides the row.
   final Future<DateTime?> Function()? lastBackgroundScan;
@@ -196,6 +204,8 @@ class SettingsScreen extends StatefulWidget {
     this.openSystemSettings,
     this.notificationsEnabled,
     this.nextSummaryAt,
+    this.summaryWaitsForMeal,
+    this.summaryArms,
     this.lastBackgroundScan,
     this.backgroundRefreshEnabled,
     this.backgroundScanStuck,
@@ -222,6 +232,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   late bool _watcherEnabled;
   late bool _watchGlasses;
   late bool _skipNearCopies;
+  late bool _mealCards;
 
   /// True only when the OS says notifications are OFF for this app. On iOS
   /// a declined permission makes every scheduled summary vanish silently,
@@ -238,6 +249,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// The armed daily-summary slot; null once probed = nothing armed.
   DateTime? _nextSummary;
   bool _nextSummaryProbed = false;
+  bool _summaryWaitsForMeal = false;
 
   /// The OS's last background launch; null once probed = never ran.
   DateTime? _lastBackgroundScan;
@@ -264,6 +276,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   void initState() {
     super.initState();
     widget.changes?.addListener(_onSettingsChanged);
+    widget.summaryArms?.addListener(_probeNextSummary);
     final s = widget.settings;
     _profileController = TextEditingController(text: s.dietaryProfile);
     _lookbackDays = s.lookbackDays.clamp(1, 30); // spec §6.4 range
@@ -272,6 +285,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     _watcherEnabled = s.watcherEnabled;
     _watchGlasses = s.watchGlasses;
     _skipNearCopies = s.skipNearCopies;
+    _mealCards = s.mealCards;
     WidgetsBinding.instance.addObserver(this);
     _probeNotifications();
     _probeNextSummary();
@@ -355,14 +369,34 @@ class _SettingsScreenState extends State<SettingsScreen>
       return; // unknown: leave the row as it was
     }
     if (!mounted) return;
+    final waits = when == null && (widget.summaryWaitsForMeal?.call() ?? false);
+    if (_nextSummaryProbed &&
+        when == _nextSummary &&
+        waits == _summaryWaitsForMeal) {
+      return;
+    }
     setState(() {
       _nextSummary = when;
       _nextSummaryProbed = true;
+      _summaryWaitsForMeal = waits;
     });
   }
 
-  String _nextSummaryLabel(DateTime? when) =>
-      when == null ? context.l10n.nextSummaryNone : _dayTime(when);
+  String _nextSummaryLabel(DateTime? when) => when != null
+      ? _dayTime(when)
+      : _summaryWaitsForMeal
+          ? context.l10n.nextSummaryAfterMeal
+          : context.l10n.nextSummaryNone;
+
+  /// What the summary measures against and, for a time in the morning,
+  /// which day it is about.
+  String _reportFooter() {
+    final l10n = context.l10n;
+    final hour = int.tryParse(_reportTime.split(':').first);
+    return _summaryEnabled && hour != null && summaryIsAboutDayBefore(hour)
+        ? '${l10n.goalFooter}\n${l10n.summaryMorningFooter}'
+        : l10n.goalFooter;
+  }
 
   String _lastBackgroundLabel(DateTime? when) =>
       when == null ? context.l10n.backgroundScanNever : _dayTime(when);
@@ -414,10 +448,10 @@ class _SettingsScreenState extends State<SettingsScreen>
     }
   }
 
-  /// Android 13+: one of the moments to ask for the notification
-  /// permission, once (notification_permission.dart). Not awaited: the
-  /// system dialog is modal on its own, and the flow that asked goes on
-  /// beneath it; the remedy row re-reads the answer.
+  /// One of the moments to ask for the notification permission, once
+  /// (notification_permission.dart). Not awaited: the system dialog is
+  /// modal on its own, and the flow that asked goes on beneath it; the
+  /// remedy row re-reads the answer.
   void _askNotificationsInContext() => unawaited(askNotificationPermissionOnce()
       .then((_) => _probeNotifications(), onError: (Object _) {}));
 
@@ -460,11 +494,16 @@ class _SettingsScreenState extends State<SettingsScreen>
       old.changes?.removeListener(_onSettingsChanged);
       widget.changes?.addListener(_onSettingsChanged);
     }
+    if (old.summaryArms != widget.summaryArms) {
+      old.summaryArms?.removeListener(_probeNextSummary);
+      widget.summaryArms?.addListener(_probeNextSummary);
+    }
   }
 
   @override
   void dispose() {
     widget.changes?.removeListener(_onSettingsChanged);
+    widget.summaryArms?.removeListener(_probeNextSummary);
     WidgetsBinding.instance.removeObserver(this);
     _profileController.dispose();
     super.dispose();
@@ -512,7 +551,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         return; // leave the switch off
       }
       if (!mounted) return;
-      // Android 13+: the watcher's meal cards are notifications — the
+      // The watcher's meal cards are notifications — the
       // moment to ask, once, after the photo prompt.
       _askNotificationsInContext();
       // The watcher arms fine without a usable key — it just never logs
@@ -621,6 +660,11 @@ class _SettingsScreenState extends State<SettingsScreen>
   Future<void> _toggleSkipNearCopies(bool skip) async {
     setState(() => _skipNearCopies = skip);
     await widget.settings.update(skipNearCopies: skip);
+  }
+
+  Future<void> _toggleMealCards(bool show) async {
+    setState(() => _mealCards = show);
+    await widget.settings.update(mealCards: show);
   }
 
   /// The 照片会发送给 AI 服务 notice: the AI consent for the current
@@ -742,7 +786,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     setState(() => _summaryEnabled = enable);
     await widget.settings.update(summaryEnabled: enable);
     if (!enable) return;
-    // Android 13+: the summary is a notification — the moment to ask.
+    // The summary is a notification — the moment to ask.
     _askNotificationsInContext();
     await _probeNextSummary(); // the store re-armed the card
   }
@@ -1187,6 +1231,18 @@ class _SettingsScreenState extends State<SettingsScreen>
             // Under the row it explains, and only when nothing above it is
             // the first thing to fix.
             if (_photosNotice(theme) == null) ?_backgroundScanNotice(theme),
+            // The cards those meals come with. Not while nothing logs on
+            // its own: there are none.
+            if (_watcherEnabled)
+              GroupedToggleRow(
+                key: const Key('mealCardsRow'),
+                switchKey: const Key('mealCardsToggle'),
+                icon: Icons.notifications_none_outlined,
+                iconColor: theme.colorScheme.primary,
+                title: context.l10n.settingsRowMealCards,
+                value: _mealCards,
+                onChanged: (v) => _toggleMealCards(v),
+              ),
             // The near-copy rule (core/near_copy.dart, 2026-11-30): an
             // automatic photo that looks the same as one taken within
             // minutes of it, which already has a verdict, is neither sent
@@ -1342,7 +1398,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   List<Widget> _reportSection(ThemeData theme) => [
         GroupedSection(
           footer: _summaryEnabled
-              ? context.l10n.goalFooter
+              ? _reportFooter()
               : context.l10n.summaryOffFooter,
           children: [
             GroupedToggleRow(
@@ -1376,11 +1432,14 @@ class _SettingsScreenState extends State<SettingsScreen>
                   hintKey: const Key('summaryRestrictedHint'),
                   buttonKey: const Key('summaryRestrictedOpenSettings'),
                 ),
-              if (widget.nextSummaryAt != null)
+              // A time under 'can't be delivered' would say it comes.
+              if (widget.nextSummaryAt != null && !_notificationsOff)
                 GroupedRow(
                   key: const Key('nextSummaryRow'),
                   icon: Icons.notifications_active_outlined,
-                  iconColor: _nextSummaryProbed && _nextSummary == null
+                  iconColor: _nextSummaryProbed &&
+                          _nextSummary == null &&
+                          !_summaryWaitsForMeal
                       ? theme.colorScheme.error
                       : theme.colorScheme.primary,
                   title: context.l10n.settingsRowNextSummary,
@@ -1409,10 +1468,11 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// Shown only when the OS reports notifications OFF: without this the
   /// daily summary simply never arrives and nothing on the phone says why.
   ///
-  /// Android: until the app has asked for the permission the button asks
-  /// (a dialog, once); after, it opens the app's notification settings,
-  /// where a denial is undone — App info on an older native build
-  /// ([fixNotificationsOff]). iOS: system settings, as before.
+  /// Until the app has asked for the permission the button asks (a dialog,
+  /// once); after, or when no dialog comes, it opens the app's notification
+  /// settings, where a denial is undone — App info on an older native
+  /// Android build, the app's page in Settings on iOS
+  /// ([fixNotificationsOff]).
   Widget _notificationsOffRow(ThemeData theme) => _summaryWarningRow(
         theme,
         icon: Icons.notifications_off_outlined,

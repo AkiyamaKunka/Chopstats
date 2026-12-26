@@ -351,8 +351,8 @@ class AppServices {
     // photo job: late, and never offline or in the Rare and Restricted
     // buckets. Its card is an inexact alarm, within about an hour of the
     // slot on Android 12+ (later in Doze or battery saver), offline too;
-    // the user's battery 'Restricted' setting blocks it. On Android each
-    // arm also holds the next week's nights, names the day in the title,
+    // the user's battery 'Restricted' setting blocks it. Each arm also
+    // holds the nights after; on Android it names the day in the title,
     // and posts a card still pending past its slot (os_summary.dart).
     final osSchedulesSummary = Platform.isIOS || Platform.isAndroid;
     Future<void> armOsSummary() => armOsDailySummary(
@@ -360,10 +360,9 @@ class AppServices {
         settings: settings,
         notifier: notifier,
         android: Platform.isAndroid);
-    // Settings' 下次总结 probe waits on this: on a first run init() sits
-    // behind the notification-permission dialog, and a probe answered
-    // before the arm read null and painted a red 'Not scheduled' over a
-    // summary armed seconds later. Completed right after the arm (not after
+    // Settings' 下次总结 probe waits on this: a probe answered before the
+    // arm read null and painted a red 'Not scheduled' over a summary armed
+    // seconds later. Completed right after the arm (not after
     // the catch-up) and in `finally`, so a denial or a junk hh:mm resolves
     // the probe instead of leaving it pending.
     final summaryArmed = Completer<void>();
@@ -502,15 +501,21 @@ class AppServices {
         // Play build, which reads no photo library.
         nearCopies: nearCopyGuardFor(settings, dao, photoLibrary),
         glassesCheckLog: recordGlassesCheckLocally);
-    // Android 13+: the first meal saved with the app in front is the moment
-    // to ask for the notification permission, once — while the summary or
-    // the watcher's cards would use it (notification_permission.dart). On
+    // iOS, Android 13+: the first meal saved with the app in front is the
+    // moment to ask for the notification permission, once — while the
+    // summary or the watcher's cards would use it (notification_permission.dart). On
     // the meals-changed signal, which every save path sends: Describe,
     // manual entry, Log manually and usual foods never reach the pipeline.
     mealsChangedSignal.addListener(() => unawaited(
         askNotificationPermissionAfterMealSaved(
             notifies: () => settings.summaryEnabled || settings.watcherEnabled,
-            hasMeal: () async => (await dao.backupCounts()).meals > 0)));
+            hasMeal: () async => (await dao.backupCounts()).meals > 0)
+        // Allowed just now: the cards armed while they were not.
+        .then((granted) async {
+      if (granted == true && settings.summaryEnabled && osSchedulesSummary) {
+        await armOsSummary();
+      }
+    }).catchError((Object _) {})));
     // Today's row: a photo the scan let go because the background run held
     // it may have its verdict from that run by now, which this engine
     // hears of as the meals-changed signal (OtherEngineMeals), or from the
@@ -825,6 +830,8 @@ class AppServices {
         await summaryArmed.future;
         return notifier.scheduledDailyAt();
       },
+      summaryWaitsForMeal: () => notifier.summaryWaitsForMeal,
+      summaryArms: notifier.summaryArms,
       lastBackgroundScan: lastBackgroundRun,
       // Read fresh: the background engine writes the runs, and a catch-up
       // here that moved the watermark since clears it.
@@ -1314,6 +1321,8 @@ class _AppSettingsStore implements SettingsStore {
   @override
   bool get skipNearCopies => _s.skipNearCopies;
   @override
+  bool get mealCards => _s.mealCards;
+  @override
   String get dietaryProfile => _s.dietaryProfile ?? '';
   @override
   String get serverBaseUrl => _s.serverBaseUrl;
@@ -1393,6 +1402,7 @@ class _AppSettingsStore implements SettingsStore {
     bool? watcherDisclosureSeen,
     bool? watchGlasses,
     bool? skipNearCopies,
+    bool? mealCards,
     String? dietaryProfile,
     String? serverBaseUrl,
     String? serverBackend,
@@ -1495,6 +1505,7 @@ class _AppSettingsStore implements SettingsStore {
     }
     if (watchGlasses != null) await _s.setWatchGlasses(watchGlasses);
     if (skipNearCopies != null) await _s.setSkipNearCopies(skipNearCopies);
+    if (mealCards != null) await _s.setMealCards(mealCards);
     if (dietaryProfile != null) await _s.setDietaryProfile(dietaryProfile);
     if (serverBaseUrl != null) await _s.setServerBaseUrl(serverBaseUrl);
     if (serverBackend != null) await _s.setServerBackend(serverBackend);

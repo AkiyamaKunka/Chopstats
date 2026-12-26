@@ -1586,7 +1586,10 @@ void main() {
           r'notifies: \(\) => '
           r'settings\.summaryEnabled \|\| settings\.watcherEnabled, '
           r'hasMeal: \(\) async => '
-          r'\(await dao\.backupCounts\(\)\)\.meals > 0\)\)\);',
+          r'\(await dao\.backupCounts\(\)\)\.meals > 0\)\s*'
+          r'(//[^\n]*\n\s*)*\.then\(\(granted\) async \{ '
+          r'if \(granted == true && settings\.summaryEnabled && '
+          r'osSchedulesSummary\) \{ await armOsSummary\(\);',
         ),
       );
       // An upgrader counts as asked: settled right after the settings

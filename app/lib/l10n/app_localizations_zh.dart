@@ -330,6 +330,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsRowWatchGlasses => '包括 Meta 眼镜拍的照片';
 
   @override
+  String get settingsRowMealCards => '自动记录后通知';
+
+  @override
   String get settingsRowSkipNearCopies => '跳过几乎相同的照片';
 
   @override
@@ -480,6 +483,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get nextSummaryNone => '未安排';
+
+  @override
+  String get nextSummaryAfterMeal => '下次记录后';
+
+  @override
+  String get summaryMorningFooter => '时间设在中午 12 点之前时，总结的是前一天。';
 
   @override
   String timeYesterday(String time) {
@@ -1083,46 +1092,29 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get coachEmpty => '今天还没有记录。拍下一餐，它会自动出现在这里。';
+  String get coachEmptyTitle => '今天：没有记录';
 
   @override
-  String get coachEmptyYesterday => '昨天没有记录。拍下一餐，它会自动出现在这里。';
+  String get coachEmptyTitleYesterday => '昨天：没有记录';
 
   @override
-  String coachUnderGoal(String delta) {
-    return '比目标少 $delta 千卡，实实在在的热量缺口。坚持下去，效果会慢慢显现。💪';
+  String get coachEmpty => '如果拍了吃的，打开动筷日记就能记上。';
+
+  @override
+  String get coachEmptyLast => '下次记录一餐后，才会再发总结。';
+
+  @override
+  String coachDayGoal(String goal) {
+    return '每天的目标：$goal 千卡';
   }
 
   @override
-  String coachUnderTypical(String delta) {
-    return '比平时少 $delta 千卡，很棒。这样的日子多了，就会看到变化。';
+  String coachDayTypical(String typical) {
+    return '平时一天约 $typical 千卡';
   }
 
   @override
-  String coachPartialGoal(String delta) {
-    return '比目标少 $delta 千卡 —— 还有没记上的餐吗？在动筷日记里补上就好。';
-  }
-
-  @override
-  String coachPartialTypical(String delta) {
-    return '比平时少 $delta 千卡 —— 还有没记上的餐吗？在动筷日记里补上就好。';
-  }
-
-  @override
-  String get coachOnTarget => '正好达标。贵在坚持，继续保持。';
-
-  @override
-  String get coachOnTypical => '和平时差不多。贵在坚持，继续保持。';
-
-  @override
-  String coachOverGoal(String delta) {
-    return '比目标多 $delta 千卡。偶尔一天没关系，接下来照常就好。';
-  }
-
-  @override
-  String coachOverTypical(String delta) {
-    return '比平时多 $delta 千卡。心里有数就好，不用焦虑，下一餐照常吃。';
-  }
+  String get coachPartial => '还有没记上的餐吗？可以在动筷日记里补上。';
 
   @override
   String get coachNoReference => '已记录。再记几天，就能和平时作比较了。';
@@ -1949,6 +1941,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mealCardAutoTitle => '🍽️ 已自动记录一餐';
 
   @override
+  String mealCardSavedTitle(String kcal) {
+    return '🍽️ 已记录约 $kcal 千卡';
+  }
+
+  @override
+  String mealCardPhotoTaken(String time) {
+    return '拍摄时间：$time';
+  }
+
+  @override
   String get mealCardLeftoverTitle => '🍽️ 已扣除剩菜';
 
   @override
@@ -2687,7 +2689,40 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get autoScanPausedTitle => '照片暂时不会自动记录';
+  String get autoScanNoticeKey =>
+      'AI 服务拒绝了你的 API Key。请在「设置 › AI 服务」里更换。照片都会保留。';
+
+  @override
+  String get autoScanNoticeKeyUnsendable =>
+      '保存的 API Key 含有无法发送的字符。请在「设置 › AI 服务」里重新粘贴。照片都会保留。';
+
+  @override
+  String autoScanNoticeRegion(String provider) {
+    return '$provider 在当前网络下不可用。可用之后，请在「设置 › AI 服务」里点「测试当前服务」。照片都会保留。';
+  }
+
+  @override
+  String autoScanNoticeBilling(String provider) {
+    return '你的 $provider 账户余额或额度已用完。照片都会保留，处理好后会自动记录。';
+  }
+
+  @override
+  String autoScanNoticeAccount(String provider) {
+    return '$provider 还不允许你的账户使用这项服务，原因请看服务商控制台。照片都会保留。';
+  }
+
+  @override
+  String get autoScanNoticeModel => '所选模型无法使用。请在「设置 › AI 服务」里换一个。照片都会保留。';
+
+  @override
+  String get autoScanNoticeServer => '你的服务器无法运行 AI。照片都会保留，恢复后会自动记录。';
+
+  @override
+  String get autoScanNoticeProfile =>
+      '你的饮食偏好太长，你的服务器不接受。请在「设置 › 饮食偏好」里缩短。照片都会保留。';
+
+  @override
+  String get autoScanPausedTitle => '自动记录已暂停';
 
   @override
   String get watcherLimitedAccess =>
@@ -3945,7 +3980,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get coachEmptyOnDay => '当天没有记录。拍下一餐，它会自动出现在这里。';
+  String coachEmptyTitleOnDay(String day) {
+    return '$day：没有记录';
+  }
 
   @override
   String diagBgRunNotFinished(String step) {
@@ -3999,13 +4036,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get coachEmptyPlay => '今天还没有记录。下一餐可以用照片、文字或手动输入来记录。';
-
-  @override
-  String get coachEmptyYesterdayPlay => '昨天没有记录。下一餐可以用照片、文字或手动输入来记录。';
-
-  @override
-  String get coachEmptyOnDayPlay => '当天没有记录。下一餐可以用照片、文字或手动输入来记录。';
+  String get coachEmptyPlay => '下一餐可以用照片、文字或手动输入来记录。';
 
   @override
   String get settingsAiFooterPausedPlay =>

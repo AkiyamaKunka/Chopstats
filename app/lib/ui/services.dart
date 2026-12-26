@@ -140,6 +140,10 @@ abstract class SettingsStore {
 
   /// Skip near-copy photos (AppSettings.skipNearCopies; default on).
   bool get skipNearCopies;
+
+  /// A notification for each meal logged automatically
+  /// (AppSettings.mealCards; default on).
+  bool get mealCards;
   String get dietaryProfile; // spec §1.3 photo-prompt appendix
 
   /// Base URL of the user's own server (AiProvider.server); '' when unset.
@@ -261,6 +265,7 @@ abstract class SettingsStore {
     bool? watcherDisclosureSeen,
     bool? watchGlasses,
     bool? skipNearCopies,
+    bool? mealCards,
     String? dietaryProfile,
     String? serverBaseUrl,
     String? serverBackend,
@@ -467,6 +472,14 @@ class UiServices {
   /// armed) — the Settings "next summary" row. Null probe hides the row.
   final Future<DateTime?> Function()? nextSummaryAt;
 
+  /// Whether nothing is armed because nothing was logged for some days
+  /// (os_summary.dart): the row then says the next summary comes after the
+  /// next meal.
+  final bool Function()? summaryWaitsForMeal;
+
+  /// Told when the summary was armed again: the row asks again.
+  final Listenable? summaryArms;
+
   /// When the OS last launched the background photo scan (null: never).
   final Future<DateTime?> Function()? lastBackgroundScan;
 
@@ -642,6 +655,8 @@ class UiServices {
     this.refreshDailyNotification,
     this.notificationsEnabled,
     this.nextSummaryAt,
+    this.summaryWaitsForMeal,
+    this.summaryArms,
     this.lastBackgroundScan,
     this.backgroundRefreshEnabled,
     this.backgroundScanStuck,

@@ -40,6 +40,7 @@ void main() {
 
   tearDown(() {
     debugRequestNotificationPermission = null;
+    debugForgetNotificationAsk();
     debugDefaultTargetPlatformOverride = null;
     isHeadlessEngine = false;
     TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
@@ -74,15 +75,29 @@ void main() {
         reason: 'the run did not use up the one ask');
   });
 
-  test('never on iOS (it asks during init, as before)', () async {
+  test('iOS: once while the app runs, and nothing stored, for a backup '
+      'would take it to a phone that was never asked', () async {
     debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+    expect(await notificationPermissionAsked(), isFalse);
+    expect(await askNotificationPermissionOnce(), isFalse);
     expect(await askNotificationPermissionOnce(), isNull);
+    expect(requests, 1);
+    expect(await notificationPermissionAsked(), isTrue);
+    final prefs = await SharedPreferences.getInstance();
+    expect(prefs.getKeys(), isEmpty);
+    debugForgetNotificationAsk(); // the app started again
+    await askNotificationPermissionOnce();
+    expect(requests, 2, reason: 'iOS answers without a dialog');
+  });
+
+  test('iOS, the notifications-off row: the question; asked long ago, with '
+      'no dialog now, system settings', () async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
     var settingsOpened = 0;
     await fixNotificationsOff(fallback: () async => settingsOpened++);
-    expect(settingsOpened, 1, reason: 'iOS: system settings, as before');
-    expect(requests, 0);
-    final prefs = await SharedPreferences.getInstance();
-    expect(prefs.getBool(notificationPermissionAskedPrefsKey), isNull);
+    expect((requests, settingsOpened), (1, 1), reason: 'no dialog came');
+    await fixNotificationsOff(fallback: () async => settingsOpened++);
+    expect((requests, settingsOpened), (1, 2));
   });
 
   test('a failing request is not a throw, and does not use up the one ask',
@@ -362,13 +377,18 @@ void main() {
       expect(await notificationPermissionAsked(), isFalse);
     });
 
-    test('never in a background run, never on iOS', () async {
+    test('never in a background run', () async {
       isHeadlessEngine = true;
       expect(await saved(), isNull);
-      isHeadlessEngine = false;
-      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
-      expect(await saved(), isNull);
       expect(requests, 0);
+    });
+
+    // It came over the first screen of a new install, with nothing logged.
+    test('on iOS too', () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      await saved();
+      await saved();
+      expect(requests, 1);
     });
 
     test('a store that cannot say asks nothing, and keeps the one ask',

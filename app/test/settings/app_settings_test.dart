@@ -456,6 +456,14 @@ void main() {
     });
   });
 
+  test('Meal alerts: on until switched off, and kept', () async {
+    final (s, prefs, keys) = await freshSettings();
+    expect(s.mealCards, isTrue);
+    await s.setMealCards(false);
+    expect((await AppSettings.load(prefs: prefs, keyStore: keys)).mealCards,
+        isFalse);
+  });
+
   test('setters persist and a second load sees the values', () async {
     final (s, prefs, keys) = await freshSettings();
     await s.setGeminiApiKey('  sk-test-123  ');
