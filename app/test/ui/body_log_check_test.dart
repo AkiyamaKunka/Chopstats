@@ -234,7 +234,9 @@ void main() {
   testWidgets('a load that ends after a newer one does not undo it',
       (tester) async {
     final dao = _Dao();
-    await _pump(tester, dao, FakeSettings());
+    // Tall: the oldest day is the last row, and the test font on Linux takes
+    // more lines.
+    await _pump(tester, dao, FakeSettings(), size: const Size(390, 2600));
     expect(find.byKey(const Key('bodyDay2026-10-26')), findsOneWidget);
     // This load waits for the meals. Meanwhile the first weigh-ins are
     // deleted, and the load after that needs no meals.
