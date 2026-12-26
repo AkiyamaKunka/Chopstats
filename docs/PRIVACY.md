@@ -157,7 +157,9 @@ HTTPS connection.
 
 **Which photos are sent:**
 
-- Photos you pick or share into the app.
+- Photos you pick or share into the app. While the app may see all your
+  photos, **Log** shows the ones taken in the last 3 hours. They are read
+  from your library on your phone, and one is sent only when you tap it.
 - Only if you turn on **Watch Camera Roll**: every new photo in your
   library, and — when you switch it on, or choose a longer look-back
   window while it is on — the photos already taken within that window (2

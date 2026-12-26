@@ -544,19 +544,28 @@ void main() {
       expect(w.processed, hasLength(1));
     });
 
-    for (final (what, outcome) in [
-      ('a rate limit', _failed('Rate limited — try again in a minute.')),
-      ('a dropped connection', _failed('Network or service error.')),
-      ('the quota pause', _failed('Gemini quota exhausted — paused.')),
-      ('not food', _outcomeNotFood),
-      ('still analyzing', const PhotoOutcome(PhotoOutcomeKind.inFlight, '…')),
+    for (final (what, outcome, again) in [
+      ('a rate limit', _failed('Rate limited — try again in a minute.'), true),
+      ('a dropped connection', _failed('Network or service error.'), true),
+      ('the quota pause', _failed('Gemini quota exhausted — paused.'), false),
+      ('not food', _outcomeNotFood, false),
+      (
+        'still analyzing',
+        const PhotoOutcome(PhotoOutcomeKind.inFlight, '…'),
+        false
+      ),
     ]) {
-      testWidgets('$what is not a matter of setup: no such button, and Log '
-          'manually is the main one', (tester) async {
+      testWidgets('$what is not a matter of setup: no such button, and '
+          '${again ? 'Retry' : 'Log manually'} is the main one',
+          (tester) async {
         await _pick(
             tester, _World(FakeSettings(), verdict: () => outcome).services);
         expect(_setUp, findsNothing);
-        expect(tester.widget(_manually), isA<FilledButton>());
+        expect(tester.widget(_manually),
+            again ? isA<TextButton>() : isA<FilledButton>());
+        final retry = find.byKey(const Key('retryAnalysisButton'));
+        expect(retry, again ? findsOneWidget : findsNothing);
+        if (again) expect(tester.widget(retry), isA<FilledButton>());
       });
     }
   });

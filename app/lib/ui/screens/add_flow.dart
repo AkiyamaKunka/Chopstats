@@ -55,6 +55,7 @@ import '../theme/tokens.dart';
 import '../widgets/discard_guard.dart';
 import '../widgets/grouped.dart';
 import '../widgets/headings.dart';
+import '../widgets/just_taken_photos.dart';
 import '../widgets/meal_day_choice.dart';
 import '../widgets/meal_result_sheet.dart';
 import '../widgets/message_bar.dart';
@@ -99,6 +100,10 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
     Future<void> Function()? onChanged}) async {
   final at = (now ?? DateTime.now)();
   final other = otherDay(day, at);
+  // The photo just taken that was tapped on the sheet, and the pictures of
+  // those it shows.
+  RecentAsset? justTaken;
+  final thumbs = <String, Future<Uint8List?>>{};
   // The meals logged from here, in order; a photo that was analyzed goes to
   // its meal by itself (AddPhotoScreen).
   final logged = <int>[];
@@ -108,18 +113,30 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
   // Run 7: the shared grouped sheet (title2 heading, #1C1C1E sheet with
   // #2C2C2E cells in dark mode, where the hand-passed page colour put
   // #1C1C1E cells on black) and badge roles that say what each row is:
-  // the brand for photos, grey for the plain ways in, indigo for Fix —
-  // fixing a meal is not a fault, so not red.
+  // the brand for photos, grey for the plain ways in, indigo for Leftovers
+  // and Fix — fixing a meal is not a fault, so not red.
   final choice = shortcut?.name ?? await showGroupedSheet<String>(
     context,
-    title: other == null
-        ? context.l10n.addSheetTitle
-        : context.l10n.addSheetDayTitle(dayTitle(context, other, at)),
+    title: context.l10n.addSheetTitle,
+    // On a line of its own: a phone is too narrow for both on one.
+    subtitle: other == null ? null : dayTitle(context, other, at),
     // Scrolls inside the sheet since the 5th tile (leftovers, 2026-08-05):
     // on a short viewport the fixed Column overflowed instead of scrolling.
     builder: (ctx) => UsualNowRows(
       // They log now, so not in the sheet of another day.
       usual: other == null ? services.usualFoods : null,
+      photos: other != null || services.fullPhotoAccess == null
+          ? null
+          : SheetPhotos(
+              read: () => justTakenPhotos(services, at),
+              thumbnail: (id) => thumbs.putIfAbsent(
+                  id, () => services.picker.thumbnail(id)),
+              now: at,
+              onTap: (photo) {
+                justTaken = photo;
+                Navigator.of(ctx).pop('photos');
+              },
+            ),
       onLogged: (id) {
         logged.add(id);
         Navigator.of(ctx).pop('logged');
@@ -135,16 +152,6 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
                 title: ctx.l10n.addFromPhotos,
                 onTap: () => Navigator.of(ctx).pop('photos'),
               ),
-            if (services.usualFoods != null) usualFoodsRow(ctx),
-            if (other == null)
-              GroupedRow(
-                key: const Key('addLeftover'),
-                icon: Icons.restaurant_outlined,
-                iconColor: Theme.of(ctx).colorScheme.secondary,
-                title: ctx.l10n.addLeftover,
-                value: ctx.l10n.addLeftoverNote,
-                onTap: () => Navigator.of(ctx).pop('leftover'),
-              ),
             GroupedRow(
               key: const Key('addFromText'),
               icon: Icons.edit_note,
@@ -153,6 +160,7 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
               value: ctx.l10n.addDescribeNote,
               onTap: () => Navigator.of(ctx).pop('text'),
             ),
+            if (services.usualFoods != null) usualFoodsRow(ctx),
             // The zero-dependency path: the other two options need a
             // working AI key and spend a model call — with no key
             // (first run), a quota pause, or offline, the + button was
@@ -169,11 +177,20 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
         ),
         // Corrections lived in a chat bar pinned to Today until
         // 2026-07-31 — the user's verdict: one button owns ALL meal
-        // actions, adding and fixing alike.
+        // actions, adding and fixing alike. These two change a meal that is
+        // in the log already, so they stand apart from the ways to log.
         if (other == null)
           GroupedSection(
             footer: ctx.l10n.addFixFooter,
             children: [
+              GroupedRow(
+                key: const Key('addLeftover'),
+                icon: Icons.restaurant_outlined,
+                iconColor: Theme.of(ctx).colorScheme.tertiary,
+                title: ctx.l10n.addLeftover,
+                value: ctx.l10n.addLeftoverNote,
+                onTap: () => Navigator.of(ctx).pop('leftover'),
+              ),
               GroupedRow(
                 key: const Key('addFixMeal'),
                 icon: Icons.build_outlined,
@@ -205,6 +222,7 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
             onLogged: logged.add,
             systemPicker: platformSystemPhotoPicker(),
             onChangedAfterClose: onChanged,
+            first: justTaken,
             day: day)));
     // The meal is saved, and its signal sent, before the result is on
     // screen: Android's notifications question waits for Today, where the
@@ -255,6 +273,7 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
         builder: (_) => FixMealScreen(
             executor: services.executor,
             settings: services.settings,
+            services: services,
             inUse: services.mealInUse,
             // A fix sent and left with Back lands after the reload below.
             onChangedAfterClose: onChanged)));
@@ -337,6 +356,10 @@ class AddPhotoScreen extends StatefulWidget {
   /// counts only where the photo has no date the app believes
   /// ([datedForPage]).
   final String? day;
+
+  /// A photo tapped on the Log sheet: it is picked as soon as the page is
+  /// there, as with a tap on it here. Null: nothing is picked yet.
+  final RecentAsset? first;
   const AddPhotoScreen(
       {super.key,
       required this.services,
@@ -344,6 +367,7 @@ class AddPhotoScreen extends StatefulWidget {
       this.systemPicker,
       this.onChangedAfterClose,
       this.clock,
+      this.first,
       this.day});
 
   @override
@@ -351,7 +375,7 @@ class AddPhotoScreen extends StatefulWidget {
 }
 
 class _AddPhotoScreenState extends State<AddPhotoScreen>
-    with IgnoresOpeningTap {
+    with IgnoresOpeningTap, WidgetsBindingObserver {
   late Future<List<RecentAsset>> _assets;
 
   /// The photos on the grid, newest first: [_assets], and the older ones
@@ -374,6 +398,9 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
   /// Listing the older photos failed during this scroll: the next one tries
   /// again.
   bool _olderFailed = false;
+
+  /// The app has been out of view, behind the Camera perhaps ([_listNew]).
+  bool _wasHidden = false;
 
   /// What the phone knows about [_photos], by library id, and how many times
   /// it was read: only the newest read is shown.
@@ -451,6 +478,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
   void initState() {
     super.initState();
     mealsChangedSignal.addListener(_readMarks);
+    WidgetsBinding.instance.addObserver(this);
     final services = widget.services;
     _line = services.pickedPhotos ??
         PickedPhotoQueue(
@@ -463,11 +491,20 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
       ..addListener(_onLine)
       ..enter(_take);
     _assets = _load();
+    final first = widget.first;
+    if (first == null) return;
+    // After the first frame, as for the system picker: the consent dialog
+    // needs this route on screen. No [_tap], which leaves alone what comes
+    // while the page opens.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_pick(first));
+    });
   }
 
   @override
   void dispose() {
     mealsChangedSignal.removeListener(_readMarks);
+    WidgetsBinding.instance.removeObserver(this);
     _line
       ..removeListener(_onLine)
       ..leave(_take);
@@ -475,6 +512,16 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
   }
 
   void _onLine() => setState(() {});
+
+  /// Hidden, and not only inactive, as under a question of the phone or
+  /// Control Center: no photo is taken there.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden) _wasHidden = true;
+    if (state != AppLifecycleState.resumed || !_wasHidden) return;
+    _wasHidden = false;
+    unawaited(_listNew());
+  }
 
   DateTime get _now => (widget.clock ?? DateTime.now)();
 
@@ -541,6 +588,36 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     _mayHaveOlder = photos.isNotEmpty;
     unawaited(_readMarks());
     return photos;
+  }
+
+  /// The photos that joined the library while the user was away, put before
+  /// the ones on the grid. The app has no camera of its own: whoever misses
+  /// a photo here goes and takes it. The older ones listed so far stay, and
+  /// one that has been deleted meanwhile goes.
+  Future<void> _listNew() async {
+    final limit = _listed;
+    if (limit == 0) return; // no grid: not listed yet, denied, the picker
+    final List<RecentAsset> listed;
+    try {
+      listed = await widget.services.picker.recentAssets(limit: limit);
+    } catch (e) {
+      // Those on the grid can still be picked.
+      debugPrint('New photos could not be listed: ${e.runtimeType}');
+      return;
+    }
+    if (!mounted) return;
+    final shown = {for (final p in _photos) p.id};
+    final last = listed.lastIndexWhere((p) => shown.contains(p.id));
+    // A listing that is full ends as many photos earlier as there are new
+    // ones.
+    final cut = last >= 0 && last == listed.length - 1 && last + 1 >= limit
+        ? _photos.indexWhere((p) => p.id == listed[last].id) + 1
+        : _photos.length;
+    setState(() {
+      _mayHaveOlder = _mayHaveOlder || _photos.isEmpty && listed.isNotEmpty;
+      _photos = [...listed, ..._photos.sublist(cut)];
+    });
+    unawaited(_readMarks());
   }
 
   /// Older photos, put after the ones on the grid. The library lists the
@@ -748,7 +825,9 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     setState(() => _reading = true);
     IntakePhoto? photo;
     try {
-      photo = await widget.services.picker.loadOriginal(asset);
+      photo = await widget.services.picker
+          .loadOriginal(asset)
+          .timeout(PickedPhotoQueue.longestRead, onTimeout: () => null);
     } catch (_) {} // unreadable
     if (!mounted) return;
     setState(() => _reading = false);
@@ -1209,7 +1288,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
               onPressed: () => Navigator.of(ctx).pop('retry'),
               child: Text(l.covAnalyzeAgain),
             ),
-          if (canRetry)
+          if (canRetry && setUpLabel != null)
             TextButton(
               key: const Key('retryAnalysisButton'),
               onPressed: () => Navigator.of(ctx).pop('retry'),
@@ -1239,6 +1318,19 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
                 onPressed: () => Navigator.of(ctx).pop('lighter'),
                 child: Text(l.lighterModelUse),
               ),
+          ] else if (canRetry) ...[
+            // Trying again can work, and sends the photos still in line too:
+            // the form is the way out, not the main one.
+            TextButton(
+              key: const Key('logManuallyButton'),
+              onPressed: () => Navigator.of(ctx).pop('manual'),
+              child: Text(l.logManually),
+            ),
+            FilledButton(
+              key: const Key('retryAnalysisButton'),
+              onPressed: () => Navigator.of(ctx).pop('retry'),
+              child: Text(l.retry),
+            ),
           ] else if (canLogManually)
             FilledButton(
               key: const Key('logManuallyButton'),
@@ -1549,10 +1641,27 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
                         alignment: AlignmentDirectional.centerStart,
                         child: _pickerButton(context)),
                   ),
+                // Not at large text: with the tip it left the photos no room.
+                if (!isLargeText(context))
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                    child: Align(
+                      alignment: AlignmentDirectional.centerStart,
+                      child: Text(
+                        context.l10n.addPhotosHint,
+                        key: const Key('addPhotosHint'),
+                        style: Theme.of(context)
+                            .textTheme
+                            .bodyMedium
+                            ?.copyWith(color: context.colors.label),
+                      ),
+                    ),
+                  ),
                 // Portion accuracy is the model's weakest link, and a scale
                 // reference in frame is the cheapest fix the USER controls.
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
+                  padding: EdgeInsets.fromLTRB(
+                      12, isLargeText(context) ? 8 : 4, 12, 4),
                   child: Row(
                     key: const Key('scaleReferenceTip'),
                     // Top-aligned: at large text the tip wraps to several
@@ -1668,6 +1777,9 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
             fit: StackFit.expand,
             children: [
               FutureBuilder<Uint8List?>(
+                // New photos move the others along: a tile shows no other
+                // photo's picture while its own is read.
+                key: ValueKey(photo.id),
                 future: _thumbFor(photo.id),
                 builder: (context, snap) {
                   final bytes = snap.data;

@@ -806,6 +806,7 @@ class AppServices {
       // root keeps the app running while any analysis is in flight.
       analysisKeepAlive: keepAlive,
       photoLibrary: photoLibraryInBuild ? photoLibrary : null,
+      fullPhotoAccess: photoLibraryInBuild ? fullPhotoLibraryAccess : null,
       startClaudeAuth: serverAnalyzer.startClaudeAuth,
       completeClaudeAuth: connectClaudeThenLook(
           serverAnalyzer.completeClaudeAuth,
@@ -1536,7 +1537,11 @@ class _ShareIntakePicker implements RecentPhotoPicker {
     for (final a in assets) {
       _listed[a.id] = a;
     }
-    return [for (final a in assets) RecentAsset(a.id, '', a.createDateTime)];
+    return [
+      for (final a in assets)
+        RecentAsset(a.id, '', a.createDateTime,
+            isScreenshot: isScreenshotAsset(a)),
+    ];
   }
 
   @override

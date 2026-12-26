@@ -1,6 +1,8 @@
 /// Photos under the day each was taken, three to a row.
 library;
 
+import 'dart:math' show min;
+
 import 'package:flutter/material.dart';
 
 import '../../core/coerce.dart' show isoDate;
@@ -20,7 +22,7 @@ class SliverPhotoDays extends StatelessWidget {
       required this.photo});
 
   /// When each photo was taken, in the order they are shown. Photos of one
-  /// day stand together when they follow one another.
+  /// day stand together when they follow one another, or all but ([_days]).
   final List<DateTime> takenAt;
 
   /// Today's photos stand under Today, and those of another year under a day
@@ -33,13 +35,32 @@ class SliverPhotoDays extends StatelessWidget {
   static const int _columns = 3;
   static const double _gap = AppSpace.s4;
 
+  /// How many photos of other days a day goes on over ([_days]).
+  static const int _strays = 6;
+
+  /// The day each photo stands under: its own, but for a few between photos
+  /// of one day, which stand with those. Android lists a photo by the day it
+  /// joined the phone, and one that was copied or sent there can be years
+  /// older than the photos around it: today's stood under Today, then under
+  /// that day of another year, then under Today once more.
+  List<String> _days() {
+    final days = [for (final taken in takenAt) isoDate(taken.toLocal())];
+    for (var i = 1; i < days.length; i++) {
+      final day = days[i - 1];
+      if (days[i] == day) continue;
+      final again = days.lastIndexOf(day, min(i + _strays, days.length - 1));
+      if (again > i) days.fillRange(i, again, day);
+    }
+    return days;
+  }
+
   /// The rows from the top: a day's name, or the indexes of up to three
   /// photos of it.
   List<({String? day, List<int> photos})> _rows() {
     final rows = <({String? day, List<int> photos})>[];
+    final days = _days();
     String? day;
-    for (final (i, taken) in takenAt.indexed) {
-      final on = isoDate(taken.toLocal());
+    for (final (i, on) in days.indexed) {
       if (on != day) {
         day = on;
         rows

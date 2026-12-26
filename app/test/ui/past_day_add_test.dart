@@ -220,14 +220,17 @@ void main() {
           locale: locale);
       await tester.tap(_key('open'));
       await tester.pumpAndSettle();
-      final heading = tester.widget<Text>(find
-          .descendant(of: find.byType(BottomSheet), matching: find.byType(Text))
-          .first);
-      // A Chinese date is drawn through a span (lib/ui/unit_text.dart); this
-      // is what it reads.
-      final title = heading.data ?? heading.textSpan!.toPlainText();
-      expect(tester.getSemantics(find.text(title)),
-          isSemantics(label: title, isHeader: true));
+      final drawn = tester.widget<GroupedSheet>(find.byType(GroupedSheet));
+      final named = drawn.title!;
+      expect(tester.getSemantics(find.text(named)),
+          isSemantics(label: named, isHeader: true));
+      // The day stands on a line of its own under the title.
+      final under = drawn.subtitle;
+      if (under != null) {
+        expect(tester.getTopLeft(find.text(under)).dy,
+            greaterThan(tester.getTopLeft(find.text(named)).dy));
+      }
+      final title = [named, ?under].join(' · ');
       final rows = [
         for (final row in tester.widgetList<GroupedRow>(find.descendant(
             of: find.byType(BottomSheet), matching: find.byType(GroupedRow))))
@@ -240,13 +243,13 @@ void main() {
     const today = [
       'usualNow:latte', // usually had around this time; a tap logs it now
       'addFromPhotos',
-      'addUsual',
-      'addLeftover',
       'addFromText',
+      'addUsual',
       'addManually',
+      'addLeftover',
       'addFixMeal',
     ];
-    const past = ['addFromPhotos', 'addUsual', 'addFromText', 'addManually'];
+    const past = ['addFromPhotos', 'addFromText', 'addUsual', 'addManually'];
 
     for (final (locale, plain, sunday, tomorrow, lastYear) in const [
       (
@@ -348,12 +351,12 @@ void main() {
         _en,
         'Tap a food to log it on Sunday, Dec 20 with these numbers, at the '
             'time you last had it. No photo, no AI.',
-        'Meal logged for Sunday, Dec 20: Oatmeal · 320 kcal',
+        'Meal logged for Sunday, Dec 20: Oatmeal · ~320 kcal',
       ),
       (
         _zh,
         '点一下，就按这些数值记到12月20日周日，时间沿用上次的。不用拍照，也不用 AI。',
-        '已记到12月20日周日：Oatmeal · 320 千卡',
+        '已记到12月20日周日：Oatmeal · ~320 千卡',
       ),
     ]) {
       testWidgets('${locale.languageCode}: one tap logs on that day, and the '
@@ -381,18 +384,18 @@ void main() {
     }
 
     for (final (locale, name, said) in const [
-      (_en, 'Oatmeal', 'Meal logged for Sunday, Dec 20: Oatmeal · 320 kcal'),
-      (_zh, 'Oatmeal', '已记到12月20日周日：Oatmeal · 320 千卡'),
+      (_en, 'Oatmeal', 'Meal logged for Sunday, Dec 20: Oatmeal · ~320 kcal'),
+      (_zh, 'Oatmeal', '已记到12月20日周日：Oatmeal · ~320 千卡'),
       (
         _en,
         'Grilled salmon with quinoa and roasted vegetables',
         'Meal logged for Sunday, Dec 20: Grilled salmon with quinoa and '
-            'roasted vegetables · 320 kcal',
+            'roasted vegetables · ~320 kcal',
       ),
       (
         _zh,
         '香煎三文鱼藜麦沙拉配烤时蔬和一小碗南瓜浓汤',
-        '已记到12月20日周日：香煎三文鱼藜麦沙拉配烤时蔬和一小碗南瓜浓汤 · 320 千卡',
+        '已记到12月20日周日：香煎三文鱼藜麦沙拉配烤时蔬和一小碗南瓜浓汤 · ~320 千卡',
       ),
     ]) {
       testWidgets('${locale.languageCode}: at 320 pt and the largest text '
@@ -512,24 +515,20 @@ void main() {
       });
     }
 
-    for (final (locale, now, other) in const [
-      (
-        _en,
-        'Logged today at 11:50 AM',
-        '3 of the last 90 days · last logged today',
-      ),
-      (_zh, '今天 11:50 已记录', '最近 90 天里有 3 天 · 上次 今天'),
+    for (final (locale, now) in const [
+      (_en, 'Logged today at 11:50 AM'),
+      (_zh, '今天 11:50 已记录'),
     ]) {
       testWidgets('${locale.languageCode}: a food logged today says so in '
           "today's list only: another day's could read as if it were on that "
           'day', (tester) async {
         final dao = _usualDao()..seed(_meal(5, _today, 'Oatmeal', 320));
         final services = await _services(dao);
-        for (final (day, line) in [
-          (null, now),
-          (_today, now),
-          (_sunday, other),
-          (_tomorrow, other),
+        for (final (day, said) in [
+          (null, true),
+          (_today, true),
+          (_sunday, false),
+          (_tomorrow, false),
         ]) {
           await pumpApp(
               tester,
@@ -539,11 +538,9 @@ void main() {
                   day: day,
                   now: _clock),
               locale: locale);
-          for (final said in [now, other]) {
-            expect(find.text(said),
-                said == line ? findsOneWidget : findsNothing,
-                reason: '$day: "$said"');
-          }
+          expect(find.text('Oatmeal'), findsOneWidget);
+          expect(find.text(now), said ? findsOneWidget : findsNothing,
+              reason: '$day');
         }
       });
     }
@@ -555,7 +552,7 @@ void main() {
       await tester.tap(_key('addUsual'));
       await tester.pumpAndSettle();
       await _tapUsual(tester, 'Oatmeal');
-      expect(find.text('Logged Oatmeal · 320 kcal'), findsOneWidget);
+      expect(find.text('Logged Oatmeal · ~320 kcal'), findsOneWidget);
       expect(_on(dao, _today).single.time, '03:04 PM');
     });
 
@@ -585,7 +582,7 @@ void main() {
       await tester.pumpAndSettle();
       now = DateTime(2026, 12, 22, 0, 2);
       await _tapUsual(tester, 'Oatmeal');
-      expect(find.text('Meal logged for Monday, Dec 21: Oatmeal · 320 kcal'),
+      expect(find.text('Meal logged for Monday, Dec 21: Oatmeal · ~320 kcal'),
           findsOneWidget);
       expect(_on(dao, _today).single.time, '11:15 AM');
       expect(_on(dao, _tomorrow), isEmpty);
@@ -1098,9 +1095,12 @@ void main() {
     }
 
     /// Oatmeal through the + of the page on screen, then back on it.
-    Future<void> addOatmeal(WidgetTester tester, String title) async {
+    Future<void> addOatmeal(WidgetTester tester, String day) async {
       await _tapPlus(tester);
-      expect(find.text(title), findsOneWidget);
+      expect(
+          find.descendant(
+              of: find.byType(GroupedSheet), matching: find.text(day)),
+          findsOneWidget);
       await tester.tap(_key('addUsual'));
       await tester.pumpAndSettle();
       await _tapUsual(tester, 'Oatmeal');
@@ -1121,7 +1121,7 @@ void main() {
       await tester.tap(row);
       await tester.pumpAndSettle();
       final told = mealsChangedSignal.value;
-      await addOatmeal(tester, 'Log a meal · Friday, Dec 18');
+      await addOatmeal(tester, 'Friday, Dec 18');
       expect(_on(dao, '2026-12-18').single.title, 'Oatmeal');
       expect(mealsChangedSignal.value, greaterThan(told),
           reason: 'Today and the backup are told');
@@ -1151,7 +1151,7 @@ void main() {
         expect(onPeriod, findsWidgets, reason: range);
         await tester.tap(_key('historyDay2026-12-03'));
         await tester.pumpAndSettle();
-        await addOatmeal(tester, 'Log a meal · Thursday, Dec 3');
+        await addOatmeal(tester, 'Thursday, Dec 3');
         await tester.pageBack();
         await tester.pumpAndSettle();
         expect(onPeriod, findsWidgets, reason: range);
@@ -1212,7 +1212,9 @@ void main() {
       await pumpShell(tester, meals, reveals);
       Future<void> logOatmeal() async {
         await _tapPlus(tester);
-        expect(find.textContaining('Log a meal · '), findsOneWidget);
+        expect(
+            tester.widget<GroupedSheet>(find.byType(GroupedSheet)).subtitle,
+            isNotNull);
         expect(_key('addFixMeal'), findsNothing);
         await tester.tap(_key('addUsual'));
         await tester.pumpAndSettle();
@@ -1395,7 +1397,7 @@ void main() {
       await tester.tap(_key('addUsual'));
       await tester.pumpAndSettle();
       await _tapUsual(tester, 'Oatmeal');
-      expect(find.text('Logged Oatmeal · 320 kcal'), findsOneWidget);
+      expect(find.text('Logged Oatmeal · ~320 kcal'), findsOneWidget);
       expect(_on(meals, isoDate(DateTime.now())), hasLength(1));
     });
   });

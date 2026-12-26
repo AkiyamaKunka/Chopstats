@@ -89,12 +89,17 @@ class SamePhotoMeals {
   /// when there is none or it cannot be told. Never throws.
   ///
   /// Always null for a photo the user asked to log as a meal of its own
-  /// ([IntakePhoto.separateMeal]), and for one picked from the library
-  /// inside the app (the recent photos, Photo Coverage): the user chose
-  /// it with its meal in the log.
+  /// ([IntakePhoto.separateMeal]), and for one sent from Photo Coverage,
+  /// which has compared it already (coverage.dart) and shows no way on from
+  /// "already logged". Recent photos does ([IntakePhoto.callerAnnounces]:
+  /// Log as a separate meal), and has nothing on the photo that says its
+  /// shared copy is in the log.
   Future<int?> mealOf(IntakePhoto photo, DateTime when) async {
     final inLibrary = photo.assetId.isNotEmpty;
-    if (photo.separateMeal || (photo.deliberate && inLibrary)) return null;
+    if (photo.separateMeal ||
+        (photo.deliberate && inLibrary && !photo.callerAnnounces)) {
+      return null;
+    }
     // A camera that keeps no fraction of a second writes none, or zeros.
     final exif = photo.capture?.exif;
     if (!_aboveZero.hasMatch(exif?.subSec ?? '')) return null;

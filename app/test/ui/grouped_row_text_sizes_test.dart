@@ -128,10 +128,10 @@ void main() {
           },
           keys: const [
             'addFromPhotos',
-            'addUsual',
-            'addLeftover',
             'addFromText',
+            'addUsual',
             'addManually',
+            'addLeftover',
             'addFixMeal',
           ],
         );

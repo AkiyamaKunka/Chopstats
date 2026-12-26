@@ -176,7 +176,7 @@ void main() {
           }
           final rowRect = tester.getRect(row);
           final words = _textRects(tester, row).toList();
-          expect(words, hasLength(3), reason: 'title, numbers, stats');
+          expect(words, hasLength(2), reason: 'title and numbers');
           final wordsBottom =
               words.map((r) => r.bottom).reduce((a, b) => a > b ? a : b);
           final actions = [

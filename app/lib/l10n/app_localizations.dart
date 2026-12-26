@@ -1445,12 +1445,6 @@ abstract class AppLocalizations {
   /// **'Log a meal'**
   String get addSheetTitle;
 
-  /// Title of the Log sheet opened by the + of a day in History that is not today (dayAddMealTooltip): what is logged from it goes on that day. {date} is the day as its page is titled: 'Sunday, Dec 20', with the year for another year's ('Sat, Dec 20, 2025').
-  ///
-  /// In en, this message translates to:
-  /// **'Log a meal · {date}'**
-  String addSheetDayTitle(String date);
-
   /// No description provided for @addFromPhotos.
   ///
   /// In en, this message translates to:
@@ -1493,6 +1487,18 @@ abstract class AppLocalizations {
   /// **'\"the noodles were roast duck rice\" · \"delete the coffee I just logged\"'**
   String get addFixFooter;
 
+  /// Log › From recent photos: the first line over the photos. A tap logs a photo at once, and more can be tapped while it is analyzed.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a photo to log it. You can tap several.'**
+  String get addPhotosHint;
+
+  /// Log sheet: the header over up to four photos of the last hours that have no meal yet. A tap on one logs it, as on the Recent photos page.
+  ///
+  /// In en, this message translates to:
+  /// **'Just taken · tap to log'**
+  String get addJustTaken;
+
   /// No description provided for @addPhotosTip.
   ///
   /// In en, this message translates to:
@@ -1528,6 +1534,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'You can go back. The result is shown when it is ready.'**
   String get analyzingLeaveNote;
+
+  /// Log › From recent photos: in the bar at the bottom, under 'Checking photos: 1 of 1', while the first photo that was tapped is analyzed. More photos can be tapped meanwhile. Otherwise as analyzingLeaveNote.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap more photos if you like, or go back. The result is shown when it is ready.'**
+  String get pickedPhotosMoreNote;
 
   /// No description provided for @reportTitle.
   ///
@@ -1648,6 +1660,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Pick the photo of what\'s left over — the meal\'s calories shrink to what you ate.'**
   String get leftoverPickPhoto;
+
+  /// Leftovers, once the meal is chosen: the heading over ¼, ½ and ¾ (and mealCheckAteAll for a meal that has a share already). A tap on one cuts the meal to that share, with no photo and no AI.
+  ///
+  /// In en, this message translates to:
+  /// **'How much did you eat?'**
+  String get leftoverShareHeader;
+
+  /// Leftovers: under the buttons of leftoverShareHeader, over the photos, in place of leftoverPickPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Or pick a photo of what\'s left, and the AI estimates it.'**
+  String get leftoverOrPhoto;
+
+  /// Leftovers: in place of leftoverOrPhoto and the photos while no AI service is set up. The setUpAi button stands under it.
+  ///
+  /// In en, this message translates to:
+  /// **'To estimate it from a photo of what\'s left, set up AI first.'**
+  String get leftoverPhotoNeedsAi;
 
   /// No description provided for @leftoverChangeMeal.
   ///
@@ -2765,6 +2795,42 @@ abstract class AppLocalizations {
   /// **'Recent photos'**
   String get addPhotosTitle;
 
+  /// Log › From recent photos, the bar under the grid once several photos have been checked, under 'N photos checked.': how many of them became a meal. The parts that apply are joined by ' · ', so none has a full stop.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 meal logged} other{{count} meals logged}}'**
+  String pickedPhotosMeals(int count);
+
+  /// How many of the photos picked together showed leftovers, which changed an earlier meal. One part of the line of pickedPhotosMeals.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 with leftovers} other{{count} with leftovers}}'**
+  String pickedPhotosLeftovers(int count);
+
+  /// How many of the photos picked together were in the log before. One part of the line of pickedPhotosMeals.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 already logged} other{{count} already logged}}'**
+  String pickedPhotosAlready(int count);
+
+  /// How many of the photos picked together showed no food. One part of the line of pickedPhotosMeals.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 without food} other{{count} without food}}'**
+  String pickedPhotosNoFood(int count);
+
+  /// How many of the photos picked together another run of the app was analyzing already. One part of the line of pickedPhotosMeals.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 still being analyzed} other{{count} still being analyzed}}'**
+  String pickedPhotosInFlight(int count);
+
+  /// How many of the photos picked together could not be analyzed; their tiles say why. One part of the line of pickedPhotosMeals.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 not analyzed} other{{count} not analyzed}}'**
+  String pickedPhotosFailed(int count);
+
   /// No description provided for @addPhotoUnreadable.
   ///
   /// In en, this message translates to:
@@ -3364,6 +3430,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Say what to change or delete — describe the meal however you like (\"the noodles\", \"breakfast\", \"the 600 kcal one\"), in any language. To move a meal to another day or time, tap it on Today or in History and change its date or time.'**
   String get fixIntro;
+
+  /// Fix a meal: the header over the newest meals of the last 7 days. A tap opens Edit meal.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap a meal to change or delete it'**
+  String get fixPickHeader;
+
+  /// Fix a meal: the heading over the field, under the meals of fixPickHeader.
+  ///
+  /// In en, this message translates to:
+  /// **'Or type it, and the AI changes it'**
+  String get fixSayHeader;
 
   /// No description provided for @fixNamingTip.
   ///
@@ -5522,25 +5600,19 @@ abstract class AppLocalizations {
   /// **'More'**
   String get usualMoreHeader;
 
-  /// My usual foods row, third line: on how many of the last 90 days the meal was logged, and the last day it was (a friendly day such as 'Tuesday, Nov 4').
-  ///
-  /// In en, this message translates to:
-  /// **'{days} of the last 90 days · last logged {day}'**
-  String usualRowStats(int days, String day);
-
   /// My usual foods row, third line, when the meal was already logged today: time is that clock time.
   ///
   /// In en, this message translates to:
   /// **'Logged today at {time}'**
   String usualLoggedToday(String time);
 
-  /// My usual foods screen footer.
+  /// My usual foods: the line over the foods.
   ///
   /// In en, this message translates to:
   /// **'Tap a food to log it now with these numbers. No photo, no AI.'**
   String get usualScreenHint;
 
-  /// My usual foods screen footer in place of usualScreenHint, when the screen was opened from the + of a day in History that is not today: a tap logs on that day. {day} is the day as its page is titled ('Sunday, Dec 20').
+  /// My usual foods: the line over the foods in place of usualScreenHint, when the screen was opened from the + of a day in History that is not today: a tap logs on that day. {day} is the day as its page is titled ('Sunday, Dec 20').
   ///
   /// In en, this message translates to:
   /// **'Tap a food to log it on {day} with these numbers, at the time you last had it. No photo, no AI.'**
@@ -5587,6 +5659,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Show again'**
   String get usualUnhide;
+
+  /// My usual foods when nothing is listed yet and nothing is hidden: the title over usualEmpty or usualEmptyDay.
+  ///
+  /// In en, this message translates to:
+  /// **'No usual foods yet'**
+  String get usualEmptyTitle;
 
   /// My usual foods when nothing is listed yet and nothing is hidden: what the list will hold, the meals under usualRecentHeader and the foods logged on 2 days.
   ///

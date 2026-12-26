@@ -2,12 +2,14 @@
 /// (ui/picked_photo_queue.dart), and what the last one came to.
 ///
 ///  * While they are checked: a spinner, "Checking photos: 2 of 3", and the
-///    last answer under it; before the first one, that the user can go back.
+///    last answer under it; before the first one, that the user can go back,
+///    and with one photo in the line, that more can be tapped.
 ///  * When the line has ended early: why, and Retry. While the daily limit of
 ///    a Gemini model holds it, the lighter model stands in the place of Retry
 ///    (lighter_model.dart): Retry could send nothing.
-///  * When all of them have their answer: "3 photos checked.", the last
-///    answer, and View for the last meal that was logged.
+///  * When all of them have their answer: "3 photos checked.", what they came
+///    to ("2 meals logged · 1 without food"; the answer itself of a single
+///    photo), and View for the last meal that was logged.
 ///
 /// It stands in the Scaffold's bottomNavigationBar slot, so a snackbar is
 /// shown above it.
@@ -74,7 +76,9 @@ class PickedPhotosBar extends StatelessWidget {
     if (line.checking) {
       lead = const SmallSpinner(key: Key('photoAnalyzing'), size: 20);
       status = l.todayScanChecking(line.current, line.total);
-      detail ??= l.analyzingLeaveNote;
+      detail ??= line.total == 1
+          ? l.pickedPhotosMoreNote
+          : l.analyzingLeaveNote;
     } else if (stopped != null) {
       lead =
           Icon(Icons.warning_amber_rounded, size: 22, color: colors.warning);
@@ -97,6 +101,7 @@ class PickedPhotosBar extends StatelessWidget {
     } else {
       lead = Icon(Icons.check_circle_rounded, size: 22, color: colors.success);
       status = l.todayScanDone(line.checked);
+      if (line.checked > 1) detail = _tally(l, line);
       if (meal != null) {
         button = FilledButton.tonal(
           key: const Key('pickedPhotosView'),
@@ -182,6 +187,27 @@ class PickedPhotosBar extends StatelessWidget {
       ),
     );
   }
+
+  /// What all photos of [line] came to. The last answer alone said "No food
+  /// detected in this photo" of three photos, two of them meals.
+  static String _tally(AppLocalizations l, PickedPhotoQueue line) => [
+        for (final (count, text) in [
+          (line.cameTo(PhotoOutcomeKind.saved), l.pickedPhotosMeals),
+          (
+            line.cameTo(PhotoOutcomeKind.leftoverApplied),
+            l.pickedPhotosLeftovers
+          ),
+          (
+            line.cameTo(PhotoOutcomeKind.alreadyTracked) +
+                line.cameTo(PhotoOutcomeKind.duplicate),
+            l.pickedPhotosAlready
+          ),
+          (line.cameTo(PhotoOutcomeKind.skipped), l.pickedPhotosNoFood),
+          (line.cameTo(PhotoOutcomeKind.inFlight), l.pickedPhotosInFlight),
+          (line.cameTo(PhotoOutcomeKind.failed), l.pickedPhotosFailed),
+        ])
+          if (count > 0) text(count),
+      ].join(' · ');
 
   /// What [answer] came to, in the words of its dialog.
   static String _answer(AppLocalizations l, PhotoOutcome answer) =>

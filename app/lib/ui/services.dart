@@ -311,10 +311,14 @@ class OwedNotice {
 
 /// One camera-roll entry, bytes NOT read.
 class RecentAsset {
-  const RecentAsset(this.id, this.fileName, this.createdAt);
+  const RecentAsset(this.id, this.fileName, this.createdAt,
+      {this.isScreenshot = false});
   final String id;
   final String fileName;
   final DateTime createdAt;
+
+  /// The library marks it as a screenshot; false where it cannot say.
+  final bool isScreenshot;
 }
 
 /// [read] for the first call only: every later call answers null without
@@ -430,6 +434,12 @@ class UiServices {
 
   /// Library access for coverage thumbnails; null in tests.
   final PhotoLibrary? photoLibrary;
+
+  /// Whether the app may see every photo of the library, asked without a
+  /// prompt (null: the phone cannot say). Only then does the Log sheet show
+  /// the photos just taken. Null in a build that reads no library, and in
+  /// most tests.
+  final Future<bool?> Function()? fullPhotoAccess;
 
   /// Server-provider Claude OAuth re-connect; null hides the button.
   final Future<({String? url, String? error})> Function()? startClaudeAuth;
@@ -620,6 +630,7 @@ class UiServices {
     this.sharedPhotosPending,
     this.analysisKeepAlive,
     this.photoLibrary,
+    this.fullPhotoAccess,
     this.startClaudeAuth,
     this.completeClaudeAuth,
     this.serverLoginState,

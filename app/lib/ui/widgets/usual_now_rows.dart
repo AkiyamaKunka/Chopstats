@@ -1,18 +1,24 @@
 /// The rows of the Log sheet, with the usual foods of this hour among them:
 /// the first two of My usual foods' "Around this time", those logged at this
 /// hour already last. One tap logs such a food as the same row of that page
-/// does, and the sheet closes.
+/// does, and the sheet closes. Under them the photos just taken
+/// (just_taken_photos.dart), one tap each as well.
 ///
-/// The sheet opens without them. Their list is worked out on the UI thread,
-/// so it is read once the sheet has finished opening, and the section joins
-/// then. No row that is in sight moves for it, or a finger on its way to one
-/// would log a food: the section goes above the others, with as many foods
-/// as the sheet has room to grow by, two, one or none. At large text it is
-/// the last section instead, and the sheet keeps its height.
+/// The sheet opens without them. The foods' list is worked out on the UI
+/// thread, so it is read once the sheet has finished opening, and both join
+/// then, together. No row that is in sight moves for them, or a finger on its
+/// way to one would log a food: they go above the others, with as many foods
+/// as the sheet has room to grow by, two, one or none. The photos take the
+/// place of the second food where there is no room for both, and are left out
+/// where not even one food fits with them. At large text the foods are the
+/// last section instead, without the photos, and the sheet keeps its height.
 ///
-/// With nothing usual at this hour, or a list that cannot be read, the sheet
-/// stays as it opened; My usual foods has the rest and its own Retry.
+/// With nothing usual at this hour and no photo just taken, or lists that
+/// cannot be read, the sheet stays as it opened; My usual foods has the rest
+/// and its own Retry, and Recent photos every photo.
 library;
+
+import 'dart:typed_data' show Uint8List;
 
 import 'package:flutter/material.dart';
 
@@ -20,22 +26,51 @@ import '../../services/usual/usual_foods.dart';
 import '../format.dart' show formatKcal;
 import '../l10n.dart';
 import '../large_text.dart';
+import '../services.dart' show RecentAsset;
 import '../theme/tokens.dart';
 import '../unit_text.dart';
 import '../usual_log.dart';
 import 'grouped.dart';
+import 'just_taken_photos.dart';
 import 'reply_note.dart';
+
+/// What the Log sheet needs to show the photos just taken.
+class SheetPhotos {
+  const SheetPhotos({
+    required this.read,
+    required this.thumbnail,
+    required this.now,
+    required this.onTap,
+  });
+
+  /// The photos to show ([justTakenPhotos]).
+  final Future<List<RecentAsset>> Function() read;
+  final Future<Uint8List?> Function(String assetId) thumbnail;
+
+  /// The clock their labels are read with.
+  final DateTime now;
+
+  /// Closes the sheet; gets the photo to log.
+  final ValueChanged<RecentAsset> onTap;
+}
+
+/// What may join the sheet.
+typedef _Joined = ({List<UsualMeal> meals, List<RecentAsset> photos});
 
 class UsualNowRows extends StatefulWidget {
   const UsualNowRows({
     super.key,
     required this.usual,
+    this.photos,
     required this.onLogged,
     required this.children,
   });
 
   /// Null: no usual foods in this sheet.
   final UsualFoods? usual;
+
+  /// Null: no photos in this sheet.
+  final SheetPhotos? photos;
 
   /// Closes the sheet; gets the id of the meal a tap logged.
   final ValueChanged<int> onLogged;
@@ -53,18 +88,25 @@ class _UsualNowRowsState extends State<UsualNowRows> {
   /// The sheet's opening, once it is watched.
   Animation<double>? _opening;
 
-  /// The foods of the section; empty until they are read.
-  List<UsualMeal> _meals = const [];
+  /// The photos just taken, read from when the sheet begins to open.
+  Future<List<RecentAsset>>? _photos;
 
-  /// Whether the section is the first one, or else the last. Null while it
-  /// is laid out out of sight, to be measured.
+  /// How long the foods wait for the photos, once the sheet is open.
+  static const _photosWait = Duration(milliseconds: 400);
+
+  /// What may join, the most first: the first one that fits does. Empty
+  /// until it is read.
+  List<_Joined> _tries = const [];
+
+  /// Whether what joins stands first, or else last. Null while it is laid out
+  /// out of sight, to be measured.
   bool? _above;
 
   /// The height the other sections had before the usual foods joined under
   /// them, which all of them together keep. Null: as tall as they are.
   double? _height;
 
-  /// On all sections together, and on the usual foods while measured.
+  /// On all sections together, and on what joins while it is measured.
   final _sectionsKey = GlobalKey();
   final _measuredKey = GlobalKey();
 
@@ -78,7 +120,10 @@ class _UsualNowRowsState extends State<UsualNowRows> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    if (widget.usual == null || _opening != null) return;
+    if (_opening != null || (widget.usual == null && widget.photos == null)) {
+      return;
+    }
+    _photos = _readPhotos();
     final opening = _opening = ModalRoute.of(context)!.animation!;
     if (opening.isCompleted) {
       _load();
@@ -99,32 +144,61 @@ class _UsualNowRowsState extends State<UsualNowRows> {
     _load();
   }
 
-  Future<void> _load() async {
-    final UsualList list;
+  /// Not at large text: the rows alone fill the sheet there.
+  Future<List<RecentAsset>> _readPhotos() async {
+    final photos = widget.photos;
+    if (photos == null || isLargeText(context)) return const [];
     try {
-      list = await widget.usual!.frequentMeals();
-    } catch (_) {
-      return;
+      return await photos.read();
+    } catch (e) {
+      debugPrint('Log: the newest photos were not read (${e.runtimeType})');
+      return const [];
     }
-    if (!mounted) return;
-    _measure([
-      ...list.around.where((m) => !m.aroundToday),
-      ...list.around.where((m) => m.aroundToday),
-    ].take(_maxRows).toList());
   }
 
-  /// Lays the section out with [meals], out of sight, for [_place]. No
-  /// meals: no section.
-  void _measure(List<UsualMeal> meals) {
-    setState(() => _meals = meals);
-    if (meals.isEmpty) return;
+  Future<List<UsualMeal>> _readMeals() async {
+    final usual = widget.usual;
+    if (usual == null) return const [];
+    try {
+      final list = await usual.frequentMeals();
+      return [
+        ...list.around.where((m) => !m.aroundToday),
+        ...list.around.where((m) => m.aroundToday),
+      ].take(_maxRows).toList();
+    } catch (_) {
+      return const [];
+    }
+  }
+
+  Future<void> _load() async {
+    final meals = await _readMeals();
+    if (!mounted) return;
+    final photos =
+        await _photos!.timeout(_photosWait, onTimeout: () => const []);
+    if (!mounted) return;
+    _measure([
+      if (photos.isNotEmpty) ...[
+        for (var n = meals.length; n > 0; n--)
+          (meals: meals.sublist(0, n), photos: photos),
+        if (meals.isEmpty) (meals: meals, photos: photos),
+      ],
+      for (var n = meals.length; n > 0; n--)
+        (meals: meals.sublist(0, n), photos: const []),
+    ]);
+  }
+
+  /// Lays the first of [tries] out, out of sight, for [_place]. None:
+  /// nothing joins.
+  void _measure(List<_Joined> tries) {
+    setState(() => _tries = tries);
+    if (tries.isEmpty) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => _place());
   }
 
-  /// Puts the section, measured in the frame before, where the rows in sight
+  /// Puts what joins, measured in the frame before, where the rows in sight
   /// keep their place. The sheet stands on the bottom of the screen: what
   /// joins above them moves them only once the sheet is as tall as it can
-  /// be, so a food it has no room for is left out. What joins under them
+  /// be, so what it has no room for is left out. What joins under them
   /// would move them as long as it is not, so the sheet keeps its height.
   void _place() {
     if (!mounted) return;
@@ -135,7 +209,7 @@ class _UsualNowRowsState extends State<UsualNowRows> {
     final room = sheet.constraints.maxHeight - sheet.size.height;
     final above = !isLargeText(context);
     if (above && height(_measuredKey) > room) {
-      _measure(_meals.sublist(0, _meals.length - 1));
+      _measure(_tries.sublist(1));
       return;
     }
     setState(() {
@@ -179,12 +253,14 @@ class _UsualNowRowsState extends State<UsualNowRows> {
   @override
   Widget build(BuildContext context) {
     final above = _above;
-    final Widget? usual = _meals.isEmpty
+    final joined = _tries.firstOrNull;
+    final Widget? usual = joined == null
         ? null
         : above == null
             ? Offstage(
-                child: KeyedSubtree(key: _measuredKey, child: _section(context)))
-            : _Joining(fromTop: !above, child: _section(context));
+                child: KeyedSubtree(
+                    key: _measuredKey, child: _sections(context, joined)))
+            : _Joining(fromTop: !above, child: _sections(context, joined));
     final sections = Column(
       key: _sectionsKey,
       mainAxisSize: MainAxisSize.min,
@@ -202,7 +278,30 @@ class _UsualNowRowsState extends State<UsualNowRows> {
             height: height, child: SingleChildScrollView(child: sections));
   }
 
-  Widget _section(BuildContext context) {
+  Widget _sections(BuildContext context, _Joined joined) {
+    final (:meals, :photos) = joined;
+    final from = widget.photos;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (meals.isNotEmpty) _foods(context, meals),
+        if (photos.isNotEmpty && from != null)
+          JustTakenPhotos(
+            key: const Key('justTakenPhotos'),
+            photos: photos,
+            thumbnail: from.thumbnail,
+            now: from.now,
+            onTap: (photo) {
+              // A food is being logged: the sheet closes with it.
+              if (!_logging) from.onTap(photo);
+            },
+          ),
+      ],
+    );
+  }
+
+  Widget _foods(BuildContext context, List<UsualMeal> meals) {
     final l = context.l10n;
     final colors = context.colors;
     final theme = Theme.of(context);
@@ -214,7 +313,7 @@ class _UsualNowRowsState extends State<UsualNowRows> {
           header: l.usualNowHeader,
           separatorInset: AppSpace.separatorInset,
           children: [
-            for (final m in _meals)
+            for (final m in meals)
               GroupedRow.custom(
                 key: ValueKey('usualNow:${m.key}'),
                 // A plus and no chevron: a tap logs, nothing opens. Large
@@ -240,7 +339,7 @@ class _UsualNowRowsState extends State<UsualNowRows> {
                     unitText(
                         l,
                         [
-                          l.kcalAmount(formatKcal(m.numbers.kcal)),
+                          '~${l.kcalAmount(formatKcal(m.numbers.kcal))}',
                           if (m.loggedTodayTime case final time?)
                             l.usualLoggedToday(context.clock(time)),
                         ].join(' · '),

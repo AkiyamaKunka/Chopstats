@@ -385,8 +385,9 @@ the photos of a camera whose clock stands still carry the tags of another
 meal's photo, and a photo wrongly taken for a logged one is a meal lost.
 Whatever cannot be told (no kept thumbnail, a picture that cannot be read or
 laid over the other, a store that fails) is logged. The rule never applies to
-a photo logged as a separate meal, or picked from the library inside the app
-before a scan has settled it.
+a photo logged as a separate meal, or sent from Photo Coverage, which has
+compared it already. A photo picked in Recent photos is compared: nothing on it
+shows that its shared copy is in the log.
 
 The user has the last word. A photo picked inside the app whose row names the
 meal of another file (this rule's, or an edited copy's) is answered *Already

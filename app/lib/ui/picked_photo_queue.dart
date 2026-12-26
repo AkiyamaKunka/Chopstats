@@ -98,6 +98,11 @@ class PickedPhotoQueue extends ChangeNotifier {
   /// enough for a photo of several MB on a slow connection.
   static const longestRead = Duration(minutes: 2);
 
+  /// How long [retry] shows that the photo is checked, at least, before the
+  /// line ends at it again. With no connection the try is over at once, and
+  /// a Retry that changed nothing on the screen looked like a dead button.
+  static const shortestRetry = Duration(milliseconds: 600);
+
   /// Android: a run is one request kept alive from its first photo to its
   /// last, as Photo Coverage's is (coverage_screen.dart). Between two photos,
   /// while the next original is read, nothing else would be in flight.
@@ -107,6 +112,7 @@ class PickedPhotoQueue extends ChangeNotifier {
   final List<_Picked> _line = [];
   bool _running = false;
   int _checked = 0;
+  final Map<PhotoOutcomeKind, int> _came = {};
   PhotoOutcome? _last;
   MealReveal? _lastMeal;
   PickedPhotoAnswer? _stopped;
@@ -126,6 +132,9 @@ class PickedPhotoQueue extends ChangeNotifier {
   /// them, and the last meal that was logged or changed.
   int get checked => _checked;
   PhotoOutcome? get last => _last;
+
+  /// How many of the [checked] photos came to [kind].
+  int cameTo(PhotoOutcomeKind kind) => _came[kind] ?? 0;
   MealReveal? get lastMeal => _lastMeal;
 
   /// The photo the line ended at, and why. The photos behind it are still in
@@ -170,7 +179,7 @@ class PickedPhotoQueue extends ChangeNotifier {
     }
     _line.add(
         _Picked(asset, apart: apart, day: day, onUnreadable: onUnreadable));
-    retry();
+    _goOn(again: false);
   }
 
   /// Takes a photo out of the line: one that is waiting, the one the line
@@ -189,13 +198,16 @@ class PickedPhotoQueue extends ChangeNotifier {
   }
 
   /// Goes on after [stopped], with the photo that is first in line.
-  void retry() {
+  void retry() => _goOn(again: true);
+
+  void _goOn({required bool again}) {
     _stopped = null;
     notifyListeners();
     if (_running || _line.isEmpty) return;
     _running = true;
     final keepAlive = this.keepAlive;
-    unawaited(keepAlive == null ? _run() : keepAlive.guard(_run));
+    Future<void> run() => _run(again: again);
+    unawaited(keepAlive == null ? run() : keepAlive.guard(run));
   }
 
   /// Forgets a line that does not go on: the photos left in it, its count
@@ -209,6 +221,7 @@ class PickedPhotoQueue extends ChangeNotifier {
 
   void _forget() {
     _checked = 0;
+    _came.clear();
     _last = null;
     _lastMeal = null;
     _stopped = null;
@@ -227,7 +240,9 @@ class PickedPhotoQueue extends ChangeNotifier {
     clear();
   }
 
-  Future<void> _run() async {
+  Future<void> _run({required bool again}) async {
+    final shown = Completer<void>();
+    final showing = again ? Timer(shortestRetry, shown.complete) : null;
     // The first photo goes to the pipeline whatever the settings say: when
     // nothing can be sent, its answer names what is missing.
     var first = true;
@@ -239,6 +254,13 @@ class PickedPhotoQueue extends ChangeNotifier {
             : PickedPhotoAnswer(picked.asset, _notSendable());
         // Taken out while its original was on the way.
         if (!_line.contains(picked)) continue;
+        if (first && (showing?.isActive ?? false)) {
+          if (answer != null && endsPhotoRun(answer.outcome)) {
+            await shown.future;
+          } else {
+            showing!.cancel();
+          }
+        }
         first = false;
         if (answer == null) {
           _line.remove(picked);
@@ -252,6 +274,7 @@ class PickedPhotoQueue extends ChangeNotifier {
         } else {
           _line.remove(picked);
           _checked++;
+          _came.update(answer.outcome.kind, (n) => n + 1, ifAbsent: () => 1);
           _last = answer.outcome;
           _lastMeal = revealForMeal(answer.outcome) ?? _lastMeal;
           _tell(answer);
@@ -262,6 +285,7 @@ class PickedPhotoQueue extends ChangeNotifier {
       // Together with the last look at the line: a photo added after it
       // starts a run of its own.
       _running = false;
+      showing?.cancel();
     }
     if (_screen == null) clear();
     notifyListeners();

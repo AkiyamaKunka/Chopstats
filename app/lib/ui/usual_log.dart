@@ -82,11 +82,11 @@ Future<int?> logUsualFood(
   }
   if (done == null) return null; // another log was still running
   final said = named == null
-      ? l.usualLoggedSnack(done.title, formatKcal(done.kcal))
+      ? l.usualLoggedSnack(done.title, '~${formatKcal(done.kcal)}')
       : l.outcomeSavedOnDayMsg(
           named,
           '${done.title} · '
-          '${l.kcalAmount(formatKcal(done.kcal))}');
+          '~${l.kcalAmount(formatKcal(done.kcal))}');
   final undo = SnackBarAction(
     label: l.assistUndo,
     onPressed: () async {

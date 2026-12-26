@@ -77,13 +77,24 @@ class _UnreadablePicker extends FakePicker {
   }
 }
 
+/// A photo whose original is in iCloud, and does not arrive.
+class _StalledPicker extends FakePicker {
+  @override
+  Future<IntakePhoto?> loadOriginal(RecentAsset asset) {
+    loadedOriginals.add(asset.id);
+    return Completer<IntakePhoto?>().future;
+  }
+}
+
 /// A grid source that counts listings: in production the listing itself
 /// asks for library access (di.dart _ShareIntakePicker.recentAssets).
 class _ListingPicker extends FakePicker {
   int listings = 0;
+  bool breaks = false;
   @override
-  Future<List<RecentAsset>> recentAssets({int limit = 30}) {
+  Future<List<RecentAsset>> recentAssets({int limit = 30}) async {
     listings++;
+    if (breaks) throw StateError('PHPhotosErrorDomain');
     return super.recentAssets(limit: limit);
   }
 }
@@ -1724,21 +1735,45 @@ void main() {
       expect(find.byKey(const Key('leftoverResultLine')), findsNothing);
     }
 
-    testWidgets('no key: says so, reads nothing', (tester) async {
-      final en = AppLocalizationsEn();
-      await tapPhoto(tester, FakeSettings(apiKey: ''));
-      expect(find.text(en.errNoApiKey), findsOneWidget);
-      expect(find.text(en.leftoverFailed), findsNothing);
-      expectNothingSent();
-    });
+    // Before any photo, and before the library is asked for: the way to set
+    // it up, and the share, which needs no AI.
+    for (final (what, provider) in [
+      ('no key', 'gemini'),
+      ('own server without address or key', 'server'),
+    ]) {
+      testWidgets('$what: the photo step says so with Set up AI, and asks for '
+          'no photo; the share still works', (tester) async {
+        final settings = FakeSettings(apiKey: '')..provider = provider;
+        tester.view.physicalSize = const Size(800, 2400);
+        tester.view.devicePixelRatio = 1.0;
+        addTearDown(tester.view.reset);
+        dao.put(_meal(1, '13:34', 965));
+        await tester.pumpWidget(MaterialApp(
+            home: LeftoverScreen(
+                services: makeServices(
+                    dao: dao,
+                    analyzer: analyzer,
+                    picker: picker,
+                    settings: settings))));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('leftoverMeal-1')));
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('leftoverNoAi')), findsOneWidget);
+        expect(find.byKey(const Key('leftoverPhoto-lp1')), findsNothing);
+        expectNothingSent();
 
-    testWidgets('own server without address or key names those',
-        (tester) async {
-      final settings = FakeSettings(apiKey: '')..provider = 'server';
-      await tapPhoto(tester, settings);
-      expect(find.text(AppLocalizationsEn().errNoServerKey), findsOneWidget);
-      expectNothingSent();
-    });
+        await tester.tap(find.byKey(const Key('leftoverSetUpAi')));
+        await tester.pumpAndSettle();
+        expect(find.byType(LeftoverScreen), findsNothing);
+        settings.keysByProvider[provider] = 'k';
+        settings.serverBaseUrl = 'https://chopstats.example';
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        expect(find.byKey(const Key('leftoverNoAi')), findsNothing);
+        expect(find.byKey(const Key('leftoverPhoto-lp1')), findsOneWidget,
+            reason: 'the meal is still chosen, and its photos are here');
+      });
+    }
 
     // Review of the privacy lane, finding 2: an own server address the app
     // sends nothing to (not https://) said "couldn't estimate" — before the
@@ -1814,9 +1849,9 @@ void main() {
 
     testWidgets('zh: in Chinese', (tester) async {
       final zh = AppLocalizationsZh();
-      await tapPhoto(tester, FakeSettings(apiKey: ''),
+      await tapPhoto(tester, FakeSettings()..isQuotaPaused = true,
           locale: const Locale('zh'));
-      expect(find.text(zh.errNoApiKey), findsOneWidget);
+      expect(find.text(zh.leftoverQuotaPaused), findsOneWidget);
       expectNothingSent();
       expect(zh.leftoverQuotaPaused, isNot(contains('自动重试')));
     });
@@ -1956,6 +1991,135 @@ void main() {
       expect(find.text(en.leftoverFailed), findsNothing);
       expect(analyzer.lastLeftoverCompact, isNull, reason: 'nothing was sent');
       expect(dao.updates, isEmpty);
+    });
+  });
+
+  group('the photo step', () {
+    const newPhoto = Key('leftoverPhoto-new');
+
+    /// To the Camera and back.
+    Future<void> away(WidgetTester tester, {void Function()? meanwhile}) async {
+      for (final state in const [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      meanwhile?.call();
+      for (final state in const [
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+    }
+
+    late _ListingPicker roll;
+    setUp(() {
+      picker = roll = _ListingPicker()
+        ..photos = [IntakePhoto(_photoBytes, 'lp1', 'IMG_L.jpg')];
+      dao.put(_meal(1, '13:34', 965));
+      dao.put(_meal(2, '12:01', 500));
+    });
+
+    void take() => roll.photos = [
+          IntakePhoto(_photoBytes, 'new', 'IMG_N.jpg'),
+          ...roll.photos,
+        ];
+
+    testWidgets('it asks for a photo that is not taken yet: taken in the '
+        'Camera, it is the first one on the way back, and is deducted',
+        (tester) async {
+      await pump(tester);
+      await tester.tap(find.byKey(const Key('leftoverMeal-1')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(newPhoto), findsNothing);
+
+      await away(tester, meanwhile: take);
+      await tester.pump();
+      expect(find.byType(CircularProgressIndicator), findsNothing,
+          reason: 'the photos stay while the library is read');
+      expect(find.byKey(const Key('leftoverPhoto-lp1')), findsOneWidget);
+      await tester.pumpAndSettle();
+      expect(tester.getTopLeft(find.byKey(newPhoto)).dx,
+          lessThan(tester
+              .getTopLeft(find.byKey(const Key('leftoverPhoto-lp1')))
+              .dx));
+      await tester.tap(find.byKey(newPhoto));
+      await tester.pumpAndSettle();
+      expect(roll.loadedOriginals, ['new']);
+      expect(find.byKey(const Key('leftoverConfirm')), findsOneWidget);
+    });
+
+    testWidgets('taken before the meal is chosen again: there too',
+        (tester) async {
+      await pump(tester);
+      await tester.tap(find.byKey(const Key('leftoverMeal-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('leftoverChangeMeal')));
+      await tester.pumpAndSettle();
+      take();
+      await tester.tap(find.byKey(const Key('leftoverMeal-2')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(newPhoto), findsOneWidget);
+    });
+
+    testWidgets('the photos cannot be listed: it says so, and Retry lists '
+        'them', (tester) async {
+      roll.breaks = true;
+      await pump(tester);
+      await tester.tap(find.byKey(const Key('leftoverMeal-1')));
+      await tester.pumpAndSettle();
+      final en = AppLocalizationsEn();
+      expect(find.byType(CircularProgressIndicator), findsNothing);
+      expect(find.text(en.addPhotosLoadFailed), findsOneWidget);
+      roll.breaks = false;
+      await tester.tap(find.byKey(const Key('leftoverPhotosRetry')));
+      await tester.pumpAndSettle();
+      expect(find.text(en.addPhotosLoadFailed), findsNothing);
+      expect(find.byKey(const Key('leftoverPhoto-lp1')), findsOneWidget);
+    });
+
+    testWidgets('they can on the way back: the error goes by itself, and a '
+        'library that fails then takes no photo away', (tester) async {
+      roll.breaks = true;
+      await pump(tester);
+      await tester.tap(find.byKey(const Key('leftoverMeal-1')));
+      await tester.pumpAndSettle();
+      await away(tester, meanwhile: () => roll.breaks = false);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('leftoverPhotosError')), findsNothing);
+      expect(find.byKey(const Key('leftoverPhoto-lp1')), findsOneWidget);
+      await away(tester, meanwhile: () => roll.breaks = true);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('leftoverPhotosError')), findsNothing);
+      expect(find.byKey(const Key('leftoverPhoto-lp1')), findsOneWidget);
+    });
+
+    testWidgets('a photo that never arrives from iCloud: after two minutes '
+        'it cannot be read, and another one can be picked', (tester) async {
+      picker = _StalledPicker()
+        ..photos = [IntakePhoto(_photoBytes, 'lp1', 'IMG_L.jpg')];
+      await pump(tester);
+      await tester.tap(find.byKey(const Key('leftoverMeal-1')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('leftoverPhoto-lp1')));
+      await tester.pump();
+      final en = AppLocalizationsEn();
+      expect(find.text(en.analyzing), findsOneWidget);
+      await tester.pump(const Duration(seconds: 119));
+      expect(find.text(en.analyzing), findsOneWidget);
+      await tester.pump(const Duration(seconds: 2));
+      await tester.pump();
+      expect(find.text(en.analyzing), findsNothing);
+      expect(find.text(en.addPhotoUnreadable), findsOneWidget);
+      expect(analyzer.lastLeftoverCompact, isNull, reason: 'nothing was sent');
+      await tester.tap(find.byKey(const Key('leftoverPhoto-lp1')));
+      await tester.pump();
+      expect(picker.loadedOriginals, ['lp1', 'lp1']);
+      await tester.pump(const Duration(minutes: 3));
     });
   });
 
@@ -2265,6 +2429,14 @@ void main() {
       await tester.pumpAndSettle();
     }
 
+    /// The share stands first, so the picker waits for its button.
+    Future<void> choosePhoto(WidgetTester tester) async {
+      await chooseMeal(tester);
+      final button = find.byKey(const Key('leftoverChooseAllPhotos'));
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+    }
+
     void expectNoLibraryAsked() {
       expect(permissionRequests, 0, reason: 'services.requestPhotoPermission');
       expect(listing.listings, 0,
@@ -2274,14 +2446,19 @@ void main() {
     }
 
     testWidgets('with no photo permission at all the deduction works end to '
-        'end: the meal opens the picker, and the picked photo is ledgered',
+        'end: the button opens the picker, and the picked photo is ledgered',
         (tester) async {
       dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
       final system = FakeSystemPicker(replies: [picked()]);
       await pumpPicker(tester, system);
       await chooseMeal(tester);
+      expect(system.picks, isEmpty,
+          reason: 'not over the buttons for the share');
+      expect(find.byKey(const Key('leftoverAte-0.5')), findsOneWidget);
+      await tester.tap(find.byKey(const Key('leftoverChooseAllPhotos')));
+      await tester.pumpAndSettle();
 
-      expect(system.picks, [1], reason: 'one photo, at once');
+      expect(system.picks, [1], reason: 'one photo');
       expect(system.forLog, [false],
           reason: 'a photo of leftovers is never logged as a meal, also '
               'when it comes back after Android closed the app');
@@ -2296,13 +2473,23 @@ void main() {
               'the watcher must never log it as food');
     });
 
+    testWidgets('a meal whose share cannot be said without a photo opens the '
+        'picker at once', (tester) async {
+      dao.put(_meal(1, '13:34', 0));
+      final system = FakeSystemPicker();
+      await pumpPicker(tester, system);
+      await chooseMeal(tester);
+      expect(find.byKey(const Key('leftoverAte-0.5')), findsNothing);
+      expect(system.picks, [1]);
+    });
+
     testWidgets('the AI consent comes before the picker; Not now opens '
         'nothing, and the button asks again', (tester) async {
       dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
       final settings = FakeSettings()..aiConsent = {};
       final system = FakeSystemPicker(replies: [picked()]);
       await pumpPicker(tester, system, settings: settings);
-      await chooseMeal(tester);
+      await choosePhoto(tester);
       expect(find.byKey(const Key('aiConsentDialog')), findsOneWidget);
       expect(system.picks, isEmpty);
       await tester.tap(find.byKey(const Key('aiConsentNotNow')));
@@ -2325,15 +2512,16 @@ void main() {
       await pumpPicker(tester, system, settings: FakeSettings(apiKey: ''));
       await chooseMeal(tester);
       expect(system.picks, isEmpty);
-      expect(find.text(AppLocalizationsEn().errNoApiKey), findsOneWidget);
+      expect(find.byKey(const Key('leftoverSetUpAi')), findsOneWidget);
+      expectNoLibraryAsked();
     });
 
-    testWidgets('a cancelled pick keeps the photo step; the button and a '
-        'newly chosen meal open the picker again', (tester) async {
+    testWidgets('a cancelled pick keeps the photo step; the button opens '
+        'the picker again, for a newly chosen meal too', (tester) async {
       dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
       final system = FakeSystemPicker(); // every pick cancelled
       await pumpPicker(tester, system);
-      await chooseMeal(tester);
+      await choosePhoto(tester);
       expect(system.picks, [1]);
       expect(find.byKey(const Key('leftoverChosenMeal')), findsOneWidget);
       expect(find.byKey(const Key('leftoverPickerNote')), findsOneWidget);
@@ -2344,7 +2532,7 @@ void main() {
 
       await tester.tap(find.byKey(const Key('leftoverChangeMeal')));
       await tester.pumpAndSettle();
-      await chooseMeal(tester);
+      await choosePhoto(tester);
       expect(system.picks, [1, 1, 1]);
       expect(analyzer.lastLeftoverCompact, isNull);
       expectNoLibraryAsked();
@@ -2358,7 +2546,7 @@ void main() {
         const SystemPick(SystemPickStatus.unavailable),
       ]);
       await pumpPicker(tester, system);
-      await chooseMeal(tester);
+      await choosePhoto(tester);
       expect(find.text(AppLocalizationsEn().addPhotoUnreadable),
           findsOneWidget);
       await tester.tap(find.byKey(const Key('leftoverChooseAllPhotos')));
@@ -2397,7 +2585,7 @@ void main() {
       dao.put(_meal(1, '13:34', 965, hash: 'orig-hash'));
       final system = FakeSystemPicker(broad: true, replies: [picked()]);
       await pumpPicker(tester, system);
-      await chooseMeal(tester);
+      await choosePhoto(tester);
       expect(system.broadAsks, 0, reason: 'not even read in this build');
       expect(system.picks, [1]);
       expect(find.byKey(const Key('leftoverPhoto-lp1')), findsNothing);
@@ -2437,14 +2625,13 @@ void main() {
       await tester.tap(meal);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(system.picks, [1]);
       final button = find.byKey(const Key('leftoverChooseAllPhotos'));
       await tester.scrollUntilVisible(button, 120,
           scrollable: find.byType(Scrollable).first);
       await tester.tap(button);
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);
-      expect(system.picks, [1, 1]);
+      expect(system.picks, [1]);
     });
 
     testWidgets('with full access, a picker that cannot open from the row '
@@ -2460,6 +2647,136 @@ void main() {
       expect(find.text(AppLocalizationsEn().addPickerUnavailable),
           findsOneWidget);
       expect(find.byKey(const Key('leftoverPhoto-lp1')), findsOneWidget);
+    });
+  });
+
+  // What is left need not be photographed: how much was eaten is one tap,
+  // for a typed or repeated meal as well.
+  group('How much did you eat', () {
+    Finder ate(String share) => find.byKey(Key('leftoverAte-$share'));
+    num kcal() => dao.meals.single.analysis['total_calories'] as num;
+
+    Future<void> open(WidgetTester tester, UiServices services,
+        {List<int>? told}) async {
+      tester.view.physicalSize = const Size(800, 2400);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.reset);
+      await tester.pumpWidget(MaterialApp(
+        home: Builder(
+          builder: (context) => Scaffold(
+            body: TextButton(
+              onPressed: () => Navigator.of(context).push(
+                  MaterialPageRoute<void>(
+                      builder: (_) => LeftoverScreen(
+                          services: services, onDeducted: told?.add))),
+              child: const Text('open'),
+            ),
+          ),
+        ),
+      ));
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('leftoverMeal-1')));
+      await tester.pumpAndSettle();
+    }
+
+    for (final source in [
+      MealSource.appPhoto,
+      MealSource.manualText,
+      MealSource.appRepeat,
+    ]) {
+      testWidgets('$source: ½ halves the meal with no AI and no photo, closes '
+          'the page, and Undo brings it back', (tester) async {
+        final whole = _meal(1, '13:34', 900);
+        dao.put(Meal(
+            id: 1,
+            date: whole.date,
+            time: whole.time,
+            timestamp: whole.timestamp,
+            source: source,
+            imageHash: '',
+            analysis: whole.analysis));
+        final told = <int>[];
+        // Not even a photo library: the page was a dead end without one.
+        await open(
+            tester,
+            makeServices(
+                dao: dao,
+                analyzer: analyzer,
+                picker: picker,
+                settings: FakeSettings()..aiConsent = {},
+                grantPhotoPermission: false),
+            told: told);
+        for (final share in ['0.25', '0.5', '0.75']) {
+          expect(ate(share), findsOneWidget);
+        }
+        expect(ate('1.0'), findsNothing, reason: 'it is all of it now');
+        await tester.tap(ate('0.5'));
+        await tester.pumpAndSettle();
+        expect(kcal(), 450);
+        expect(told, [1]);
+        expect(find.byType(LeftoverScreen), findsNothing);
+        expect(find.byKey(const Key('aiConsentDialog')), findsNothing);
+        expect(analyzer.lastLeftoverCompact, isNull);
+        expect(find.byKey(const Key('leftoverShareSnack')), findsOneWidget);
+        await tester.tap(find.text('Undo'));
+        await tester.pumpAndSettle();
+        expect(kcal(), 900);
+        expect(dao.meals.single.analysis.containsKey('leftover'), isFalse);
+      });
+    }
+
+    testWidgets('a share said before is marked, and All takes it back',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      dao.put(_meal(1, '13:34', 900));
+      final services =
+          makeServices(dao: dao, analyzer: analyzer, picker: picker);
+      await open(tester, services);
+      await tester.tap(ate('0.25'));
+      await tester.pumpAndSettle();
+      expect(kcal(), 225);
+      await tester.tap(find.text('open'));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('leftoverMeal-1')));
+      await tester.pumpAndSettle();
+      expect(
+          tester.getSemantics(find.ancestor(
+              of: ate('0.25'), matching: find.byType(Semantics)).first),
+          isSemantics(isButton: true, isSelected: true, hasTapAction: true));
+      await tester.tap(ate('1.0'));
+      await tester.pumpAndSettle();
+      expect(kcal(), 900, reason: 'the first numbers, exactly');
+      handle.dispose();
+    });
+
+    testWidgets('a meal changed since: Undo leaves it and says so',
+        (tester) async {
+      dao.put(_meal(1, '13:34', 900));
+      await open(tester,
+          makeServices(dao: dao, analyzer: analyzer, picker: picker));
+      await tester.tap(ate('0.5'));
+      await tester.pumpAndSettle();
+      final now = dao.meals.single;
+      await dao.updateMealAnalysis(
+          1, {...now.analysis, 'total_calories': 500});
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(kcal(), 500);
+      expect(find.text(AppLocalizationsEn().usualUndoStale), findsOneWidget);
+    });
+
+    testWidgets('a meal deleted meanwhile: said, and nothing is written',
+        (tester) async {
+      dao.put(_meal(1, '13:34', 900));
+      await open(tester,
+          makeServices(dao: dao, analyzer: analyzer, picker: picker));
+      dao.meals.clear();
+      await tester.tap(ate('0.5'));
+      await tester.pumpAndSettle();
+      expect(find.text(AppLocalizationsEn().leftoverSaveFailed),
+          findsOneWidget);
+      expect(dao.updates, isEmpty);
     });
   });
 }
