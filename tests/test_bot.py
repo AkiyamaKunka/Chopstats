@@ -386,17 +386,17 @@ def test_gemini_account_that_cannot_pay_is_asked_once(
     waits, "billing" in the health record, and no daily-quota pause."""
     from google.genai import errors as genai_errors
 
-    refused = requests.Response()
-    refused.status_code = status
-    refused._content = json.dumps({"error": {
+    # A recorded reply, which google-genai 0.3.0 and 1.47.0 turn into their
+    # ClientError the same way; the arguments of ClientError itself differ.
+    refused = SimpleNamespace(status_code=status, body_segments=[{"error": {
         "code": status, "message": message, "status": "RESOURCE_EXHAUSTED",
-    }}).encode()
+    }}])
     calls = []
 
     class MockModels:
         def generate_content(self, **kwargs):
             calls.append(kwargs)
-            raise genai_errors.ClientError(status, refused)
+            genai_errors.APIError.raise_for_response(refused)
 
     class MockClient:
         models = MockModels()

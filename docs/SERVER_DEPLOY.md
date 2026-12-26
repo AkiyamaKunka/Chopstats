@@ -99,9 +99,15 @@ What the third rollout brought:
 Since then the server reads only the `.env` beside `config.py`, never
 one in a folder above it or in the working directory.
 
-Waiting for the next deploy: nothing. The server code of `main` is the
-code on the VM. A server commit that is merged after 38616494b goes into
-a table here; one in an open pull request is not waiting yet.
+Waiting for the next deploy: the server code merged into `main` after
+38616494b. A server commit in an open pull request is not waiting yet.
+
+| Commit | What changes |
+|---|---|
+| #150 | New packages: google-genai 1.47.0, the client for Gemini, and Pillow 12.3.0, which opens the photos. The old client, 0.3.0, has been withdrawn, and it held Pillow at 11.3.0, which has more known security holes. `requirements.txt` changed, so step 2 of the VM script stops until the packages are installed ([how](#on-the-vm)). The server needs about 15 MB more memory. |
+
+It needs new pip packages, but no new required env var and no database
+migration.
 
 ## Before you start
 
@@ -432,8 +438,11 @@ sudo systemctl show caloriebot -p NRestarts -p ActiveEnterTimestamp -p Type -p W
 Then run the smoke test below and clean up:
 `sudo rm -rf /tmp/ct_new /tmp/ct_preflight_home /tmp/ct_deploy.tgz /tmp/deploy_vm.sh`.
 
-Do not run `pip install -r requirements.txt` unless step 2 fails: nothing
-in requirements changed, and an unpinned install could upgrade Pillow.
+Do not run `pip install -r requirements.txt` unless step 2 fails. With
+#150 it does, and says `requirements.txt changed`: install from the new
+file, `/tmp/ct_new/requirements.txt`, into the VM's venv, then copy that
+file into the live folder. Step 2 compares the two files, so the script
+gets past it the next time you run it.
 
 About the tarball check and the pre-checks (step 0): the tarball, disk,
 owner, ledger and upload-key checks stop the script; the other lines
