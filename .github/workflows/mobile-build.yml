@@ -6,7 +6,9 @@
 # docs/RELEASING.md. The tests (pytest, analyze, test, parity) are
 # python-tests.yml.
 #
-# Docs-only changes (docs/, any *.md, the Play what's-new text) skip it. It
+# It runs when something the two builds read has changed: the app, without its
+# tests, its store texts and pictures, and any *.md. A change to the server, a
+# script or a test builds nothing, so it does not wait for a Mac either. It
 # runs on a PR, and on main after the merge. Not on the push of a working
 # branch: push and pull_request are separate concurrency groups, so each
 # commit of an open PR would be built twice, and GitHub runs only five
@@ -15,17 +17,33 @@ name: Mobile build
 
 on:
   pull_request:
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
-      - 'app/android/whatsnew/**'
+    paths:
+      - 'app/**'
+      - 'scripts/android_permissions.sh'
+      - '.github/workflows/mobile-build.yml'
+      - '!**.md'
+      - '!app/test/**'
+      - '!app/test_driver/**'
+      - '!app/test_live/**'
+      - '!app/integration_test/**'
+      - '!app/android/store/**'
+      - '!app/android/whatsnew/**'
+      - '!app/ios/store/**'
   push:
     branches:
       - main
-    paths-ignore:
-      - 'docs/**'
-      - '**.md'
-      - 'app/android/whatsnew/**'
+    paths:
+      - 'app/**'
+      - 'scripts/android_permissions.sh'
+      - '.github/workflows/mobile-build.yml'
+      - '!**.md'
+      - '!app/test/**'
+      - '!app/test_driver/**'
+      - '!app/test_live/**'
+      - '!app/integration_test/**'
+      - '!app/android/store/**'
+      - '!app/android/whatsnew/**'
+      - '!app/ios/store/**'
 
 permissions:
   contents: read
@@ -37,9 +55,10 @@ concurrency:
 
 env:
   # Pinned to the owner's local SDK (`flutter --version`). Bump it here, in
-  # release.yml and in python-tests.yml together. Never below 3.47.8: an
-  # Android app built with an older Flutter accepts https certificates forged
-  # with the compromised eMudhra keys (GHSA-frr6-h895-5pxp).
+  # release.yml, python-tests.yml and layout-tests.yml together. Never below
+  # 3.47.8: an Android app built with an older Flutter accepts https
+  # certificates forged with the compromised eMudhra keys
+  # (GHSA-frr6-h895-5pxp).
   FLUTTER_VERSION: "3.47.9"
   # The owner's Mac runs Xcode 26.2. GitHub drops old patch versions from the
   # macos-26 image over time; when this one is gone the job warns and uses the
@@ -53,7 +72,10 @@ defaults:
 jobs:
   ios-build:
     name: iOS (unsigned, both targets)
-    runs-on: macos-26
+    # mac-retry.yml starts this job again when GitHub had no Mac for it. Every
+    # second attempt asks for an Intel Mac: GitHub is short of Apple silicon
+    # ones, and both images are the same macOS with the same Xcode versions.
+    runs-on: ${{ contains(fromJSON('["2", "4", "6"]'), github.run_attempt) && 'macos-26-intel' || 'macos-26' }}
     timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -72,7 +94,8 @@ jobs:
         with:
           flutter-version: ${{ env.FLUTTER_VERSION }}
           channel: stable
-          cache: true
+          # Not on an Intel Mac: 2 GB of the 10 GitHub keeps for all jobs.
+          cache: ${{ runner.arch == 'ARM64' }}
 
       - name: Pub get
         working-directory: app

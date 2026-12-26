@@ -1,8 +1,8 @@
 """The CI workflows run pinned code only.
 
 Every action is pinned to a full commit, not a tag that can be moved; one
-action runs the same commit in every workflow; and the three workflows
-name one Flutter version, which RELEASING.md § 10 says to move together
+action runs the same commit in every workflow; and the four workflows with
+Flutter name one version, which RELEASING.md § 10 says to move together
 (review 2026-11-12, C51: the Tests workflow still ran checkout@v4 and
 setup-python@v5). The app's packages are the versions pubspec.lock names,
 and the Gradle download is checked against its checksum.
@@ -10,6 +10,9 @@ and the Gradle download is checked against its checksum.
 They also run once per change: on its pull request and again on main, not
 on every push of a working branch as well. The tests run on the push of a
 release or hotfix branch too, because its own commit can be tagged.
+
+GitHub does not always have a Mac, so only a change to the app asks for one:
+the builds and the layout tests start when a file they read has changed.
 
 The app's suite runs in parts side by side, and once more on a Mac for the
 tests that measure with the iPhone's fonts: no file may fall between them.
@@ -33,7 +36,8 @@ def _uses():
 
 def test_the_workflows_are_all_read():
     names = {w.name for w in WORKFLOWS}
-    assert {"mobile-build.yml", "release.yml", "python-tests.yml"} <= names
+    assert {"mobile-build.yml", "release.yml", "python-tests.yml",
+            "layout-tests.yml", "mac-retry.yml"} <= names
     assert sum(1 for _ in _uses()) >= 10
 
 
@@ -59,24 +63,40 @@ def _triggers(name):
     return events
 
 
-# Files no app build depends on.
-NO_BUILD = ["docs/**", "**.md", "app/android/whatsnew/**"]
+# What the two app builds read: app/, without its tests and store pages, and
+# the one script their job runs.
+BUILT = ["app/**", "scripts/android_permissions.sh",
+         ".github/workflows/mobile-build.yml", "!**.md", "!app/test/**",
+         "!app/test_driver/**", "!app/test_live/**",
+         "!app/integration_test/**", "!app/android/store/**",
+         "!app/android/whatsnew/**", "!app/ios/store/**"]
 
-# The whole `on:` block of the two workflows that check a change. A push run
+# What the layout tests read: the app's Dart code and its tests.
+MEASURED = ["app/**", ".github/workflows/layout-tests.yml", "!**.md",
+            "!app/android/**", "!app/ios/**"]
+
+# The branches a release can be tagged on. release.yml runs no tests, and a
+# pull request's run tests the branch merged into its base, not the commit
+# that gets the tag.
+TAGGED = ["main", "release/**", "hotfix/**"]
+
+# The whole `on:` block of the workflows that check a change. A push run
 # beside the pull request's does everything twice for each commit, and the
 # second iPhone build waits for one of GitHub's Macs, so a working branch has
-# no push run. The tests keep one for the branches a release can be tagged
-# on: release.yml runs no tests, and a pull request's run tests the branch
-# merged into its base, not the commit that gets the tag. The mobile build
-# needs none there, because release.yml builds both apps from the tag.
+# no push run. The mobile build needs none on a release or hotfix branch
+# either, because release.yml builds both apps from the tag.
 CHECKS = {
     "python-tests.yml": {
         "pull_request": {},
-        "push": {"branches": ["main", "release/**", "hotfix/**"]},
+        "push": {"branches": TAGGED},
+    },
+    "layout-tests.yml": {
+        "pull_request": {"paths": MEASURED},
+        "push": {"branches": TAGGED, "paths": MEASURED},
     },
     "mobile-build.yml": {
-        "pull_request": {"paths-ignore": NO_BUILD},
-        "push": {"branches": ["main"], "paths-ignore": NO_BUILD},
+        "pull_request": {"paths": BUILT},
+        "push": {"branches": ["main"], "paths": BUILT},
     },
 }
 
@@ -86,14 +106,35 @@ def test_a_workflow_that_checks_a_change_starts_on_these_events_only(name):
     assert _triggers(name) == CHECKS[name]
 
 
+def test_a_workflow_with_a_path_list_names_the_scripts_it_runs():
+    # A path the list lacks starts nothing: a change to that script would
+    # reach main without the job that uses it.
+    for name, events in CHECKS.items():
+        text = (ROOT / ".github" / "workflows" / name).read_text(
+            encoding="utf-8")
+        code = re.sub(r"(?<!\S)#.*", "", text.split("\njobs:\n")[1])
+        scripts = set(re.findall(r"\bscripts/[\w.]+", code))
+        paths = events["pull_request"].get("paths")
+        if paths is not None:
+            assert scripts <= set(paths), name
+
+
+def test_a_red_tests_check_is_never_a_missing_mac():
+    # Its jobs run on Linux only; the two workflows with a Mac job are
+    # started again by mac-retry.yml when GitHub had no Mac for them.
+    machines = re.findall(r"^ +runs-on: (.*)$", _tests_workflow(), re.M)
+    assert machines and all(m.startswith("ubuntu-") for m in machines)
+
+
 def test_every_branch_a_release_may_run_from_is_tested_on_its_push():
     # RELEASING.md § 6.3 lists those branches, for GitHub's settings page.
     guide = (ROOT / "docs" / "RELEASING.md").read_text(encoding="utf-8")
     listed = re.search(r"\*Deployment branches and tags\* = selected: "
                        r"(.*?) and tags", " ".join(guide.split())).group(1)
-    pushed = _triggers("python-tests.yml")["push"]["branches"]
-    assert ({name.split("/")[0] for name in re.findall(r"`([^`]+)`", listed)}
-            == {name.split("/")[0] for name in pushed})
+    for workflow in ("python-tests.yml", "layout-tests.yml"):
+        pushed = _triggers(workflow)["push"]["branches"]
+        assert ({n.split("/")[0] for n in re.findall(r"`([^`]+)`", listed)}
+                == {n.split("/")[0] for n in pushed}), workflow
 
 
 def test_a_version_tag_still_starts_the_release():
@@ -141,14 +182,15 @@ def test_the_gradle_download_is_checked_against_its_checksum():
                      wrapper.read_text(), re.M)
 
 
-def test_the_three_workflows_name_one_flutter_version():
+def test_the_workflows_name_one_flutter_version():
     versions = {}
     for workflow in WORKFLOWS:
         for version in FLUTTER.findall(workflow.read_text()):
             versions.setdefault(version, set()).add(workflow.name)
     assert len(versions) == 1, versions
     (named_by,) = versions.values()
-    assert named_by == {"mobile-build.yml", "release.yml", "python-tests.yml"}
+    assert named_by == {"mobile-build.yml", "release.yml", "python-tests.yml",
+                        "layout-tests.yml"}
 
 
 def test_the_flutter_version_refuses_the_forged_https_certificates():
@@ -180,8 +222,10 @@ def test_the_parts_of_the_app_suite_hold_every_test_file_once():
 
 
 def test_the_layout_job_runs_every_file_that_skips_without_the_fonts():
+    layout = (ROOT / ".github" / "workflows" / "layout-tests.yml").read_text(
+        encoding="utf-8")
     pattern = re.search(r"grep -rlE '([^']+)' test --include='\*_test\.dart'",
-                        _tests_workflow()).group(1)
+                        layout).group(1)
     app = ROOT / "app"
     missed = [str(f.relative_to(app))
               for f in sorted((app / "test").rglob("*_test.dart"))

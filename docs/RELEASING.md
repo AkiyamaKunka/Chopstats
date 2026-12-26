@@ -11,9 +11,11 @@ menu names as "as of this writing".
 
 | Piece | What it does | Secrets |
 |---|---|---|
-| [`.github/workflows/mobile-build.yml`](../.github/workflows/mobile-build.yml) | On every PR and every push to `main` (docs-only changes skipped): compiles the iOS project unsigned (Runner **and** ShareExtension) on macOS and the Android app bundle on Ubuntu. Passes today, before any enrolment. | none |
+| [`.github/workflows/mobile-build.yml`](../.github/workflows/mobile-build.yml) | On a PR and a push to `main` that changes the app itself (not only its tests, its store texts and pictures, or a `.md`): compiles the iOS project unsigned (Runner **and** ShareExtension) on macOS and the Android app bundle on Ubuntu. Passes today, before any enrolment. | none |
 | [`.github/workflows/release.yml`](../.github/workflows/release.yml) | On a `v*` tag or **Actions → Release → Run workflow**: signed IPA → TestFlight, signed AAB → Play internal track (Run workflow can pick the closed test's `alpha` track), arm64 APK → GitHub Release (tags only). Lanes whose secrets are missing are skipped with a warning naming them. | listed in [§ 3](#3-github-secrets-and-variables) |
 | [`.github/workflows/python-tests.yml`](../.github/workflows/python-tests.yml) | The server + Flutter test CI, on every PR and every push to `main`, `release/**` and `hotfix/**`. No tag starts it, and release.yml runs no tests, so tag only a commit whose push run is green. A PR's run does not count for a hotfix, which is tagged on its own branch: it tests that branch merged into its base. Its actions and its Flutter version are pinned like the two above. | none |
+| [`.github/workflows/layout-tests.yml`](../.github/workflows/layout-tests.yml) | The tests that measure text with the iPhone's own fonts, on a Mac, when the app's Dart code or its tests change: on a PR and on a push to the same branches as the test CI. | none |
+| [`.github/workflows/mac-retry.yml`](../.github/workflows/mac-retry.yml) | Starts a Mac job of the two above again when GitHub had no Mac for it, up to six attempts, every second one on an Intel Mac. A job that ran is never started again (§ 9). | none |
 | [`app/ios/ExportOptions.plist`](../app/ios/ExportOptions.plist) | Manual-signing export options naming a profile for **both** bundle ids. CI overwrites the team id and profile names with what it reads from the secrets. | |
 | [`app/android/app/build.gradle.kts`](../app/android/app/build.gradle.kts) | Signs the release build with the upload key when `app/android/key.properties` exists, otherwise with the debug key plus a warning. | |
 | [`app/android/whatsnew/`](../app/android/whatsnew/) | Play "What's new" text per locale, sent with every upload. | |
@@ -1319,8 +1321,9 @@ the environment `release`, which today has no protection rules, so
    `hotfix/*` and tags `v*`. The 1.6.x hotfixes branch from tag `v1.6.0`
    (today `release/1.6.1`, § 6.6); add whatever prefix a hotfix branch
    uses before running the workflow from it. A run from any other branch
-   then stops before it can read a secret. `python-tests.yml` tests every
-   push to the same branches, so add a new prefix there too.
+   then stops before it can read a secret. `python-tests.yml` and
+   `layout-tests.yml` test a push to the same branches, so add a new prefix
+   there too.
 2. Add `ANDROID_UPLOAD_KEYSTORE_BASE64`, `ANDROID_KEYSTORE_PASSWORD` and
    `ANDROID_KEY_PASSWORD` (and later `PLAY_SERVICE_ACCOUNT_JSON`) as
    **environment** secrets with the same names (an environment secret
@@ -2123,16 +2126,30 @@ the Mac to match.
 Fastlane 2.238; if it disappears add `sudo gem install fastlane --no-document`
 before the "Point the Release configuration…" step.
 
-**Flutter "version solving failed" on CI** — four places name the Flutter
+**"The job was not acquired by Runner of type hosted even after multiple
+attempts"** — GitHub had no Mac for 15 minutes and cancelled the job. Nothing
+ran, so it says nothing about the commit. For *Mobile build* and *Layout
+tests*, `mac-retry.yml` starts the job again: after a minute, then after 20,
+40, 60 and 80, every second attempt on an Intel Mac (the shortage GitHub
+reports is of Apple silicon ones). The red cross turns into the job's real
+result. If it is still there after six attempts, nothing was checked: open
+the run and choose *Re-run failed jobs*. The *Release* workflow is never
+started again by itself. *Re-run failed jobs* on its run builds the iOS app
+with the same build number and then puts the same APK on the GitHub Release
+again; the Android build, which has passed, does not run twice (1.11.0 got
+its Mac on the third try this way).
+
+**Flutter "version solving failed" on CI** — five places name the Flutter
 version: `flutter --version` on the Mac, `FLUTTER_VERSION` in
-`mobile-build.yml`, `FLUTTER_VERSION` in `release.yml`, and `flutter-version`
-in `python-tests.yml`. Keep all four equal (the pin moved on the Mac but not
-in the workflows, or vice versa). `python-tests.yml` no longer floats on
-`stable`: it has been pinned since 2026-11-11, after a new stable broke
-`flutter analyze` on every PR. The pin never goes below 3.47.8, the first
-version whose Android apps refuse https certificates forged with the
-compromised eMudhra keys (GHSA-frr6-h895-5pxp). So a failure in the Tests workflow alone means
-its pin differs from the other three, not "the newest stable".
+`mobile-build.yml` and in `release.yml`, and `flutter-version` in
+`python-tests.yml` and in `layout-tests.yml`. Keep all five equal (the pin
+moved on the Mac but not in the workflows, or vice versa). `python-tests.yml`
+no longer floats on `stable`: it has been pinned since 2026-11-11, after a
+new stable broke `flutter analyze` on every PR. The pin never goes below
+3.47.8, the first version whose Android apps refuse https certificates
+forged with the compromised eMudhra keys (GHSA-frr6-h895-5pxp). So a failure
+in the Tests workflow alone means its pin differs from the others, not "the
+newest stable".
 
 **Android: "app-release.aab is signed with the DEBUG key"** — the keystore
 step did not run (secrets missing) or `key.properties` was not written next
@@ -2208,8 +2225,8 @@ raw file instead of its base64 text. Re-create it with `base64 -i <file>`.
 |---|---|
 | Every year (Apple emails 30 days ahead) | New Apple Distribution certificate → new `.p12` → regenerate both profiles → update the four `IOS_*` secrets. The expired certificate does not affect the published app. |
 | Every year | Apple Developer Program renewal (auto-renew is available). |
-| When GitHub rotates the macOS image | `XCODE_VERSION` in both workflows; pin a new one or float. |
-| When Flutter is upgraded on the Mac | `FLUTTER_VERSION` in `mobile-build.yml` and `release.yml`, and `flutter-version` in `python-tests.yml`, all in the same PR as the `pubspec.lock` change (`tests/test_workflow_pins.py` fails while they differ, and CI stops at *Pub get* while the lockfile does not fit). |
+| When GitHub rotates the macOS image | `XCODE_VERSION` in `mobile-build.yml` and `release.yml`; pin a new one or float. The Intel label `macos-26-intel` (`runs-on` in `mobile-build.yml` and `layout-tests.yml`) moves with the other. |
+| When Flutter is upgraded on the Mac | `FLUTTER_VERSION` in `mobile-build.yml` and `release.yml`, and `flutter-version` in `python-tests.yml` and `layout-tests.yml`, all in the same PR as the `pubspec.lock` change (`tests/test_workflow_pins.py` fails while they differ, and CI stops at *Pub get* while the lockfile does not fit). |
 | When Gradle is upgraded | `distributionUrl` and `distributionSha256Sum` in `app/android/gradle/wrapper/gradle-wrapper.properties` together. The sum is the version's *Complete (-all) ZIP* value on <https://gradle.org/release-checksums/>; a wrong one stops every build that downloads Gradle. |
 | Never, unless compromised | The ASC API key, the Play service account key, the upload keystore (if lost: Play takes updates again after *Request upload key reset*, § 6.3; GitHub APKs can no longer update in place). |
 
