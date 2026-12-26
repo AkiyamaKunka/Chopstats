@@ -341,6 +341,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsRowWatchGlasses => 'Meta glasses photos';
 
   @override
+  String get settingsRowMealCards => 'Meal alerts';
+
+  @override
   String get settingsRowSkipNearCopies => 'Skip near-copy photos';
 
   @override
@@ -505,6 +508,13 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get nextSummaryNone => 'Not scheduled';
+
+  @override
+  String get nextSummaryAfterMeal => 'After your next meal';
+
+  @override
+  String get summaryMorningFooter =>
+      'Before noon, the summary is about the day before.';
 
   @override
   String timeYesterday(String time) {
@@ -1131,50 +1141,30 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get coachEmptyTitle => 'Today: no meals logged';
+
+  @override
+  String get coachEmptyTitleYesterday => 'Yesterday: no meals logged';
+
+  @override
   String get coachEmpty =>
-      'Nothing logged today. Snap your next meal and it lands here automatically.';
+      'If you took photos of your meals, open Chopstats to log them.';
 
   @override
-  String get coachEmptyYesterday =>
-      'Nothing logged yesterday. Snap your next meal and it lands here automatically.';
+  String get coachEmptyLast => 'The next summary comes after your next meal.';
 
   @override
-  String coachUnderGoal(String delta) {
-    return '$delta kcal under your goal — that\'s a real cut. Discipline like this compounds. 💪';
+  String coachDayGoal(String goal) {
+    return 'Your goal: $goal kcal a day';
   }
 
   @override
-  String coachUnderTypical(String delta) {
-    return '$delta kcal below your usual day. Strong work — that\'s the kind of day that moves the needle.';
+  String coachDayTypical(String typical) {
+    return 'Your typical day: about $typical kcal';
   }
 
   @override
-  String coachPartialGoal(String delta) {
-    return '$delta kcal under your goal — any meals not logged yet? Add them in Chopstats.';
-  }
-
-  @override
-  String coachPartialTypical(String delta) {
-    return '$delta kcal below your usual day — any meals not logged yet? Add them in Chopstats.';
-  }
-
-  @override
-  String get coachOnTarget =>
-      'Right on target. Consistency beats intensity — keep stacking days like this.';
-
-  @override
-  String get coachOnTypical =>
-      'Right around your usual day. Consistency beats intensity — keep stacking days like this.';
-
-  @override
-  String coachOverGoal(String delta) {
-    return '$delta kcal over your goal. One day doesn\'t undo a week — just keep going.';
-  }
-
-  @override
-  String coachOverTypical(String delta) {
-    return '$delta kcal above your usual. Worth knowing, not worth worrying about — the next meal\'s a clean slate.';
-  }
+  String get coachPartial => 'Is a meal missing? Add it in Chopstats.';
 
   @override
   String get coachNoReference =>
@@ -2099,6 +2089,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mealCardAutoTitle => '🍽️ Meal logged automatically';
 
   @override
+  String mealCardSavedTitle(String kcal) {
+    return '🍽️ Logged ~$kcal kcal';
+  }
+
+  @override
+  String mealCardPhotoTaken(String time) {
+    return 'Photo taken: $time';
+  }
+
+  @override
   String get mealCardLeftoverTitle => '🍽️ Leftovers deducted';
 
   @override
@@ -2950,7 +2950,42 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get autoScanPausedTitle => 'Photos are not being logged automatically';
+  String get autoScanNoticeKey =>
+      'The AI service rejected your API key. Change it in Settings › AI Provider. Your photos are kept.';
+
+  @override
+  String get autoScanNoticeKeyUnsendable =>
+      'Your saved API key has a character that can\'t be sent. Paste the key again in Settings › AI Provider. Your photos are kept.';
+
+  @override
+  String autoScanNoticeRegion(String provider) {
+    return '$provider is not available from this network. Once it is, run Test This Provider in Settings › AI Provider. Your photos are kept.';
+  }
+
+  @override
+  String autoScanNoticeBilling(String provider) {
+    return 'Your $provider account is out of credit or at its spending limit. Your photos are kept and are logged once that is settled.';
+  }
+
+  @override
+  String autoScanNoticeAccount(String provider) {
+    return '$provider does not let your account use the service yet. Its console says why. Your photos are kept.';
+  }
+
+  @override
+  String get autoScanNoticeModel =>
+      'The selected model can\'t be used. Choose another in Settings › AI Provider. Your photos are kept.';
+
+  @override
+  String get autoScanNoticeServer =>
+      'Your server can\'t run its AI. Your photos are kept and are logged once it can again.';
+
+  @override
+  String get autoScanNoticeProfile =>
+      'Your dietary profile is too long for your server. Shorten it in Settings › Dietary Profile. Your photos are kept.';
+
+  @override
+  String get autoScanPausedTitle => 'Automatic logging is paused';
 
   @override
   String get watcherLimitedAccess =>
@@ -4428,8 +4463,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get coachEmptyOnDay =>
-      'Nothing logged that day. Snap your next meal and it lands here automatically.';
+  String coachEmptyTitleOnDay(String day) {
+    return '$day: no meals logged';
+  }
 
   @override
   String diagBgRunNotFinished(String step) {
@@ -4484,15 +4520,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get coachEmptyPlay =>
-      'Nothing logged today. Log your next meal from a photo, a description or by hand.';
-
-  @override
-  String get coachEmptyYesterdayPlay =>
-      'Nothing logged yesterday. Log your next meal from a photo, a description or by hand.';
-
-  @override
-  String get coachEmptyOnDayPlay =>
-      'Nothing logged that day. Log your next meal from a photo, a description or by hand.';
+      'Log your next meal from a photo, a description or by hand.';
 
   @override
   String get settingsAiFooterPausedPlay =>

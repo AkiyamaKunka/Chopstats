@@ -23,7 +23,7 @@ void main() {
     final s = summaryIn('zh');
     expect(s.title, contains('今天'));
     expect(s.title, contains('千卡'));
-    expect(s.body, contains('比目标少'));
+    expect(s.body, contains('每天的目标：2000 千卡'));
     expect(s.body, contains('蛋白质'));
     // No English leaking into a Chinese lock screen.
     expect(s.body, isNot(contains('kcal')));
@@ -34,25 +34,23 @@ void main() {
   test('en renders in English', () {
     final s = summaryIn('en');
     expect(s.title, contains('Today'));
-    expect(s.body, contains('under your goal'));
+    expect(s.body, contains('Your goal: 2000 kcal a day'));
     expect(s.body, contains('protein'));
   });
 
   test('every branch is translated in zh — no fallback to English', () {
-    // under, on-target, over, empty, and no-reference all get real
-    // Chinese, not a half-localized message.
-    expect(summaryIn('zh', eaten: 1600).body, contains('比目标少'));
+    // The goal, the usual day, the question, empty and no reference all
+    // get real Chinese, not a half-localized message.
+    expect(summaryIn('zh', eaten: 1600).body, contains('每天的目标'));
+    expect(summaryIn('zh', goal: 0, typical: 2000).body, contains('平时一天'));
     expect(summaryIn('zh', eaten: 180, meals: 1).body,
         contains('没记上的餐'));
-    expect(summaryIn('zh', eaten: 2000).body, contains('达标'));
-    expect(summaryIn('zh', eaten: 2600).body, contains('比目标多'));
-    expect(summaryIn('zh', meals: 0).body, contains('还没有记录'));
+    expect(summaryIn('zh', meals: 0).title, '今天：没有记录');
     expect(summaryIn('zh', goal: 0).body, contains('已记录'));
     for (final s in [
       summaryIn('zh', eaten: 1600),
       summaryIn('zh', eaten: 180, meals: 1),
-      summaryIn('zh', eaten: 2000),
-      summaryIn('zh', eaten: 2600),
+      summaryIn('zh', goal: 0, typical: 2000),
       summaryIn('zh', meals: 0),
       summaryIn('zh', goal: 0),
     ]) {
@@ -61,28 +59,22 @@ void main() {
     }
   });
 
-  test('an in-band day with no goal set never says 达标 / on target', () {
-    // Leaving the goal empty means "compare me with my usual day"; telling
-    // that user 达标 credits a target they never set.
+  test('with no goal set, the line never speaks of a goal', () {
+    // Leaving the goal empty means "compare me with my usual day".
     final zh = summaryIn('zh', goal: 0, typical: 2000, eaten: 1950).body;
-    expect(zh, isNot(contains('达标')));
-    expect(zh, contains('平时'));
-    expect(RegExp(r'[a-zA-Z]{4,}').hasMatch(zh), isFalse, reason: zh);
+    expect(zh, contains('平时一天约 2000 千卡'));
+    expect(zh, isNot(contains('目标')));
     final en = summaryIn('en', goal: 0, typical: 2000, eaten: 1950).body;
-    expect(en.toLowerCase(), isNot(contains('target')));
-    expect(en, contains('usual'));
-    // A real goal still reads 达标.
-    expect(summaryIn('zh', goal: 2000, typical: 2000, eaten: 1950).body,
-        contains('达标'));
+    expect(en, contains('Your typical day: about 2000 kcal'));
+    expect(en.toLowerCase(), isNot(contains('goal')));
   });
 
   test('a catch-up summary never calls the day it covers today/tomorrow',
       () {
-    // The empty branch got emptyYesterday (2026-08-18), but the other
-    // lines said 今天…明天继续 under a 昨天 title: a 07:10 catch-up for the
+    // The lines said 今天…明天继续 under a 昨天 title: a 07:10 catch-up for the
     // missed 23:30 slot called the new, empty day "today" and the current
-    // one "tomorrow". The coach lines are day-neutral so every branch
-    // reads right on both the same-day and the catch-up card.
+    // one "tomorrow". They are day-neutral so every branch reads right on
+    // both the same-day and the catch-up card.
     for (final lang in ['zh', 'en']) {
       CoachSummary catchUp({int? goal, int? typical, num eaten = 2000}) =>
           buildCoachSummary(
@@ -96,14 +88,10 @@ void main() {
             forYesterday: true,
           );
       final cases = {
-        'under goal': catchUp(goal: 2000, eaten: 1500),
+        'goal': catchUp(goal: 2000, eaten: 1500),
         'partial goal': catchUp(goal: 2000, eaten: 300),
-        'on goal': catchUp(goal: 2000, eaten: 2000),
-        'over goal': catchUp(goal: 2000, eaten: 2600),
-        'under typical': catchUp(typical: 2000, eaten: 1500),
+        'typical': catchUp(typical: 2000, eaten: 2600),
         'partial typical': catchUp(typical: 2000, eaten: 300),
-        'on typical': catchUp(typical: 2000, eaten: 2000),
-        'over typical': catchUp(typical: 2000, eaten: 2600),
         'no reference': catchUp(),
       };
       for (final MapEntry(key: branch, value: s) in cases.entries) {
@@ -118,28 +106,25 @@ void main() {
     }
   });
 
-  test('a mostly-unlogged day gets no deficit praise in either language',
-      () {
-    // A lunch-only or snack-only day is missing meals, not a cut: the real
-    // lines must not celebrate it (tone contract: neutral, never shaming).
+  test('no day is praised or blamed, whatever was eaten', () {
+    // 610 kcal against a goal of 1,200 read 'a real cut. Discipline like
+    // this compounds'; a day over it, 'one day doesn't undo a week'.
     for (final lang in ['zh', 'en']) {
       for (final typical in [false, true]) {
-        final s = buildCoachSummary(
-          eatenKcal: 180,
-          mealCount: 1,
-          proteinG: 4,
-          goalKcal: typical ? null : 2000,
-          typicalKcal: typical ? 2000 : null,
-          strings: coachStringsFor(lang),
-          formatKcal: (v) => v.round().toString(),
-        );
-        expect(s.body, contains('1820'));
-        for (final praise in [
-          '自律', '很棒', '有效', '💪', 'real cut', 'discipline', 'strong work',
-        ]) {
-          expect(s.body.toLowerCase(), isNot(contains(praise)),
-              reason: '$lang typical=$typical praises a partial day: '
-                  '${s.body}');
+        for (var eaten = 0; eaten <= 4000; eaten += 100) {
+          final s = summaryIn(lang,
+              eaten: eaten,
+              goal: typical ? 0 : 2000,
+              typical: typical ? 2000 : null);
+          for (final word in [
+            '自律', '很棒', '有效', '坚持', '达标', '没关系', '焦虑', '缺口', //
+            '比目标', '比平时', '💪', '!', '！', 'cut', 'discipline', 'strong',
+            'target', 'keep', 'worry', 'undo', 'under', 'over', 'above',
+            'below', 'left',
+          ]) {
+            expect(s.body.toLowerCase(), isNot(contains(word)),
+                reason: '$lang typical=$typical $eaten kcal: ${s.body}');
+          }
         }
       }
     }

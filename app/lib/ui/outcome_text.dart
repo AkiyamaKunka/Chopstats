@@ -742,6 +742,19 @@ String dayTimeLabel(AppLocalizations l, DateTime when,
   return '${_monthDay(l, when)} $hhmm';
 }
 
+/// When a photo was taken, for the card of its meal: the time, with the
+/// date when that is another day than [now]'s. No 'Today': the card can be
+/// read the next morning.
+String photoTakenLabel(AppLocalizations l, DateTime taken,
+    {required DateTime now, bool? use24h}) {
+  final hhmm = englishClock(taken.hour, taken.minute,
+      use24h: l.localeName.startsWith('zh') ||
+          (use24h ?? phoneUses24HourClock()));
+  return calendarDaysBetween(now, taken) == 0
+      ? hhmm
+      : '${_monthDay(l, taken)} $hhmm';
+}
+
 /// 'Sep 28' / '9月28日', as DateFormat.MMMd writes them. Chinese is spelled
 /// out here, and English asks for 'en_US': the background scan's isolate
 /// loads no date symbols, where intl knows that one locale and throws for
@@ -792,5 +805,27 @@ String? autoScanPausedLine(AppLocalizations l,
       // The own server's AI is off, or something it needs is missing there.
       'serverNotReady' =>
         l.autoScanPausedServer(dayTimeLabel(l, until, now: now)),
+      _ => null,
+    };
+
+/// The body of the notice a background run posts when automatic logging
+/// stops: [autoScanPausedLine]'s reason in words a lock screen has room
+/// for. Null for a pause that needs none, as there.
+String? autoScanPausedNotice(AppLocalizations l,
+        {required String? kind,
+        required String provider,
+        required String serverBackend}) =>
+    switch (kind) {
+      'rejectedKey' => l.autoScanNoticeKey,
+      'unsendableKey' => l.autoScanNoticeKeyUnsendable,
+      'regionBlocked' => joinCjkSpaces(l.autoScanNoticeRegion(
+          providerDisplayLabel(l, provider, serverBackend))),
+      'billing' => joinCjkSpaces(l.autoScanNoticeBilling(
+          providerDisplayLabel(l, provider, serverBackend))),
+      'accountBlocked' => joinCjkSpaces(l.autoScanNoticeAccount(
+          providerDisplayLabel(l, provider, serverBackend))),
+      'profileTooLong' => l.autoScanNoticeProfile,
+      'badModel' || 'modelRefused' => l.autoScanNoticeModel,
+      'serverNotReady' => l.autoScanNoticeServer,
       _ => null,
     };

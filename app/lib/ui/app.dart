@@ -1554,6 +1554,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               openSystemSettings: s.openSystemSettings,
               notificationsEnabled: s.notificationsEnabled,
               nextSummaryAt: s.nextSummaryAt,
+              summaryWaitsForMeal: s.summaryWaitsForMeal,
+              summaryArms: s.summaryArms,
               lastBackgroundScan: s.lastBackgroundScan,
               backgroundRefreshEnabled: s.backgroundRefreshEnabled,
               backgroundScanStuck: s.backgroundScanStuck,

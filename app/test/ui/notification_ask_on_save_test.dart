@@ -1,5 +1,5 @@
-/// Android 13+'s notification permission after the first meal saved, by
-/// any path (review 2026-11-19, R2/R3): Describe, Enter manually, a
+/// The notification permission (Android 13+, iPhone) after the first meal
+/// saved, by any path (review 2026-11-19, R2/R3): Describe, Enter manually, a
 /// refused photo's Log manually and My usual foods save without the photo
 /// pipeline, so its hook never asked, and the daily summary — on by
 /// default — was dropped by the OS every night. Driven through the real
@@ -466,13 +466,16 @@ void main() {
   }, variant: android);
 
   testWidgets(
-    'iOS asks nothing (it asks at start, as before)',
+    'iOS asks at the first meal too, once',
     (tester) async {
       final dao = FakeDao();
       await boot(tester, makeServices(dao: dao, settings: FakeSettings()));
       await enterManually(tester);
       expect(dao.saved, hasLength(1));
-      expect(requests, 0);
+      expect(requests, 1);
+      await enterManually(tester);
+      expect(dao.saved, hasLength(2));
+      expect(requests, 1);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );

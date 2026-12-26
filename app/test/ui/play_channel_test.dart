@@ -106,6 +106,7 @@ void main() {
     const photoRows = [
       Key('watcherToggle'),
       Key('watchGlassesToggle'),
+      Key('mealCardsToggle'),
       Key('skipNearCopiesToggle'),
       Key('coverageCheckTile'),
     ];
@@ -318,28 +319,13 @@ void main() {
       for (final lang in ['en', 'zh']) {
         final l = localizationsFor(lang);
         expect(coachStringsFor(lang).empty, l.coachEmpty);
-        expect(summaryDayNamingFor(lang).empty, l.coachEmptyOnDay);
         debugAppChannelOverride = AppChannel.play;
         final strings = coachStringsFor(lang);
         expect(strings.empty, l.coachEmptyPlay);
-        expect(strings.emptyYesterday, l.coachEmptyYesterdayPlay);
-        expect(summaryDayNamingFor(lang).empty, l.coachEmptyOnDayPlay);
         debugAppChannelOverride = null;
       }
-      for (final text in [
-        _en.coachEmptyPlay,
-        _en.coachEmptyYesterdayPlay,
-        _en.coachEmptyOnDayPlay,
-      ]) {
-        expect(text, isNot(contains('automatically')));
-      }
-      for (final text in [
-        _zh.coachEmptyPlay,
-        _zh.coachEmptyYesterdayPlay,
-        _zh.coachEmptyOnDayPlay,
-      ]) {
-        expect(text, isNot(contains('自动')));
-      }
+      expect(_en.coachEmptyPlay, isNot(contains('open Chopstats')));
+      expect(_zh.coachEmptyPlay, isNot(contains('打开')));
     });
 
     test(
