@@ -296,11 +296,16 @@ abstract class RecentPhotoPicker {
 
 /// A notice the app shell owes the user once: shown while [pending] says
 /// so, and forgotten through [shown] once dismissed. The Google Play
-/// build's word that it turned Watch Camera Roll off (play_channel.dart).
+/// build's word that it turned Watch Camera Roll off (play_channel.dart),
+/// and the mainland edition's first dialog (mainland_notice.dart).
 class OwedNotice {
-  const OwedNotice({required this.pending, required this.shown});
+  const OwedNotice({required this.pending, required this.shown, this.setUpKept});
   final bool Function() pending;
   final Future<void> Function() shown;
+
+  /// The mainland edition's only: whether an AI service the user had set up
+  /// is put aside for its own, which its dialog then says.
+  final bool Function()? setUpKept;
 }
 
 /// One camera-roll entry, bytes NOT read.
@@ -476,6 +481,12 @@ class UiServices {
   /// kind, and in tests.
   final Future<void> Function()? keepBackgroundScan;
 
+  /// iPhone: asks the App Store again which country it is of
+  /// (services/store/storefront.dart askMainlandStore). The shell calls it
+  /// each time the app comes to the foreground. Null where it is never
+  /// asked (core/mainland_edition.dart asksAppStoreCountry), and in tests.
+  final Future<void> Function()? askAppStore;
+
   /// Looks for a meal the OTHER engine (a background run) saved since the
   /// last look, and sends this engine's meals-changed signal once when
   /// there is one; true then (refresh_signal.dart OtherEngineMeals). The
@@ -524,6 +535,11 @@ class UiServices {
   /// Camera Roll a GitHub install left on (play_channel.dart); the shell
   /// shows it over the first frame. Null elsewhere and in most tests.
   final OwedNotice? watchRetiredNotice;
+
+  /// The mainland edition's one dialog (mainland_notice.dart); the shell
+  /// shows it over the first frame, before anything else it asks. Null in
+  /// most tests.
+  final OwedNotice? mainlandNotice;
 
   /// Android: how an Export › Save to Device ended whose call died with an
   /// earlier engine (Android recreated the activity while the save screen
@@ -613,6 +629,7 @@ class UiServices {
     this.backgroundScanStuck,
     this.backgroundSchedule,
     this.keepBackgroundScan,
+    this.askAppStore,
     this.mealsChangedElsewhere,
     this.mealInUse,
     this.restaurantAssist,
@@ -620,6 +637,7 @@ class UiServices {
     this.mealChecksDone,
     this.cloudBackup,
     this.watchRetiredNotice,
+    this.mainlandNotice,
     this.lateSaveResult,
     this.latePick,
     this.describeDraft,

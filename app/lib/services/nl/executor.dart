@@ -13,6 +13,7 @@ import 'dart:math' as math;
 import '../../core/cjk_spacing.dart';
 import '../../core/coerce.dart';
 import '../../core/contracts.dart';
+import '../../core/mainland_edition.dart';
 import '../../core/meal_correction.dart'
     show
         MealCorrectionInput,
@@ -43,7 +44,8 @@ import '../../ui/outcome_text.dart'
         isBadServerAddress,
         regionProvider,
         serverNotReadyText,
-        serverReason;
+        serverReason,
+        withNetworkAdvice;
 import '../settings/app_settings.dart';
 
 export '../../core/coerce.dart' show mealCalorieMismatch;
@@ -232,7 +234,9 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       AnalysisErrorKind.accountBlocked =>
         '❌ ${accountBlockedText(_l, error)}',
       AnalysisErrorKind.regionBlocked =>
-        '❌ ${joinCjkSpaces(_l.errRegionBlocked(regionProvider(_l, error)))}',
+        '❌ ${joinCjkSpaces(mainlandEdition
+            ? _l.errRegionBlockedMainland(regionProvider(_l, error))
+            : _l.errRegionBlocked(regionProvider(_l, error)))}',
       AnalysisErrorKind.modelRefused when reason != null =>
         _l.nlServerModelRefused(reason),
       AnalysisErrorKind.serverNotReady =>
@@ -240,6 +244,8 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       AnalysisErrorKind.serverError
           when reason != null && reason.toLowerCase().contains('credit') =>
         _l.nlServerModelRefused(reason),
+      AnalysisErrorKind.network =>
+        withNetworkAdvice(_l, _l.nlErrorContactingAi),
       _ => _l.nlErrorContactingAi,
     };
   }

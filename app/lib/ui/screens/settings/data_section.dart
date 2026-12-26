@@ -17,7 +17,10 @@ import 'package:flutter/services.dart' show Clipboard, HapticFeedback;
 import 'package:path_provider/path_provider.dart';
 import 'package:share_plus/share_plus.dart';
 
+import '../../../core/ai_numbers.dart' show hasAiNumbers;
 import '../../../core/contracts.dart';
+import '../../../core/mainland_edition.dart' show mainlandEdition;
+import '../../../data/meals_logic.dart' show mealFromRow;
 import '../../../services/android_backup_size.dart';
 import '../../../services/backup/backup_coordinator.dart';
 import '../../../services/backup/backup_files.dart';
@@ -581,11 +584,17 @@ class _DataSectionState extends State<DataSection> {
       // streamed one month at a time (kind `full`), so a file moved to
       // another phone brings the pictures too.
       final file = File('${dir.path}/${exportFileName(DateTime.now())}');
+      // The mainland edition says in the file, too, what the AI's numbers
+      // are.
+      final meals = snapshot.tables['meals'] ?? const [];
+      final aiNumbers = mainlandEdition &&
+          meals.any((row) => hasAiNumbers(mealFromRow(row)));
       await writer.writeFull(file.path,
           // Without iCloud Backup's own id, a fresh one: the header needs a
           // valid id, and the importer reads only the kind.
           installId: widget.backup?.installIdOrNull ?? newInstallId(),
-          snapshot: snapshot);
+          snapshot: snapshot,
+          notice: aiNumbers ? l10n.aiNumbersMainland : null);
       // Written first, so a failure is said before any choice; then where
       // it goes (no spinner behind the sheet). Cancel deletes it again, as
       // does leaving the page while it was written.

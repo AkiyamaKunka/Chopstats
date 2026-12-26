@@ -5060,4 +5060,118 @@ class AppLocalizationsEn extends AppLocalizations {
   String mealCardAte(String share) {
     return 'Ate $share';
   }
+
+  @override
+  String get settingsWelcomeBodyMainland =>
+      'Chopstats uses Qwen to read food photos. Create an API key in Alibaba Cloud Model Studio, paste it (it saves as you type), then tap Test This Provider.\nThen turn on Watch Camera Roll and new food photos log themselves.';
+
+  @override
+  String get apiProviderFooterMainland =>
+      'The key is stored on this phone. Alibaba Cloud charges by use, with a free amount for new accounts.';
+
+  @override
+  String watcherDisclosureBodyMainland(String provider, int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '$days days',
+      one: 'day',
+    );
+    return 'While Watch Camera Roll is on, every new photo in your library, plus the photos from the last $_temp0, is sent to $provider — including ones that are not food — so it can tell whether it is a meal. Each photo is one AI request: it uses your free amount first, if you have one, and is charged by use after that. You can turn this off any time.';
+  }
+
+  @override
+  String get backgroundScanIosHintMainland =>
+      'iPhone does not let Chopstats start when you take a photo. New photos are checked when you open Chopstats, or when iOS gives it a short background turn (iOS picks the time; it can be hours). A background turn lasts about 30 seconds: enough for a few photos at most. Swiping Chopstats away in the app switcher stops background turns until you open it again.';
+
+  @override
+  String errRegionBlockedMainland(String provider) {
+    return '$provider is not available from your current network. Try another network.';
+  }
+
+  @override
+  String autoScanPausedRegionMainland(String provider, String time) {
+    return 'Watch Camera Roll is paused: $provider is not available from this network. Photos are kept — on another network, Test This Provider or add one photo via Log › From recent photos to resume now (next try: $time).';
+  }
+
+  @override
+  String get errNetworkMainland =>
+      'Could not reach the provider. Check your network, and that Wireless Data is on in iPhone Settings › Apps › Chopstats. The photo is kept and retried later.';
+
+  @override
+  String get wirelessDataOffMainland =>
+      'If Chopstats is not allowed to use data, turn on Wireless Data in iPhone Settings › Apps › Chopstats.';
+
+  @override
+  String get diagIntroMainland =>
+      'Checks your AI setup step by step and names exactly what is broken: configuration, network, key, account credit, reply format, and quota. Running the test uses up to three small AI requests.';
+
+  @override
+  String get diagEditionMainland =>
+      'Build: App Store, mainland China. Its only AI service is Qwen.';
+
+  @override
+  String get diagFixVpnRegionMainland =>
+      'Try another network, for example mobile data instead of Wi-Fi.';
+
+  @override
+  String get diagFixTopUpMainland =>
+      'Add credit in the Alibaba Cloud console. If Model Studio is set to stop when the free amount is used up, turn that off and try again.';
+
+  @override
+  String get diagFixNetworkMainland =>
+      'Check your network connection, and turn on Wireless Data in iPhone Settings › Apps › Chopstats. Then try again.';
+
+  @override
+  String get setupLinkMainland =>
+      'This edition cannot connect to a server of your own. Nothing was changed.';
+
+  @override
+  String get aiModelRowMainland => 'AI model';
+
+  @override
+  String get filingRowMainland => 'App filing number';
+
+  @override
+  String get firstLaunchTitleMainland => 'Welcome to Chopstats';
+
+  @override
+  String get firstLaunchBodyMainland =>
+      'Your food log is kept on this phone and, while iCloud Backup is on, copied to your own iCloud.\n\nPhotos and descriptions are sent to Alibaba Cloud (Qwen) only after you allow it, to estimate calories and nutrition.';
+
+  @override
+  String get firstLaunchKeptMainland =>
+      'This edition uses Qwen only. The AI service you set up before stays saved on this phone.';
+
+  @override
+  String get firstLaunchButtonMainland => 'Get started';
+
+  @override
+  String get aiNumbersMainland =>
+      'AI-generated nutrition info, for reference only';
+
+  @override
+  String get settingsRowWatchGlassesMainland => 'Smart glasses photos';
+
+  @override
+  String get captureMetaGlassesMainland => 'Smart glasses';
+
+  @override
+  String covGlassesOffCountMainland(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count smart glasses photos (switched off in Settings › Photos)',
+      one: '1 smart glasses photo (switched off in Settings › Photos)',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get diagGlassesIntroMainland =>
+      'The last 20 smart glasses photos from the past 14 days and what happened to each. Locations are never shown.';
+
+  @override
+  String get diagGlassesNoneMainland =>
+      'No smart glasses photos in the past 14 days.';
 }

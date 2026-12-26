@@ -9,9 +9,11 @@ import 'dart:async' show Timer, unawaited;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
+import '../../core/ai_numbers.dart' show hasAiNumbers;
 import '../../core/app_channel.dart' show photoLibraryInBuild;
 import '../../core/coerce.dart' show addCalendarDays;
 import '../../core/contracts.dart';
+import '../../core/mainland_edition.dart' show mainlandEdition;
 import '../../core/meal_check_logic.dart' show MealCheckRow, mealCheckForToday;
 import '../../services/garmin_client.dart';
 import '../../services/meal_checks_done.dart' show MealChecksDone;
@@ -955,6 +957,15 @@ class TodayScreenState extends State<TodayScreen>
               l,
               _garminLine(context, totals.cal, garmin.activeCalories),
               key: const Key('garminBurnLine'),
+              style: footnote,
+            ),
+          ],
+          // The mainland edition says it once for the day, not per meal.
+          if (mainlandEdition && foodMeals.any(hasAiNumbers)) ...[
+            const SizedBox(height: AppSpace.cardGap),
+            Text(
+              l.aiNumbersMainland,
+              key: const Key('aiNumbersLine'),
               style: footnote,
             ),
           ],

@@ -1361,6 +1361,22 @@ class BackgroundSchedulePluginTests: XCTestCase {
   }
 }
 
+/// The App Store's country (Runner/StorefrontPlugin.swift). What StoreKit
+/// answers depends on the account and the network, so it is not asked here.
+class StorefrontPluginTests: XCTestCase {
+  func testChannelNameMatchesDart() {
+    XCTAssertEqual(StorefrontPlugin.channelName, "dev.calorietracker/storefront")
+  }
+
+  func testUnknownMethodIsNotImplemented() {
+    var reply: Any? = "unset"
+    StorefrontPlugin().handle(FlutterMethodCall(methodName: "nope", arguments: nil)) {
+      reply = $0
+    }
+    XCTAssertTrue((reply as AnyObject?) === FlutterMethodNotImplemented)
+  }
+}
+
 /// The photo change history channel (Runner/PhotoChangesPlugin.swift,
 /// design G1a): which photos were added since a saved token, whatever
 /// date they carry. Everything that decides what the caller does with its

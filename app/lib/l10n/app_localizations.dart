@@ -7278,6 +7278,162 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ate {share}'**
   String mealCardAte(String share);
+
+  /// The edition for mainland China (core/mainland_edition.dart): settingsWelcomeBody with nothing to choose, as Qwen (Alibaba Cloud) is its only AI service. Names no other AI service.
+  ///
+  /// In en, this message translates to:
+  /// **'Chopstats uses Qwen to read food photos. Create an API key in Alibaba Cloud Model Studio, paste it (it saves as you type), then tap Test This Provider.\nThen turn on Watch Camera Roll and new food photos log themselves.'**
+  String get settingsWelcomeBodyMainland;
+
+  /// The edition for mainland China: apiProviderFooter, and connectionTypeFooter one page up, as it has no server of the user's own. Names no company but Alibaba Cloud.
+  ///
+  /// In en, this message translates to:
+  /// **'The key is stored on this phone. Alibaba Cloud charges by use, with a free amount for new accounts.'**
+  String get apiProviderFooterMainland;
+
+  /// The edition for mainland China: watcherDisclosureBody without what holds for another company's free tier only.
+  ///
+  /// In en, this message translates to:
+  /// **'While Watch Camera Roll is on, every new photo in your library, plus the photos from the last {days, plural, =1{day} other{{days} days}}, is sent to {provider} — including ones that are not food — so it can tell whether it is a meal. Each photo is one AI request: it uses your free amount first, if you have one, and is charged by use after that. You can turn this off any time.'**
+  String watcherDisclosureBodyMainland(String provider, int days);
+
+  /// The edition for mainland China: backgroundScanIosHint without the user's own server, which it does not offer.
+  ///
+  /// In en, this message translates to:
+  /// **'iPhone does not let Chopstats start when you take a photo. New photos are checked when you open Chopstats, or when iOS gives it a short background turn (iOS picks the time; it can be hours). A background turn lasts about 30 seconds: enough for a few photos at most. Swiping Chopstats away in the app switcher stops background turns until you open it again.'**
+  String get backgroundScanIosHintMainland;
+
+  /// The edition for mainland China: errRegionBlocked without a VPN or another provider to choose. {provider} is a name such as Qwen.
+  ///
+  /// In en, this message translates to:
+  /// **'{provider} is not available from your current network. Try another network.'**
+  String errRegionBlockedMainland(String provider);
+
+  /// The edition for mainland China: autoScanPausedRegion without a VPN. The names are those of testProvider, fabLog and addFromPhotos.
+  ///
+  /// In en, this message translates to:
+  /// **'Watch Camera Roll is paused: {provider} is not available from this network. Photos are kept — on another network, Test This Provider or add one photo via Log › From recent photos to resume now (next try: {time}).'**
+  String autoScanPausedRegionMainland(String provider, String time);
+
+  /// The edition for mainland China: errNetwork. An iPhone sold there asks for each app whether it may use the network, and the answer is changed in the iPhone's Settings (设置 › App), on the app's own page: 无线数据, in English Wireless Data.
+  ///
+  /// In en, this message translates to:
+  /// **'Could not reach the provider. Check your network, and that Wireless Data is on in iPhone Settings › Apps › Chopstats. The photo is kept and retried later.'**
+  String get errNetworkMainland;
+
+  /// The edition for mainland China: said after outcomeRetryLaterMsg and nlErrorContactingAi when a picked photo or a description did not get through. The place is that of errNetworkMainland, which is not used there: nothing keeps that photo and sends it again.
+  ///
+  /// In en, this message translates to:
+  /// **'If Chopstats is not allowed to use data, turn on Wireless Data in iPhone Settings › Apps › Chopstats.'**
+  String get wirelessDataOffMainland;
+
+  /// The edition for mainland China: diagIntro without the VPN.
+  ///
+  /// In en, this message translates to:
+  /// **'Checks your AI setup step by step and names exactly what is broken: configuration, network, key, account credit, reply format, and quota. Running the test uses up to three small AI requests.'**
+  String get diagIntroMainland;
+
+  /// Test AI provider page, under the intro, in the edition for mainland China: which version of the app this is, where Android has diagChannelPlay.
+  ///
+  /// In en, this message translates to:
+  /// **'Build: App Store, mainland China. Its only AI service is Qwen.'**
+  String get diagEditionMainland;
+
+  /// The edition for mainland China: diagFixVpnRegion without a VPN or another provider to choose.
+  ///
+  /// In en, this message translates to:
+  /// **'Try another network, for example mobile data instead of Wi-Fi.'**
+  String get diagFixVpnRegionMainland;
+
+  /// The edition for mainland China: diagFixTopUp for its one AI service, Alibaba Cloud's Model Studio (百炼), where an account can be set to use its free amount only.
+  ///
+  /// In en, this message translates to:
+  /// **'Add credit in the Alibaba Cloud console. If Model Studio is set to stop when the free amount is used up, turn that off and try again.'**
+  String get diagFixTopUpMainland;
+
+  /// The edition for mainland China: diagFixNetwork. The place in the iPhone's Settings is that of errNetworkMainland.
+  ///
+  /// In en, this message translates to:
+  /// **'Check your network connection, and turn on Wireless Data in iPhone Settings › Apps › Chopstats. Then try again.'**
+  String get diagFixNetworkMainland;
+
+  /// Said when a setup link (bitewise://setup) is opened in the mainland edition (core/mainland_edition.dart), which has no such service. Nothing is saved from the link.
+  ///
+  /// In en, this message translates to:
+  /// **'This edition cannot connect to a server of your own. Nothing was changed.'**
+  String get setupLinkMainland;
+
+  /// Settings, last group, in the mainland edition: the row naming the AI model the app uses. Its value is the service's name, Qwen 通义千问.
+  ///
+  /// In en, this message translates to:
+  /// **'AI model'**
+  String get aiModelRowMainland;
+
+  /// Settings, last group, in the mainland edition: the row with the number under which the app is filed with the Ministry of Industry and Information Technology. A tap opens the ministry's page.
+  ///
+  /// In en, this message translates to:
+  /// **'App filing number'**
+  String get filingRowMainland;
+
+  /// Title of the one dialog the mainland edition shows at its first launch.
+  ///
+  /// In en, this message translates to:
+  /// **'Welcome to Chopstats'**
+  String get firstLaunchTitleMainland;
+
+  /// Body of the mainland edition's first dialog. It asks for nothing: the question whether to send anything to the AI company comes later, at the first use (aiConsentTitle). iCloud Backup, as in backupRowICloud, is on by default, and its own notice (backupNoticeBody) can follow at once. Under it: a link to the privacy policy (settingsRowPrivacy) and one button (firstLaunchButtonMainland).
+  ///
+  /// In en, this message translates to:
+  /// **'Your food log is kept on this phone and, while iCloud Backup is on, copied to your own iCloud.\n\nPhotos and descriptions are sent to Alibaba Cloud (Qwen) only after you allow it, to estimate calories and nutrition.'**
+  String get firstLaunchBodyMainland;
+
+  /// The last paragraph of the mainland edition's first dialog, for a user who had set up another AI service: that one is not in use, and its key and settings are kept. Names no other AI service.
+  ///
+  /// In en, this message translates to:
+  /// **'This edition uses Qwen only. The AI service you set up before stays saved on this phone.'**
+  String get firstLaunchKeptMainland;
+
+  /// The one button that closes the mainland edition's first dialog.
+  ///
+  /// In en, this message translates to:
+  /// **'Get started'**
+  String get firstLaunchButtonMainland;
+
+  /// The mainland edition's mark on numbers from the AI: under the totals on Today and in the day picture, under a meal's totals in the editor, and as the notice in an exported file. The Chinese has to contain AI生成 without a space.
+  ///
+  /// In en, this message translates to:
+  /// **'AI-generated nutrition info, for reference only'**
+  String get aiNumbersMainland;
+
+  /// The edition for mainland China: settingsRowWatchGlasses without the maker's name, as on the first screen of a new user. The switch does what it does everywhere. As short as that one, which shares its line with the switch.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart glasses photos'**
+  String get settingsRowWatchGlassesMainland;
+
+  /// The edition for mainland China: captureMetaGlasses without the maker's name.
+  ///
+  /// In en, this message translates to:
+  /// **'Smart glasses'**
+  String get captureMetaGlassesMainland;
+
+  /// The edition for mainland China: covGlassesOffCount without the maker's name. The switch it speaks of is settingsRowWatchGlassesMainland.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 smart glasses photo (switched off in Settings › Photos)} other{{count} smart glasses photos (switched off in Settings › Photos)}}'**
+  String covGlassesOffCountMainland(int count);
+
+  /// The edition for mainland China: diagGlassesIntro without the maker's name.
+  ///
+  /// In en, this message translates to:
+  /// **'The last 20 smart glasses photos from the past 14 days and what happened to each. Locations are never shown.'**
+  String get diagGlassesIntroMainland;
+
+  /// The edition for mainland China: diagGlassesNone without the maker's name.
+  ///
+  /// In en, this message translates to:
+  /// **'No smart glasses photos in the past 14 days.'**
+  String get diagGlassesNoneMainland;
 }
 
 class _AppLocalizationsDelegate

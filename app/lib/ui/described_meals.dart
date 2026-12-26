@@ -26,6 +26,7 @@ import 'package:flutter/widgets.dart';
 
 import '../core/coerce.dart' show formatClock, isoDate, parseClock, safeNumber;
 import '../core/contracts.dart';
+import '../core/mainland_edition.dart';
 import '../core/restaurant_assist_logic.dart' show dropAssistClaims;
 import '../services/local_store.dart';
 import '../services/photo/background_time.dart' show appEngineInForeground;
@@ -81,6 +82,11 @@ class DescribedMeal {
 
   String? _reason;
   String? _language;
+
+  /// It was last sent in the mainland edition. The reason of any other
+  /// failure can name an AI service, a VPN or a server that one does not
+  /// offer.
+  bool _mainland = false;
 
   /// It failed for the daily limit, which is worded when it is shown.
   bool _paused = false;
@@ -150,6 +156,7 @@ class DescribedMeal {
           if (_state == DescribedState.failed) ...{
             'reason': ?_reason,
             'language': ?_language,
+            if (_mainland) 'mainland': true,
             if (_paused) 'paused': true,
           },
         },
@@ -180,6 +187,7 @@ class DescribedMeal {
         .._state = DescribedState.failed
         .._reason = reason is String ? reason : null
         .._language = language is String ? language : null
+        .._mainland = kept['mainland'] == true
         .._paused = kept['paused'] == true;
     }
     return entry;
@@ -279,14 +287,17 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
   String? refusal() => noteCorrectorOf(executor)?.noteRefusal();
 
   /// Why [entry] failed, for a screen in the language of [l] at [now]. Null
-  /// when nothing is known, and when the app had another language then.
+  /// when nothing is known, when the app had another language then, and in
+  /// the mainland edition for one sent before it.
   ///
   /// The daily limit is said as it stands at [now]: its end has another name
   /// the next day, and once it is over, or the user has changed the key or
   /// the model, nothing holds the description any more.
   String? reasonOf(DescribedMeal entry, AppLocalizations l, {DateTime? now}) {
     if (!entry._paused) {
-      return entry._language == l.localeName ? entry._reason : null;
+      final fits = entry._language == l.localeName &&
+          (entry._mainland || !mainlandEdition);
+      return fits ? entry._reason : null;
     }
     final until = settings.isQuotaPaused ? settings.quotaPauseUntil : null;
     return until == null
@@ -521,7 +532,8 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
   Future<List<Map<String, dynamic>>?> _ask(DescribedMeal entry) async {
     entry
       .._again = false
-      .._sends += 1;
+      .._sends += 1
+      .._mainland = mainlandEdition;
     // Counted on the phone before it goes out: words that would end the app
     // are not sent again at every start.
     await _write();

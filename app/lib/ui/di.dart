@@ -18,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/app_channel.dart' show photoLibraryInBuild;
 import '../core/contracts.dart';
+import '../core/mainland_edition.dart' show asksAppStoreCountry;
 import '../core/near_copy.dart' show NearCopyStore;
 import '../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../data/meals_dao_impl.dart';
@@ -73,9 +74,12 @@ import '../services/usual/usual_foods.dart';
 import 'coach_strings.dart';
 import '../services/settings/app_language_sync.dart';
 import '../services/settings/app_settings.dart';
+import '../services/store/storefront.dart'
+    show askMainlandStore, settleMainlandStore;
 import 'ai_consent.dart' show SharedPhotoConsentGate, ensureAiConsent;
 import 'background_glue.dart';
 import 'described_meals.dart';
+import 'mainland_notice.dart' show mainlandNotice;
 import 'migrations.dart';
 import 'outcome_text.dart'
     show assistAppliedSnackbar, assistUndoAction, outcomeSnackbar;
@@ -175,6 +179,12 @@ class AppServices {
     // asks for the app's language and the phone's region, which the step
     // above settles on Android, and it writes a preference too.
     await settings.startUnits(phoneRegionNow(), DateTime.now().timeZoneOffset);
+    // The App Store's country decides which AI services the app offers
+    // (core/mainland_edition.dart): asked before the first screen, which
+    // shows them, and before anything below reads the one in use. Not above
+    // openFoodLog: it writes a preference too, and a Retry's load would then
+    // take a new install for an earlier one.
+    await settleMainlandStore(settings, phoneRegion: phoneRegionNow);
     if (Platform.isAndroid) {
       // Android 10: the same copies of originals as on the iPhone below.
       unawaited(pruneAndroidOriginCacheAtLaunch(settings.lookbackDays));
@@ -271,6 +281,20 @@ class AppServices {
     // gets the ARMED SLOT's date: a Timer delivered late must still report
     // the day it was scheduled for, not the fresh morning's totals.
     late final ReportNotifier notifier;
+    // In the mainland edition it does wait, for its first dialog: iOS asks
+    // for the permission after what the app is and sends was said. Done
+    // once the shell has closed that dialog, or the edition went off.
+    final firstDialogOver = Completer<void>();
+    late final OwedNotice firstDialog;
+    void lookAtFirstDialog() {
+      if (firstDialogOver.isCompleted || firstDialog.pending()) return;
+      firstDialogOver.complete();
+    }
+
+    firstDialog = mainlandNotice(prefs,
+        setUpKept: () => settings.putAsideIsSetUp,
+        onClosed: lookAtFirstDialog);
+    settings.addListener(lookAtFirstDialog);
     // The coach summary (user request 2026-08-06) replaces the long
     // Telegram-parity report as the notification body: a lock screen wants
     // one sentence and two numbers, not a full meal table. The Timer
@@ -290,6 +314,7 @@ class AppServices {
           now: DateTime.now,
         ));
     notifier = ReportNotifier(
+      initAfter: firstDialog.pending() ? firstDialogOver.future : null,
       // Read per post: the channel name Android shows in its Settings
       // follows a language switch without a restart.
       channelStrings: () => notificationChannelFor(settings.appLanguage),
@@ -808,6 +833,8 @@ class AppServices {
       // WorkManager chain is left exactly as it was: no hook, no probe.
       keepBackgroundScan:
           Platform.isIOS ? () => keepBackgroundScanScheduled(settings) : null,
+      askAppStore:
+          asksAppStoreCountry ? () => askMainlandStore(settings) : null,
       backgroundSchedule: backgroundRunIsIOS()
           ? () async {
               await scanAsked.future;
@@ -849,6 +876,7 @@ class AppServices {
           : OwedNotice(
               pending: () => watchRetiredNoticeOwed(prefs),
               shown: () => watchRetiredNoticeShown(prefs)),
+      mainlandNotice: firstDialog,
       // A Save to Device that outlived its engine (MainActivity).
       lateSaveResult: Platform.isAndroid ? takeLateSaveResult : null,
       latePick: Platform.isAndroid ? takeLatePick : null,
@@ -1370,19 +1398,23 @@ class _AppSettingsStore implements SettingsStore {
     String? serverEffort,
     int? calorieGoal,
   }) async {
+    // apiKey/model always target the ACTIVE provider (the UI's key and
+    // model fields are provider-scoped by design): the one named here, or
+    // the one in use at the call. Read before any await: by its end the App
+    // Store can have put another one in use (AppSettings.setMainlandStore),
+    // whose key and model these are not.
+    final target = provider == null
+        ? _s.provider
+        : AiProvider.values
+            .firstWhere((v) => v.name == provider, orElse: () => _s.provider);
     if (appLanguage != null) await _s.setAppLanguage(appLanguage);
     if (units != null) await _s.setUnits(units);
     if (serverModel != null) await _s.setServerModel(serverModel);
     if (serverEffort != null) await _s.setServerEffort(serverEffort);
     if (calorieGoal != null) await _s.setCalorieGoal(calorieGoal);
-    if (provider != null) {
-      await _s.setProvider(AiProvider.values
-          .firstWhere((v) => v.name == provider, orElse: () => _s.provider));
-    }
-    // apiKey/model always target the ACTIVE provider (the UI's key and
-    // model fields are provider-scoped by design).
+    if (provider != null) await _s.setProvider(target);
     if (apiKey != null) {
-      await switch (_s.provider) {
+      await switch (target) {
         AiProvider.gemini => _s.setGeminiApiKey(apiKey),
         AiProvider.openai => _s.setOpenaiApiKey(apiKey),
         AiProvider.anthropic => _s.setAnthropicApiKey(apiKey),
@@ -1396,7 +1428,7 @@ class _AppSettingsStore implements SettingsStore {
       };
     }
     if (model != null) {
-      await switch (_s.provider) {
+      await switch (target) {
         AiProvider.gemini => _s.setModel(model),
         AiProvider.openai => _s.setOpenaiModel(model),
         AiProvider.anthropic => _s.setAnthropicModel(model),

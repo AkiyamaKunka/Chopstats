@@ -161,12 +161,14 @@ class BackupHeader {
       };
 
   /// Everything a backup file holds before its tables, ending with
-  /// `"tables":` — the writer streams the tables object after it.
-  String envelopePrefix(DateTime exportedAt) {
+  /// `"tables":` — the writer streams the tables object after it. [notice]
+  /// is a line for whoever opens the file; the app never reads it back.
+  String envelopePrefix(DateTime exportedAt, {String? notice}) {
     final head = jsonEncode(<String, Object?>{
       'format': kExportFormat,
       'version': kBackupEnvelopeVersion,
       'exported_at': exportedAt.toIso8601String(),
+      'notice': ?notice,
       'backup': toJson(),
     });
     // Drop the closing brace; the caller writes the tables and closes it.

@@ -642,8 +642,10 @@ void main() {
     // Provider brand names may carry their Chinese name; nothing else may.
     const brandNames = ['深度求索', '通义千问', '豆包', '智谱'];
     // Where a provider PROCESSES the data is a privacy disclosure, not
-    // reachability advice: the consent dialog keeps it.
-    const disclosures = {'aiConsentChinaNote'};
+    // reachability advice: the consent dialog keeps it. The mainland
+    // edition's line on the test page says which App Store it is for, and
+    // only that edition shows it.
+    const disclosures = {'aiConsentChinaNote', 'diagEditionMainland'};
     final mainlandOrVpn = RegExp(
       r'\bvpn\b|mainland|\bchina\b|chinese|hong kong|firewall',
       caseSensitive: false,

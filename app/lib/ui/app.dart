@@ -3,7 +3,7 @@
 library;
 
 import 'dart:async'
-    show StreamSubscription, Timer, scheduleMicrotask, unawaited;
+    show Completer, StreamSubscription, Timer, scheduleMicrotask, unawaited;
 import 'dart:io' show File, Platform;
 
 import '../core/ai_consent.dart' show aiConsentRoute, aiRoutesInMainlandChina;
@@ -12,6 +12,7 @@ import '../core/app_locales.dart' show systemAppLanguage;
 import '../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../core/coerce.dart' show calendarDaysBetween;
 import '../core/contracts.dart' show Meal, noteCorrectorOf;
+import '../core/mainland_edition.dart' show mainlandEdition;
 import '../core/server_transport.dart' show serverKeyHostOf;
 import '../core/setup_link.dart';
 import '../l10n/app_localizations.dart' show lookupAppLocalizations;
@@ -41,12 +42,15 @@ import 'ai_consent.dart'
         aiConsentUpdateNeeded,
         askAiConsentUpdate,
         askSharedPhotoConsent,
-        ensureAiConsent;
+        confirmAiRecipientChange,
+        ensureAiConsent,
+        watchedRecipientUnasked;
 import 'ai_setup.dart' show openAiSetup;
 import 'background_glue.dart' show foregroundCatchUp;
 import 'backup_sheets.dart';
 import 'coverage_route.dart' show photoCoverageRoute;
 import 'format.dart' show PhoneClockScope, isoDate;
+import 'mainland_notice.dart' show showMainlandNotice;
 import 'meal_reveal.dart';
 import 'screens/add_flow.dart';
 import 'screens/body_screen.dart';
@@ -419,6 +423,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    // The mainland edition's one dialog goes ahead of all that the shell asks
+    // below. The App Store's answer can also turn the edition on later.
+    _tellMainlandNoticeWhenIdle();
+    widget.services.settingsChanges?.addListener(_tellMainlandNoticeWhenIdle);
     mealsChangedSignal.addListener(_onMealsChanged);
     widget.services.restaurantAssist?.consentNeeded
         ?.addListener(_onConsentNeeded);
@@ -559,6 +567,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// one still attached once this one detaches (SharedPhotoConsentGate,
   /// GATE-1).
   Future<bool?> _askShareConsent() async {
+    // One at a time: the shell's own can be about the same service.
+    await _consentUpdateAnswered();
     if (!mounted) return null;
     final gate = widget.services.sharedPhotoConsent;
     // One question per share: Not now covers the photos already in
@@ -570,8 +580,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         declined: context.l10n.shareConsentDeclined);
   }
 
-  /// The consent-update question while it is open: a setup link that
-  /// lands meanwhile waits for its answer ([_consentUpdateAnswered]).
+  /// The shell's own consent question ([_askConsentUpdate]) while it is
+  /// open: a setup link that lands meanwhile waits for its answer
+  /// ([_consentUpdateAnswered]).
   Future<bool>? _consentUpdate;
 
   /// Set once the app really left the screen (hidden / paused), so the
@@ -580,28 +591,97 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   /// On a launch or a return to the app: asks once more for the current
   /// recipient when the consent text changed what is sent since it was
-  /// allowed (aiConsentUpdateNeeded — never without a key or a grant).
+  /// allowed (aiConsentUpdateNeeded — never without a key or a grant), or
+  /// for the mainland edition's own ([_askWatchedRecipient]).
   /// One question at a time, and only over the shell itself: never on top
   /// of the setup-link or shared-photo question, another dialog or a
   /// screen — a later return asks instead.
   void _askConsentUpdateWhenIdle() {
     if (_consentUpdate != null) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted || _consentUpdate != null) return;
-      final settings = widget.services.settings;
-      if (!aiConsentUpdateNeeded(settings)) return;
-      // Nothing on top: asked through the navigator, not ModalRoute.of —
-      // that makes the shell depend on its route, and every push and pop
-      // over it then rebuilt the shell and its selected tab.
-      if (Navigator.maybeOf(context)?.canPop() ?? false) return;
-      final asked = _consentUpdate = askAiConsentUpdate(context, settings);
-      asked.whenComplete(() => _consentUpdate = null).ignore();
+    WidgetsBinding.instance.addPostFrameCallback((_) => _askConsentUpdate());
+    // A post-frame callback alone waits for SOME frame; ask for one.
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  void _askConsentUpdate() {
+    if (!mounted || _consentUpdate != null) return;
+    final settings = widget.services.settings;
+    final unasked = watchedRecipientUnasked(settings);
+    if (!unasked && !aiConsentUpdateNeeded(settings)) return;
+    // Nothing on top: asked through the navigator, not ModalRoute.of —
+    // that makes the shell depend on its route, and every push and pop
+    // over it then rebuilt the shell and its selected tab.
+    if (Navigator.maybeOf(context)?.canPop() ?? false) return;
+    final asked = _consentUpdate = unasked
+        ? _askWatchedRecipient()
+        : askAiConsentUpdate(context, settings);
+    asked.whenComplete(() => _consentUpdate = null).ignore();
+  }
+
+  /// Watch Camera Roll is on, and the mainland edition's AI service is in
+  /// the place of the chosen one ([watchedRecipientUnasked]): asked about as
+  /// a service the user picks is. Allow sends the photos that waited. There
+  /// is no choice before it to keep, so Not now switches Watch Camera Roll
+  /// off, and says so.
+  Future<bool> _askWatchedRecipient() async {
+    final s = widget.services;
+    final off = context.l10n.diagBgStopWatcherOff;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final ok = await confirmAiRecipientChange(context, s.settings,
+        provider: s.settings.provider,
+        serverBackend: s.settings.serverBackend);
+    if (ok) {
+      unawaited(_resumeCatchUp());
+    } else if (watchedRecipientUnasked(s.settings)) {
+      await s.photoIntake?.stop();
+      await s.settings.update(watcherEnabled: false);
+      messenger?.showSnackBar(SnackBar(content: Text(off)));
+    }
+    return ok;
+  }
+
+  /// Back from where the AI service's key is typed: in the mainland edition
+  /// the key can be all that the question above waited for.
+  void _onAiSetUpClosed() {
+    if (mainlandEdition) _askConsentUpdateWhenIdle();
+  }
+
+  /// The mainland edition's one dialog, from when it is due until it is
+  /// closed. What the shell asks otherwise comes after it.
+  Future<void>? _mainlandNotice;
+
+  /// Shows the mainland edition's one dialog (mainland_notice.dart) when it
+  /// is owed: at the first launch in the edition, or once the App Store's
+  /// answer turned the edition on. Only over the shell itself, like the
+  /// question above; with something on top it waits for the shell to be back
+  /// on top ([_OnRouteReturn]) or for a return to the app.
+  void _tellMainlandNoticeWhenIdle() {
+    final notice = widget.services.mainlandNotice;
+    if (notice == null || _mainlandNotice != null || !notice.pending()) return;
+    final closed = Completer<void>();
+    _mainlandNotice = closed.future;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      try {
+        if (mounted && !(Navigator.maybeOf(context)?.canPop() ?? false)) {
+          await showMainlandNotice(context,
+              setUpKept: notice.setUpKept?.call() ?? false);
+          await notice.shown();
+        }
+      } catch (_) {
+        // Not shown or not forgotten: shown again at the next chance.
+      }
+      _mainlandNotice = null;
+      _askConsentUpdate(); // the next in line, ahead of what waits
+      closed.complete();
     });
     // A post-frame callback alone waits for SOME frame; ask for one.
     WidgetsBinding.instance.ensureVisualUpdate();
   }
 
+  /// Done once neither the mainland edition's dialog nor the consent-update
+  /// question is open or due.
   Future<void> _consentUpdateAnswered() async {
+    if (_mainlandNotice case final notice?) await notice;
     try {
       await _consentUpdate;
     } catch (_) {
@@ -856,6 +936,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       widget.routes?.removeListener(_onRevealConditions);
       reveals.detach(_revealWhenOnTop);
     }
+    widget.services.settingsChanges
+        ?.removeListener(_tellMainlandNoticeWhenIdle);
     widget.services.cloudBackup?.prompt.removeListener(_onBackupPrompt);
     widget.services.sharedPhotoConsent?.detach(_askShareConsent);
     _linkSub?.cancel();
@@ -916,7 +998,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _lastSetupLink = (uri: text, at: now);
     final l = context.l10n;
     final link = parseSetupLink(uri);
-    if (link == null) {
+    if (link == null && !mainlandEdition) {
       // A well-formed link to a plain http:// server is refused by the
       // https switch (core/server_transport.dart): said as such.
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(
@@ -927,7 +1009,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     }
     // One question at a time: the consent-update one answers first.
     await _consentUpdateAnswered();
-    if (!mounted) return;
+    if (!mounted || _setupLinkRefused() || link == null) return;
     final settings = widget.services.settings;
     final replaced = _replacedBy(link, settings);
     final ok = await showDialog<bool>(
@@ -995,7 +1077,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         ),
       ),
     );
-    if (ok != true || !mounted) return;
+    if (ok != true || !mounted || _setupLinkRefused()) return;
     final s = settings;
     // The confirmation named the plan's AI company: it is the consent for
     // that recipient, saved before anything can be sent to it.
@@ -1012,6 +1094,17 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     setState(() => _index = 3); // land on Settings, where the result shows
     ScaffoldMessenger.of(context)
         .showSnackBar(SnackBar(content: Text(l.setupLinkDone)));
+  }
+
+  /// The mainland edition connects to no server of the user's own
+  /// (core/mainland_edition.dart): it says so instead of asking, and nothing
+  /// of the link is saved. True when it did. Asked again after each wait, as
+  /// the App Store's answer can turn the edition on meanwhile.
+  bool _setupLinkRefused() {
+    if (!mainlandEdition) return false;
+    ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text(context.l10n.setupLinkMainland)));
+    return true;
   }
 
   /// What confirming [link] takes the place of, for its question: the AI
@@ -1120,11 +1213,18 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // is in front (it restarts below).
     if (state != AppLifecycleState.resumed) _otherEnginePoll?.cancel();
     if (state != AppLifecycleState.resumed) return;
+    // The App Store can be another country's by now, and the app then offers
+    // other AI services (core/mainland_edition.dart).
+    final askAppStore = s.askAppStore;
+    if (askAppStore != null) {
+      unawaited(askAppStore().then((_) {}, onError: (Object _) {}));
+    }
     // Android: also without the app having left the screen, as the photo
     // picker leaves some of it in view.
     _tellLatePick();
     if (_leftApp) {
       _leftApp = false;
+      _tellMainlandNoticeWhenIdle();
       _askConsentUpdateWhenIdle();
       _tellWatchRetiredWhenIdle();
       s.cloudBackup?.onLifecycle(true);
@@ -1313,7 +1413,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 mealInUse: s.mealInUse,
                 restaurantAssist: s.restaurantAssist,
                 settings: s.settings,
-                onSetUpAi: () => openAiSetup(context, s),
+                onSetUpAi: () => openAiSetup(context, s)
+                    .then((_) => _onAiSetUpClosed()),
                 noteCorrector: noteCorrectorOf(s.executor),
                 scanStatus: s.photoScanStatus,
                 onRetryScan: s.retryPhotoScan,
@@ -1364,6 +1465,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               backgroundScanStuck: s.backgroundScanStuck,
               backgroundSchedule: s.backgroundSchedule,
               changes: s.settingsChanges,
+              onProviderPageClosed: _onAiSetUpClosed,
               restaurantAssist: s.restaurantAssist,
               cloudBackup: s.cloudBackup,
               androidBackupNote: Platform.isAndroid,
@@ -1433,13 +1535,15 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     // A backup question that waited for a screen over the shell (the add
     // flow, say) is asked once that screen is popped. It waited until the
     // prompt changed or the app came back, holding the photos meanwhile.
-    // The Play build's Watch Camera Roll notice waits the same way.
+    // The Play build's Watch Camera Roll notice and the mainland edition's
+    // dialog wait the same way.
     // A meal the user asked to see while something over the shell held it
     // is tried again once the shell is back on top (_revealWhenOnTop).
     final page = _OnRouteReturn(
         onReturn: () {
           _onBackupPrompt();
           _tellWatchRetiredWhenIdle();
+          _tellMainlandNoticeWhenIdle();
           _revealWhenOnTop();
         },
         child: shell);

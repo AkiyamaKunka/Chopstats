@@ -22,6 +22,7 @@ import '../core/chain_match.dart' show chainByKey;
 import '../core/cjk_spacing.dart';
 import '../core/coerce.dart' show calendarDaysBetween;
 import '../core/contracts.dart' show RefusedShareFiles, ShareRefusal;
+import '../core/mainland_edition.dart';
 import '../core/outcome_kind.dart';
 import '../core/server_transport.dart'
     show
@@ -79,7 +80,12 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
         null,
       _ => retryReason(l, o),
     };
-    if (reason != null) return l.outcomeRetryLaterMsg(reason);
+    if (reason != null) {
+      final line = l.outcomeRetryLaterMsg(reason);
+      return o.errorKind == AnalysisErrorKind.network
+          ? withNetworkAdvice(l, line)
+          : line;
+    }
   }
   // Let go unsent: the AI recipient was not allowed when the photo's turn
   // came (photo_pipeline.dart AiSendGate). Not "kept and retried later" —
@@ -143,8 +149,9 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
                         : l.errNoServerKey,
         AnalysisErrorKind.rejectedKey => l.errRejectedKey,
         AnalysisErrorKind.unsendableKey => l.errKeyUnsendable,
-        AnalysisErrorKind.regionBlocked =>
-          joinCjkSpaces(l.errRegionBlocked(regionProvider(l, o.message))),
+        AnalysisErrorKind.regionBlocked => joinCjkSpaces(mainlandEdition
+            ? l.errRegionBlockedMainland(regionProvider(l, o.message))
+            : l.errRegionBlocked(regionProvider(l, o.message))),
         AnalysisErrorKind.contentBlocked => l.errContentBlocked,
         AnalysisErrorKind.answerCutOff => l.errAnswerCutOff,
         AnalysisErrorKind.rateLimited => l.errRateLimited,
@@ -157,7 +164,9 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
             ? l.errServerCertificate
             : isServerNotHttpsMessage(o.message)
                 ? l.errServerNotHttps
-                : l.errNetwork,
+                : mainlandEdition
+                    ? l.errNetworkMainland
+                    : l.errNetwork,
         AnalysisErrorKind.badModel => badModelText(l, o.message),
         AnalysisErrorKind.badResponse => l.errBadResponse,
         AnalysisErrorKind.badPhoto => l.errBadPhoto,
@@ -586,6 +595,13 @@ String regionProvider(AppLocalizations l, String? message) {
   return name.isEmpty || name.length > 40 ? l.regionProviderFallback : name;
 }
 
+/// [line], for a send that did not get through. An iPhone sold in mainland
+/// China has a switch for each app's network, and while it is off every
+/// retry fails the same way: in the mainland edition the line names it.
+String withNetworkAdvice(AppLocalizations l, String line) => mainlandEdition
+    ? joinCjkSpaces('$line ${l.wirelessDataOffMainland}')
+    : line;
+
 /// A terminal server refusal. The Claude plan's credits refusal ("Fable 5
 /// requires usage credits") repeats for every photo until another model is
 /// picked, so "retry it from 照片覆盖检查" sent the user into the same
@@ -746,9 +762,13 @@ String? autoScanPausedLine(AppLocalizations l,
       // Provider is not offered: it cannot pass with such a key.
       'unsendableKey' =>
         l.autoScanPausedKeyUnsendable(dayTimeLabel(l, until, now: now)),
-      'regionBlocked' => joinCjkSpaces(l.autoScanPausedRegion(
-          providerDisplayLabel(l, provider, serverBackend),
-          dayTimeLabel(l, until, now: now))),
+      'regionBlocked' => joinCjkSpaces(mainlandEdition
+          ? l.autoScanPausedRegionMainland(
+              providerDisplayLabel(l, provider, serverBackend),
+              dayTimeLabel(l, until, now: now))
+          : l.autoScanPausedRegion(
+              providerDisplayLabel(l, provider, serverBackend),
+              dayTimeLabel(l, until, now: now))),
       'billing' => joinCjkSpaces(l.autoScanPausedBilling(
           providerDisplayLabel(l, provider, serverBackend),
           dayTimeLabel(l, until, now: now))),

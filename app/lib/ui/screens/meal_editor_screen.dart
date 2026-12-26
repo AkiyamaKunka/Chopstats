@@ -97,6 +97,7 @@ import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:url_launcher/url_launcher.dart' as launcher;
 
+import '../../core/ai_numbers.dart' show hasAiNumbers;
 import '../../core/coerce.dart'
     show
         addCalendarDays,
@@ -107,6 +108,7 @@ import '../../core/coerce.dart'
 import '../../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart' show cutByEatenShare, eatenInPart;
+import '../../core/mainland_edition.dart' show mainlandEdition;
 import '../../core/meal_check_logic.dart' show mealCheckFromPhoto;
 import '../../core/meal_correction.dart';
 import '../../core/name_portion.dart' show readNamePortion, splitNamePortion;
@@ -2671,6 +2673,13 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       !_formLocked &&
       _signature() == _noteSteps.last.afterSignature;
 
+  /// Whether numbers in the form are the AI's (core/ai_numbers.dart): the
+  /// stored meal's, or those of a note's answer that is not saved yet.
+  bool get _hasAiNumbers => switch (_meal) {
+        null => widget.initialAnalysis != null,
+        final meal => _noteSteps.isNotEmpty || hasAiNumbers(meal),
+      };
+
   /// Whether the form still holds a change [step] made (call after
   /// [_harvest]).
   bool _holds(_NoteStep step) => _draft.holdsNote(step.id,
@@ -4022,6 +4031,13 @@ class _MealEditorScreenState extends State<MealEditorScreen>
               fatG: _num(_fat.text),
               gramsInLegend: false,
             ),
+            if (mainlandEdition && _hasAiNumbers) ...[
+              const SizedBox(height: 8),
+              Text(context.l10n.aiNumbersMainland,
+                  key: const Key('aiNumbersLine'),
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            ],
             const SizedBox(height: 24),
             // A Wrap, not a Row: the unflexed hint took the whole width at
             // the largest text sizes, drawing 'Items' one glyph per line and

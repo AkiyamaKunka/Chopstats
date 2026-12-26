@@ -60,7 +60,10 @@ class ReportNotifier {
     Future<List<PendingNotificationRequest>> Function()? pendingRequests,
     bool mealCards = true,
     void Function(String? payload)? onTap,
+    Future<void>? initAfter,
   })  : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
+        // ignore: prefer_initializing_formals
+        _initAfter = initAfter,
         // ignore: prefer_initializing_formals
         _onTap = onTap,
         // ignore: prefer_initializing_formals
@@ -469,6 +472,11 @@ class ReportNotifier {
   /// The armed daily slot (for UI display and tests); null when unscheduled.
   DateTime? get nextDailyFire => _nextDailyFire;
 
+  /// What [init] waits for first: iOS asks for the permission there, and
+  /// the mainland edition's first dialog goes ahead of that (di.dart). Null
+  /// everywhere else.
+  final Future<void>? _initAfter;
+
   Future<void>? _initInFlight;
 
   /// The plugin and the Android channel; on iOS also the permission ask
@@ -486,6 +494,7 @@ class ReportNotifier {
   }
 
   Future<void> _init() async {
+    if (_initAfter case final first?) await first;
     // DarwinInitializationSettings defaults request alert/badge/sound
     // permission during initialize on iOS/macOS.
     const settings = InitializationSettings(
