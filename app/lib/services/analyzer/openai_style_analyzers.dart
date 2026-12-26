@@ -229,6 +229,9 @@ class AnthropicAnalyzer extends _HttpVisionAnalyzer {
     }
     _requireWholeAnswer(text, body['stop_reason']);
     if (text != null) return _requireText(text);
+    // Claude ends a turn without a word now and then: an answer with nothing
+    // in it, as the other services' blank ones.
+    if ((body['content'] as List).isEmpty) throw const _EmptyAnswer();
     throw const FormatException('no text block in reply');
   }
 }

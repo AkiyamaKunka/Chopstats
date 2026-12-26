@@ -1434,6 +1434,9 @@ def test_a_garmin_day_without_the_chat_bot_says_nothing_of_food(
         assert "Meals logged in the app are not on this server." in report
 
 
+_REAL_SYNC = daily_report._sync_garmin_activity
+
+
 @pytest.fixture
 def night(monkeypatch, tmp_path):
     """Run main() as cron does at 23:30 on 2026-12-20, or with arguments as
@@ -1530,6 +1533,107 @@ def test_an_empty_day_does_not_hide_an_undelivered_report(night, monkeypatch):
     assert "401" in record["last_error_summary"]
     assert record["last_skipped_date"] == "2026-12-20"
     assert "last_success_at" not in record
+
+
+# ─── A Garmin sign-in that no longer works ────────────────────────
+
+@pytest.fixture
+def garmin_night(night, monkeypatch):
+    """night(), with a real sync whose fetch finds the sign-in refused
+    while [refused] holds. The texts sent are in [texts]."""
+    import garmin
+    from types import SimpleNamespace
+    state = SimpleNamespace(refused=True, texts=[], delivered=True, night=night)
+
+    def fetch(date_str):
+        monkeypatch.setattr(garmin, "_sign_in_refused", state.refused)
+        return None if state.refused else garmin.DailyActivity(steps=0)
+    monkeypatch.setattr(garmin, "is_configured", lambda: True)
+    monkeypatch.setattr(garmin, "_sign_in_refused", False)
+    monkeypatch.setattr(garmin, "fetch_daily_activity", fetch)
+    monkeypatch.setattr(daily_report, "_sync_garmin_activity", _REAL_SYNC)
+    monkeypatch.setattr(daily_report, "send_telegram",
+                        lambda text: state.texts.append(text) or state.delivered)
+    return state
+
+
+def test_the_report_says_that_garmin_refused_the_sign_in(garmin_night, monkeypatch):
+    """The day read like one without a step, night after night."""
+    monkeypatch.setenv("TELEGRAM_POLLING", "1")
+    _log_meal()
+    garmin_night.night()
+    (text,) = garmin_night.texts
+    assert "Total Calories" in text
+    assert "Garmin" in text and "mint_garmin_token.py" in text
+    record = daily_report._load_service_health()["activity"]
+    assert record["last_error_summary"] == "Garmin refused the saved sign-in."
+
+    garmin_night.refused = False
+    garmin_night.night("2026-12-20")
+    assert "Garmin" not in garmin_night.texts[-1]
+
+
+def test_an_answer_that_may_pass_counts_on_the_second_night(
+        garmin_night, monkeypatch):
+    """Each night's report is a process of its own, which knows only the
+    ledger of the night before."""
+    import garmin
+    monkeypatch.setenv("TELEGRAM_POLLING", "1")
+
+    def fetch(date_str):
+        garmin._sign_in_refused, garmin._unsure_since = None, 1.0
+    monkeypatch.setattr(garmin, "fetch_daily_activity", fetch)
+    night_before = (datetime.now() - timedelta(days=1)).isoformat(timespec="seconds")
+    monkeypatch.setattr(daily_report.service_health, "timestamp", lambda: night_before)
+    for day in (20, 20, 21):
+        monkeypatch.setattr(daily_report, "get_local_time",
+                            lambda tz_str, day=day: datetime(2026, 12, day, 23, 30))
+        garmin_night.night(*(["2026-12-20"] if day == 20 else []))
+    assert ["Garmin" in text for text in garmin_night.texts] == [False, False, True]
+
+
+def test_two_days_asked_for_in_one_outage_do_not_count(
+        garmin_night, monkeypatch):
+    """/report and /report yesterday while Garmin is down said that the
+    sign-in is no longer accepted."""
+    import garmin
+
+    def fetch(date_str):
+        garmin._sign_in_refused, garmin._unsure_since = None, 1.0
+    monkeypatch.setattr(garmin, "fetch_daily_activity", fetch)
+    monkeypatch.setattr(garmin, "_unsure_since", None)
+    garmin_night.night("2026-12-20")
+    garmin_night.night("2026-12-19")
+    assert ["Garmin" in text for text in garmin_night.texts] == [False, False]
+
+
+def test_an_app_only_server_says_it_once_not_every_night(
+        garmin_night, monkeypatch):
+    """Garmin's days were all its reports, so with the sign-in they ended
+    without a word."""
+    monkeypatch.setenv("TELEGRAM_POLLING", "0")
+    garmin_night.delivered = False
+    garmin_night.night()
+    garmin_night.delivered = True
+    garmin_night.night()
+    assert ["Garmin" in t for t in garmin_night.texts] == [True, True], \
+        "one that did not arrive is said again"
+    for _ in range(2):
+        monkeypatch.setattr(daily_report, "get_local_time",
+                            lambda tz_str: datetime(2026, 12, 21, 23, 30))
+        garmin_night.night()
+    assert len(garmin_night.texts) == 2
+    # Signed in again, and refused again later: said again.
+    garmin_night.refused = False
+    monkeypatch.setattr(daily_report, "get_local_time",
+                        lambda tz_str: datetime(2026, 12, 22, 23, 30))
+    garmin_night.night()
+    assert len(garmin_night.texts) == 2
+    garmin_night.refused = True
+    monkeypatch.setattr(daily_report, "get_local_time",
+                        lambda tz_str: datetime(2026, 12, 23, 23, 30))
+    garmin_night.night()
+    assert len(garmin_night.texts) == 3
 
 
 def test_the_record_names_telegrams_reason(monkeypatch):

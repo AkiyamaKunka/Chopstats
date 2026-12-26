@@ -48,6 +48,10 @@ enum AnalysisErrorKind {
   /// fails until Claude is connected again.
   serverSignIn,
 
+  /// The own server's Claude sign-in was turned away for its account's plan
+  /// (ended, a payment past due): connecting Claude again changes nothing.
+  serverPlanEnded,
+
   /// The own server's Claude plan has reached its limit, and the server says
   /// when it answers again ([serverPlanLimitUntil]).
   serverPlanLimit,
@@ -106,9 +110,11 @@ AnalysisErrorKind classifyAnalysisError(String? error) {
   if (e.contains('claude model has reached its limit until ')) {
     return AnalysisErrorKind.serverModelLimit;
   }
-  // claude_analyzer.py _unanswered's reason, passed on as it is.
+  // claude_analyzer.py _claude_sign_in_refused's reason, passed on as it is.
   if (e.contains("the server's claude sign-in was refused")) {
-    return AnalysisErrorKind.serverSignIn;
+    return e.contains('its plan has ended or a payment')
+        ? AnalysisErrorKind.serverPlanEnded
+        : AnalysisErrorKind.serverSignIn;
   }
   // ServerAnalyzer's line for a server that cannot run its AI at all.
   if (e.contains('cannot run its ai')) return AnalysisErrorKind.serverNotReady;

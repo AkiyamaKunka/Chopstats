@@ -123,10 +123,15 @@ class EmptyState extends StatelessWidget {
           ),
           if (message != null) ...[
             const SizedBox(height: 6),
-            Text(message!,
-                textAlign: TextAlign.center,
-                style: theme.textTheme.bodyMedium
-                    ?.copyWith(color: colors.secondaryLabel)),
+            // A stop of its own too: joined to the card around it, it was
+            // read before the heading.
+            Semantics(
+              container: true,
+              child: Text(message!,
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.bodyMedium
+                      ?.copyWith(color: colors.secondaryLabel)),
+            ),
           ],
           if (button != null) ...[
             const SizedBox(height: AppSpace.s20),

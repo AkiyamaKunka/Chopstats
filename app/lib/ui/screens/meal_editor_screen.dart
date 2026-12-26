@@ -37,7 +37,8 @@
 /// the user set numbers for before gets a "Your usual numbers" card
 /// (widgets/usual_offer_card.dart) under the source card. Use my numbers
 /// writes them through the same compare-and-set as a save (UsualFoods
-/// .accept); Keep AI estimate writes nothing. Saving marks the rows whose
+/// .accept), or into the form while it has unsaved changes, for Save to
+/// store with them; Keep AI estimate writes nothing. Saving marks the rows whose
 /// numbers the user changed as theirs (meal_edit_logic.dart), and a
 /// describe preview starts without any mark its model wrote.
 ///
@@ -45,7 +46,7 @@
 /// read from a photo, under its foods: how much of it was
 /// eaten, how much oil and sugar went in. Each tap is stored at once,
 /// against the stored text the form was loaded from, and the form then
-/// shows the meal as stored. As with the cards above it, the answers wait
+/// shows the meal as stored. As with the source card, the answers wait
 /// while the form has unsaved changes.
 ///
 /// Correct with a note (owner 2026-11-24; a stored meal opened from Today
@@ -223,6 +224,7 @@ class MealEditorScreen extends StatefulWidget {
     this.thumbs,
     this.openItem,
     this.focusOpenItem = true,
+    this.openNote = false,
   });
 
   final MealsDao dao;
@@ -239,6 +241,10 @@ class MealEditorScreen extends StatefulWidget {
   /// False: [openItem]'s row is only open and in view, with no field in
   /// focus and no keyboard.
   final bool focusOpenItem;
+
+  /// Opens with the note's field ready to type in, where the meal takes a
+  /// note ([noteCorrector]): for a caller whose button names it.
+  final bool openNote;
 
   /// The photos recorded as near-copies of this meal's photo, and Log as a
   /// separate meal (similar_photos.dart; a stored meal only). Null shows
@@ -602,6 +608,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     if (openItem >= 0 && openItem < _draft.items.length) {
       _openRows.add(_openedFor = _draft.items[openItem]);
       WidgetsBinding.instance.addPostFrameCallback((_) => _focusOpened());
+    } else if (widget.openNote) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _focusNote());
     }
     _smallPhoto = photo != null
         ? widget.makeThumb?.call(photo.bytes)
@@ -614,6 +622,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       c.addListener(_watchDirty);
     }
     _meal = meal;
+    _storedFoods = [for (final it in _draft.items) it.stored];
     _storedNotes = readUserNotes(meal?.analysis);
     _note.addListener(_watchDirty);
     _noteFocus.addListener(() {
@@ -661,6 +670,22 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     if (at.pixels >= at.maxScrollExtent) return;
     _scroll.jumpTo(min(at.pixels + at.viewportDimension, at.maxScrollExtent));
     WidgetsBinding.instance.addPostFrameCallback((_) => _focusOpened());
+  }
+
+  /// The focus goes to the note's field ([MealEditorScreen.openNote]), which
+  /// brings itself and its button into view ([_revealNote]). It is the end of
+  /// the form: the list is scrolled down until it holds it, as
+  /// [_focusOpened] does.
+  void _focusNote() {
+    if (!mounted || !_scroll.hasClients || !_noteOffered || _touched) return;
+    if (_noteBlockBox.currentContext case final note? when note.mounted) {
+      _noteFocus.requestFocus();
+      return;
+    }
+    final at = _scroll.position;
+    if (at.pixels >= at.maxScrollExtent) return;
+    _scroll.jumpTo(min(at.pixels + at.viewportDimension, at.maxScrollExtent));
+    WidgetsBinding.instance.addPostFrameCallback((_) => _focusNote());
   }
 
   /// Brings the item row that holds [field] into view, unless all of it is
@@ -907,6 +932,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     _showDraft(
         MealDraft.fromMeal(snap.meal)..expectedRaw = snap.rawAnalysis);
     _basisStale = false;
+    _storedFoods = [for (final it in _draft.items) it.stored];
     _loadedSignature = _signature();
     _storedNotes = readUserNotes(snap.meal.analysis);
     _removedNotes.clear();
@@ -2163,10 +2189,6 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     }
     if (_checkWrite != null) return;
     final l = context.l10n;
-    if (_dirty) {
-      _say(l.assistEditFirst, key: const Key('assistEditFirstSnack'));
-      return;
-    }
     // Past midnight the meal is no longer today's and is offered nothing:
     // the card goes, and nothing is said (the meal did not change).
     if (meal.date != isoDate((widget.now ?? DateTime.now)())) {
@@ -2176,6 +2198,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       });
       return;
     }
+    if (_dirty) return _fillUsual(offer);
     final messenger = ScaffoldMessenger.of(context);
     setState(() => _usualBusy = true);
     UsualAcceptStatus status = UsualAcceptStatus.conflict;
@@ -2215,6 +2238,78 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     }
   }
 
+  /// Use my numbers over unsaved changes: they go into the form, beside what
+  /// was typed there, and Save stores all of it. A save first would take the
+  /// card away: a meal the user corrected is offered nothing.
+  ///
+  /// A food keeps the name the user gave it since, at the amount the numbers
+  /// are for where the name can say it. One no longer in the form is passed
+  /// over.
+  void _fillUsual(UsualOffer offer) {
+    FocusManager.instance.primaryFocus?.unfocus();
+    _harvest();
+    _linkEdit = null;
+    final before = num.tryParse(_cal.text) ?? 0;
+    _shareLacking();
+    _linkingTotals = true;
+    try {
+      for (final food in offer.items) {
+        final row = _rowOfStored(food.index);
+        if (row == null) continue;
+        final by = row.item.scaleOf(_LinkEdit._numbersOf(row.numbers));
+        // Numbers for no amount of the user's are for the one the food came
+        // with: a ½ given in the form since had 350 kcal for 130 g. An
+        // amount typed in the name alone stays.
+        final came = row.item.cameAs, typed = row.name.text;
+        if (food.nameAtMine ?? (by == 1 ? null : came) case final name?) {
+          final mine = readNamePortion(name);
+          final same = came != null &&
+              splitNamePortion(typed).food == splitNamePortion(came).food;
+          if (sameUnit(mine, readNamePortion(typed))) {
+            _write(
+                row.name, same ? name : rewriteNamePortion(typed, mine.value));
+          } else if (typed == came) {
+            _write(row.name, name);
+          }
+        }
+        _write(row.cal, _plain(food.mine.kcal));
+        // The AI's protein, carbs and fat go back to that amount as well.
+        if (!food.kcalOnly || (by != null && by != 1)) {
+          _write(row.pro, _plain(food.mine.p));
+          _write(row.carb, _plain(food.mine.c));
+          _write(row.fat, _plain(food.mine.f));
+        }
+        row.flags = LinkFlags.fromTexts(row.numbers);
+        row.showPortion();
+      }
+    } finally {
+      _linkingTotals = false;
+    }
+    _recomputeTotalsFromItems();
+    setState(() {
+      _usualOffer = null;
+      _usualGen++; // a reply still on its way must not bring it back
+    });
+    final l = context.l10n;
+    final (was, now) =
+        (formatKcal(before), formatKcal(num.tryParse(_cal.text) ?? 0));
+    _say(was == now ? l.usualUsedSnackSame : l.usualUsedSnack(was, now),
+        key: const Key('usualUsedInForm'));
+  }
+
+  /// The foods of the meal as the form was loaded from it, by their places.
+  List<Map<String, dynamic>?> _storedFoods = const [];
+
+  /// The row that still shows the stored food at [index]; null once it was
+  /// removed, or set by a note.
+  _ItemFields? _rowOfStored(int index) {
+    final stored = _storedFoods.elementAtOrNull(index);
+    if (stored == null) return null;
+    return _itemCtrls
+        .where((row) => identical(row.item.stored, stored))
+        .firstOrNull;
+  }
+
   /// Keep AI estimate: the offer is turned down for this meal (two on
   /// different meals mute the food). The meal is not written.
   Future<void> _keepAi() async {
@@ -2236,14 +2331,23 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   }
 
   /// The usual-numbers card, or null when nothing is offered.
-  Widget? _usualSection(bool dirty) {
+  Widget? _usualSection() {
     final offer = _usualOffer;
     if (offer == null || widget.usual == null || _meal == null) return null;
+    // Not of a food that was taken out of the form.
+    final items = [
+      for (final food in offer.items)
+        if (_rowOfStored(food.index) != null) food,
+    ];
+    if (items.isEmpty) return null;
     return UsualOfferCard(
-      offer: offer,
+      offer: UsualOffer(
+          mealId: offer.mealId,
+          items: items,
+          beforeKcal: offer.beforeKcal,
+          afterKcal: offer.afterKcal),
       now: widget.now?.call(),
       busy: _usualBusy || _assistBusy || _saving || _lookingUp || _correcting,
-      editFirst: dirty,
       onUse: _useUsual,
       onKeepAi: _keepAi,
     );
@@ -3717,14 +3821,18 @@ class _MealEditorScreenState extends State<MealEditorScreen>
 
   Future<void> _pickDate() async {
     final current = DateTime.tryParse(_draft.dateIso) ?? (widget.now ?? DateTime.now)();
+    // Tomorrow as a CALENDAR day: now + 24 h is still today at 00:xx on
+    // the day DST ends (tomorrow could not be picked), and the day after
+    // tomorrow at 23:xx on the eve of its start.
+    final tomorrow = addCalendarDays((widget.now ?? DateTime.now)(), 1);
+    // A meal logged while the clock was set ahead, or imported from before
+    // 2020, is on a day outside of these: the calendar opens on it all the
+    // same, so that its day can be put right.
     final picked = await showAppDatePicker(
       context: context,
       initialDate: current,
-      firstDate: DateTime(2020),
-      // Tomorrow as a CALENDAR day: now + 24 h is still today at 00:xx on
-      // the day DST ends (tomorrow could not be picked), and the day after
-      // tomorrow at 23:xx on the eve of its start.
-      lastDate: addCalendarDays((widget.now ?? DateTime.now)(), 1),
+      firstDate: current.year < 2020 ? DateTime(current.year) : DateTime(2020),
+      lastDate: current.isAfter(tomorrow) ? current : tomorrow,
     );
     if (picked == null || !mounted) return;
     setState(() => _draft.dateIso = isoDate(picked));
@@ -4185,7 +4293,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     // An answer of the Quick check is stored in milliseconds: the buttons
     // near its card do not turn grey for them.
     final greyed = locked && _checkWrite == null;
-    final usualCard = _usualSection(_shownDirty);
+    final usualCard = _usualSection();
     final checkCard = _checkSection(_shownDirty);
     _measureSave();
     final reveal = _fieldReveal;
@@ -5551,7 +5659,7 @@ class _ItemRow extends StatelessWidget {
               numbers: Listenable.merge(
                   [ctrls.cal, ctrls.pro, ctrls.carb, ctrls.fat]),
               padding: const EdgeInsetsDirectional.only(
-                  start: _OldNumbers._textStart, top: 4),
+                  start: _OldNumbers._textStart, top: 4, bottom: 6),
             ),
             SizedBox(height: gap),
             if (large) ...[

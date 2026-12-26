@@ -21,6 +21,7 @@ import 'package:flutter/material.dart';
 
 import '../../large_text.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/field_name.dart';
 import '../../widgets/grouped.dart';
 
 /// The decoration for a field inside a grouped cell.
@@ -44,10 +45,12 @@ InputDecoration cellFieldDecoration(
 }
 
 /// [field] in its grouped cell: the cell's 16-pt side inset, so the label
-/// lines up with the rows and headers, and 10 pt above and below.
-Widget cellField(Widget field) => Padding(
+/// lines up with the rows and headers, and 10 pt above and below. A
+/// [TextField] with no label (none has one at accessibility text sizes)
+/// keeps its name for a screen reader ([FieldName], [name]).
+Widget cellField(Widget field, {String? name}) => Padding(
   padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-  child: field,
+  child: field is TextField ? FieldName(name: name, field: field) : field,
 );
 
 /// A grouped sheet titled [title] listing (value, label) [options], the

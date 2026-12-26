@@ -22,6 +22,8 @@ import '../../core/ai_consent.dart' show aiConsentRoute;
 import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart' show formatRecentMealsBlock;
 import '../../core/mainland_edition.dart' show mainlandEdition, mainlandRefuses;
+import '../../core/outcome_kind.dart'
+    show AnalysisErrorKind, classifyAnalysisError;
 import '../../core/prompts.dart';
 import '../../core/server_transport.dart'
     show
@@ -56,6 +58,7 @@ import '../assist/clients/http_failure.dart'
         isRateLimit,
         isRegionBlocked,
         isRequestTimeout,
+        isServiceDown,
         isServiceNotOpen,
         providerSentence;
 import '../assist/clients/lookup_client.dart';
@@ -305,7 +308,20 @@ abstract class _HttpVisionAnalyzer
           transient: true,
           retryInPlace: false);
     }
-    if (!extract) return '';
+    if (!extract) {
+      // A key check: any answer proves the key, but a failure said inside
+      // the 200 is one all the same, and a bare `null` or a list is no
+      // service's answer.
+      if (decoded is! Map) {
+        throw const _ProviderException('not a reply of the service',
+            transient: true, retryInPlace: false);
+      }
+      if (decoded['error'] case final Map error) {
+        final said = _ErrorInReply.of(error);
+        _throwHttpFailure(said.status, jsonEncode({'error': error}));
+      }
+      return '';
+    }
     try {
       return extractTextFor(req, decoded as Map<String, dynamic>);
     } on _ProviderException {
@@ -399,7 +415,10 @@ abstract class _HttpVisionAnalyzer
     // plain HTTP): the key was never judged, so it is the same
     // interception as the 3xx below — never 'key rejected', which parks
     // the automatic scan for a day (review 2026-10-12).
-    if ((status == 401 || status == 403) && !isJsonObjectBody(body)) {
+    // The same for a page in the place of a direct service's 404, which
+    // read as "no such model" and gave the photo up.
+    if ((status == 401 || status == 403) && !isJsonObjectBody(body) ||
+        status == 404 && keySite != null && body.trimLeft().startsWith('<')) {
       throw _ProviderException(
           'HTTP $status non-JSON reply (captive portal or proxy page)',
           transient: true,
@@ -472,7 +491,8 @@ abstract class _HttpVisionAnalyzer
             transient: false, verbatimMessage: true);
       }
     }
-    if (status >= 300 && status < 400) {
+    // Nor does one answer with another 2xx, as a 204 with nothing in it.
+    if (status > 200 && status < 400) {
       // No provider redirects a POST: a 3xx is a captive portal (hotel /
       // airport / campus Wi-Fi before sign-in) or a proxy answering
       // INSTEAD of the provider. The owner's server is plain HTTP on
@@ -737,7 +757,9 @@ abstract class _HttpVisionAnalyzer
       // network sends the user to regenerate a fine key. Only a genuine
       // auth refusal rejects; everything transient is "try again".
       if (e.quotaClass || (e.transient && !e.auth)) {
-        return KeyProbe(KeyProbeResult.rateLimited, message: e.userMessage);
+        return KeyProbe(KeyProbeResult.rateLimited,
+            message: e.userMessage,
+            serviceDown: isServiceDown(e.reply?.status));
       }
       // A wrong / retired model id is not a rejected key either: the
       // "re-copy the key" fix sent users to regenerate a key that worked.
@@ -1053,6 +1075,32 @@ class MultiProviderAnalyzer
   final OpenAiCompatAnalyzer _xai;
   final OpenAiCompatAnalyzer _openrouter;
 
+  /// Asks the service in use through [ask], and notes what its answer says
+  /// about the key that went along ([AppSettings.activeKeyRefused]).
+  /// [refused]: true or false when it judged the key, else null.
+  Future<T> _judging<T>(
+      Future<T> Function() ask, bool? Function(T answer) refused,
+      {String? key}) async {
+    final asked = _settings.provider;
+    final sent = key ?? _settings.activeApiKey ?? '';
+    final answer = await ask();
+    if (refused(answer) case final no?) {
+      try {
+        await _settings.noteKeyJudged(asked, sent, refused: no);
+      } catch (_) {
+        // Only a note: the answer itself is what counts.
+      }
+    }
+    return answer;
+  }
+
+  static bool? _refusedIn(String? error, {required bool answered}) =>
+      classifyAnalysisError(error) == AnalysisErrorKind.rejectedKey
+          ? true
+          : answered
+              ? false
+              : null;
+
   AnalyzerService get _active => switch (_settings.provider) {
         AiProvider.gemini => _gemini,
         AiProvider.openai => _openai,
@@ -1106,8 +1154,9 @@ class MultiProviderAnalyzer
       {List<Map<String, dynamic>>? recentMeals}) async {
     final missing = _missingCredential();
     if (missing != null) return missing;
-    return _counted(
-        () => _active.analyzePhoto(originalBytes, recentMeals: recentMeals));
+    return _counted(() => _judging(
+        () => _active.analyzePhoto(originalBytes, recentMeals: recentMeals),
+        (out) => _refusedIn(out.error, answered: out.analysis != null)));
   }
 
   @override
@@ -1119,7 +1168,9 @@ class MultiProviderAnalyzer
   @override
   Future<TextIntentOutcome> textIntentOutcome(String prompt,
           {bool Function()? stillWanted}) =>
-      _counted(() => askTextIntent(_active, prompt, stillWanted: stillWanted));
+      _counted(() => _judging(
+          () => askTextIntent(_active, prompt, stillWanted: stillWanted),
+          (out) => _refusedIn(out.error, answered: out.json != null)));
 
   @override
   Future<Map<String, dynamic>?> leftoverIntent(
@@ -1138,7 +1189,16 @@ class MultiProviderAnalyzer
   Future<String?> validateKey(String apiKey) => _active.validateKey(apiKey);
 
   @override
-  Future<KeyProbe> probeKey(String apiKey) => _active.probeKey(apiKey);
+  Future<KeyProbe> probeKey(String apiKey) => _judging(
+      () => _active.probeKey(apiKey),
+      (probe) => switch (probe.result) {
+            KeyProbeResult.ok => false,
+            KeyProbeResult.rejected
+                when !isApiKeyUnsendableMessage(probe.message) =>
+              true,
+            _ => null,
+          },
+      key: apiKey);
 
   /// Built on first use: the background engine's instance never looks up.
   late final ProviderLookupRouter _lookups = ProviderLookupRouter(_settings,

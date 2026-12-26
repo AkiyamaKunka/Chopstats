@@ -829,6 +829,7 @@ void main() {
           'at': _sentAt,
           'n': [156, 3, 34.2, 0.4],
           'by': 'portion',
+          'ai_n': [130, 2.5, 28.5, 0.3],
           'qty': 1,
           'ai_name': 'Steamed rice (~100 g)',
         },

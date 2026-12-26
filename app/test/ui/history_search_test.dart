@@ -255,6 +255,33 @@ void main() {
       expect(dao.reads, 1);
     });
 
+    testWidgets('meals with the word come before those with its letters inside '
+        'another, and are the ones counted', (tester) async {
+      final dao = _Dao([
+        _meal(1, '2026-12-01', '08:00 AM', 'Fried egg'),
+        _meal(2, '2026-12-05', '08:00 AM', 'Lunch', foods: ['Boiled eggs']),
+        _meal(3, '2026-12-19', '07:00 PM', 'Eggplant parmesan'),
+        _meal(4, '2026-12-20', '12:00 PM', 'Veggie burger'),
+      ]);
+      final apart = find.text('Inside another word');
+      await _pumpSearch(tester, dao);
+      expect(apart, findsNothing);
+      // While it is typed, the letters are all there is.
+      await _type(tester, 'eg');
+      expect(_listed(tester), [4, 3, 2, 1]);
+      expect(apart, findsNothing);
+      await _type(tester, 'egg');
+      expect(_listed(tester), [2, 1, 4, 3]);
+      expect(find.text('2 meals, the last one 16 days ago'), findsOneWidget);
+      expect(tester.getTopLeft(apart).dy,
+          inExclusiveRange(tester.getBottomLeft(_row(1)).dy - 1,
+              tester.getTopLeft(_row(4)).dy));
+      await _type(tester, 'eggp');
+      expect(_listed(tester), [3]);
+      expect(find.text('1 meal, 2 days ago'), findsOneWidget);
+      expect(apart, findsNothing);
+    });
+
     testWidgets('the count says how long ago the newest was, once words are '
         'typed', (tester) async {
       for (final (lang, date, one, two) in const [

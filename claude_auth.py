@@ -311,7 +311,9 @@ def complete_session(code: str, apply_token) -> Dict:
             break
         if _REFUSED_MARK in _strip_ansi(output):
             # It says why and waits for another code, which the phone
-            # never sends to this session.
+            # never sends to this session. The rest of its line may still
+            # be on the way.
+            output += _read_available(sess["fd"], 0.5)
             break
         if sess["proc"].poll() is not None and not token:
             # Process ended; one last drain, then give up.
@@ -337,6 +339,10 @@ def complete_session(code: str, apply_token) -> Dict:
 # folder. Git ignores it, like every .env.*, and only the server's user can
 # read it.
 _ENV_SAVE_PREFIX = ".env.saving-"
+# The token's line in .env, also with "export" or with spaces around the "=":
+# python-dotenv reads those too.
+_TOKEN_LINE_RE = re.compile(
+    r"\s*(export[ \t]+)?CLAUDE_CODE_OAUTH_TOKEN[ \t]*=")
 
 
 def _env_file(env_path: Optional[Path] = None) -> str:
@@ -438,13 +444,16 @@ def apply_token_to_env(token: str, env_path: Optional[Path] = None) -> None:
         except FileNotFoundError:
             lines = []
         key = "CLAUDE_CODE_OAUTH_TOKEN="
-        replaced = False
-        for i, line in enumerate(lines):
-            if line.strip().startswith(key):
-                lines[i] = f"{key}{token}\n"
-                replaced = True
-                break
-        if not replaced:
+        old = [i for i, line in enumerate(lines)
+               if _TOKEN_LINE_RE.match(line)]
+        if old:
+            # Of two such lines the last one counts at the next start, so an
+            # old token must not stay behind the new one.
+            export = _TOKEN_LINE_RE.match(lines[old[0]]).group(1) or ""
+            lines[old[0]] = f"{export}{key}{token}\n"
+            for i in reversed(old[1:]):
+                del lines[i]
+        else:
             if lines and not lines[-1].endswith("\n"):
                 lines[-1] += "\n"
             lines.append(f"{key}{token}\n")

@@ -6,7 +6,7 @@
 /// Search (meal_search_page.dart).
 library;
 
-import 'dart:async' show Timer;
+import 'dart:async' show FutureOr, Timer;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
@@ -68,6 +68,7 @@ class HistoryScreen extends StatefulWidget {
       this.onAddMeal,
       this.onShowMeal,
       this.described,
+      this.onOpenAiProvider,
       this.clock});
 
   /// Handed to Day detail's editor: the meal's near-copies
@@ -83,6 +84,10 @@ class HistoryScreen extends StatefulWidget {
   /// Handed to Day detail: its described meals that are no meals yet; null
   /// shows none.
   final DescribedMeals? described;
+
+  /// Handed to Day detail: opens AI Provider, for a described meal its AI
+  /// service refused; null shows no button for it.
+  final FutureOr<void> Function()? onOpenAiProvider;
 
   @override
   State<HistoryScreen> createState() => HistoryScreenState();
@@ -197,6 +202,13 @@ class HistoryScreenState extends State<HistoryScreen> {
     });
   }
 
+  /// The meals changed while another tab is on screen. A tap on this one reads
+  /// them in any case; they are read now too, so that it opens on them. Not
+  /// All: that would be years of meals read again for each photo logged.
+  Future<void> reloadHidden() async {
+    if (_range != HistoryRange.all) await reload();
+  }
+
   void _choose(HistoryRange range) {
     if (range == _range && !_failed) return;
     HapticFeedback.selectionClick();
@@ -228,12 +240,15 @@ class HistoryScreenState extends State<HistoryScreen> {
               onAddMeal: widget.onAddMeal,
               onShowMeal: widget.onShowMeal,
               described: widget.described,
+              onOpenAiProvider: widget.onOpenAiProvider,
               revealMealId: revealMealId),
     ));
     // Same reason for the signal: today's meals edited from here must
     // reach Today and the iOS OS card, not only this list.
+    final gen = _reloadGen;
     signalMealsChanged();
-    if (mounted) await reload();
+    // In the app the signal has the shell read this tab again: not twice.
+    if (mounted) await (gen == _reloadGen ? reload() : _lastReload);
   }
 
   /// The page of a week or month. It shows what History has read, and

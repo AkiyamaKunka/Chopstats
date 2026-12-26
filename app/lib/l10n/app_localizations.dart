@@ -204,6 +204,24 @@ abstract class AppLocalizations {
   /// **'The result shows here when it is ready.'**
   String get todayPickedNote;
 
+  /// Today, the first line of the row for photos picked in Recent photos that could not be sent (no connection, a refused key) once that screen was left. The reason stands under it, then retry; a tap on the row opens Recent photos. No full stop.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 picked photo not analyzed yet} other{{count} picked photos not analyzed yet}}'**
+  String todayPickedWaiting(int count);
+
+  /// Today, the x of the todayPickedWaiting row, for a screen reader and as its tooltip: the app forgets that these photos were picked. The photos themselves stay in the library.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Don\'t log this photo} other{Don\'t log these photos}}'**
+  String todayPickedRemove(int count);
+
+  /// The message after the x of the todayPickedWaiting row, with assistUndo.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{This photo will not be logged.} other{These photos will not be logged.}}'**
+  String todayPickedRemoved(int count);
+
   /// No description provided for @todayEmptyTitle.
   ///
   /// In en, this message translates to:
@@ -288,6 +306,12 @@ abstract class AppLocalizations {
   /// **'Doesn\'t include today yet.'**
   String get historyAverageWithoutToday;
 
+  /// History: under historyAverage at the top of the card, when some of its days have less than a third of the calories of a usual one, as a day does on which only breakfast was logged. How many they are, and the average without them. It speaks of the log, not of the person. kcal is kcalAmount ('1,950 kcal').
+  ///
+  /// In en, this message translates to:
+  /// **'{days, plural, =1{1 day has little logged. Without it: ~{kcal}.} other{{days} days have little logged. Without them: ~{kcal}.}}'**
+  String historyAverageUnfinished(int days, String kcal);
+
   /// History: on the line under historyAverage, how it differs from the average of as many days before the range; shown when both have enough days with meals. It is a plain fact: neither direction is praised. The kcal are whole and never below zero.
   ///
   /// In en, this message translates to:
@@ -348,6 +372,19 @@ abstract class AppLocalizations {
   /// **'Each bar is one month\'s daily average.'**
   String get historyBarsMonthly;
 
+  /// History: what a screen reader says for the bar chart, a picture, where each bar is a day or a month (not shown on screen). The first and the last day drawn, the highest and the lowest bar with its unit, and the day or month of each.
+  ///
+  /// In en, this message translates to:
+  /// **'Calorie chart from {from} to {to}: highest {highest} ({highestOn}), lowest {lowest} ({lowestOn})'**
+  String historyChartSemantics(
+    String from,
+    String to,
+    String highest,
+    String highestOn,
+    String lowest,
+    String lowestOn,
+  );
+
   /// Finds logged meals by name: the title of the page, and the tooltip of the button in History's title bar that opens it.
   ///
   /// In en, this message translates to:
@@ -371,6 +408,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{meals}, {days, plural, =0{today} =1{yesterday} other{{days} days ago}}'**
   String historySearchFoundOne(String meals, int days);
+
+  /// Search meals: the heading over the meals that have the letters typed only as a part of another word, below those that have the word itself. 'egg' is typed: 'Fried egg' is above it, 'Eggplant' under it.
+  ///
+  /// In en, this message translates to:
+  /// **'Inside another word'**
+  String get historySearchInWords;
 
   /// Under the search field, in place of the list, when no logged meal has the words typed. query is what is typed.
   ///
@@ -684,6 +727,12 @@ abstract class AppLocalizations {
   /// **'Weight'**
   String get bodyFieldWeight;
 
+  /// Log weight sheet: what a screen reader calls a number field, whose unit (kg, lb, cm, in) is drawn beside the number: 'Weight, kilograms'. Never drawn itself. The visible label stays first, for Voice Control.
+  ///
+  /// In en, this message translates to:
+  /// **'{label}, {unit, select, kg{kilograms} lb{pounds} cm{centimeters} other{inches}}'**
+  String bodyFieldWithUnit(String label, String unit);
+
   /// No description provided for @save.
   ///
   /// In en, this message translates to:
@@ -831,13 +880,13 @@ abstract class AppLocalizations {
   /// Settings > Photos: red hint under Notify When Logged while that is on, the daily summary is off and the phone does not allow the app's notifications. Followed by the openSystemSettings button.
   ///
   /// In en, this message translates to:
-  /// **'Notifications are off, so there are no meal alerts.'**
+  /// **'Notifications are off, so nothing tells you when a meal is logged.'**
   String get mealCardsOffHint;
 
   /// As mealCardsOffHint, in grey, while the app has not asked for the permission. Followed by the notificationsAllowAction button.
   ///
   /// In en, this message translates to:
-  /// **'To get meal alerts, allow notifications.'**
+  /// **'To be told when a meal is logged, allow notifications.'**
   String get mealCardsAllowHint;
 
   /// Settings > Photos switch under Meta glasses photos (the near-copy rule, on by default): an automatic photo that looks the same as one taken within 3 minutes of it, which already has a verdict, is not sent or logged; Edit meal shows it under that meal (editorSimilarPhotos). Off: every photo is sent as before. Photos added on purpose are never skipped. Kept short: the title shares its line with the switch, and 'Skip near-copies of a photo' was cut at 375 and 390 pt (row_fit_layout_test).
@@ -2118,11 +2167,35 @@ abstract class AppLocalizations {
   /// **'Fable — frontier'**
   String get planModelFable;
 
+  /// Over the numbers of an activity logged in Fix a meal (450 kcal · 5 km), in a row under the day's totals.
+  ///
+  /// In en, this message translates to:
+  /// **'Activity you logged'**
+  String get activityLogged;
+
+  /// No description provided for @activityDeleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this activity?'**
+  String get activityDeleteTitle;
+
+  /// No description provided for @activityDeleteBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your meals and totals stay as they are. This cannot be undone.'**
+  String get activityDeleteBody;
+
   /// No description provided for @garminIdleLine.
   ///
   /// In en, this message translates to:
   /// **'Garmin connected · no activity recorded yet today'**
   String get garminIdleLine;
+
+  /// In the place of garminIdleLine on Today, while the user's own server cannot read Garmin until its owner signs in there again.
+  ///
+  /// In en, this message translates to:
+  /// **'Garmin sign-in expired · sign in again on your server'**
+  String get garminSignInLine;
 
   /// No description provided for @coachTitle.
   ///
@@ -3249,7 +3322,7 @@ abstract class AppLocalizations {
   /// Log › From recent photos: in the bar under the photos, once an AI service has been set up for a photo that was picked before, but the user has not allowed sending photos to it. The button beside it is retry, which asks again.
   ///
   /// In en, this message translates to:
-  /// **'This photo has not been sent yet.'**
+  /// **'Not sent yet.'**
   String get pickedNotSentYet;
 
   /// Title of the picked-photo result dialog when the saved own-server address is not a valid web address (a typo, or no http:// in front), instead of outcomeNotSetUp: the server IS set up. The body (errBadServerAddress) says to check it for typos.
@@ -3339,13 +3412,13 @@ abstract class AppLocalizations {
   /// On the Describe page, for a meal of today.
   ///
   /// In en, this message translates to:
-  /// **'Any language works. The meal goes on today\'s list once it is estimated. You can change it there, its day too.'**
+  /// **'Any language works. What you describe goes on today\'s list once it is estimated. You can change it there, its day too.'**
   String get describeHelp;
 
   /// In place of describeHelp when the meal goes on another day than today, which the page names above or below it (describeDayLabel, describeOnDay).
   ///
   /// In en, this message translates to:
-  /// **'Any language works. The meal goes on the list once it is estimated. You can change it there.'**
+  /// **'Any language works. What you describe goes on the list once it is estimated. You can change it there.'**
   String get describeHelpOtherDay;
 
   /// No description provided for @describeEstimating.
@@ -3437,6 +3510,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count} meals logged for {day} — ~{kcal} kcal'**
   String describedLoggedManyOnDay(int count, String day, String kcal);
+
+  /// What is said once a description is logged whose words name the times of several meals ("eggs for breakfast, soup for lunch"), when the AI's answer has another number of meals: they all got the first time. {logged} is describedLoggedMany, describedLoggedManyOnDay, outcomeSavedMsg or outcomeSavedOnDayMsg; {time} is a clock, 8:00 AM.
+  ///
+  /// In en, this message translates to:
+  /// **'{logged}. Could not match the times: logged at {time}.'**
+  String describedOneTime(String logged, String time);
 
   /// No description provided for @notificationsOffHint.
   ///
@@ -3581,6 +3660,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Doubao cannot find this model — Ark needs the exact versioned ID from its model list, and the model must be activated in the Volcengine console.'**
   String get errBadModelDoubao;
+
+  /// The failure line for a photo, a described meal or a chat message, and the key row of Test AI provider, when Volcengine accepts the key but the account has not activated the model (开通管理). Never says that the key was rejected or that the model does not exist. The API Key page says the same in apiKeyModelNotActivated and apiKeyActivateDoubao.
+  ///
+  /// In en, this message translates to:
+  /// **'The key is fine, but this Doubao model is not activated yet. Activate it on the model activation page of the Volcengine console.'**
+  String get errModelNotActivatedDoubao;
+
+  /// A photo was not analyzed: the AI service refused the request for a reason the app does not know. {code} is the HTTP status, e.g. 400. A model that takes no photos is a likely cause. 'AI Provider' is settingsRowAiProvider.
+  ///
+  /// In en, this message translates to:
+  /// **'The AI service could not handle this request (HTTP {code}). If this happens every time, choose another model in Settings › AI Provider.'**
+  String errRequestFailed(String code);
 
   /// The failure line for a photo or a chat message, and the key row of Test AI provider, when Qwen accepts the key but does not let it use the selected model: Alibaba Cloud Model Studio is not activated yet, the key's workspace has no permission for the model, or the key is limited to other models. Never says the key was rejected or that the model does not exist.
   ///
@@ -4456,6 +4547,12 @@ abstract class AppLocalizations {
   /// **'…and {count} more.'**
   String covMoreNotFood(int count);
 
+  /// Photo Coverage: the last row of a long list of photos. A tap adds the next {count} photos to it.
+  ///
+  /// In en, this message translates to:
+  /// **'Show {count} more'**
+  String covShowMore(int count);
+
   /// Photo Coverage, the header over the photos that became meals.
   ///
   /// In en, this message translates to:
@@ -4666,6 +4763,18 @@ abstract class AppLocalizations {
   /// **'Your server\'s Claude sign-in is no longer accepted. Connect Claude again in Settings › AI Provider › Your own server.'**
   String get errServerSignInText;
 
+  /// No description provided for @errServerPlanEndedPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server can\'t use its Claude plan. The photo is kept. The plan may have ended, or a payment is past due: check it on claude.ai.'**
+  String get errServerPlanEndedPhoto;
+
+  /// In the place of errServerSignInText (errServerPlanEndedPhoto: of errServerSignIn) when Anthropic turned the server away for its account's plan: connecting Claude again would change nothing.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server can\'t use its Claude plan. The plan may have ended, or a payment is past due. Check it on claude.ai, then try again.'**
+  String get errServerPlanEnded;
+
   /// A photo the user's own server could not analyze because its Claude plan's usage window is closed. {time} is dayTimeLabel, such as 'today 15:00': when it opens again.
   ///
   /// In en, this message translates to:
@@ -4732,6 +4841,18 @@ abstract class AppLocalizations {
   /// **'This photo was not analyzed ({reason}) — pick it again later.'**
   String outcomePickRetryMsg(String reason);
 
+  /// The first sentence of outcomePickWaitsMsg. reason is reasonNetwork or another reason*, with no full stop of its own.
+  ///
+  /// In en, this message translates to:
+  /// **'Not analyzed yet ({reason}).'**
+  String pickedNotYetMsg(String reason);
+
+  /// Message about photos picked in Recent photos that could not be sent while the user was elsewhere in the app. line is pickedNotYetMsg or another whole sentence that says why. Today has the row todayPickedWaiting for them, with Retry.
+  ///
+  /// In en, this message translates to:
+  /// **'{line} {count, plural, =1{The photo waits on Today.} other{The {count} photos wait on Today.}}'**
+  String outcomePickWaitsMsg(String line, int count);
+
   /// Snackbar for several photos picked on Recent photos, when the user has left the screen and the checking ended early. {line} is the snackbar of the photo it ended at, a whole sentence (outcomePickRetryMsg or outcomeFailedKeptMsg); {count} is how many photos behind it were dropped without being sent.
   ///
   /// In en, this message translates to:
@@ -4779,6 +4900,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'your server\'s Claude sign-in is no longer accepted'**
   String get reasonServerSignIn;
+
+  /// No description provided for @reasonServerPlanEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'your server\'s Claude plan may have ended, or a payment is past due'**
+  String get reasonServerPlanEnded;
 
   /// No description provided for @reasonServerPlanLimit.
   ///
@@ -5373,6 +5500,12 @@ abstract class AppLocalizations {
   /// **'⚖️ Logged {kg} kg for {date}.'**
   String nlWeightLogged(String kg, String date);
 
+  /// nlWeightLogged for a user whose units are imperial; only in English.
+  ///
+  /// In en, this message translates to:
+  /// **'⚖️ Logged {lb} lb for {date}.'**
+  String nlWeightLoggedLb(String lb, String date);
+
   /// No description provided for @nlActivityUnreadable.
   ///
   /// In en, this message translates to:
@@ -5396,6 +5529,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{km} km'**
   String nlKmAmount(String km);
+
+  /// nlKmAmount for a user whose units are imperial; only in English.
+  ///
+  /// In en, this message translates to:
+  /// **'{miles} mi'**
+  String nlMilesAmount(String miles);
 
   /// No description provided for @nlChatFallback.
   ///
@@ -6704,6 +6843,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Some pictures ({months, plural, =1{1 month} other{{months} months}}) could not be read from iCloud; the rest came in.'**
   String backupRestorePartial(int months);
+
+  /// Snackbar after a restore when some months of pictures did not come in, most often offline, and the app will fetch them by itself later.
+  ///
+  /// In en, this message translates to:
+  /// **'The pictures of {months, plural, =1{1 month} other{{months} months}} have not come in from iCloud yet. Chopstats tries again the next time you open it.'**
+  String backupRestorePicturesLater(int months);
 
   /// After backupRestoreDone: rows of the backup that this version of the app cannot store.
   ///
@@ -8510,6 +8655,12 @@ abstract class AppLocalizations {
   /// **'The key is saved, but it could not be checked.'**
   String get apiKeySavedNotChecked;
 
+  /// Under apiKeySavedNotChecked, over the button Retry: the AI service answered with an error of its own (too busy, or broken), so neither the key nor the connection is to blame. {provider} is a name like 'Gemini'.
+  ///
+  /// In en, this message translates to:
+  /// **'{provider} was reached, but it is not working properly right now. Your connection is fine. Try again in a few minutes.'**
+  String apiKeyServiceDown(String provider);
+
   /// No description provided for @apiKeyPickModel.
   ///
   /// In en, this message translates to:
@@ -8591,6 +8742,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Log this meal on'**
   String get describeDayLabel;
+
+  /// describeDayLabel when the words describe several meals and the choice names the time of each: "Today, 8:00 AM, 12:30 PM".
+  ///
+  /// In en, this message translates to:
+  /// **'Log these meals on'**
+  String get describeDayLabelMeals;
 
   /// Beside "Today, 3:00 PM" under describeDayLabel, when the words typed name an earlier time of today ("an apple at 3 pm"): the meal gets the present time instead.
   ///

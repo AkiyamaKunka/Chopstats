@@ -4,6 +4,7 @@
 // is moved meanwhile.
 import 'dart:convert';
 import 'dart:math' show Random;
+import 'dart:typed_data' show Uint8List;
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/meal_search.dart';
@@ -74,6 +75,18 @@ void main() {
 
   Future<List<String>> titles() async =>
       [for (final m in await dao.mealNames()) m.title];
+
+  test('a clock stored as bytes by an old import is no clock, and keeps no '
+      'meal from Search or from its day', () async {
+    await insert(food('Soup'));
+    await db.insert('meals',
+        {...row(food('Rice')), 'time': Uint8List.fromList(const [1, 2])});
+    expect(await titles(), ['Soup', 'Rice']);
+    expect((await dao.dayIntakes()).single.names, ['Soup', 'Rice']);
+    expect(
+        [for (final m in await dao.mealsBetween('2026-12-04', '2026-12-04')) m.time],
+        unorderedEquals(['12:00 PM', '']));
+  });
 
   test('a meal\'s name, its foods\' names, its day, clock and calories',
       () async {

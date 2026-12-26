@@ -261,7 +261,7 @@ void main() {
       analyzer.nextError = 'Doubao does not let this account use the model '
           "yet: activate it in the provider's console.";
       expect((await zh().handleText('x')).single.text,
-          '❌ ${AppLocalizationsZh().errBadModelDoubao}');
+          '❌ ${AppLocalizationsZh().errModelNotActivatedDoubao}');
       analyzer.nextError = 'Qwen does not let this account use the model '
           "yet: activate it in the provider's console.";
       expect((await zh().handleText('x')).single.text,
@@ -278,6 +278,11 @@ void main() {
           '❌ ${AppLocalizationsZh().errServerSignInText}');
       expect((await en().handleText('x')).single.text,
           '❌ ${AppLocalizationsEn().errServerSignInText}');
+      analyzer.nextError = "The server cannot analyze right now: the server's "
+          'Claude sign-in was refused (API 403): its plan has ended or a '
+          'payment is past due; renew it at claude.ai.';
+      expect((await zh().describeMeal('一碗米饭')).error,
+          '❌ ${AppLocalizationsZh().errServerPlanEnded}');
       final at = DateTime(2030, 3, 4, 15);
       analyzer.nextError = "The server's Claude plan has reached its limit "
           'until ${at.toUtc().toIso8601String()}, so it cannot analyze right '

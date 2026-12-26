@@ -36,6 +36,7 @@ class _Run {
         },
         settings: FakeSettings(),
         announce: said.add,
+        sayUnreadable: () => unreadable++,
         store: LocalNoBackupStore(
             root: () async => root, createMissingDirectory: true),
         clock: clock ?? DateTime.now);
@@ -49,6 +50,7 @@ class _Run {
   final sent = <IntakePhoto>[];
   final turns = <String, Completer<PhotoOutcome>>{};
   final said = <PhotoOutcome>[];
+  int unreadable = 0;
 
   bool _take(PickedPhotoAnswer _) => true;
   void leave() => line.leave(_take);
@@ -211,7 +213,7 @@ void main() {
   });
 
   test('a line that stood still at the start waits for Retry on the screen, '
-      'and is dropped with it', () async {
+      'and after it', () async {
     await closedOver(['a', 'b']);
     final run = await offlineStart();
     run.line.enter(run._take);
@@ -222,7 +224,9 @@ void main() {
     run.turns['a']!.complete(offline);
     await until(() => run.line.stopped != null, 'the end');
     run.leave();
-    await until(() => kept() == null, 'nothing kept');
+    await aMoment();
+    expect(run.line.waitsOnToday, isTrue);
+    expect(kept(), ['a', 'b']);
   });
 
   test("the service's own error at each start: the photo is given up, the "
@@ -267,6 +271,95 @@ void main() {
         reason: 'the pipeline reads the date of the camera');
   });
 
+  test('one that waited for its Retry is dated when it was picked too, not '
+      'when Retry was tapped', () async {
+    final then = DateTime.now().subtract(const Duration(hours: 20));
+    var now = then;
+    final run = _Run(root, clock: () => now)..pick('a');
+    await until(() => run.sent.isNotEmpty, 'a');
+    now = DateTime.now();
+    run.turns['a']!.complete(offline);
+    await until(() => run.line.stopped != null, 'the end');
+    run.leave();
+    run.line.retry();
+    await until(() => run.sent.length == 2, 'a again');
+    expect(run.sent[1].capturedAt, then);
+  });
+
+  test('those behind it, not read before the line ended, are dated when they '
+      'were picked as well', () async {
+    final then = DateTime.now().subtract(const Duration(hours: 20));
+    var now = then;
+    final run = _Run(root, clock: () => now)
+      ..pick('a')
+      ..pick('b');
+    await until(() => run.sent.isNotEmpty, 'a');
+    run.turns['a']!.complete(offline);
+    await until(() => run.line.stopped != null, 'the end');
+    run.leave();
+    now = DateTime.now();
+    run.line.retry();
+    await until(() => run.sent.length == 2, 'a again');
+    run.turns['a']!.complete(_saved);
+    await until(() => run.sent.length == 3, 'b');
+    expect(run.sent[2].assetId, 'b');
+    expect(run.sent[2].capturedAt, then);
+  });
+
+  test('a kept line with a damaged entry: the others go on, and so does a '
+      'photo picked now', () async {
+    await closedOver(['a', 'b', 'c']);
+    final file = root.listSync(recursive: true).whereType<File>().single;
+    final kept = jsonDecode(file.readAsStringSync()) as Map;
+    (kept['photos'] as List)
+      ..[0]['day'] = 'x'
+      ..[1]['taken'] = 3
+      ..insert(0, null);
+    file.writeAsStringSync(jsonEncode(kept));
+    final next = _Run(root, screen: false);
+    await next.line.resume();
+    next.pick('d');
+    for (final id in ['a', 'c', 'd']) {
+      await until(() => next.turns.containsKey(id), id);
+      next.turns[id]!.complete(_saved);
+    }
+    expect(next.sentIds, ['a', 'c', 'd']);
+  });
+
+  test('a photo that waits and cannot be read any more: said after the tap on '
+      'Retry', () async {
+    final run = _Run(root)..pick('a');
+    await until(() => run.sent.isNotEmpty, 'a');
+    run.turns['a']!.complete(offline);
+    await until(() => run.line.stopped != null, 'the end');
+    run.leave();
+    await aMoment();
+    final next = _Run(root, screen: false)..gone.add('a');
+    await next.line.resume();
+    expect(next.line.waitsOnToday, isTrue);
+    next.line.retry();
+    await until(() => next.unreadable > 0, 'the message');
+    expect(next.line.unanswered, 0);
+  });
+
+  test('a key that is refused each time the user tries does not give the '
+      'photo up', () async {
+    final run = _Run(root)..pick('a');
+    for (var i = 1; i <= PickedPhotoQueue.maxSends; i++) {
+      await until(() => run.sent.length == i, 'turn $i');
+      run.turns['a']!.complete(const PhotoOutcome(
+          PhotoOutcomeKind.failed, 'refused',
+          errorKind: AnalysisErrorKind.rejectedKey));
+      await until(() => run.line.stopped != null, 'the end');
+      if (i < PickedPhotoQueue.maxSends) run.line.retry();
+    }
+    run.leave();
+    await aMoment();
+    final next = _Run(root, screen: false);
+    await next.line.resume();
+    expect(next.line.unanswered, 1);
+  });
+
   test('one that is a meal by now, or gone from the library, is not worth a '
       'word', () async {
     await closedOver(['a', 'b', 'just now', 'c']);
@@ -284,8 +377,8 @@ void main() {
     expect(next.said.single.kind, PhotoOutcomeKind.saved);
   });
 
-  test('a line that ended on the screen is not brought back once that is '
-      'closed', () async {
+  test('a line that ended on the screen waits at the next start: nothing is '
+      'sent before Retry', () async {
     final run = _Run(root);
     run
       ..pick('a')
@@ -296,6 +389,30 @@ void main() {
         retryable: true, errorKind: AnalysisErrorKind.network));
     await until(() => run.line.stopped != null, 'the end');
     run.leave();
+    await aMoment();
+
+    final next = _Run(root, screen: false);
+    await next.line.resume();
+    await aMoment();
+    expect(next.sent, isEmpty);
+    expect(next.said, isEmpty);
+    expect(next.line.waitsOnToday, isTrue);
+    expect(next.line.unanswered, 2);
+    next.line.retry();
+    for (final id in ['a', 'b']) {
+      await until(() => next.turns.containsKey(id), id);
+      next.turns[id]!.complete(_saved);
+    }
+    await until(() => kept() == null, 'the line to go');
+
+    // Taken away on Today: not there at the start after.
+    final third = _Run(root);
+    third.pick('c');
+    await until(() => third.turns.containsKey('c'), 'c');
+    third.turns['c']!.complete(offline);
+    await until(() => third.line.stopped != null, 'the end');
+    third.leave();
+    third.line.takeAway();
     await until(() => kept() == null, 'nothing kept');
   });
 

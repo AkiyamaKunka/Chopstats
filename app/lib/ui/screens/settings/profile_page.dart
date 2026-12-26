@@ -125,7 +125,7 @@ class _ProfileSettingsPageState extends State<ProfileSettingsPage> {
                 context,
                 hintText: context.l10n.profileHint,
               ),
-            )),
+            ), name: context.l10n.profilePageTitle),
           ],
         ),
         ValueListenableBuilder(

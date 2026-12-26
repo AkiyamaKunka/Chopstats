@@ -46,6 +46,7 @@ enum _Correction { none, taken, differs }
 class SqfliteMealsDao
     implements
         MealsDao,
+        ActivityLog,
         NearCopyStore,
         PhotoMarkStore,
         InterruptedPhotoStore {
@@ -315,6 +316,14 @@ class SqfliteMealsDao
     return rows.map(mealFromRow).toList();
   }
 
+  /// Bytes, from an old import, are no clock: one such meal kept every other
+  /// one out of Search.
+  static String _storedClock(Map<String, Object?> row) =>
+      switch (row['time']) {
+        final String time => time,
+        _ => '',
+      };
+
   /// Meals per page of [_mealPages]: a month is one read, and years of them
   /// leave the event loop room to draw a frame between two pages.
   static const int _mealsPage = 250;
@@ -368,11 +377,7 @@ class SqfliteMealsDao
       for (final row in page) {
         addToDayIntakes(days, row['date'] as String,
             coerceStoredAnalysis(row['analysis']),
-            // Bytes, from an import: a meal without a clock.
-            time: switch (row['time']) {
-              final String time => time,
-              _ => '',
-            });
+            time: _storedClock(row));
       }
     }
     return List.unmodifiable(days.values);
@@ -425,7 +430,7 @@ class SqfliteMealsDao
         for (final row in page) {
           final id = row['id'] as int;
           final name = mealNameOf(id, row['date'] as String,
-              row['time'] as String, coerceStoredAnalysis(row['analysis']));
+              _storedClock(row), coerceStoredAnalysis(row['analysis']));
           if (name != null) names[id] = name;
         }
       }
@@ -1457,6 +1462,40 @@ class SqfliteMealsDao
       'notes': '',
       'logged_at': _clock().toIso8601String(),
     });
+  }
+
+  @override
+  Future<List<LoggedActivity>> activitiesOn(String date) async {
+    final rows = await _db.query('activities',
+        where: "chat_id = ? AND date = ? AND COALESCE(source, '') != 'garmin'",
+        whereArgs: [localChatId, date],
+        orderBy: 'id ASC');
+    // An import stores what its file holds: a number that is none, or no
+    // use, reads as not said.
+    double? number(Object? v) =>
+        v is num && v.isFinite && v > 0 ? v.toDouble() : null;
+    int? steps(Object? raw) {
+      try {
+        final map = raw is String ? jsonDecode(raw) : null;
+        return map is Map ? number(map['steps'])?.round() : null;
+      } on FormatException {
+        return null;
+      }
+    }
+
+    return [
+      for (final r in rows)
+        LoggedActivity(r['id'] as int,
+            kcal: number(r['active_calories']),
+            steps: steps(r['raw']),
+            km: number(r['distance_km'])),
+    ];
+  }
+
+  @override
+  Future<void> deleteActivity(int id) async {
+    await _db.delete('activities',
+        where: 'chat_id = ? AND id = ?', whereArgs: [localChatId, id]);
   }
 
   // -------------------------------------------------------------- export

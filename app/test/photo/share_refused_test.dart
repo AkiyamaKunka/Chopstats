@@ -803,7 +803,11 @@ void main() {
         ..add(IntakePhoto.refusedNote(_files([_big]), shareDelivery: 1))
         ..add(IntakePhoto.refusedNote(_files([_video, _video]),
             shareDelivery: 2));
-      await Future<void>.delayed(const Duration(milliseconds: 80));
+      // The analysis takes real time, and on a busy machine more than 80 ms.
+      while (said.length < 3) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await pumpEventQueue();
       expect(said.map((o) => o.kind), [
         PhotoOutcomeKind.saved,
         PhotoOutcomeKind.refusedFiles,

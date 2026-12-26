@@ -88,6 +88,33 @@ class AppLocalizationsZh extends AppLocalizations {
   String get todayPickedNote => '分析好后会在这里显示结果。';
 
   @override
+  String todayPickedWaiting(int count) {
+    return '你选的 $count 张照片还没有分析';
+  }
+
+  @override
+  String todayPickedRemove(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '不再记录这些照片',
+      one: '不再记录这张照片',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String todayPickedRemoved(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '不会再记录这些照片。',
+      one: '不会再记录这张照片。',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get todayEmptyTitle => '今天还没有记录。';
 
   @override
@@ -133,6 +160,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get historyAverageWithoutToday => '暂不含今天。';
 
   @override
+  String historyAverageUnfinished(int days, String kcal) {
+    return '有 $days 天记录很少，不计入的话约 $kcal。';
+  }
+
+  @override
   String historyAverageChange(String direction, String change, int days) {
     String _temp0 = intl.Intl.selectLogic(direction, {
       'up': '比之前 $days 天多 $change 千卡。',
@@ -172,6 +204,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get historyBarsMonthly => '每根柱子代表一个月的日均值。';
 
   @override
+  String historyChartSemantics(
+    String from,
+    String to,
+    String highest,
+    String highestOn,
+    String lowest,
+    String lowestOn,
+  ) {
+    return '$from到$to的热量图：最高 $highest（$highestOn），最低 $lowest（$lowestOn）';
+  }
+
+  @override
   String get historySearch => '搜索餐食';
 
   @override
@@ -200,6 +244,9 @@ class AppLocalizationsZh extends AppLocalizations {
     );
     return '$meals，$_temp0';
   }
+
+  @override
+  String get historySearchInWords => '包含在其他词里';
 
   @override
   String historySearchNone(String query) {
@@ -452,6 +499,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get bodyFieldWeight => '体重';
+
+  @override
+  String bodyFieldWithUnit(String label, String unit) {
+    String _temp0 = intl.Intl.selectLogic(unit, {
+      'kg': '公斤',
+      'lb': '磅',
+      'cm': '厘米',
+      'other': '英寸',
+    });
+    return '$label，$_temp0';
+  }
 
   @override
   String get save => '保存';
@@ -1314,7 +1372,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get planModelFable => 'Fable — 旗舰';
 
   @override
+  String get activityLogged => '你记录的运动';
+
+  @override
+  String get activityDeleteTitle => '删除这条运动记录？';
+
+  @override
+  String get activityDeleteBody => '餐食和总计不变。此操作无法撤销。';
+
+  @override
   String get garminIdleLine => 'Garmin 已连接 · 今天还没有活动数据';
+
+  @override
+  String get garminSignInLine => 'Garmin 登录已失效 · 请在你的服务器上重新登录';
 
   @override
   String coachTitle(String kcal) {
@@ -1369,7 +1439,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get goalNotSet => '未设置';
 
   @override
-  String get goalFooter => '每天发一条通知，总结当天吃了多少，并与你的目标比较；没有设置目标时，与你平常的一天比较。';
+  String get goalFooter => '每天发一条通知，写当天吃了多少，旁边是你的目标；没有设置目标时，是你平常一天的热量。';
 
   @override
   String get goalFieldLabel => '千卡 / 天';
@@ -1988,7 +2058,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pickedNoAiYet => '先设置一次 AI 服务，它就能估算这张照片和以后的照片。';
 
   @override
-  String get pickedNotSentYet => '这张照片还没有发送。';
+  String get pickedNotSentYet => '还没有发送。';
 
   @override
   String get outcomeCheckServer => '请检查服务器地址';
@@ -2036,12 +2106,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get describeHint => '例如：「一碗牛肉面加一个鸡蛋」\n或「昨晚吃了一盘饺子」';
 
   @override
-  String get describeHelp =>
-      '任何语言都可以。提交后不用等：估算完成后，这一餐会自动出现在今天的列表里，之后可以修改，日期也可以改。';
+  String get describeHelp => '任何语言都可以。提交后不用等：估算完成后，会自动出现在今天的列表里，之后可以修改，日期也可以改。';
 
   @override
-  String get describeHelpOtherDay =>
-      '任何语言都可以。提交后不用等：估算完成后，这一餐会自动出现在列表里，之后可以随时修改。';
+  String get describeHelpOtherDay => '任何语言都可以。提交后不用等：估算完成后，会自动出现在列表里，之后可以随时修改。';
 
   @override
   String get describeEstimating => '估算中…';
@@ -2094,6 +2162,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String describedLoggedManyOnDay(int count, String day, String kcal) {
     return '已记到$day：$count 餐 —— 共约 $kcal 千卡';
+  }
+
+  @override
+  String describedOneTime(String logged, String time) {
+    return '$logged。没能分清各餐的时间，都记在 $time。';
   }
 
   @override
@@ -2182,6 +2255,15 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get errBadModelDoubao =>
       '豆包找不到这个模型 —— 方舟需要模型列表里带版本号的完整 ID，并要先在火山引擎控制台的「开通管理」里开通。';
+
+  @override
+  String get errModelNotActivatedDoubao =>
+      'Key 有效，但这个豆包模型还没有开通。请到火山引擎控制台的「开通管理」里开通它。';
+
+  @override
+  String errRequestFailed(String code) {
+    return 'AI 服务没能处理这次请求（HTTP $code）。如果每次都这样，请在「设置 › AI 服务」里换一个模型。';
+  }
 
   @override
   String get errBadModelQwen =>
@@ -2789,6 +2871,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String covShowMore(int count) {
+    return '再显示 $count 张';
+  }
+
+  @override
   String covLogged(int count) {
     return '已记录（$count）';
   }
@@ -2941,6 +3028,14 @@ class AppLocalizationsZh extends AppLocalizations {
       '你服务器上的 Claude 登录已失效，请到 设置 › AI 服务 › 你自己的服务器 重新「连接 Claude」。';
 
   @override
+  String get errServerPlanEndedPhoto =>
+      '你的服务器用不了它的 Claude 套餐。照片已保留。可能是套餐已到期，或有欠费，请到 claude.ai 查看。';
+
+  @override
+  String get errServerPlanEnded =>
+      '你的服务器用不了它的 Claude 套餐，可能是套餐已到期，或有欠费。请到 claude.ai 查看，处理好后再试。';
+
+  @override
   String errServerPlanLimit(String time) {
     return '你服务器上的 Claude 套餐额度已用完，$time 恢复。照片已保留，到时会自动重试。';
   }
@@ -2994,6 +3089,16 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String pickedNotYetMsg(String reason) {
+    return '还没有分析（$reason）。';
+  }
+
+  @override
+  String outcomePickWaitsMsg(String line, int count) {
+    return '$line$count 张照片在「今天」等待重试。';
+  }
+
+  @override
   String pickedPhotosNotSent(String line, int count) {
     return '$line之后选择的 $count 张也没有发送。';
   }
@@ -3020,6 +3125,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get reasonServerSignIn => '你服务器上的 Claude 登录已失效';
+
+  @override
+  String get reasonServerPlanEnded => '你服务器上的 Claude 套餐可能已到期，或有欠费';
 
   @override
   String get reasonServerPlanLimit => '你服务器上的 Claude 套餐额度已用完';
@@ -3139,7 +3247,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String autoScanNoticeBilling(String provider) {
-    return '$provider 账户的余额或额度已用完。请到服务商网站充值或调高上限。照片都会保留，之后会自动记录。';
+    return '$provider 账户的余额或额度已用完。请到服务商网站充值或调高上限。照片都会保留。';
   }
 
   @override
@@ -3459,6 +3567,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String nlWeightLoggedLb(String lb, String date) {
+    return '⚖️ 已记录 $date 的体重：$lb 磅。';
+  }
+
+  @override
   String get nlActivityUnreadable => '🏃 没有找到可记录的运动数据。试试「跑了 5 公里，消耗 450 千卡」。';
 
   @override
@@ -3474,6 +3587,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String nlKmAmount(String km) {
     return '$km 公里';
+  }
+
+  @override
+  String nlMilesAmount(String miles) {
+    return '$miles 英里';
   }
 
   @override
@@ -4246,6 +4364,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String backupRestorePartial(int months) {
     return '有些图片（$months 个月）无法从 iCloud 读取，其余的都已恢复。';
+  }
+
+  @override
+  String backupRestorePicturesLater(int months) {
+    return '还有 $months 个月的图片没能从 iCloud 取回，下次打开动筷日记时会再试。';
   }
 
   @override
@@ -5443,6 +5566,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get apiKeySavedNotChecked => 'Key 已保存，但没能检查是否有效。';
 
   @override
+  String apiKeyServiceDown(String provider) {
+    return '已经连上 $provider，但它现在出了问题或太忙，与你的网络无关。请过几分钟再试。';
+  }
+
+  @override
   String get apiKeyPickModel => '请在下面换一个模型。';
 
   @override
@@ -5493,6 +5621,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get describeDayLabel => '这一餐记在';
+
+  @override
+  String get describeDayLabelMeals => '这几餐分别记在';
 
   @override
   String get describeNow => '现在';

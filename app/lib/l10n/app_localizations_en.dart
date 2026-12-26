@@ -95,6 +95,39 @@ class AppLocalizationsEn extends AppLocalizations {
   String get todayPickedNote => 'The result shows here when it is ready.';
 
   @override
+  String todayPickedWaiting(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count picked photos not analyzed yet',
+      one: '1 picked photo not analyzed yet',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String todayPickedRemove(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Don\'t log these photos',
+      one: 'Don\'t log this photo',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String todayPickedRemoved(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'These photos will not be logged.',
+      one: 'This photo will not be logged.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get todayEmptyTitle => 'No meals logged yet today.';
 
   @override
@@ -144,6 +177,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get historyAverageWithoutToday => 'Doesn\'t include today yet.';
 
   @override
+  String historyAverageUnfinished(int days, String kcal) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '$days days have little logged. Without them: ~$kcal.',
+      one: '1 day has little logged. Without it: ~$kcal.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String historyAverageChange(String direction, String change, int days) {
     String _temp0 = intl.Intl.selectLogic(direction, {
       'up': 'Up $change kcal from the $days days before.',
@@ -185,6 +229,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get historyBarsMonthly => 'Each bar is one month\'s daily average.';
 
   @override
+  String historyChartSemantics(
+    String from,
+    String to,
+    String highest,
+    String highestOn,
+    String lowest,
+    String lowestOn,
+  ) {
+    return 'Calorie chart from $from to $to: highest $highest ($highestOn), lowest $lowest ($lowestOn)';
+  }
+
+  @override
   String get historySearch => 'Search meals';
 
   @override
@@ -213,6 +269,9 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$meals, $_temp0';
   }
+
+  @override
+  String get historySearchInWords => 'Inside another word';
 
   @override
   String historySearchNone(String query) {
@@ -481,6 +540,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bodyFieldWeight => 'Weight';
 
   @override
+  String bodyFieldWithUnit(String label, String unit) {
+    String _temp0 = intl.Intl.selectLogic(unit, {
+      'kg': 'kilograms',
+      'lb': 'pounds',
+      'cm': 'centimeters',
+      'other': 'inches',
+    });
+    return '$label, $_temp0';
+  }
+
+  @override
   String get save => 'Save';
 
   @override
@@ -568,10 +638,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mealCardsOffHint =>
-      'Notifications are off, so there are no meal alerts.';
+      'Notifications are off, so nothing tells you when a meal is logged.';
 
   @override
-  String get mealCardsAllowHint => 'To get meal alerts, allow notifications.';
+  String get mealCardsAllowHint =>
+      'To be told when a meal is logged, allow notifications.';
 
   @override
   String get settingsRowSkipNearCopies => 'Skip Near-Copy Photos';
@@ -1376,8 +1447,22 @@ class AppLocalizationsEn extends AppLocalizations {
   String get planModelFable => 'Fable — frontier';
 
   @override
+  String get activityLogged => 'Activity you logged';
+
+  @override
+  String get activityDeleteTitle => 'Delete this activity?';
+
+  @override
+  String get activityDeleteBody =>
+      'Your meals and totals stay as they are. This cannot be undone.';
+
+  @override
   String get garminIdleLine =>
       'Garmin connected · no activity recorded yet today';
+
+  @override
+  String get garminSignInLine =>
+      'Garmin sign-in expired · sign in again on your server';
 
   @override
   String coachTitle(String kcal) {
@@ -2143,7 +2228,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Set up an AI service once, and it estimates this photo and the ones after it.';
 
   @override
-  String get pickedNotSentYet => 'This photo has not been sent yet.';
+  String get pickedNotSentYet => 'Not sent yet.';
 
   @override
   String get outcomeCheckServer => 'Check your server address';
@@ -2197,11 +2282,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get describeHelp =>
-      'Any language works. The meal goes on today\'s list once it is estimated. You can change it there, its day too.';
+      'Any language works. What you describe goes on today\'s list once it is estimated. You can change it there, its day too.';
 
   @override
   String get describeHelpOtherDay =>
-      'Any language works. The meal goes on the list once it is estimated. You can change it there.';
+      'Any language works. What you describe goes on the list once it is estimated. You can change it there.';
 
   @override
   String get describeEstimating => 'Estimating…';
@@ -2257,6 +2342,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String describedLoggedManyOnDay(int count, String day, String kcal) {
     return '$count meals logged for $day — ~$kcal kcal';
+  }
+
+  @override
+  String describedOneTime(String logged, String time) {
+    return '$logged. Could not match the times: logged at $time.';
   }
 
   @override
@@ -2359,6 +2449,15 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get errBadModelDoubao =>
       'Doubao cannot find this model — Ark needs the exact versioned ID from its model list, and the model must be activated in the Volcengine console.';
+
+  @override
+  String get errModelNotActivatedDoubao =>
+      'The key is fine, but this Doubao model is not activated yet. Activate it on the model activation page of the Volcengine console.';
+
+  @override
+  String errRequestFailed(String code) {
+    return 'The AI service could not handle this request (HTTP $code). If this happens every time, choose another model in Settings › AI Provider.';
+  }
 
   @override
   String get errBadModelQwen =>
@@ -3055,6 +3154,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String covShowMore(int count) {
+    return 'Show $count more';
+  }
+
+  @override
   String covLogged(int count) {
     return 'Logged ($count)';
   }
@@ -3241,6 +3345,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your server\'s Claude sign-in is no longer accepted. Connect Claude again in Settings › AI Provider › Your own server.';
 
   @override
+  String get errServerPlanEndedPhoto =>
+      'Your server can\'t use its Claude plan. The photo is kept. The plan may have ended, or a payment is past due: check it on claude.ai.';
+
+  @override
+  String get errServerPlanEnded =>
+      'Your server can\'t use its Claude plan. The plan may have ended, or a payment is past due. Check it on claude.ai, then try again.';
+
+  @override
   String errServerPlanLimit(String time) {
     return 'Your server\'s Claude plan has reached its limit until $time. The photo is kept and retried after that.';
   }
@@ -3294,6 +3406,22 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String pickedNotYetMsg(String reason) {
+    return 'Not analyzed yet ($reason).';
+  }
+
+  @override
+  String outcomePickWaitsMsg(String line, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'The $count photos wait on Today.',
+      one: 'The photo waits on Today.',
+    );
+    return '$line $_temp0';
+  }
+
+  @override
   String pickedPhotosNotSent(String line, int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -3328,6 +3456,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get reasonServerSignIn =>
       'your server\'s Claude sign-in is no longer accepted';
+
+  @override
+  String get reasonServerPlanEnded =>
+      'your server\'s Claude plan may have ended, or a payment is past due';
 
   @override
   String get reasonServerPlanLimit =>
@@ -3872,6 +4004,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String nlWeightLoggedLb(String lb, String date) {
+    return '⚖️ Logged $lb lb for $date.';
+  }
+
+  @override
   String get nlActivityUnreadable =>
       '🏃 I couldn\'t find any activity numbers to log. Try “burned 450 kcal running 5 km”.';
 
@@ -3888,6 +4025,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String nlKmAmount(String km) {
     return '$km km';
+  }
+
+  @override
+  String nlMilesAmount(String miles) {
+    return '$miles mi';
   }
 
   @override
@@ -4776,6 +4918,17 @@ class AppLocalizationsEn extends AppLocalizations {
       one: '1 month',
     );
     return 'Some pictures ($_temp0) could not be read from iCloud; the rest came in.';
+  }
+
+  @override
+  String backupRestorePicturesLater(int months) {
+    String _temp0 = intl.Intl.pluralLogic(
+      months,
+      locale: localeName,
+      other: '$months months',
+      one: '1 month',
+    );
+    return 'The pictures of $_temp0 have not come in from iCloud yet. Chopstats tries again the next time you open it.';
   }
 
   @override
@@ -6163,6 +6316,11 @@ class AppLocalizationsEn extends AppLocalizations {
       'The key is saved, but it could not be checked.';
 
   @override
+  String apiKeyServiceDown(String provider) {
+    return '$provider was reached, but it is not working properly right now. Your connection is fine. Try again in a few minutes.';
+  }
+
+  @override
   String get apiKeyPickModel => 'Pick another model below.';
 
   @override
@@ -6234,6 +6392,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get describeDayLabel => 'Log this meal on';
+
+  @override
+  String get describeDayLabelMeals => 'Log these meals on';
 
   @override
   String get describeNow => 'Now';

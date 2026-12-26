@@ -524,6 +524,11 @@ void main() {
           await lineFor((s) => _waiting(s,
               kind: AnalysisErrorKind.serverError, count: 2)),
           '2 photos are not checked yet (your server could not analyze it).');
+      expect(
+          await lineFor((s) => _waiting(s,
+              kind: AnalysisErrorKind.serverPlanEnded, count: 2)),
+          "2 photos are not checked yet (your server's Claude plan may have "
+          'ended, or a payment is past due).');
       // Another run of the app holds it: no reason, no error words.
       expect(
           await lineFor((s) => _waiting(s,

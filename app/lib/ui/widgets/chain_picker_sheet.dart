@@ -11,6 +11,7 @@ import 'package:flutter/material.dart';
 import '../../core/chain_match.dart' show chainTokens;
 import '../../core/shared_generated.dart' show SharedChain, sharedUsChains;
 import '../l10n.dart';
+import 'field_name.dart';
 
 /// The chain's name as the picker lists it: the table's Chinese name in
 /// the Chinese UI when it has one, else its canonical name.
@@ -163,7 +164,7 @@ class _ChainPickerSheetState extends State<ChainPickerSheet> {
                   color: background,
                   child: Padding(
                     padding: const EdgeInsets.fromLTRB(16, 0, 16, 8),
-                    child: TextField(
+                    child: FieldName(field: TextField(
                       key: const Key('chainPickerSearch'),
                       controller: _query,
                       autofocus: true,
@@ -175,7 +176,7 @@ class _ChainPickerSheetState extends State<ChainPickerSheet> {
                         border: const OutlineInputBorder(),
                         isDense: true,
                       ),
-                    ),
+                    )),
                   ),
                 ),
               ),

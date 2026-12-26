@@ -733,7 +733,11 @@ class ReportNotifier {
   /// is tomorrow's, on another id; the background engine may have re-armed
   /// meanwhile; and an arm clears the note before it re-arms (review
   /// 2026-11-19: "Not scheduled" in red with 7 cards armed).
-  Future<DateTime?> scheduledDailyAt() async {
+  ///
+  /// [after]: only a slot later than this. Android lists a card whose slot
+  /// has passed until its late alarm comes, and one whose alarm was lost for
+  /// good: the next summary read "Yesterday 9:00 PM".
+  Future<DateTime?> scheduledDailyAt({DateTime? after}) async {
     if (_dailyTimer != null) return _nextDailyFire;
     final next = _nextDailyFire;
     final List<PendingNotificationRequest>? pending;
@@ -744,7 +748,12 @@ class ReportNotifier {
     }
     if (pending == null) return next; // seam-only tests
     final cards = _dailyCards(pending);
-    if (cards.isNotEmpty) return cards.first.slot;
+    if (cards.isNotEmpty) {
+      for (final c in cards) {
+        if (after == null || c.slot.isAfter(after)) return c.slot;
+      }
+      return null;
+    }
     // A pending card with no slot payload (the ids-only test seam): the
     // slot this process armed, while the OS lists its id.
     return pending.any((p) => p.id == dailyReportNotificationId) ? next : null;

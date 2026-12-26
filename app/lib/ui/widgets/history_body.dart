@@ -25,9 +25,22 @@ String periodName(BuildContext context, HistoryEntry period, DateTime? now) {
   if (period.step == HistoryStep.month) {
     return AppFormats.month(context, period.first);
   }
-  final first = AppFormats.shortDate(context, period.first, now: now);
-  if (period.first == period.last) return first;
-  return '$first – ${AppFormats.shortDate(context, period.last, now: now)}';
+  return _span(context, period, now);
+}
+
+/// 'Dec 8 – Dec 14'. The year of days of another year is said once, where the
+/// language has it: 'Dec 24 – Dec 30, 2026', '2026年12月24日 – 12月30日'.
+String _span(BuildContext context, HistoryEntry period, DateTime? now) {
+  final HistoryEntry(:first, :last) = period;
+  String day(String date, DateTime? now) =>
+      AppFormats.shortDate(context, date, now: now);
+  if (first == last) return day(first, now);
+  if (first.substring(0, 4) != last.substring(0, 4)) {
+    return '${day(first, now)} – ${day(last, now)}';
+  }
+  final year = DateTime.parse(first);
+  final zh = Localizations.localeOf(context).languageCode == 'zh';
+  return '${day(first, zh ? now : year)} – ${day(last, zh ? year : now)}';
 }
 
 /// The most bars that are each as wide as a finger, on a phone: a week, and
@@ -149,6 +162,16 @@ class SliverHistoryBody extends StatelessWidget {
                             padding: const EdgeInsets.only(top: AppSpace.s2),
                             child: unitText(l, change,
                                 key: const Key('historyChange'), style: quiet),
+                          ),
+                        if (average.unfinished case final some?)
+                          Padding(
+                            padding: const EdgeInsets.only(top: AppSpace.s2),
+                            child: unitText(
+                                l,
+                                l.historyAverageUnfinished(some.days,
+                                    l.kcalAmount(formatKcal(some.without))),
+                                key: const Key('historyUnfinished'),
+                                style: quiet),
                           ),
                         if (average.leavesOutToday)
                           Padding(
@@ -338,7 +361,7 @@ class SliverHistoryBody extends StatelessWidget {
     };
     return [
       const SizedBox(height: AppSpace.s12),
-      CalorieTrendChart(
+      _said(context, CalorieTrendChart(
         dayTotals: {for (final bar in bars) bar.first: bar.kcal ?? 0},
         average: average,
         startLabel: start,
@@ -358,7 +381,7 @@ class SliverHistoryBody extends StatelessWidget {
         barNames: summary.step != HistoryStep.week
             ? null
             : [for (final week in bars) _weekName(context, week)],
-      ),
+      )),
       if (caption != null) ...[
         const SizedBox(height: AppSpace.s8),
         Text(caption, style: quiet),
@@ -366,14 +389,48 @@ class SliverHistoryBody extends StatelessWidget {
     ];
   }
 
+  /// [chart] as a picture with a sentence for a screen reader: its span and
+  /// its highest and lowest bar. Bars of weeks are read one by one
+  /// ([_weekName]) and of fewer than two bars the average says it all. Today
+  /// is not called the lowest while the average leaves it out: its day is
+  /// still going on.
+  Widget _said(BuildContext context, Widget chart) {
+    if (summary.step == HistoryStep.week) return chart;
+    final l = context.l10n;
+    final bars = summary.bars;
+    final today = summary.average?.leavesOutToday ?? false ? isoDate(now) : null;
+    final whole = [
+      for (final bar in bars)
+        if (bar.kcal != null && bar.first != today) bar,
+    ];
+    if (whole.length < 2) return chart;
+    var high = whole.first, low = whole.first;
+    for (final bar in whole) {
+      if (bar.kcal! > high.kcal!) high = bar;
+      if (bar.kcal! < low.kcal!) low = bar;
+    }
+    String day(String date) => AppFormats.shortDate(context, date, now: now);
+    String kcal(HistoryEntry bar) => '~${l.kcalAmount(formatKcal(bar.kcal!))}';
+    return Semantics(
+      container: true,
+      image: true,
+      label: l.historyChartSemantics(
+          day(bars.first.first),
+          day(bars.last.last),
+          kcal(high),
+          periodName(context, high, now),
+          kcal(low),
+          periodName(context, low, now)),
+      child: chart,
+    );
+  }
+
   /// 'Dec 8 – Dec 14, Average: ~1,107 kcal / day': a week's bar for a screen
   /// reader.
   String _weekName(BuildContext context, HistoryEntry week) {
     final l = context.l10n;
-    final first = AppFormats.shortDate(context, week.first, now: now);
-    final last = AppFormats.shortDate(context, week.last, now: now);
     final kcal = week.kcal;
-    return '${week.first == week.last ? first : '$first – $last'}, '
+    return '${_span(context, week, now)}, '
         '${kcal == null ? l.historyNoMeals : l.historyAverage(formatKcal(kcal))}';
   }
 

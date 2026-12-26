@@ -5,7 +5,7 @@
 /// (ui/share_day.dart).
 library;
 
-import 'dart:async' show Timer, unawaited;
+import 'dart:async' show FutureOr, Timer, unawaited;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -35,6 +35,7 @@ import '../share_day.dart';
 import '../widgets/day_report.dart' show reportDateLabel;
 import '../widgets/described_meals_rows.dart';
 import '../widgets/list_head.dart';
+import '../widgets/logged_activity_rows.dart';
 import '../widgets/headings.dart';
 import '../widgets/macro_chart.dart';
 import '../widgets/meal_thumb.dart';
@@ -81,6 +82,7 @@ class DayDetailScreen extends StatefulWidget {
     this.onAddMeal,
     this.onShowMeal,
     this.described,
+    this.onOpenAiProvider,
   });
 
   /// Handed to the editor: the meal's near-copies (similar_photos.dart);
@@ -124,6 +126,10 @@ class DayDetailScreen extends StatefulWidget {
   /// Null shows none.
   final DescribedMeals? described;
 
+  /// Opens AI Provider for one of them that its AI service refused, as on
+  /// Today. Null shows no button for it.
+  final FutureOr<void> Function()? onOpenAiProvider;
+
   @override
   State<DayDetailScreen> createState() => _DayDetailScreenState();
 }
@@ -144,6 +150,9 @@ class _DayDetailScreenState extends State<DayDetailScreen>
   bool _loading = true;
   String? _error;
   List<Meal> _meals = const [];
+
+  /// Those of this day that were logged in Fix a meal.
+  List<LoggedActivity> _activities = const [];
 
   /// The day's total and the rows under it, always built while the list is:
   /// how a reveal finds the scroll view.
@@ -232,6 +241,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
       // Ordered by the meal's own clock: the DAO sorts by ingestion
       // timestamp, which puts a hand-added or re-dated meal last.
       final meals = byMealClock(await widget.dao.mealsBetween(day, day));
+      final activities = await loggedActivities(widget.dao, day);
       if (!mounted) return;
       if (gen != _loadGen) {
         await _lastLoad;
@@ -241,6 +251,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
       setState(() {
         _date = day;
         _meals = meals;
+        _activities = activities;
         _loading = false;
         _error = null;
       });
@@ -312,7 +323,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
         .textTheme
         .bodyMedium
         ?.copyWith(color: AppColors.of(context).secondaryLabel);
-    final none = _meals.isEmpty;
+    final none = meals == 0; // a photo that was no food is no meal
     final count = Text(none ? l.dayNoMeals : l.reportMeals(meals),
         key: const Key('dayMealCount'), style: quiet);
     final apart =
@@ -506,7 +517,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
                                 children: [
                                   _head(context,
                                       kcal: totals.cal, meals: totals.meals),
-                                  if (_meals.isNotEmpty) ...[
+                                  if (totals.meals > 0) ...[
                                     const SizedBox(height: AppSpace.s12),
                                     MacroBreakdownBar(
                                       proteinG: totals.protein,
@@ -531,6 +542,15 @@ class _DayDetailScreenState extends State<DayDetailScreen>
                                 ],
                               ),
                             ),
+                            LoggedActivityRows(
+                              dao: widget.dao,
+                              activities: _activities,
+                              settings: widget.settings,
+                              margin: const EdgeInsets.only(top: AppSpace.s8),
+                              onDeleted: () async {
+                                if (mounted) await _load();
+                              },
+                            ),
                             if (widget.described case final line?)
                               DescribedMealsRows(
                                 line: line,
@@ -538,6 +558,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
                                 margin:
                                     const EdgeInsets.only(top: AppSpace.s8),
                                 now: widget.now,
+                                onOpenAiProvider: widget.onOpenAiProvider,
                                 onShow: (entry) => _load()
                                     .then((_) => _ring(entry.meals.first.id)),
                               ),

@@ -20,6 +20,7 @@ import 'package:flutter/material.dart';
 
 import '../../../core/app_channel.dart'
     show appChannel, photoLibraryInBuild;
+import '../../../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../../../core/contracts.dart';
 import '../../../core/mainland_edition.dart';
 import '../../ai_consent.dart';
@@ -290,6 +291,8 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
     final mainland = _drawnForMainland = mainlandEdition;
     final planActive = settings.provider == 'server';
     final keyActive = !planActive && !aiKeyMissing(settings);
+    // Said here already: it is where Fix leads after a photo.
+    final keyRefused = keyActive && settings.activeKeyRefused;
     final lighter = lighterModelFor(settings);
     return GroupedPage(
       title: context.l10n.providerPageTitle,
@@ -357,15 +360,24 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
               icon: Icons.vpn_key_outlined,
               iconColor: scheme.primary,
               title: context.l10n.typeApiKey,
-              value: planActive
+              // Refused: the line under the title names the service.
+              value: planActive || keyRefused
                   ? null
                   : keyActive
                       ? providerLabel(settings.provider)
                       : context.l10n.profileNotSet,
-              selected: keyActive,
-              trailing: keyActive
-                  ? Icon(Icons.check, size: 20, color: scheme.primary)
+              subtitle: keyRefused
+                  ? Text(joinCjkSpaces(context.l10n
+                      .apiKeyRefused(providerLabel(settings.provider))))
                   : null,
+              selected: keyActive,
+              trailing: keyRefused
+                  ? ExcludeSemantics(
+                      child: Icon(Icons.error,
+                          size: 20, color: context.colors.danger))
+                  : keyActive
+                      ? Icon(Icons.check, size: 20, color: scheme.primary)
+                      : null,
               showChevron: true,
               onTap: () async {
                 await Navigator.of(context).push(MaterialPageRoute(

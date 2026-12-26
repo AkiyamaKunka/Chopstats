@@ -8,7 +8,9 @@
 /// and one space for whatever else stands between two words. A Chinese
 /// character is a word of its own, so 牛肉 is found inside 红烧牛肉面. The items
 /// of a list are on a line each, so 鸡蛋 is not found in 炸鸡、蛋挞. An English
-/// plural and its singular find each other ([_Word]).
+/// plural and its singular find each other ([_Word]). Letters inside another
+/// word find it too, as a word half typed must; [MealQuery.names] tells the
+/// two apart.
 library;
 
 import 'chain_match.dart' show chainTokens;
@@ -68,13 +70,30 @@ final class MealName {
 
 /// What is typed in the search field, as the words a meal must have.
 final class MealQuery {
-  MealQuery(String typed)
-      : _words = [
-          for (final word in typed.split(_between))
-            if (_says.hasMatch(word)) _Word(_folded(word)),
-        ];
+  factory MealQuery(String typed) {
+    final all = [
+      for (final word in typed.split(_between))
+        if (_says.hasMatch(word)) _folded(word),
+    ];
+    // "Chicken with rice" is called "Chicken rice" as well.
+    final telling = [
+      for (final word in all)
+        if (word != 'and' && word != 'with') word,
+    ];
+    final words = telling.isEmpty ? all : telling;
+    return MealQuery._(
+      [for (final word in words) _Word(word)],
+      words.length > 1 && words.every(_Word.isLatin)
+          ? _Word(words.join())
+          : null,
+    );
+  }
+  MealQuery._(this._words, this._asOne);
 
   final List<_Word> _words;
+
+  /// What is typed as one word: "hot dog" is "Hotdog" too.
+  final _Word? _asOne;
 
   /// Spaces, and what stands between the items of a list.
   static final RegExp _between = RegExp('[\\s$_listMarks]+');
@@ -86,6 +105,13 @@ final class MealQuery {
   /// of a longer word.
   bool matches(MealName meal) =>
       _words.every((word) => word.isIn(meal._comparable));
+
+  /// Whether each word is one in [meal]'s names, not only letters of another:
+  /// "egg" in "Fried eggs", not in "Eggplant". While a word is being typed
+  /// there may be no such meal.
+  bool names(MealName meal) =>
+      _words.every((word) => word.isNamedIn(meal._comparable)) ||
+      (_asOne?.isNamedIn(meal._comparable) ?? false);
 
   /// Whether each word can be read in one of [names]: what a row shows of a
   /// meal's.
@@ -116,39 +142,75 @@ final class MealQuery {
 /// called "Fried egg", or "strawberry" and it is "Strawberries": an English
 /// word is found in its other number too, there only where a word ends with
 /// it, so "eggs" does not find "Eggplant", nor "peas" "Peanut butter". A short
-/// one is a whole word there: "nuts" finds no donut, "apples" no pineapple.
+/// one is a whole word there: "nuts" finds no donut, "apples" no pineapple;
+/// those of [_joined] end longer names of the same food, so "cakes" finds a
+/// cheesecake. A space more or less is no other word: "hotdog", "Hot dog".
 final class _Word {
-  _Word(this._text) : _otherNumber = _otherNumberOf(_text);
+  _Word(this._text) : _named = isLatin(_text) ? _nameOf(_text) : null;
 
   final String _text;
-  final RegExp? _otherNumber;
 
-  bool isIn(String names) =>
-      names.contains(_text) || (_otherNumber?.hasMatch(names) ?? false);
+  /// Finds the word as the name of a food, in either number. Null where a
+  /// part of a word cannot be told from a word (Chinese, an emoji).
+  final RegExp? _named;
+
+  bool isIn(String names) => names.contains(_text) || isNamedIn(names);
+
+  /// Whether a word of [names] is this one, and does not only have its
+  /// letters: "egg" is in "Eggplant" and in "Veggie burger".
+  bool isNamedIn(String names) =>
+      _named?.hasMatch(names) ?? names.contains(_text);
+
+  static final RegExp _latin = RegExp(r'^[a-z0-9]+$');
+  static bool isLatin(String word) => _latin.hasMatch(word);
 
   /// Four letters or more: a plural in one s ("swiss" is none), and a
   /// singular whose plural changes its end ("cherry", not "turkey").
   static final RegExp _plural = RegExp(r'^[a-z]{2,}[a-rt-z]s$');
-
-  /// The longest singular that is found only as a word of its own.
-  static const int _short = 5;
   static final RegExp _endsInY = RegExp(r'^[a-z]{2,}[b-df-hj-np-tv-z]y$');
 
-  static RegExp? _otherNumberOf(String word) {
+  /// The longest name that is found only as a word of its own, unless it is
+  /// one of [_joined].
+  static const int _short = 5;
+
+  /// Short names that end longer ones of the same food: cheesecake,
+  /// watermelon, chickpea. Not "nut" (donut), "apple" (pineapple), "oat"
+  /// (goat), "ham" (graham) or "rice" (licorice).
+  static const Set<String> _joined = {
+    'ball', 'bean', 'berry', 'bread', 'cake', 'chop', 'corn', 'cream', //
+    'dog', 'fish', 'fruit', 'loaf', 'melon', 'milk', 'pea', 'pie', 'roll',
+    'sauce', 'shake', 'steak', 'stick',
+  };
+
+  static RegExp _nameOf(String word) {
     String less(int letters) => word.substring(0, word.length - letters);
-    String whole(String form) =>
-        form.length <= _short ? '(?<![a-z])$form' : form;
-    final forms = [
+    final names = [
+      word,
       if (_plural.hasMatch(word)) ...[
-        whole(less(1)),
-        if (word.length > 4 && word.endsWith('es')) whole(less(2)),
+        less(1),
+        if (word.length > 4 && word.endsWith('es')) less(2),
         // "berries" finds a strawberry. Not "fries": it would find every stir-fry.
         if (word.length > 5 && word.endsWith('ies')) '${less(3)}y',
+        if (word.length > 5 && word.endsWith('ves')) '${less(3)}f',
       ],
+      // A leaf, a loaf, half: not beef.
+      if (word.length > 3 && (word.endsWith('af') || word.endsWith('lf')))
+        '${less(1)}ves',
       if (_endsInY.hasMatch(word)) '${less(1)}ies',
     ];
-    return forms.isEmpty ? null : RegExp('(?:${forms.join('|')})(?![a-z])');
+    // In one word or, from where a word begins, in two.
+    String find(String name) =>
+        name.length <= _short && !_joined.contains(name)
+            ? _begins + name.split('').join(' ?')
+            : '$name|$_begins${name.split('').join(' ?')}';
+    // Every form begins with the word's first letter. Asked for it first, a
+    // place where none can begin costs little: this runs for each meal of
+    // the log at each letter typed.
+    return RegExp('(?=${word[0]})'
+        '(?:${names.map(find).join('|')})(?:e?s)?(?![a-z0-9])');
   }
+
+  static const String _begins = '(?<![a-z0-9])';
 }
 
 /// What stands between the items of an English or a Chinese list, or of one

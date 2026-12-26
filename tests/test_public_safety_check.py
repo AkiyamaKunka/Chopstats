@@ -209,6 +209,24 @@ def test_a_value_marked_fake_passes_both_scans(repo, value):
     assert history.returncode == 0, history.stderr
 
 
+def test_a_whole_google_key_fails_at_head_even_when_marked_fake(repo):
+    # GitHub's secret scanning goes by the shape alone: two made-up keys in
+    # tests sent the owner an alarm on 2026-12-26.
+    fake = "SyA_" + "EXAMPLE" * 4 + "abc"
+    assert len(fake) == 35
+    repo.write("test/key_test.dart", "const a = 'AIza%s';\n" % fake)
+    repo.commit("a made-up key in one piece")
+    result = repo.check()
+    assert result.returncode != 0
+    assert "write it in two" in result.stderr
+    assert "test/key_test.dart:1" in result.stderr
+
+    repo.write("test/key_test.dart", "const a = 'AIza' '%s';\n" % fake)
+    repo.commit("in two pieces")
+    assert repo.check().returncode == 0, "in two it is no key to a scanner"
+    assert repo.check(history=True).returncode == 0, "the history may keep it"
+
+
 def test_code_that_only_names_a_key_passes_both_scans(repo):
     repo.write("app/client.py", "\n".join([
         'ANDROID_API_KEY = _clean_env("ANDROID_API_KEY")',

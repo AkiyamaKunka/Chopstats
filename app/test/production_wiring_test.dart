@@ -200,7 +200,10 @@ void main() {
     expect(services, _wired(r'\n\s*picker: picker,'));
     expect(services, _wired(r'announceOutcome: announcePicked,'));
     expect(services, _wired(r'pickedPhotos: pickedPhotos,'));
-    expect(init, _wired(r'unawaited\(pickedPhotos\.resume\(\)\);'),
+    expect(
+        init,
+        _wired(r'unawaited\(pickedPhotos\.resume\(\)'
+            r'\.then\(\(_\) => dropLoggedPicks\(\)\)\);'),
         reason: 'what the phone closed the app over goes on at its start');
   });
 

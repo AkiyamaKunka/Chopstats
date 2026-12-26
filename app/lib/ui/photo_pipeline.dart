@@ -148,6 +148,10 @@ class PhotoOutcome {
   /// How many photos picked after this one were not sent because of it
   /// (picked_photo_queue.dart), for the snackbar of a user who has left.
   final int unsent;
+
+  /// [picked]: the photo, and those behind it, wait on Today with a Retry
+  /// (PickedPhotoQueue.waitsOnToday), so nothing has to be picked again.
+  final bool waits;
   const PhotoOutcome(this.kind, this.message,
       {this.analysis,
       this.retryable = false,
@@ -163,7 +167,8 @@ class PhotoOutcome {
       this.picked = false,
       this.reason,
       this.refused,
-      this.unsent = 0});
+      this.unsent = 0,
+      this.waits = false});
 }
 
 /// What is said for a share's files that gave no photo
@@ -211,6 +216,10 @@ const String leftoverConflictReason = 'leftover_conflict';
 /// recipient a send would reach was not allowed when its turn came
 /// ([AiSendGate]): released, nothing hashed or uploaded.
 const String notAllowedReason = 'not_allowed';
+
+/// [PhotoOutcome.reason] of the picked photos that waited when the app was
+/// closed (picked_photo_queue.dart): not sent since.
+const String notSentYetReason = 'not_sent_yet';
 
 /// [PhotoOutcome.reason] of an automatic photo let go, untouched, while
 /// iCloud Backup holds the intake ([PhotoPipeline.intakeHeld]): released,
@@ -339,6 +348,7 @@ bool couldNotBeHad(AnalysisErrorKind kind) =>
     kind == AnalysisErrorKind.serverBusy ||
     kind == AnalysisErrorKind.serverError ||
     kind == AnalysisErrorKind.serverSignIn ||
+    kind == AnalysisErrorKind.serverPlanEnded ||
     kind == AnalysisErrorKind.serverPlanLimit ||
     kind == AnalysisErrorKind.serverModelLimit ||
     kind == AnalysisErrorKind.rateLimited;
@@ -411,7 +421,10 @@ PhotoOutcome? unannouncedOutcome(PhotoOutcome o,
 
 /// The failure [o], flagged [shared] or [picked], with [PhotoOutcome.unsent].
 PhotoOutcome _failedAs(PhotoOutcome o,
-        {bool shared = false, bool picked = false, int unsent = 0}) =>
+        {bool shared = false,
+        bool picked = false,
+        int unsent = 0,
+        bool waits = false}) =>
     PhotoOutcome(o.kind, o.message,
         retryable: o.retryable,
         errorKind: o.errorKind,
@@ -419,17 +432,19 @@ PhotoOutcome _failedAs(PhotoOutcome o,
         reason: o.reason,
         shared: shared,
         picked: picked,
-        unsent: unsent);
+        unsent: unsent,
+        waits: waits);
 
 /// The verdict [o] as the add flow words it for a photo it handed in itself
 /// ([IntakePhoto.callerAnnounces]): in its dialog, or on the snackbar when
 /// its screen was closed before the verdict came back. Every kind, since
 /// process() said none of them. A failure, a transient one or one for good,
 /// is flagged [PhotoOutcome.picked]. [unsent] photos picked after it were not
-/// sent because of it ([PhotoOutcome.unsent]).
-PhotoOutcome pickedOutcomeToSay(PhotoOutcome o, {int unsent = 0}) =>
+/// sent because of it ([PhotoOutcome.unsent]); [waits]: [PhotoOutcome.waits].
+PhotoOutcome pickedOutcomeToSay(PhotoOutcome o,
+        {int unsent = 0, bool waits = false}) =>
     o.kind == PhotoOutcomeKind.failed
-        ? _failedAs(o, picked: true, unsent: unsent)
+        ? _failedAs(o, picked: true, unsent: unsent, waits: waits)
         : o;
 
 /// Whether [o] ends a run of several photos (Photo Coverage's Log and Retry,

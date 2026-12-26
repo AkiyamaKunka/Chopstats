@@ -20,7 +20,7 @@ import '../../services/garmin_client.dart';
 import '../../services/meal_checks_done.dart' show MealChecksDone;
 import '../../services/photo/scan_status.dart' show PhotoScanStatus;
 import '../format.dart';
-import '../ai_setup.dart' show aiSetUp;
+import '../ai_setup.dart' show AiFix, aiSetUp;
 import '../auto_scan_paused.dart';
 import '../described_meals.dart';
 import '../in_view.dart';
@@ -41,6 +41,7 @@ import '../share_day.dart';
 import '../../services/usual/usual_foods.dart';
 import '../widgets/described_meals_rows.dart';
 import '../widgets/list_head.dart';
+import '../widgets/logged_activity_rows.dart';
 import '../widgets/picked_photos_row.dart';
 import '../widgets/restoring_row.dart';
 import '../widgets/usual_chip.dart';
@@ -82,7 +83,7 @@ class TodayScreen extends StatefulWidget {
   /// Opens the page that sets up an AI service (ui/ai_setup.dart): the
   /// button Today shows when it has no meal and none is set up. Null shows
   /// no button, and the usual hint.
-  final VoidCallback? onSetUpAi;
+  final FutureOr<void> Function()? onSetUpAi;
 
   /// Usual foods: a chip on a photo meal of today offering the numbers
   /// the user set for a food before (Use / Review), and the editor's card.
@@ -195,6 +196,9 @@ class TodayScreenState extends State<TodayScreen>
   Map<String, num> _priorDayTotals = const {};
   GarminDaily? _garmin;
 
+  /// Those of the day on screen that were logged in Fix a meal.
+  List<LoggedActivity> _activities = const [];
+
   /// The day [_garmin] was fetched for.
   String? _garminDay;
 
@@ -233,6 +237,9 @@ class TodayScreenState extends State<TodayScreen>
   /// [reveal] reads the list it leaves.
   int _reloadGen = 0;
   Future<void>? _lastReload;
+
+  /// For the shell, which has the other tabs wait for the first one.
+  Future<void>? get lastReload => _lastReload;
 
   @override
   void initState() {
@@ -357,6 +364,7 @@ class TodayScreenState extends State<TodayScreen>
       final todayMeals =
           byMealClock(await widget.dao.mealsBetween(today, today));
       final unseen = await _readUnseen();
+      final activities = await loggedActivities(widget.dao, today);
       // Typical-day window: prior 7 local days EXCLUDING today (spec §5.1).
       final prior = await widget.dao.mealsBetween(
         // Calendar days, matching summaryForDay — a 24 h step goes wrong
@@ -373,6 +381,7 @@ class TodayScreenState extends State<TodayScreen>
       keepCardKeys(todayMeals.map((m) => m.id));
       setState(() {
         _todayMeals = todayMeals;
+        _activities = activities;
         _loadedDay = today;
         _assistUnseen = unseen;
         _priorDayTotals = dailyCalorieTotals(prior);
@@ -602,8 +611,10 @@ class TodayScreenState extends State<TodayScreen>
     widget.thumbs?.evict(meal.id); // deleted/re-dated: cache must not lie
     // An edit or delete changes the summary the iOS OS card carries; the
     // shell's listener re-arms it (and refreshes History).
+    final gen = _reloadGen;
     signalMealsChanged();
-    if (mounted) await reload();
+    // In the app the signal has the shell read this list again: not twice.
+    if (mounted) await (gen == _reloadGen ? reload() : _lastReload);
     if (!mounted) return;
     await tellIfMoved(context, widget.dao, meal,
         now: _now(), onShowMeal: widget.onShowMeal);
@@ -705,12 +716,13 @@ class TodayScreenState extends State<TodayScreen>
     ]);
   }
 
-  /// No meal today, none on the 7 days before it and no burn from a watch:
+  /// No meal today, none on the 7 days before it, no activity and no burn:
   /// the first days, or a return after a break. The totals could only say
   /// zero then, over the one thing there is to do.
   bool get _nothingToTotal =>
       !_todayMeals.any(isFoodMeal) &&
       _priorDayTotals.isEmpty &&
+      _activities.isEmpty &&
       _burnOfDay == null;
 
   Widget _loadedBody(BuildContext context) {
@@ -725,6 +737,11 @@ class TodayScreenState extends State<TodayScreen>
           _nothingToTotal
               ? const SizedBox(width: double.infinity)
               : _totalsHeader(context, foodMeals),
+          LoggedActivityRows(
+              dao: widget.dao,
+              activities: _activities,
+              settings: widget.settings,
+              onDeleted: _reloadIfHere),
           // Under the totals, so they never move when it comes and goes.
           if (widget.scanStatus case final status?)
             PhotoScanRow(
@@ -772,7 +789,15 @@ class TodayScreenState extends State<TodayScreen>
                 onOpenAiProvider: widget.onOpenAiProvider,
                 now: widget.now),
           if (widget.picked case final line?)
-            PickedPhotosRow(line: line, onShow: widget.onShowPicked),
+            PickedPhotosRow(
+                line: line,
+                onShow: widget.onShowPicked,
+                onFix: widget.onSetUpAi == null ||
+                        widget.onOpenAiProvider == null
+                    ? null
+                    : (fix) async => await (fix == AiFix.provider
+                        ? widget.onOpenAiProvider!()
+                        : widget.onSetUpAi!())),
         ]),
         // Room under the last meal for the shell's + 记录 button.
         SliverPadding(
@@ -864,9 +889,12 @@ class TodayScreenState extends State<TodayScreen>
     return ListenableBuilder(
       listenable: Listenable.merge([settings?.changes, line, picked]),
       builder: (_, _) {
-        // A meal is on its way, with a row of its own.
+        // A meal is on its way, or waits for a Retry, with a row of its own.
         if (line != null && line.hasOn(isoDate(_now())) ||
-            picked != null && (picked.checking || picked.checkingOutside)) {
+            picked != null &&
+                (picked.checking ||
+                    picked.checkingOutside ||
+                    picked.waitsOnToday)) {
           return const SizedBox.shrink();
         }
         if (settings == null) return hint();
@@ -963,7 +991,13 @@ class TodayScreenState extends State<TodayScreen>
           ),
           if (garmin != null) ...[
             const SizedBox(height: AppSpace.s4),
-            if (garmin.activeCalories <= 0)
+            if (garmin.signInRefused)
+              Text(
+                l.garminSignInLine,
+                key: const Key('garminSignInLine'),
+                style: footnote,
+              )
+            else if (garmin.activeCalories <= 0)
               Text(
                 l.garminIdleLine,
                 key: const Key('garminIdleLine'),

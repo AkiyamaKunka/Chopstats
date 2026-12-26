@@ -39,7 +39,59 @@ UiServices services(FakeDao dao) => UiServices(
       requestPhotoPermission: () async => true,
     );
 
+/// Notes the first day of each of History's reads ('' for All).
+class _ReadsDao extends FakeDao {
+  final List<String> reads = [];
+
+  @override
+  Future<List<DayIntake>> dayIntakes({String? from, String? to}) {
+    reads.add(from ?? '');
+    return super.dayIntakes(from: from, to: to);
+  }
+}
+
 void main() {
+  testWidgets('a meal saved while Today is open: History on All reads its '
+      'years of meals at the tap on its tab, not at each save', (tester) async {
+    final dao = _ReadsDao()..seed(mealAt(1, '05:14 PM', 'Soymilk', 135));
+    await tester.pumpWidget(CalorieTrackerApp(services: services(dao)));
+    await tester.pumpAndSettle();
+    Finder navTab(String label) => find.descendant(
+        of: find.byType(NavigationBar), matching: find.text(label));
+
+    // On its 30 days it follows each save, as before.
+    dao.reads.clear();
+    signalMealsChanged();
+    await tester.pumpAndSettle();
+    expect(dao.reads, hasLength(1));
+
+    await tester.tap(navTab('History'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('All'));
+    await tester.pumpAndSettle();
+    expect(dao.reads.last, '');
+    dao.reads.clear();
+    signalMealsChanged();
+    await tester.pumpAndSettle();
+    expect(dao.reads, [''], reason: 'on screen, it follows each save');
+
+    await tester.tap(navTab('Today'));
+    await tester.pumpAndSettle();
+    dao.reads.clear();
+    for (var i = 2; i <= 4; i++) {
+      dao.seed(mealAt(i, '07:4$i AM', 'Iced latte $i', 1000));
+      signalMealsChanged();
+      await tester.pumpAndSettle();
+    }
+    expect(dao.reads, isEmpty);
+    expect(find.textContaining('Iced latte'), findsNWidgets(3));
+
+    await tester.tap(navTab('History'));
+    await tester.pumpAndSettle();
+    expect(dao.reads, ['']);
+    expect(find.textContaining('3,135'), findsWidgets);
+  });
+
   testWidgets('a meal saved while Today is open appears on the save signal',
       (tester) async {
     final dao = FakeDao()..seed(mealAt(1, '05:14 PM', 'Soymilk', 135));

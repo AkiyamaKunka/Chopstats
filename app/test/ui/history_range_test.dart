@@ -9,6 +9,7 @@ import 'dart:ui' show Tristate;
 import 'package:calorie_tracker/core/coerce.dart' show addCalendarDays, isoDate;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/ui/app.dart';
+import 'package:calorie_tracker/ui/screens/history_period_screen.dart';
 import 'package:calorie_tracker/ui/screens/history_screen.dart';
 import 'package:calorie_tracker/ui/widgets/grouped.dart';
 import 'package:calorie_tracker/ui/widgets/history_body.dart';
@@ -1452,6 +1453,62 @@ void main() {
           });
         }
       }
+    }
+  });
+
+  testWidgets('an average over days with little logged says so, on the tab and '
+      'on a month\'s page', (tester) async {
+    final meals = [
+      for (var i = 1; i <= 9; i++)
+        _meal(isoDate(DateTime(2026, 12, 21 - i)), i > 2 ? 2000 : 300),
+    ];
+    final line = find.byKey(const Key('historyUnfinished'));
+    String said() => tester.widget<Text>(line).data ??
+        tester.widget<Text>(line).textSpan!.toPlainText();
+    await _pumpHistory(tester, _Dao(meals));
+    expect(_average(tester), 'Average: ~1,622 kcal / day');
+    expect(said(), '2 days have little logged. Without them: ~2,000 kcal.');
+
+    await tester.pumpWidget(const SizedBox());
+    await _pumpHistory(tester, _Dao(meals.skip(2)));
+    expect(_average(tester), 'Average: ~2,000 kcal / day');
+    expect(line, findsNothing);
+
+    // The oldest meal makes the rows months.
+    await tester.pumpWidget(const SizedBox());
+    await _pumpHistory(
+        tester, _Dao([...meals.skip(1), _meal('2026-01-10', 2000)]));
+    await _pick(tester, 'All');
+    await tester.tap(find.byKey(const Key('historyMonth2026-12')));
+    await tester.pumpAndSettle();
+    expect(find.byType(HistoryPeriodScreen), findsOneWidget);
+    expect(said(), '1 day has little logged. Without it: ~2,000 kcal.');
+  });
+
+  testWidgets('a week of the year before says its year once, one over New '
+      'Year\'s Eve on the day that needs it', (tester) async {
+    final now = DateTime(2027, 1, 20, 15);
+    final meals = [
+      for (var i = 0; i < 40; i++)
+        _meal(isoDate(DateTime(2027, 1, 20 - i)), 1000),
+    ];
+    for (final (lang, old, turn, own) in const [
+      ('en', 'Dec 24 – Dec 30, 2026', 'Dec 31, 2026 – Jan 6', 'Jan 7 – Jan 13'),
+      ('zh', '2026年12月24日 – 12月30日', '2026年12月31日 – 1月6日', '1月7日 – 1月13日'),
+    ]) {
+      await tester.pumpWidget(const SizedBox());
+      await _pumpHistory(tester, _Dao(meals),
+          clock: () => now, locale: Locale(lang));
+      await _pick(tester, 90);
+      final names = _chart(tester).barNames!;
+      expect(names[2], startsWith(old));
+      expect(names[3], startsWith(turn));
+      expect(names[4], startsWith(own));
+      final bars = tester.getRect(find.byType(CalorieTrendChart));
+      await tester.tapAt(
+          Offset(bars.left + bars.width * 2.5 / names.length, bars.center.dy));
+      await tester.pumpAndSettle();
+      expect(_title(old), findsWidgets);
     }
   });
 }

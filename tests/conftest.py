@@ -172,6 +172,16 @@ def _no_glm_blind_cooldown():
 
 
 @pytest.fixture(autouse=True)
+def _no_refused_garmin_sign_in():
+    """The garmin module remembers a refused sign-in between fetches: never
+    for the next test's."""
+    import garmin
+    garmin._sign_in_refused = garmin._unsure_since = None
+    yield
+    garmin._sign_in_refused = garmin._unsure_since = None
+
+
+@pytest.fixture(autouse=True)
 def _no_closed_window():
     """A refusal by the Claude plan's closed usage window is kept in the
     module for the next app photos: never for the next test's."""

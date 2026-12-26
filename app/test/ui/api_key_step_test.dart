@@ -15,7 +15,11 @@ import 'package:calorie_tracker/ui/provider_names.dart';
 import 'package:calorie_tracker/ui/screens/settings/api_key_page.dart';
 import 'package:calorie_tracker/ui/screens/settings/api_key_status.dart';
 import 'package:calorie_tracker/ui/screens/settings/provider_page.dart'
-    show kApiKeyChoices, kKnownModels, modelChoiceLabel;
+    show
+        ProviderSettingsPage,
+        kApiKeyChoices,
+        kKnownModels,
+        modelChoiceLabel;
 import 'package:calorie_tracker/ui/theme/tokens.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -25,8 +29,8 @@ import 'package:flutter_test/flutter_test.dart';
 import '../support/app_theme_harness.dart';
 import 'fakes.dart';
 
-const _gemini = 'AIzaSyD-EXAMPLE0123456789abcdefghijklmn';
-const _geminiOther = 'AIzaSyD-EXAMPLE9876543210zyxwvutsrqponm';
+const _gemini = 'AIza' 'SyD-EXAMPLE0123456789abcdefghijklmn';
+const _geminiOther = 'AIza' 'SyD-EXAMPLE9876543210zyxwvutsrqponm';
 /// DeepSeek, Qwen and older OpenAI keys all look like this.
 const _shared = 'sk-EXAMPLE0123456789abcdef012345678';
 const _claude = 'sk-ant-api03-EXAMPLE_0123456789abcdefghijABCDEFGHIJ-AA';
@@ -295,6 +299,30 @@ void main() {
         expect(p.asked, isEmpty);
       });
     }
+
+    testWidgets('with animations off, the page is at once where what is said '
+        'about the key shows', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      _Clipboard(tester).text = _shared;
+      await _Page().open(tester, size: const Size(375, 667), scale: 2);
+      // At the foot of the screen: what is said comes under it.
+      await Scrollable.ensureVisible(tester.element(_paste), alignment: 1);
+      await tester.pumpAndSettle();
+      final position = Scrollable.of(tester.element(_paste)).position;
+      final before = position.pixels;
+      await tester.tap(_paste);
+      while (find.text(_en.apiKeyNotOfThisFix).evaluate().isEmpty) {
+        await tester.pump();
+      }
+      await tester.pump(const Duration(milliseconds: 1));
+      final soon = position.pixels;
+      await tester.pumpAndSettle();
+      expect(position.pixels, isNot(before), reason: 'premise: it moves');
+      expect(soon, position.pixels);
+    });
 
     for (final id in ['openai', 'deepseek', 'qwen']) {
       testWidgets('$id: takes the key that begins with sk-', (tester) async {
@@ -925,6 +953,96 @@ void main() {
     });
   });
 
+  group('a saved key the service refused before, for a photo or words', () {
+    FakeSettings refused({bool allowed = true}) => _fresh(allowed: allowed)
+      ..apiKey = _gemini
+      ..activeKeyRefused = true;
+
+    for (final (lang, size) in [
+      ('en', const Size(390, 844)),
+      ('zh', const Size(320, 568)),
+    ]) {
+      testWidgets('$lang: is named as refused when the page opens, in view, '
+          'and nothing is sent', (tester) async {
+        final l = lookupAppLocalizations(Locale(lang));
+        final page = _Page(settings: refused());
+        await page.open(tester, locale: Locale(lang), size: size);
+        expect(_status, findsOneWidget);
+        expect(find.textContaining(l.apiKeyRefusedFix), findsOneWidget);
+        expect(tester.getRect(_status).bottom,
+            lessThanOrEqualTo(size.height - 34));
+        expect(page.asked, isEmpty);
+        expect(tester.takeException(), isNull);
+      });
+    }
+
+    testWidgets('Paste takes the new one', (tester) async {
+      final clipboard = _Clipboard(tester)..text = _geminiOther;
+      final page = _Page(settings: refused());
+      await page.open(tester);
+      expect(clipboard.reads, 0);
+      await _tap(tester, find.byKey(const Key('apiKeyPasteAgain')));
+      expect(page.asked, [('gemini', _geminiOther)]);
+      expect(find.text(_en.apiKeyWorks), findsOneWidget);
+    });
+
+    testWidgets('Check the key asks again: it can have been put right at the '
+        'service', (tester) async {
+      final page = _Page(settings: refused());
+      await page.open(tester);
+      await _tap(tester, _checkKey);
+      expect(page.asked, [('gemini', _gemini)]);
+      expect(find.text(_en.apiKeyWorks), findsOneWidget);
+    });
+
+    testWidgets('after Stop Sharing, Check the key asks first', (tester) async {
+      final page = _Page(settings: refused(allowed: false));
+      await page.open(tester);
+      await _tap(tester, _checkKey);
+      expect(_question, findsOneWidget);
+      expect(page.asked, isEmpty);
+      await _tap(tester, _notNow);
+      expect(page.asked, isEmpty);
+    });
+
+    testWidgets('a key no request can carry says so', (tester) async {
+      final page = _Page(settings: _fresh()..apiKey = '$_gemini\u200B');
+      await page.open(tester);
+      expect(find.text(_en.errKeyUnsendable), findsOneWidget);
+      expect(page.asked, isEmpty);
+    });
+
+    testWidgets('AI Provider, one page before, names it too, until it works',
+        (tester) async {
+      final settings = refused();
+      final analyzer = FakeAnalyzer()
+        ..onProbeKey = (_) async {
+          settings.activeKeyRefused = false; // As the app's own does.
+          return const KeyProbe(KeyProbeResult.ok);
+        };
+      await pumpApp(tester,
+          ProviderSettingsPage(settings: settings, analyzer: analyzer));
+      final row = find.byKey(const Key('apiKeyTypeRow'));
+      Finder inRow(Finder what) => find.descendant(of: row, matching: what);
+      expect(inRow(find.text(_en.apiKeyRefused('Gemini'))), findsOneWidget);
+      expect(inRow(find.byIcon(Icons.check)), findsNothing);
+
+      await _tap(tester, row);
+      await _tap(tester, _checkKey);
+      expect(find.text(_en.apiKeyWorks), findsOneWidget);
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+      expect(inRow(find.text(_en.apiKeyRefused('Gemini'))), findsNothing);
+      expect(inRow(find.byIcon(Icons.check)), findsOneWidget);
+    });
+
+    testWidgets('one that was not: nothing is said', (tester) async {
+      final page = _Page(settings: _fresh()..apiKey = _gemini);
+      await page.open(tester);
+      expect(_status, findsNothing);
+    });
+  });
+
   test('every answer has its own words, and a way on where there is one', () {
     KeyVerdict say(KeyProbeResult result,
             {String? message, String provider = 'gemini', bool keeps = false}) =>
@@ -977,6 +1095,18 @@ void main() {
         KeyNews.wait, _en.diagRateLimited,
         step: KeyStep.retry);
     const noNetwork = 'network or service';
+    // Reached, and in trouble itself: neither a VPN nor the connection.
+    for (final provider in ['gemini', 'qwen']) {
+      final v = keyVerdict(_en,
+          provider: provider,
+          model: 'm-1',
+          probe: const KeyProbe(KeyProbeResult.rateLimited,
+              message: noNetwork, serviceDown: true),
+          keepsPhotos: false);
+      expectSaid(v, KeyNews.wait, _en.apiKeySavedNotChecked,
+          detail: _en.apiKeyServiceDown(providerLabel(provider)),
+          step: KeyStep.retry);
+    }
     expectSaid(say(KeyProbeResult.rateLimited, message: noNetwork),
         KeyNews.wait, _en.apiKeySavedNotChecked,
         detail: _en.diagFixVpn, step: KeyStep.retry);

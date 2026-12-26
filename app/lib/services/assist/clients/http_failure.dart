@@ -100,6 +100,11 @@ bool isRateLimit(int status, String body) =>
 /// photo, so it is trouble that passes, as a 504 is.
 bool isRequestTimeout(int status) => status == 408;
 
+/// The service was reached and failed itself, or has too much to do. Not a
+/// 511, with which a Wi-Fi asks for its sign-in.
+bool isServiceDown(int? status) =>
+    status != null && status >= 500 && status < 600 && status != 511;
+
 /// `error.metadata`, where OpenRouter says what a refusal is about; empty for
 /// a reply that has none.
 Map<String, dynamic> _errorMetadata(String body) {

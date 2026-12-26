@@ -14,6 +14,7 @@ import '../large_text.dart';
 import '../meal_edit_logic.dart' show isRealIsoDate;
 import '../refresh_signal.dart';
 import '../theme/tokens.dart';
+import '../widgets/field_name.dart';
 import '../widgets/grouped.dart';
 import '../widgets/headings.dart';
 import '../widgets/history_body.dart';
@@ -59,6 +60,12 @@ class _MealSearchPageState extends State<MealSearchPage> {
   MealQuery _query = MealQuery('');
   List<MealName> _found = const [];
 
+  /// How many of [_found], at its start, have the words as words
+  /// ([MealQuery.names]); after them come those with the letters inside
+  /// another word: the eggs before the eggplant. All of them where none has
+  /// them so, as while a word is half typed.
+  int _named = 0;
+
   @override
   void initState() {
     super.initState();
@@ -92,8 +99,16 @@ class _MealSearchPageState extends State<MealSearchPage> {
     });
   }
 
-  void _find() =>
-      _found = [...?_meals?.where((meal) => _query.matches(meal))];
+  void _find() {
+    final named = <MealName>[], others = <MealName>[];
+    for (final meal in _meals ?? const <MealName>[]) {
+      if (_query.matches(meal)) {
+        (_query.names(meal) ? named : others).add(meal);
+      }
+    }
+    _found = [...named, ...others];
+    _named = named.isEmpty ? others.length : named.length;
+  }
 
   /// What is typed, less the letters an iPhone's Chinese or Japanese keyboard
   /// keeps marked in the field until they are made a word: "niu rou" on its
@@ -170,7 +185,7 @@ class _MealSearchPageState extends State<MealSearchPage> {
         ),
       );
 
-  Widget _searchField(BuildContext context) => TextField(
+  Widget _searchField(BuildContext context) => FieldName(field: TextField(
         key: const Key('mealSearchField'),
         controller: _field,
         focusNode: _focus,
@@ -190,7 +205,7 @@ class _MealSearchPageState extends State<MealSearchPage> {
                 ),
           isDense: true,
         ),
-      );
+      ));
 
   List<Widget> _below(BuildContext context) {
     final l = context.l10n;
@@ -226,16 +241,25 @@ class _MealSearchPageState extends State<MealSearchPage> {
         headerIsLive: true,
         separatorInset: AppSpace.separatorInset,
         rowsKey: ValueKey(_typed),
-        itemCount: _found.length,
+        itemCount: _named,
         itemBuilder: (context, i) => _row(context, _found[i]),
       ),
+      if (_named < _found.length)
+        SliverGroupedSection(
+          header: l.historySearchInWords,
+          separatorInset: AppSpace.separatorInset,
+          rowsKey: ValueKey(('inWords', _typed)),
+          itemCount: _found.length - _named,
+          semanticIndexOffset: _named,
+          itemBuilder: (context, i) => _row(context, _found[_named + i]),
+        ),
     ];
   }
 
   /// How many meals are listed and, with words typed, how long ago the newest
   /// was: "when did I last have ramen" without counting days.
   String _heading(AppLocalizations l) {
-    final count = l.reportMeals(_found.length);
+    final count = l.reportMeals(_named);
     final newest = _found.first.date;
     if (_query.isEmpty || !isRealIsoDate(newest)) return count;
     // Both in UTC: a day is 24 hours there, whatever the clocks did.
@@ -245,7 +269,7 @@ class _MealSearchPageState extends State<MealSearchPage> {
         .difference(DateTime.utc(day.year, day.month, day.day))
         .inDays;
     if (days < 0) return count;
-    return _found.length == 1
+    return _named == 1
         ? l.historySearchFoundOne(count, days)
         : l.historySearchFound(count, days);
   }

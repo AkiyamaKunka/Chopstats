@@ -29,11 +29,23 @@ class GarminDaily {
     required this.steps,
     required this.distanceM,
     required this.activityCount,
+    this.signInRefused = false,
   });
+
+  /// No numbers: Garmin no longer accepts the server's sign-in, so none will
+  /// come until the owner makes a new one.
+  const GarminDaily.signInRefused()
+      : this(
+            activeCalories: 0,
+            steps: 0,
+            distanceM: 0,
+            activityCount: 0,
+            signInRefused: true);
   final double activeCalories;
   final double steps;
   final double distanceM;
   final int activityCount;
+  final bool signInRefused;
 }
 
 typedef GarminDailyFetch = Future<GarminDaily?> Function(String date);
@@ -151,10 +163,17 @@ Map<String, dynamic>? _serverAnswer(int statusCode, String body) {
 }
 
 /// Pure response → summary mapping (exported for tests): anything that is
-/// not a 200 with available:true is "no data", never an error.
+/// not a 200 with available:true is "no data", never an error. Except a
+/// refused sign-in, which does not pass by itself; an older server does not
+/// tell it from a day without data.
 GarminDaily? parseGarminDailyBody(int statusCode, String body) {
   final decoded = _serverAnswer(statusCode, body);
-  if (decoded == null || decoded['available'] != true) return null;
+  if (decoded == null) return null;
+  if (decoded['available'] != true) {
+    return decoded['reason'] == 'sign_in'
+        ? const GarminDaily.signInRefused()
+        : null;
+  }
   // safeNumber shape: NaN/Infinity/absurd magnitudes → 0. Infinity passed
   // the Today screen's `> 0` guard and crashed formatKcal (pressure-test
   // find, 2026-08-03) — this parser exists to treat responses as

@@ -8,7 +8,7 @@
 /// when the app wires the assist.
 library;
 
-import 'dart:async' show unawaited;
+import 'dart:async' show Timer, unawaited;
 
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -62,6 +62,7 @@ import 'settings/profile_page.dart';
 import 'settings/api_key_page.dart';
 import 'settings/provider_page.dart';
 import 'settings/restaurant_section.dart';
+import 'settings/subscription_page.dart';
 
 /// The published privacy policy (docs/PRIVACY.md in the public repo).
 /// App Store guideline 5.1.1(i) and Google Play both want it reachable
@@ -401,6 +402,36 @@ class _SettingsScreenState extends State<SettingsScreen>
     });
   }
 
+  /// Draws the page again when what it says of a time is no longer so: the
+  /// next summary has come, a wait or a pause is over, or the day has
+  /// changed ('Tomorrow' is 'Today'). The page stays alive behind the other
+  /// tabs, so it could say 'Today 9:00 PM' at ten.
+  Timer? _clock;
+  DateTime? _clockAt;
+
+  void _setClock() {
+    final now = DateTime.now();
+    final s = widget.settings;
+    var at = DateTime(now.year, now.month, now.day + 1);
+    for (final t in [
+      _nextSummary,
+      s.isQuotaPaused ? s.quotaPauseUntil : null,
+      s.autoScanBlockedUntil,
+      s.autoScanRestUntil,
+    ]) {
+      if (t != null && t.isAfter(now) && t.isBefore(at)) at = t;
+    }
+    if (at == _clockAt) return;
+    _clock?.cancel();
+    _clockAt = at;
+    // A moment later: the phone has let go of the summary's card by then.
+    _clock = Timer(at.difference(now) + const Duration(seconds: 2), () {
+      _clockAt = null;
+      setState(() {});
+      _probeNextSummary();
+    });
+  }
+
   String _nextSummaryLabel(DateTime? when) => when != null
       ? _dayTime(when)
       : _summaryWaitsForMeal
@@ -521,6 +552,7 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   @override
   void dispose() {
+    _clock?.cancel();
     widget.changes?.removeListener(_onSettingsChanged);
     widget.summaryArms?.removeListener(_probeNextSummary);
     widget.turnOnWatch?.removeListener(_turnOnWatch);
@@ -529,8 +561,35 @@ class _SettingsScreenState extends State<SettingsScreen>
     super.dispose();
   }
 
+  final _listKey = GlobalKey();
+  final _watchRowKey = GlobalKey();
+
+  /// Today's button leads here for the switch, which on a small phone or at
+  /// a large text size is further down: its question, and a red line about
+  /// the photos when one comes, would be about a row out of sight.
+  Future<void> _showWatchSwitch() async {
+    final list = _listKey.currentContext;
+    if (list == null) return;
+    final position = Scrollable.of(list).position;
+    // A row far from the screen is not built: page down until it is.
+    if (_watchRowKey.currentContext == null) position.jumpTo(0);
+    while (true) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !position.hasContentDimensions) return;
+      final row = _watchRowKey.currentContext;
+      if (row != null && row.mounted) {
+        return Scrollable.ensureVisible(row, alignment: 0.3);
+      }
+      if (position.pixels >= position.maxScrollExtent) return;
+      position.jumpTo((position.pixels + position.viewportDimension)
+          .clamp(0, position.maxScrollExtent));
+    }
+  }
+
   Future<void> _turnOnWatch() async {
     if (_watcherEnabled) return;
+    await _showWatchSwitch();
+    if (!mounted) return;
     await _toggleWatcher(true);
     if (mounted && _watcherEnabled && !_photosLimited) {
       widget.onWatchTurnedOn?.call();
@@ -616,7 +675,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                     label: l10n.fixAction, onPressed: _fixPhotoAccess)));
       }
     } else {
-      await widget.photoIntake?.stop();
+      // Off is off, whatever becomes of the call to the phone.
+      try {
+        await widget.photoIntake?.stop();
+      } catch (_) {}
     }
     if (!mounted) return;
     setState(() => _watcherEnabled = enable);
@@ -811,6 +873,7 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   @override
   Widget build(BuildContext context) {
+    _setClock();
     final theme = Theme.of(context);
     // Apple grouped anatomy (2026-08-02 restructure): inset sections on a
     // grouped background, disclosure to subpages, footers as helper text.
@@ -820,11 +883,12 @@ class _SettingsScreenState extends State<SettingsScreen>
       child: CustomScrollView(
         slivers: [
           appLargeTitleBar(context, title: context.l10n.tabSettings),
-          SliverList.list(children: [
+          SliverList.list(key: _listKey, children: [
             ..._aiSection(theme),
-            ..._photoSection(theme),
+            // Before the long Photos group: with the key above it, on the
+            // first screen of what people come here for.
             ..._reportSection(theme),
-            ..._languageSection(theme),
+            ..._photoSection(theme),
             DataSection(
                 dao: widget.dao,
                 onOpenPrivacyPolicy: _openPrivacyPolicy,
@@ -835,6 +899,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                     : 'ios',
                 androidBackupNote: widget.androidBackupNote,
                 onImported: widget.onImported),
+            ..._languageSection(theme),
             AboutSection(
                 onOpenPage: (page) =>
                     _openPage(page, context.l10n.pageOpenFailed)),
@@ -917,12 +982,21 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (mainlandEdition || widget.settings.provider == 'server') {
       return _openProviderPage();
     }
-    final works = await _openAiPage<bool>(ApiKeyProviderPage(
-        settings: widget.settings,
-        analyzer: widget.analyzer,
-        openUrl: widget.openUrl));
+    final works = await _openKeyPage();
     if (mounted && works == true) widget.onFirstKeyWorks?.call();
   }
+
+  Future<bool?> _openKeyPage() => _openAiPage<bool>(ApiKeyProviderPage(
+      settings: widget.settings,
+      analyzer: widget.analyzer,
+      openUrl: widget.openUrl));
+
+  Future<void> _openServerPage() => _openAiPage<void>(SubscriptionProviderPage(
+      settings: widget.settings,
+      startClaudeAuth: widget.startClaudeAuth,
+      completeClaudeAuth: widget.completeClaudeAuth,
+      serverLoginState: widget.serverLoginState,
+      openUrl: widget.openUrl));
 
   Future<void> _openProviderPage() => _openAiPage<void>(ProviderSettingsPage(
         settings: widget.settings,
@@ -1079,6 +1153,11 @@ class _SettingsScreenState extends State<SettingsScreen>
     final fix = paused == null
         ? AutoScanFix.none
         : autoScanPausedFix(widget.settings);
+    // Straight to the key or the server's address when that is what was
+    // refused: AI Provider in between only asked which of the two it is.
+    final connection =
+        fix == AutoScanFix.provider && autoScanFixIsConnection(widget.settings);
+    final ownServer = widget.settings.provider == 'server' && !mainlandEdition;
     return _noticeRow(
       theme,
       icon: fix == AutoScanFix.none
@@ -1090,11 +1169,19 @@ class _SettingsScreenState extends State<SettingsScreen>
       buttonKey: const Key('photosPausedFix'),
       buttonLabel: fix == AutoScanFix.dietaryProfile
           ? l10n.settingsRowDietaryProfile
-          : l10n.settingsRowAiProvider,
+          : !connection
+              ? l10n.settingsRowAiProvider
+              : ownServer
+                  ? l10n.typeSubscription
+                  : l10n.typeApiKey,
       onPressed: switch (fix) {
         AutoScanFix.none => null,
         AutoScanFix.dietaryProfile => _openProfilePage,
-        AutoScanFix.provider => _openProviderPage,
+        AutoScanFix.provider => !connection
+            ? _openProviderPage
+            : ownServer
+                ? _openServerPage
+                : _openKeyPage,
       },
     );
   }
@@ -1192,6 +1279,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           footer: _photosFooter(),
           children: [
             GroupedToggleRow(
+              key: _watchRowKey,
               switchKey: const Key('watcherToggle'),
               icon: Icons.photo_camera_outlined,
               iconColor: theme.colorScheme.primary,
@@ -1593,7 +1681,10 @@ class _SettingsScreenState extends State<SettingsScreen>
                 child: Text(
                   text,
                   key: textKey,
-                  style: theme.textTheme.bodySmall?.copyWith(color: color),
+                  style: wholeWordStyle(context, text,
+                      theme.textTheme.bodySmall?.copyWith(color: color),
+                      width: MediaQuery.sizeOf(context).width -
+                          2 * (kGroupInset + 16)),
                 ),
               ),
             ],

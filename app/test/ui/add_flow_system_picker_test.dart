@@ -384,8 +384,9 @@ void main() {
     late List<(IntakePhoto, Completer<PhotoOutcome>)> turns;
     late List<PhotoOutcome> said;
     late PickedPhotoQueue line;
-    UiServices services(_World w) {
-      line = PickedPhotoQueue(
+    UiServices services(_World w, {PickedPhotoQueue? waiting}) {
+      line = waiting ??
+          PickedPhotoQueue(
           loadOriginal: (_) => throw StateError('not a photo of the library'),
           process: (photo) {
             final turn = Completer<PhotoOutcome>();
@@ -488,7 +489,8 @@ void main() {
       expect(disk, isEmpty);
     });
 
-    testWidgets('the line ends with nobody there: no copy is left',
+    testWidgets('the line ends with nobody there: the copies stay for Retry, '
+        'and go with the photos',
         (tester) async {
       await openWith(tester, three());
       Navigator.of(tester.element(_screen)).pop();
@@ -498,6 +500,63 @@ void main() {
           const PhotoOutcome(PhotoOutcomeKind.failed, 'offline',
               retryable: true, errorKind: AnalysisErrorKind.network));
       expect(sent(), ['a.jpg']);
+      expect(disk, ['a.jpg', 'b.jpg', 'c.jpg']);
+      expect(line.waitsOnToday, isTrue);
+
+      // The page opened again shows them, and no picker over them.
+      final picker = FakeSystemPicker();
+      unawaited(tester
+          .state<NavigatorState>(find.byType(Navigator))
+          .push(MaterialPageRoute<void>(
+              builder: (_) => AddPhotoScreen(
+                  services: services(_World(), waiting: line),
+                  systemPicker: picker))));
+      await tester.pumpAndSettle();
+      expect(picker.picks, isEmpty);
+      expect(_screen, findsOneWidget);
+      await tester.tap(find.byKey(const Key('pickedPhotosRetry')));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(sent(), ['a.jpg', 'a.jpg']);
+      await answer(
+          tester,
+          const PhotoOutcome(PhotoOutcomeKind.failed, 'offline',
+              retryable: true, errorKind: AnalysisErrorKind.network));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      Navigator.of(tester.element(_screen)).pop();
+      await tester.pumpAndSettle();
+
+      // Another photo is logged meanwhile: the screen closes as ever, and
+      // they wait on.
+      final w = _World(
+          outcome: const PhotoOutcome(PhotoOutcomeKind.saved, 'ok',
+              mealId: 404, mealName: 'Soup', kcal: '200'));
+      unawaited(tester
+          .state<NavigatorState>(find.byType(Navigator))
+          .push(MaterialPageRoute<void>(
+              builder: (_) => AddPhotoScreen(
+                  services: UiServices(
+                      dao: FakeDao(),
+                      analyzer: FakeAnalyzer(),
+                      executor: FakeExecutor(),
+                      settings: w.settings,
+                      picker: w.picker,
+                      requestPhotoPermission: () async => false,
+                      photoLibrary: w.library,
+                      pickedPhotos: line,
+                      processPhoto: (_) async => w.outcome!),
+                  systemPicker: FakeSystemPicker(replies: [_ok()])))));
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('addChooseAllPhotos')));
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('OK'));
+      await tester.pumpAndSettle();
+      expect(_screen, findsNothing);
+      expect(line.waitsOnToday, isTrue);
+      expect(line.unanswered, 3);
+      line.takeAway();
+      await tester.pumpAndSettle();
       expect(disk, isEmpty);
     });
 

@@ -672,6 +672,22 @@ def test_garmin_daily_failure_is_cached_too(monkeypatch, client):
     assert calls == ["2026-08-02"]
 
 
+def test_garmin_daily_says_when_the_sign_in_is_refused(monkeypatch, client):
+    """It read as a day without data, for good. An older app reads
+    "available" alone."""
+    import garmin as g
+    import telegram_bot as tb
+
+    monkeypatch.setattr(g, "is_configured", lambda: True)
+    monkeypatch.setattr(g, "_sign_in_refused", True)
+    monkeypatch.setattr(g, "fetch_daily_activity", lambda d: None)
+    tb._garmin_cache.clear()
+    resp = client.http.post("/api/garmin_daily",
+                            headers={"X-API-Key": "secret-key"},
+                            json={"date": "2026-08-02"})
+    assert resp.get_json() == {"available": False, "reason": "sign_in"}
+
+
 def test_garmin_daily_rejects_junk_dates_and_bad_keys(monkeypatch, client):
     import garmin as g
     monkeypatch.setattr(g, "is_configured", lambda: True)

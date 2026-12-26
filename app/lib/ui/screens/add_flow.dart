@@ -127,7 +127,7 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
       photos: other != null || services.fullPhotoAccess == null
           ? null
           : SheetPhotos(
-              read: () => justTakenPhotos(services, at),
+              read: () => justTakenPhotos(services, (now ?? DateTime.now)()),
               thumbnail: (id) => thumbs.putIfAbsent(
                   id, () => services.picker.thumbnail(id)),
               now: at,
@@ -156,7 +156,7 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
               icon: Icons.edit_note,
               iconColor: Theme.of(ctx).colorScheme.secondary,
               title: ctx.l10n.addDescribe,
-              value: ctx.l10n.addDescribeNote,
+              value: _isSmall(ctx) ? null : ctx.l10n.addDescribeNote,
               onTap: () => Navigator.of(ctx).pop('text'),
             ),
             if (services.usualFoods != null) usualFoodsRow(ctx),
@@ -180,7 +180,9 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
         // in the log already, so they stand apart from the ways to log.
         if (other == null)
           GroupedSection(
-            footer: ctx.l10n.addFixFooter,
+            // Left out on a small phone, where the photos just taken need
+            // the room: the page behind the row has examples too.
+            footer: _isSmall(ctx) ? null : ctx.l10n.addFixFooter,
             children: [
               GroupedRow(
                 key: const Key('addLeftover'),
@@ -276,6 +278,14 @@ Future<void> openRecentPhotos(BuildContext context, UiServices services,
   await _recentPhotos(context, services, logged, onChanged: onChanged);
   await _showLogged(services, logged, null, null, taken);
   await onChanged?.call();
+}
+
+/// Whether the Log sheet is the one of a small phone (320x568), or of an iPhone
+/// with Display Zoom (320 wide). Not at large text, which leaves the photos no
+/// room anyway.
+bool _isSmall(BuildContext context) {
+  final size = MediaQuery.sizeOf(context);
+  return (size.height < 600 || size.width < 340) && !isLargeText(context);
 }
 
 /// Marks the Log button's sheet: it holds nothing to lose, so a shortcut of the
@@ -464,6 +474,11 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
   /// the grid for someone who is looking for the next photo.
   String? _alone;
 
+  /// The system picker's photo that could not be sent, once its answer was
+  /// put away: it waits on Today when this screen closes without it, as those
+  /// of the grid do.
+  PickedPhotoAnswer? _unsentPick;
+
   /// The system picker's photo is being checked, under the overlay, which
   /// shows it ([_shown]: its bytes, as it has no id in the library).
   bool _analyzing = false;
@@ -553,6 +568,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
       ..removeListener(_onLine)
       ..leave(_take);
     deleteWhenDone(_line, _chosen);
+    if (_unsentPick case final unsent?) _line.keepWaiting(unsent);
     super.dispose();
   }
 
@@ -801,7 +817,11 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
       case PickedPhotoState.stopped:
         // Set up since, and only the consent is missing: not "AI isn't set
         // up yet" once more.
-        await (aiSetUpSince(widget.services.settings, _line.stopped!.outcome)
+        // Nor why it ended before the app was closed: that is not known.
+        // Nor the day's limit, once it is over.
+        final why = _line.whyNow!;
+        await (aiSetUpSince(widget.services.settings, why) ||
+                why.reason == notSentYetReason
             ? _retry()
             : _showStopped());
         return;
@@ -932,14 +952,16 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     ));
     if (saved != true || !mounted) return false;
     _line.remove(asset?.id ?? photo.assetId); // the one it ended at
+    if (asset == null) _unsentPick = null;
     if (!_hasUnsent) _closeThis();
     return true;
   }
 
   /// Whether photos of the grid are still in line, waiting for Retry perhaps.
-  /// They would be dropped with this screen, so it stays open for them,
-  /// whatever became of another photo.
-  bool get _hasUnsent => _line.checking || _line.stopped != null;
+  /// This screen stays open for them, whatever became of another photo. Not
+  /// for those that waited on Today when it was opened: they still do.
+  bool get _hasUnsent =>
+      _line.checking || _line.stopped != null && !_line.waitsOnToday;
 
   /// A photo of the grid for the line. [apart]: as a meal of its own
   /// (IntakePhoto.separateMeal).
@@ -1083,6 +1105,8 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
   Future<void> _openSystemPicker({required bool leaveOnCancel}) async {
     final system = widget.systemPicker;
     if (system == null || !mounted || _busy || _line.checking) return;
+    // Not over photos that wait for a Retry: the bar has it.
+    if (leaveOnCancel && _line.stopped != null) return;
     // Consent before any photo is chosen, as for a grid tap (5.1.2(i)).
     _askingConsent = true;
     final allowed = await ensureAiConsent(context, widget.services.settings);
@@ -1238,9 +1262,11 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
   /// kind, once: what would have shown it is gone with the screen, and
   /// process() says nothing about a photo picked here
   /// ([IntakePhoto.callerAnnounces]).
-  void _sayWhenGone(PhotoOutcome outcome) {
+  /// [waits]: it waits on Today, and need not be picked again.
+  void _sayWhenGone(PhotoOutcome outcome, {bool waits = false}) {
     try {
-      widget.services.announceOutcome?.call(pickedOutcomeToSay(outcome));
+      widget.services.announceOutcome
+          ?.call(pickedOutcomeToSay(outcome, waits: waits));
     } catch (_) {}
   }
 
@@ -1267,16 +1293,31 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     // not repeat it behind the answer. A Retry hands in the same object.
     final deliberate =
         datedForPage(picked, widget.day).withCallerAnnouncing();
+    _unsentPick = null;
     final outcome = await _line.outside(() => _process(deliberate));
+    final unsent =
+        endsPhotoRun(outcome) ? _pickThatWaits(deliberate, outcome) : null;
     // Popped and still mounted for the exit transition counts as gone:
     // the dialog came up over Today with buttons that did nothing once
     // the screen was disposed (h1212 race-2).
     if (!mounted || _popped) {
-      _sayWhenGone(outcome);
+      if (unsent != null) _line.keepWaiting(unsent);
+      _sayWhenGone(outcome, waits: unsent != null);
       return;
     }
+    _unsentPick = unsent;
     await _showOutcome(outcome, photo: deliberate, alone: true);
   }
+
+  /// The system picker's [photo] as one of the line, for [PickedPhotoQueue
+  /// .keepWaiting]. Its copy on the disk is gone, so it is kept in memory.
+  PickedPhotoAnswer _pickThatWaits(IntakePhoto photo, PhotoOutcome outcome) =>
+      PickedPhotoAnswer(
+          ChosenPhoto('chosen:${_chosenSoFar++}', photo.fileName,
+              photo.capturedAt ?? _now,
+              read: () async => photo, delete: () async {}),
+          outcome,
+          photo: photo);
 
   /// What a photo came to. [asset] is the photo of the grid, null for the
   /// system picker's; [photo] is what was sent, null when that is not in
@@ -1930,6 +1971,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
       // action stays on the same node, and covers the placeholder too.
       child: Semantics(
         image: true,
+        button: true,
         label: photoTileLabel(context,
             index: i,
             total: _photos.length,
@@ -2313,16 +2355,29 @@ class _AddTextScreenState extends State<AddTextScreen>
     return _said.sure || _own.day == _setBack ? named : _own.day;
   }
 
-  /// The times of the meals in the words, when they name more than one: each of
-  /// them gets its own (described_meals.dart).
-  List<int> get _meals => mealTimes(_controller.text);
+  /// The times of the meals of [day] in the words, when they name more than
+  /// one: each of them gets its own, as the line reads them from the moment it
+  /// has for the words (described_meals.dart).
+  /// Read once for all that a frame asks of them: long words take a while.
+  List<int> _mealsOn(String day) {
+    final text = _controller.text, edit = widget.edit;
+    final typed = edit != null && text.trim() == edit.text ? edit.typedAt : _now();
+    final at =
+        DateTime(typed.year, typed.month, typed.day, typed.hour, typed.minute);
+    if (_mealsReadOf != text) _mealsRead.clear();
+    _mealsReadOf = text;
+    return _mealsRead[(day, at)] ??= mealTimes(text, day: day, at: at);
+  }
+
+  final Map<(String day, DateTime at), List<int>> _mealsRead = {};
+  String? _mealsReadOf;
 
   /// What the meal is logged with on [day]. For another day than today, or
   /// than the one the words were typed on, the clock is the one they say
   /// ("for dinner"), and the page shows it.
   ({String day, String time, bool said}) _goesOn(String day) {
     final begun = _begun;
-    final minute = _said.minute ?? _meals.firstOrNull;
+    final minute = _said.minute ?? _mealsOn(day).firstOrNull;
     return minute == null ||
             begun == null ||
             day == isoDate(begun) ||
@@ -2350,15 +2405,16 @@ class _AddTextScreenState extends State<AddTextScreen>
         ? l.describeYesterday(AppFormats.shortDate(context, day, now: now))
         : dayTitle(context, day, now);
     if (clock == null) return name;
-    final meals = at == null && goes.said ? _meals : const <int>[];
+    final meals = [
+      for (final minute in goes.said || at != null ? _mealsOn(day) : <int>[])
+        formatClock(DateTime(2000, 1, 1, 0, minute)),
+    ];
     return l.describeDayTime(
         name,
-        meals.isEmpty
+        meals.firstOrNull != clock
             ? context.clock(clock)
-            : [
-                for (final minute in meals)
-                  context.clock(formatClock(DateTime(2000, 1, 1, 0, minute))),
-              ].join(l.localeName.startsWith('zh') ? '、' : ', '));
+            : [for (final time in meals) context.clock(time)]
+                .join(l.localeName.startsWith('zh') ? '、' : ', '));
   }
 
   /// "Will be logged on Thursday, Dec 24, 7:00 PM."
@@ -2387,6 +2443,7 @@ class _AddTextScreenState extends State<AddTextScreen>
           : isNow
               ? context.l10n.describeOnToday
               : _goesOnLine(own.day, at: own.time),
+      several: _mealsOn(earlier.day).isNotEmpty,
       onSelected: (chosen) => setState(() => _setBack = chosen),
     );
   }
@@ -2445,6 +2502,7 @@ class _AddTextScreenState extends State<AddTextScreen>
                   (day: day, label: _nameOf(day)),
               ],
               selected: day,
+              several: _mealsOn(named).isNotEmpty,
               said: otherDay(day, _now()) == null
                   ? context.l10n.describeOnToday
                   : _goesOnLine(day),
@@ -2501,7 +2559,7 @@ class _AddTextScreenState extends State<AddTextScreen>
               autofocus: true,
               textInputAction: TextInputAction.newline,
               decoration: InputDecoration(
-                labelText: context.l10n.describeLabel,
+                label: fieldLabel(context.l10n.describeLabel),
                 hintText: context.l10n.describeHint,
               ),
             ),

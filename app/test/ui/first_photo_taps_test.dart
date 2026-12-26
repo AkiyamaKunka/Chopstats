@@ -21,7 +21,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'fakes.dart';
 
 /// Made up.
-const _key = 'AIzaSyD-EXAMPLE0123456789abcdefghijklmn';
+const _key = 'AIza' 'SyD-EXAMPLE0123456789abcdefghijklmn';
 
 const _launcher = MethodChannel('plugins.flutter.io/url_launcher');
 

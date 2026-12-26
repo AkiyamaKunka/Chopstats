@@ -8,12 +8,16 @@
 ///
 ///  * The day may be that of something else: the pizza bought yesterday, last
 ///    night's leftovers, 昨天剩的, "I was up late last night".
-///  * It could be another one: "last Monday" on a Thursday, 24号火鸡.
+///  * It could be another one: "last Monday" on a Thursday, 24号火鸡, "Christmas
+///    dinner".
 ///
-/// Before 4 AM "tonight" (今晚) is the evening that has just ended.
+/// Before 4 AM "tonight" (今晚) is the evening that has just ended. A time that
+/// is still to come may be one of the day before: "ramen at 8 pm" typed at
+/// midnight, "pasta for dinner" typed in the morning.
 ///
 /// A meal of the day the words were typed on has a time of its own as well,
 /// [MealWhen.earlier]: "an apple at 3 pm", 午饭吃了面, typed in the evening.
+/// Several have one each ([mealTimes]).
 ///
 /// No day at all is named by words
 ///
@@ -25,6 +29,8 @@
 ///
 /// Pinned sentence by sentence in test/core/meal_when_test.dart.
 library;
+
+import 'dart:math' show min;
 
 import 'coerce.dart' show addCalendarDays, calendarDaysBetween, isoDate;
 
@@ -60,11 +66,11 @@ class MealWhen {
   /// [minute] for a meal of the day the words were typed on, only where they
   /// name no other day and it is a plain clock ("at 3 pm", 15:00, 下午三点) or
   /// the time of one meal or part of the day. A number that may be a price or
-  /// an amount ("2 at 3") is none.
+  /// an amount ("2 at 3") is none. Of several meals ([mealTimes]) the first.
   final int? earlier;
 
   /// False when the words name [earlier], and it may not be when the meal was
-  /// eaten ("skipped breakfast", 午饭后).
+  /// eaten ("skipped breakfast", 午饭后, "just had lunch", "coffee at 11").
   final bool earlierSure;
 
   /// [earlier] is a clock in the words, and not the usual time of a meal or a
@@ -98,37 +104,74 @@ MealWhen mealWhen(String words, DateTime now) {
   var text = _plain(words);
   if (text.trim().isEmpty) return const MealWhen();
   if (now.hour < _nightEnds) text = _eveningBefore(text);
-  final time = _timeIn(text);
+  final time = _timeIn(text, now);
   final (:day, :sure, :counted) = _dayIn(text, now);
   if (time.pastMidnight) return const MealWhen();
   if (day == null) {
     final earlier = _namesAnotherDay(text, now) ? null : time.today;
+    // "Ramen at 8 pm", 晚饭吃了火锅, typed at half past midnight. Breakfast is
+    // the one of an early morning.
+    if (earlier != null &&
+        now.hour < _nightEnds &&
+        earlier > now.hour * 60 + now.minute + 60 &&
+        !(time.clock && earlier == 12 * 60) && // 12点 is midnight then
+        (time.clock || time.meals.isNotEmpty || earlier >= 12 * 60)) {
+      return MealWhen(
+          day: isoDate(addCalendarDays(now, -1)),
+          sure: false,
+          counted: true,
+          minute: time.minute);
+    }
+    // "Pasta for dinner", 晚饭吃了面, typed in the morning: dinner is still to
+    // come today, and was probably the one of last night.
+    if (earlier != null &&
+        now.hour >= _nightEnds &&
+        _farAhead(time.meals.lastOrNull ?? earlier, now, clock: time.clock) &&
+        time.todaySure &&
+        !_notThen.hasMatch(text) &&
+        !_justNow.hasMatch(text) &&
+        !_together.hasMatch(text) &&
+        _daysNamed(text, now).isEmpty) {
+      return MealWhen(
+          day: isoDate(addCalendarDays(now, -1)),
+          sure: false,
+          counted: true,
+          minute: time.minute);
+    }
     return MealWhen(
         minute: time.minute,
         earlier: earlier,
-        earlierSure:
-            earlier == null || time.todaySure && !_notThen.hasMatch(text),
+        earlierSure: earlier == null ||
+            time.todaySure &&
+                !_notThen.hasMatch(text) &&
+                !_justNow.hasMatch(text),
         earlierClock: earlier != null && time.clock);
   }
   return MealWhen(
       day: isoDate(day), sure: sure, counted: counted, minute: time.minute);
 }
 
+/// Whether [minute] of the day is so far ahead of [now] that a meal of today
+/// cannot have been eaten then: a clock by an hour, the usual time of a meal
+/// from noon on by four. Lunch at ten and dinner at four are early ones of
+/// today.
+bool _farAhead(int minute, DateTime now, {required bool clock}) {
+  final ahead = minute - (now.hour * 60 + now.minute);
+  return clock ? ahead > 60 : ahead > 240 && minute >= 12 * 60;
+}
+
 /// The usual times of the meals in [words] that name two or more, in the order
-/// of the day: "eggs for breakfast, a burger for lunch". Empty where a clock is
-/// named as well, or when they may tell of something else.
-List<int> mealTimes(String words) {
-  final text = _plain(words);
-  final times = _timeIn(text).meals;
-  if (times.length < 2 ||
-      _notThen.hasMatch(text) ||
-      _mealForMeal.hasMatch(text)) {
-    return const [];
-  }
-  for (var i = 1; i < times.length; i++) {
-    if (times[i] <= times[i - 1]) return const [];
-  }
-  return times;
+/// of the day: "eggs for breakfast, a burger for lunch", 中午吃了面，晚上吃了火锅.
+/// With a clock for every one it is that ("breakfast at 8 am, lunch at 1"). Empty
+/// where only some have one, or when they may tell of something else.
+///
+/// For meals of [day], sent [at] a moment of it, none is later than that: at
+/// 6 PM dinner is now.
+List<int> mealTimes(String words, {required String day, required DateTime at}) {
+  final times = _timeIn(_plain(words), at).meals;
+  if (day != isoDate(at)) return times;
+  final now = at.hour * 60 + at.minute;
+  return [for (final minute in times) minute < now ? minute : now];
 }
 
 /// Until then the night still belongs to the day before.
@@ -294,6 +337,15 @@ class _Named {
 
   var sure = named.any((n) => n.sure) && !_doubt.hasMatch(text);
 
+  // 早上吃了包子，昨晚吃了火锅: this morning's, and one of yesterday.
+  final first = [for (final n in named) n.start].reduce(min);
+  final eaten = _eatenPart.firstMatch(text);
+  if (eaten != null &&
+      eaten.start < first &&
+      text.substring(0, first).lastIndexOf(_clauseMark) >= eaten.end) {
+    sure = false;
+  }
+
   // Where each kind of meal is named first.
   final meals = <int, int>{};
   for (final m in _mealWord.allMatches(text)) {
@@ -317,8 +369,10 @@ class _Named {
     if (meals.length > 1 && meals.values.any((at) => at < n.start)) {
       return none;
     }
-    // "Slept badly last night, porridge for breakfast": this morning's.
-    if (n.night && _partsIn(text).any((minute) => minute < _afternoon)) {
+    // "Slept badly last night, porridge for breakfast": this morning's. Not
+    // 昨天中午吃了面，昨天晚上吃了火锅.
+    if (named.every((n) => n.night) &&
+        _partsIn(text).any((minute) => minute < _afternoon)) {
       sure = false;
     }
   }
@@ -381,6 +435,32 @@ final _zhWeekdayBare =
 
 /// The oldest day of last month that is named without its month: 29号.
 const _bareDateBack = 20;
+
+/// Days that everybody calls by their name. "Christmas Eve cookies" may be
+/// eaten on any day: the day of the meal stands on its own, or before "we had".
+final _feastDay = _re(r"(?<!\b(?:merry|happy|last|next) )\b(?:(on|for|this) )?"
+    r"(?:(christmas|x-?mas) (eve|day)|(boxing) day|(new year)'?s? (eve|day)"
+    r'|(nye))\b');
+
+/// "On Christmas"; "Christmas dinner" is had on other days too.
+final _feast = _re(r'(?<!\b(?:merry|happy|last|next) )\b(on )?'
+    r'(?:christmas|x-?mas)\b(?! (?:eve|day)\b)'
+    '(?= ?(?:\$|[,.:;!)\\n]|(?:i|we) (?:had|ate|drank)\\b|$_mealAfter))');
+final _zhFeast = _re('(平安夜|圣诞(?:节|前?夜|(?=那天|当天|$_zhPart|$_zhMeal))|元旦'
+    '|跨年(?:夜|(?=那天|当天|晚上)))'
+    '(?!快乐|假|限定|特供|特别|礼|款|主题|版|套餐|[树帽杯]|姜饼|饼干|前|后|第|次|晚会)');
+final _beside = _re(r'^[ ,]*(?:was|是)?[ ,]*$');
+final _zhFeastEnds = _re('^$_zhDayEnds');
+
+/// "12.24 ramen", 12.24晚上: a date at the very start. "12.24" alone may as
+/// well be a price, and 1.5 an amount.
+final _dotted = _re(r'^\s*(\d{1,2})\.(\d{1,2})(?!\d|[.%/]|\.\d)[日号]?'
+    '(?! ?(?:[ap]\\.?m\\b|oz|g\\b|kg|lbs?|ml|l\\b|cups?|k?cal|usd|rmb|dollars?'
+    '|[元块刀斤克升]))');
+/// Not "12.24 lunch special", 12.24午餐套餐, "1/2 dinner roll".
+final _dottedDay = _re(r'^ ?(?::|吃|喝|我|' '$_zhPart|(?:$_zhMeal)(?!套餐|[包券])'
+    '|$_mealAfter(?! (?:specials?|combos?|menus?|sets?|deals?|buffets?|box(?:es)?'
+    r'|plates?|platters?|portions?|packs?|rolls?|burritos?|sandwich(?:es)?)\b))');
 
 /// Not a number of something: "Dec 23 oz" is none.
 const _noUnit = r'(?![\d/%]|[:.~-]\d| ?(?:oz|g|kg|lbs?|ml|cups?|pieces?|slices?'
@@ -504,10 +584,60 @@ List<_Named> _daysNamed(String text, DateTime today) {
     final a = int.parse(m[1]!), b = int.parse(m[2]!);
     // 12/23 is 23/12 for some. Not a day: 3/4 of a cup, 24/7, 80/20 beef, a
     // fast of 16/8. And which one is 12/11?
-    if (a <= 12 == b <= 12 || a > 31 || b > 31 || a == 0 || b == 0) continue;
+    if (a > 31 || b > 31 || a == 0 || b == 0) continue;
+    if (a <= 12 && b <= 12) {
+      // "1/3 dinner: ramen", in January, can be one day only. 1/3 of a pizza is
+      // none.
+      if (text.substring(0, m.start).trim().isEmpty &&
+          _dottedDay.hasMatch(text.substring(m.end))) {
+        final near = {
+          for (final day in [
+            _date(a, b, today, year: m[3]),
+            _date(b, a, today, year: m[3]),
+          ])
+            if (day != null &&
+                calendarDaysBetween(day, today) <= maxDaysBack)
+              day,
+        };
+        add(m, near.length == 1 ? near.single : null, sure: a == b);
+      }
+      continue;
+    }
+    if (a > 12 && b > 12) continue;
     if (a > 12 && (a + b == 24 || a == 24 && b == 7)) continue;
     add(m, a > 12 ? _date(b, a, today, year: m[3])
         : _date(a, b, today, year: m[3]));
+  }
+  // 昨天平安夜, a day late: the day that is counted from today is meant.
+  bool beside(Match m) => all.any((n) =>
+      n.end <= m.start && _beside.hasMatch(text.substring(n.end, m.start)));
+  for (final m in _feastDay.allMatches(text)) {
+    if (beside(m)) continue;
+    final eve = m[3] ?? m[6] ?? (m[7] == null ? 'day' : 'eve');
+    final after = text.substring(m.end);
+    add(m, switch (m[2] ?? m[4] ?? 'new year') {
+      'boxing' => _date(12, 26, today),
+      'new year' => eve == 'eve' ? _date(12, 31, today) : _date(1, 1, today),
+      _ => _date(12, eve == 'eve' ? 24 : 25, today),
+    },
+        sure: _clauseEnds.hasMatch(after) ||
+            _dayTitle.hasMatch(after) &&
+                (m[1] != null ||
+                    _clauseStart.hasMatch(text.substring(0, m.start))));
+  }
+  for (final m in _zhFeast.allMatches(text)) {
+    if (beside(m)) continue;
+    final name = m[1]!, after = text.substring(m.end);
+    add(m, switch (name) {
+      '平安夜' || '圣诞夜' || '圣诞前夜' => _date(12, 24, today),
+      '圣诞节' || '圣诞' => _date(12, 25, today),
+      '元旦' => _date(1, 1, today),
+      _ => _date(12, 31, today),
+    },
+        // 圣诞夜 is the 24th for most, and the 25th for some.
+        sure: name != '圣诞夜' &&
+            (name != '圣诞' || after.startsWith(_re('[那当]'))) &&
+            _zhFeastEnds.hasMatch(after));
   }
   // The day of this month, or of the last one when that is still to come and
   // not long ago: 26号 on the 25th is a slip.
@@ -536,6 +666,25 @@ List<_Named> _daysNamed(String text, DateTime today) {
     }
     for (final m in _zhDateBare.allMatches(text)) {
       dateOnly(m, sure: false);
+    }
+    // Before that day they say nothing of the present one.
+    void maybe(Match m, DateTime? day, {bool sure = false}) {
+      if (day == null) return;
+      final back = calendarDaysBetween(day, today);
+      if (back >= 0 && back <= maxDaysBack) add(m, day, sure: sure);
+    }
+
+    for (final m in _feast.allMatches(text)) {
+      maybe(m, _date(12, 25, today), sure: m[1] != null);
+    }
+    if (_dotted.firstMatch(text) case final m?) {
+      final a = int.parse(m[1]!), b = int.parse(m[2]!);
+      final sure = _dottedDay.hasMatch(text.substring(m.end));
+      final date = a >= 1 && a <= 12 && (sure || b > 12) ? _date(a, b, today) : null;
+      // 11.30 is a clock for some: only one of these days is offered.
+      if (date != null && (sure || calendarDaysBetween(date, today) <= 14)) {
+        maybe(m, date, sure: sure);
+      }
     }
   }
   return all;
@@ -624,13 +773,15 @@ const _minuteOf = {
   '凌晨': _smallHours,
   // Before a clock only: 早8点, 晚7点.
   '早': 8 * 60, '晚': 19 * 60,
+  'tonight': _evening, '今晚': _evening,
 };
 
 final _mealWord =
     _re('\\b(?:breakfast|brunch|lunch(?! ?meat)|dinner(?! rolls?\\b)|supper)\\b'
         '|(?!午餐肉)(?:$_zhMeal)');
 final _partWord = _re(r'\b(?:late last night|late[- ]night|midnight|morning|noon'
-    r'|afternoon|evening|night)\b|昨早|今早|今晨|昨午|昨晚|前晚|昨夜|' '$_zhPart');
+    r'|afternoon|evening|night)\b|昨早|今早|今晨|昨午|昨晚|前晚|昨夜'
+    '|(?!早上好(?![吃喝好多几])|晚上好(?![吃喝好多几]))(?:$_zhPart)');
 
 /// The usual times of every meal and part of the day in [text].
 Set<int> _partsIn(String text) => {
@@ -642,7 +793,7 @@ final _clock12 =
     _re(r'(?<![\d:/.])(\d{1,2})(?:[:.]([0-5]\d))? ?([ap])\.?m\b');
 final _clock24 = _re(r'(?<![\d:/.])(\d{1,2}):([0-5]\d)(?![\d:]| ?[ap]\.?m\b)');
 final _atHour = _re(r"\b(?:at|around|at about|at around) (\d{1,2})(?= ?(?:$|[,.:;!?)\n](?!\d)|o'?clock\b"
-    r'|(?:i|we|for|in|on|last|yesterday|with|and)\b))'
+    r'|(?:i|we|for|in|on|last|yesterday|tonight|today|this|with|and)\b))'
     r"|\b(\d{1,2}) o'?clock\b");
 
 /// "At 11 ramen": a clock with the food right after it, or a name or a number
@@ -659,12 +810,106 @@ final _zhClock = _re('(昨晚|前晚|昨夜|今晚|$_zhPart|[早晚])? ?'
     '(?![心菜单餐])');
 
 /// "三点5克", "三点二元": an amount or a price.
-final _zhAmount = _re('^ ?(?:kg|g|ml|克|斤|元|块|毛|倍|升|毫升|杯|个|份|分)');
+final _zhAmount = _re('^ ?(?:kg|g|ml|克|斤|元|块|毛|倍|升|毫升|杯|个|份|分|碗|瓶|盒|片|勺)');
 final _ratio = _re(r'^ ?ratio\b');
 
 /// "This morning I had", 中午吃了: the part of the day is when it was eaten.
 final _atePart = _re(r'\bthis (?:morning|afternoon)\b|\bat noon\b|今早|今晨'
     '|(?:$_zhPart)[^.,:;!?\\n]{0,6}[吃喝]');
+
+/// A part of the day with what was eaten then: 中午吃了面, 晚上：火锅, "in the
+/// morning I had toast", "pizza tonight", "a burrito at noon", 晚上番茄炒蛋.
+final _eatenPart = _re(r'\b(morning|noon|afternoon|evening|night|tonight)'
+    r'(?::| (?:i |we )?(?:had|ate|drank)\b)|\b(tonight)(?= ?(?:$|[.,;!)\n]))'
+    '|(昨早|今早|今晨|昨午|昨晚|前晚|昨夜|今晚|$_zhPart)'
+    '(?: ?:|[^.,:;!?\\n想要没不]{0,6}?[吃喝]| ?(?:[0-9一二两三四五六七八九十]{1,3}|半)'
+    '(?:[个碗份盘盒杯块片只串条根包]))'
+    // "A burrito at noon", as in [_atePart], and 晚上番茄炒蛋: a food right
+    // after it, at the start of a sentence or a part of one.
+    r'|\bat (noon)\b'
+    '|(?<=(?:^|[.,;!?\\n]) ?)(早上|早晨|上午|中午|下午|傍晚|晚上)'
+    '(?! ?(?:$_zhMeal|[我你他她它们有去在要想没不别未加上回很就都还和跟与或睡起跑健运动开看才再又先也'
+    '的到来做买出下打玩忙累困饿胃肚头觉得感是会能可约点后前左右朋同公班课家最更太只好茶饭]))'
+    '(?= ?[^\\x00-\\x7f]{2})');
+final _clauseMark = _re(r'[.,:;!?\n]');
+final _joined = _re(r'^[ ,/&+]*(?:and|or|和|跟|与|加)?[ ,/&+]*$');
+final _together = _re(r'\bleft\s?-?overs?\b|\bbetween\b|\btogether\b|剩|一起吃|一块吃|之间');
+
+/// The usual time of each meal in [text] that names several, meals and parts
+/// of the day alike ([mealTimes]). Not [apart]: they may be one meal ("lunch
+/// leftovers for dinner", 早饭和午饭一起吃的).
+({List<int> times, bool apart}) _severalIn(String text) {
+  const none = (times: <int>[], apart: true);
+  if (_notThen.hasMatch(text) || _mealForMeal.hasMatch(text)) return none;
+  final named = [
+    for (final m in _mealWord.allMatches(text))
+      (m.start, m.end, _minuteOf[m[0]]!),
+  ];
+  final parts = [
+    for (final m in _eatenPart.allMatches(text))
+      (m.start, m.start, _minuteOf[m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]]!),
+  ];
+  for (final (at, end, minute) in parts) {
+    // 晚上的晚饭 is one meal, and so is "breakfast this morning: eggs".
+    final same = named.any((meal) =>
+        (meal.$3 - minute).abs() < 4 * 60 &&
+        !_clauseMark.hasMatch(meal.$1 < at
+            ? text.substring(meal.$1, at)
+            : text.substring(at, meal.$1)));
+    if (!same) named.add((at, end, minute));
+  }
+  named.sort((a, b) => a.$1.compareTo(b.$1));
+  final times = [...{for (final (_, _, minute) in named) minute}];
+  for (var i = 1; i < times.length; i++) {
+    if (times[i] <= times[i - 1]) return none;
+  }
+  if (times.length < 2) return none;
+  var apart = !_together.hasMatch(text);
+  for (var i = 1; i < named.length; i++) {
+    if (_joined.hasMatch(text.substring(named[i - 1].$2, named[i].$1))) {
+      apart = false;
+    }
+  }
+  return (times: times, apart: apart);
+}
+
+/// The clocks of several meals: "breakfast at 8 am, lunch at 1", 早上8点吃了包子，
+/// 中午12点吃了面. None where a meal has no clock, and for "from 1 pm to 2 pm".
+List<int> _clocksOfMeals(
+    String text, List<({int start, int end, int? minute})> placed) {
+  if (placed.length < 2 || _notThen.hasMatch(text) || _span.hasMatch(text)) {
+    return const [];
+  }
+  final clocks = [...placed]..sort((a, b) => a.start.compareTo(b.start));
+  for (var i = 0; i < clocks.length; i++) {
+    if (clocks[i].minute == null) return const [];
+    if (i == 0) continue;
+    if (clocks[i].minute! <= clocks[i - 1].minute! ||
+        clocks[i].start < clocks[i - 1].end ||
+        !_nextMeal
+            .hasMatch(text.substring(clocks[i - 1].end, clocks[i].start)) ||
+        _joined.hasMatch(
+            text.substring(clocks[i - 1].end, clocks[i].start))) {
+      return const [];
+    }
+  }
+  bool beside(Match m) => clocks.any((clock) => !_nextMeal.hasMatch(
+      m.start < clock.start
+          ? text.substring(m.start, clock.start)
+          : text.substring(clock.start, m.start)));
+  if (!_mealWord.allMatches(text).followedBy(_eatenPart.allMatches(text))
+      .every(beside)) {
+    return const [];
+  }
+  return [for (final clock in clocks) clock.minute!];
+}
+
+final _nextMeal = _re('${_clauseBreak.pattern}|\\b(?:and|then)\\b|然后|后来');
+final _span = _re(r'\b(?:from|between|until|till?|fast\w*)\b|[到至~]|之间');
+
+/// Said right after the meal: lunch may be at any time.
+final _justNow = _re(r'\bjust (?:now|had|ate|finished)\b|\bright now\b'
+    '|(?:刚[才刚]?|现在)(?=[^.,;!?\\n]{0,6}[吃喝])');
 
 /// Breakfast for dinner, 早饭当午饭.
 final _mealForMeal = _re(r'\b(?:breakfast|brunch|lunch|dinner)(?: food)?'
@@ -678,15 +923,17 @@ final _notThen = _re(r"\b(?:skip\w*|missed|no|before|after|until|till?|since"
     r"|\b(?:didn'?t|did not|haven'?t|hadn'?t|never) (?:really |even )?"
     r'(?:eat|have|had|eaten)\b'
     r'|\bbreakfast (?:burritos?|sandwich(?:es)?|wraps?|tacos?|muffins?|cereals?'
-    r'|sausages?|bars?|rolls?|biscuits?|tea|potatoes|pizza)\b'
-    '|没(?:有|怎么)?吃(?!完|饱|太|多)|早餐(?:饼|奶|包|麦片|店|机)'
+    r'|sausages?|bars?|rolls?|biscuits?|tea|potatoes|pizza|blend)\b'
+    r'|\bdinner (?:mints?|rolls?)\b'
+    r'|\b(?:english|irish|all[- ]day|tv) (?:breakfast|dinner)\b'
+    '|没(?:有|怎么)?吃(?!完|饱|太|多)|早餐(?:饼|奶|包|肠|麦片|店|机)|晚餐包'
+    '|全[日天]早餐'
     '|(?:$_zhMeal|中午|点|点半)(?:之|以)?[前后]');
 
 /// The time of the meal in [text]. [pastMidnight]: a clock of the small hours
 /// after "last night", which are already another day. [today]: [minute] where
 /// it can be the one of a meal of today ([MealWhen.earlier]).
-/// [meals]: the usual times of the meals, in the order they are named; empty
-/// with a clock.
+/// [meals]: the times of several meals ([_severalIn], [_clocksOfMeals]).
 ({
   int? minute,
   bool pastMidnight,
@@ -694,7 +941,7 @@ final _notThen = _re(r"\b(?:skip\w*|missed|no|before|after|until|till?|since"
   bool todaySure,
   bool clock,
   List<int> meals
-}) _timeIn(String text) {
+}) _timeIn(String text, DateTime now) {
   final night = _lastNight.hasMatch(text) || text.contains(_re(_zhNightly));
   final meals = {
     for (final m in _mealWord.allMatches(text)) _minuteOf[m[0]]!,
@@ -707,47 +954,70 @@ final _notThen = _re(r"\b(?:skip\w*|missed|no|before|after|until|till?|since"
   // The meal says more than the part of the day; two of them, nothing.
   final usual = (meals.isEmpty ? parts : meals).toSet();
 
+  // "Tonight at 8", 平安夜8点.
+  final evening = _tonight.hasMatch(text) || _zhEve.hasMatch(text);
+  if (parts.isEmpty && meals.isEmpty && _zhEve.hasMatch(text)) {
+    usual.add(_evening);
+  }
+
   final clocks = <int?>{};
+  // Each where it stands.
+  final placed = <({int start, int end, int? minute})>[];
   var pastMidnight = false;
   // Each of them can be nothing else than a clock.
   var plain = true;
-  void add(int hour, int minute, {int? near, bool? pm}) {
+  // "Coffee at 11": most likely one.
+  var likely = false;
+  // One that may be of the morning or of the evening: its morning.
+  int? either;
+  void add(Match m, int hour, int minute, {int? near, bool? pm}) {
     if (hour > 23) return;
     var h = hour;
     if (pm != null) {
       if (hour < 1 || hour > 12) return;
       h = hour % 12 + (pm ? 12 : 0);
     } else if (hour >= 1 && hour <= 12) {
-      final about = near ?? (usual.length == 1 ? usual.single : null);
+      final about = near ??
+          (usual.length == 1
+              ? usual.single
+              : usual.isEmpty
+                  ? (evening ? _evening : null)
+                  : _aboutAt(text, m));
       final half = _halfOf(hour, about);
       if (half == null) {
         clocks.add(null);
+        placed.add((start: m.start, end: m.end, minute: null));
+        either = hour * 60 + minute;
         return;
       }
       h = half;
     }
     if (h >= 24 || night && h < 5) pastMidnight = true;
     clocks.add(h * 60 + minute);
+    placed.add((start: m.start, end: m.end, minute: h * 60 + minute));
   }
 
   for (final m in _clock12.allMatches(text)) {
-    add(int.parse(m[1]!), int.parse(m[2] ?? '0'), pm: m[3] == 'p');
+    add(m, int.parse(m[1]!), int.parse(m[2] ?? '0'), pm: m[3] == 'p');
   }
   for (final m in _clock24.allMatches(text)) {
     final hour = int.parse(m[1]!);
     if (_ratio.hasMatch(text.substring(m.end))) plain = false;
     if (m[1]!.startsWith('0') && hour > 0) {
-      add(hour, int.parse(m[2]!), pm: false); // 08:30
+      add(m, hour, int.parse(m[2]!), pm: false); // 08:30
     } else {
-      add(hour, int.parse(m[2]!), near: _partBefore(text, m.start));
+      add(m, hour, int.parse(m[2]!), near: _partBefore(text, m.start));
     }
   }
   for (final m in _atHour.allMatches(text)) {
-    add(int.parse((m[1] ?? m[2])!), 0);
+    add(m, int.parse((m[1] ?? m[2])!), 0);
     if (usual.isEmpty &&
         m[2] == null &&
         !text.substring(m.end).trimLeft().startsWith('o')) {
-      plain = false; // two burritos at 3
+      if (!evening) {
+        plain = false; // two burritos at 3
+        likely = !_amount.hasMatch(text.substring(0, m.start));
+      }
     }
   }
   for (final m in _zhClock.allMatches(text)) {
@@ -756,7 +1026,7 @@ final _notThen = _re(r"\b(?:skip\w*|missed|no|before|after|until|till?|since"
     if (part == null && more == null && (number == '一' || number == '1')) {
       continue;
     }
-    add(_number(number), _zhMinutes(more),
+    add(m, _number(number), _zhMinutes(more),
         near: part == null ? null : _minuteOf[part] ?? _minuteOf['晚上']);
     final after = text.substring(m.end);
     if (part == null &&
@@ -765,36 +1035,79 @@ final _notThen = _re(r"\b(?:skip\w*|missed|no|before|after|until|till?|since"
       plain = false;
     }
   }
-  if (clocks.isEmpty && usual.length == 1) {
+  if (usual.length == 1 || evening) {
     for (final m in _atHourFood.allMatches(text)) {
       final hour = int.parse(m[1]!);
-      if (hour >= 1 && hour <= 12) add(hour, 0);
+      if (hour >= 1 && hour <= 12) add(m, hour, 0);
     }
   }
   if (clocks.isNotEmpty) {
     final minute = clocks.length == 1 && !pastMidnight ? clocks.single : null;
+    // 8点吃了鸡蛋, typed at 3 PM: this morning. At 9 PM nothing tells.
+    final then = now.hour * 60 + now.minute;
+    final morning = either != null &&
+            clocks.length == 1 &&
+            either! <= then &&
+            either! + 12 * 60 > then
+        ? either
+        : null;
+    // 午饭吃了面，下午三点喝了奶茶 is two meals: the clock is that of one.
+    final apart = minute != null &&
+        meals.any((meal) => (meal - minute).abs() > 120) &&
+        _nextMeal.hasMatch(text);
+    final several = pastMidnight ? const <int>[] : _clocksOfMeals(text, placed);
     return (
       minute: minute,
       pastMidnight: pastMidnight,
-      today: plain ? minute : null,
-      todaySure: true,
+      today: plain || likely
+          ? several.firstOrNull ?? minute ?? morning
+          : null,
+      todaySure:
+          plain && !apart && (morning == null || _zhEaten.hasMatch(text)),
       clock: true,
-      meals: const [],
+      meals: several,
     );
   }
-  final minute = usual.length == 1 ? usual.single : null;
+  final (times: several, :apart) = _severalIn(text);
+  // 午饭吃了面，晚上吃了火锅 has two times, and not one for both.
+  final minute =
+      usual.length == 1 && several.isEmpty ? usual.single : null;
   return (
     minute: minute,
     // "Tonight", said in the evening, is now.
-    today: meals.isEmpty && (minute ?? 0) >= _evening ? null : minute,
-    todaySure: meals.isNotEmpty || _atePart.hasMatch(text),
+    today: several.isNotEmpty
+        ? several.first
+        : meals.isEmpty && (minute ?? 0) >= _evening
+            ? null
+            : minute,
+    todaySure:
+        apart && (meals.isNotEmpty || several.isNotEmpty) ||
+            several.isEmpty && _atePart.hasMatch(text),
     clock: false,
-    meals: [...meals],
+    meals: several,
     pastMidnight: night && parts.contains(_smallHours), // 昨晚凌晨
   );
 }
 
+final _clauseBreak = _re(r'[,;!?\n]|\.(?!\d)');
+final _zhEve = _re('平安夜|跨年夜');
+final _zhEaten = _re('点[^.,:;!?\\n]{0,8}[吃喝]');
+
+/// "Two burritos at 3", "3 for 2 at 5": what follows may be a price.
+final _amount = _re(r'[\d$£€¥]|\b(?:two|three|four|five|six|seven|eight|nine|ten'
+    r'|twelve|dozen|few|each|cost|bought|paid|priced)\b');
+
 final _zhEating = _re('^(?:多|左右)? ?(?:我|才|就|又|还)?[吃喝]');
+
+/// The meal or part of the day in the words around the clock [m], where the
+/// others name another one: "lunch at 1 and dinner at 7".
+int? _aboutAt(String text, Match m) {
+  final from = text.substring(0, m.start).lastIndexOf(_nextMeal);
+  final to = text.indexOf(_nextMeal, m.end);
+  final about = _partsIn(
+      text.substring(from < 0 ? 0 : from, to < 0 ? text.length : to));
+  return about.length == 1 ? about.single : null;
+}
 
 /// The part of the day right before a clock: 晚上8:30.
 int? _partBefore(String text, int at) {

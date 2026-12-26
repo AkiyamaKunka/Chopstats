@@ -114,6 +114,33 @@
   "@todayPickedNote": {
     "description": "Today, the second, smaller line of the todayPickedChecking row. A tap on the row opens Recent photos."
   },
+  "todayPickedWaiting": "{count, plural, =1{1 picked photo not analyzed yet} other{{count} picked photos not analyzed yet}}",
+  "@todayPickedWaiting": {
+    "description": "Today, the first line of the row for photos picked in Recent photos that could not be sent (no connection, a refused key) once that screen was left. The reason stands under it, then retry; a tap on the row opens Recent photos. No full stop.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "todayPickedRemove": "{count, plural, =1{Don't log this photo} other{Don't log these photos}}",
+  "@todayPickedRemove": {
+    "description": "Today, the x of the todayPickedWaiting row, for a screen reader and as its tooltip: the app forgets that these photos were picked. The photos themselves stay in the library.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "todayPickedRemoved": "{count, plural, =1{This photo will not be logged.} other{These photos will not be logged.}}",
+  "@todayPickedRemoved": {
+    "description": "The message after the x of the todayPickedWaiting row, with assistUndo.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "todayEmptyTitle": "No meals logged yet today.",
   "todayEmptyHint": "Tap \"Log\" below to add one from a photo, a description or by hand. With \"Watch Camera Roll\" on, new food photos log themselves.",
   "@todayEmptyHint": {
@@ -164,6 +191,19 @@
   "historyAverageWithoutToday": "Doesn't include today yet.",
   "@historyAverageWithoutToday": {
     "description": "History: under historyAverage at the top of the card, while today has meals that are left out of that average because the day is not over. Also on the page of this week or month."
+  },
+  "historyAverageUnfinished": "{days, plural, =1{1 day has little logged. Without it: ~{kcal}.} other{{days} days have little logged. Without them: ~{kcal}.}}",
+  "@historyAverageUnfinished": {
+    "description": "History: under historyAverage at the top of the card, when some of its days have less than a third of the calories of a usual one, as a day does on which only breakfast was logged. How many they are, and the average without them. It speaks of the log, not of the person. kcal is kcalAmount ('1,950 kcal').",
+    "placeholders": {
+      "days": {
+        "type": "int"
+      },
+      "kcal": {
+        "type": "String",
+        "example": "1,950 kcal"
+      }
+    }
   },
   "historyAverageChange": "{direction, select, up{Up {change} kcal from the {days} days before.} down{Down {change} kcal from the {days} days before.} other{The same as the {days} days before.}}",
   "@historyAverageChange": {
@@ -219,6 +259,36 @@
   "@historyBarsMonthly": {
     "description": "The first sentence of historyBarsWeekly, for a bar that stands for a month: each month has a row below that opens it."
   },
+  "historyChartSemantics": "Calorie chart from {from} to {to}: highest {highest} ({highestOn}), lowest {lowest} ({lowestOn})",
+  "@historyChartSemantics": {
+    "description": "History: what a screen reader says for the bar chart, a picture, where each bar is a day or a month (not shown on screen). The first and the last day drawn, the highest and the lowest bar with its unit, and the day or month of each.",
+    "placeholders": {
+      "from": {
+        "type": "String",
+        "example": "Nov 27"
+      },
+      "to": {
+        "type": "String",
+        "example": "Dec 26"
+      },
+      "highest": {
+        "type": "String",
+        "example": "~2,310 kcal"
+      },
+      "highestOn": {
+        "type": "String",
+        "example": "Dec 13"
+      },
+      "lowest": {
+        "type": "String",
+        "example": "~1,120 kcal"
+      },
+      "lowestOn": {
+        "type": "String",
+        "example": "Dec 2"
+      }
+    }
+  },
   "historySearch": "Search meals",
   "@historySearch": {
     "description": "Finds logged meals by name: the title of the page, and the tooltip of the button in History's title bar that opens it."
@@ -252,6 +322,10 @@
         "type": "int"
       }
     }
+  },
+  "historySearchInWords": "Inside another word",
+  "@historySearchInWords": {
+    "description": "Search meals: the heading over the meals that have the letters typed only as a part of another word, below those that have the word itself. 'egg' is typed: 'Fried egg' is above it, 'Eggplant' under it."
   },
   "historySearchNone": "No meals match “{query}”.",
   "@historySearchNone": {
@@ -626,6 +700,18 @@
   "bodySheetSwitchBody": "That day already has an entry. What you typed here is not saved and will be discarded.",
   "bodySheetDiscard": "Discard",
   "bodyFieldWeight": "Weight",
+  "bodyFieldWithUnit": "{label}, {unit, select, kg{kilograms} lb{pounds} cm{centimeters} other{inches}}",
+  "@bodyFieldWithUnit": {
+    "description": "Log weight sheet: what a screen reader calls a number field, whose unit (kg, lb, cm, in) is drawn beside the number: 'Weight, kilograms'. Never drawn itself. The visible label stays first, for Voice Control.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
   "save": "Save",
   "saving": "Saving…",
   "bodyErrNotNumber": "{label}: \"{raw}\" is not a number.",
@@ -701,11 +787,11 @@
   "@settingsRowMealCards": {
     "description": "Settings > Photos switch under Watch Camera Roll, shown while that is on: a notification for each meal logged automatically (mealCardSavedTitle). On by default. The daily summary has its own switch. Kept short: the title shares its line with the switch, and 'notifications' broke inside the word at the largest text size."
   },
-  "mealCardsOffHint": "Notifications are off, so there are no meal alerts.",
+  "mealCardsOffHint": "Notifications are off, so nothing tells you when a meal is logged.",
   "@mealCardsOffHint": {
     "description": "Settings > Photos: red hint under Notify When Logged while that is on, the daily summary is off and the phone does not allow the app's notifications. Followed by the openSystemSettings button."
   },
-  "mealCardsAllowHint": "To get meal alerts, allow notifications.",
+  "mealCardsAllowHint": "To be told when a meal is logged, allow notifications.",
   "@mealCardsAllowHint": {
     "description": "As mealCardsOffHint, in grey, while the app has not asked for the permission. Followed by the notificationsAllowAction button."
   },
@@ -1308,7 +1394,17 @@
   "planEffortLowShort": "Low",
   "planEffortHighShort": "High",
   "planModelFable": "Fable — frontier",
+  "activityLogged": "Activity you logged",
+  "@activityLogged": {
+    "description": "Over the numbers of an activity logged in Fix a meal (450 kcal · 5 km), in a row under the day's totals."
+  },
+  "activityDeleteTitle": "Delete this activity?",
+  "activityDeleteBody": "Your meals and totals stay as they are. This cannot be undone.",
   "garminIdleLine": "Garmin connected · no activity recorded yet today",
+  "garminSignInLine": "Garmin sign-in expired · sign in again on your server",
+  "@garminSignInLine": {
+    "description": "In the place of garminIdleLine on Today, while the user's own server cannot read Garmin until its owner signs in there again."
+  },
   "coachTitle": "Today: {kcal} kcal",
   "@coachTitle": {
     "placeholders": {
@@ -1992,7 +2088,7 @@
   "@pickedNoAiYet": {
     "description": "Log › From recent photos, no API key set: the text under outcomeNotSetUp, and in the bar under the photos, for a photo that was picked. The button beside it is setUpAi; once the user is back with a key, the same photo is analyzed."
   },
-  "pickedNotSentYet": "This photo has not been sent yet.",
+  "pickedNotSentYet": "Not sent yet.",
   "@pickedNotSentYet": {
     "description": "Log › From recent photos: in the bar under the photos, once an AI service has been set up for a photo that was picked before, but the user has not allowed sending photos to it. The button beside it is retry, which asks again."
   },
@@ -2024,11 +2120,11 @@
   "describeTitle": "Describe a meal",
   "describeLabel": "What did you eat?",
   "describeHint": "e.g. \"two eggs and toast with butter\"\nor \"last night: a bowl of beef noodle soup\"",
-  "describeHelp": "Any language works. The meal goes on today's list once it is estimated. You can change it there, its day too.",
+  "describeHelp": "Any language works. What you describe goes on today's list once it is estimated. You can change it there, its day too.",
   "@describeHelp": {
     "description": "On the Describe page, for a meal of today."
   },
-  "describeHelpOtherDay": "Any language works. The meal goes on the list once it is estimated. You can change it there.",
+  "describeHelpOtherDay": "Any language works. What you describe goes on the list once it is estimated. You can change it there.",
   "@describeHelpOtherDay": {
     "description": "In place of describeHelp when the meal goes on another day than today, which the page names above or below it (describeDayLabel, describeOnDay)."
   },
@@ -2102,6 +2198,18 @@
         "type": "String"
       },
       "kcal": {
+        "type": "String"
+      }
+    }
+  },
+  "describedOneTime": "{logged}. Could not match the times: logged at {time}.",
+  "@describedOneTime": {
+    "description": "What is said once a description is logged whose words name the times of several meals (\"eggs for breakfast, soup for lunch\"), when the AI's answer has another number of meals: they all got the first time. {logged} is describedLoggedMany, describedLoggedManyOnDay, outcomeSavedMsg or outcomeSavedOnDayMsg; {time} is a clock, 8:00 AM.",
+    "placeholders": {
+      "logged": {
+        "type": "String"
+      },
+      "time": {
         "type": "String"
       }
     }
@@ -2201,6 +2309,19 @@
   "errNetwork": "Could not reach the provider (network or service issue). The photo is kept and retried later.",
   "errBadModel": "The provider rejected the model — check the model name in Settings.",
   "errBadModelDoubao": "Doubao cannot find this model — Ark needs the exact versioned ID from its model list, and the model must be activated in the Volcengine console.",
+  "errModelNotActivatedDoubao": "The key is fine, but this Doubao model is not activated yet. Activate it on the model activation page of the Volcengine console.",
+  "@errModelNotActivatedDoubao": {
+    "description": "The failure line for a photo, a described meal or a chat message, and the key row of Test AI provider, when Volcengine accepts the key but the account has not activated the model (开通管理). Never says that the key was rejected or that the model does not exist. The API Key page says the same in apiKeyModelNotActivated and apiKeyActivateDoubao."
+  },
+  "errRequestFailed": "The AI service could not handle this request (HTTP {code}). If this happens every time, choose another model in Settings › AI Provider.",
+  "@errRequestFailed": {
+    "description": "A photo was not analyzed: the AI service refused the request for a reason the app does not know. {code} is the HTTP status, e.g. 400. A model that takes no photos is a likely cause. 'AI Provider' is settingsRowAiProvider.",
+    "placeholders": {
+      "code": {
+        "type": "String"
+      }
+    }
+  },
   "errBadModelQwen": "The key is fine, but Alibaba Cloud does not let it use this model. In the Model Studio console, check that the service is activated and that this key has access to the model, or choose another model in Settings.",
   "@errBadModelQwen": {
     "description": "The failure line for a photo or a chat message, and the key row of Test AI provider, when Qwen accepts the key but does not let it use the selected model: Alibaba Cloud Model Studio is not activated yet, the key's workspace has no permission for the model, or the key is limited to other models. Never says the key was rejected or that the model does not exist."
@@ -2939,6 +3060,15 @@
       }
     }
   },
+  "covShowMore": "Show {count} more",
+  "@covShowMore": {
+    "description": "Photo Coverage: the last row of a long list of photos. A tap adds the next {count} photos to it.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "covLogged": "Logged ({count})",
   "@covLogged": {
     "description": "Photo Coverage, the header over the photos that became meals.",
@@ -3138,6 +3268,11 @@
   "@errServerSignInText": {
     "description": "errServerSignIn for typed words, a leftover photo and the photo row of Test AI provider, where no photo is kept."
   },
+  "errServerPlanEndedPhoto": "Your server can't use its Claude plan. The photo is kept. The plan may have ended, or a payment is past due: check it on claude.ai.",
+  "errServerPlanEnded": "Your server can't use its Claude plan. The plan may have ended, or a payment is past due. Check it on claude.ai, then try again.",
+  "@errServerPlanEnded": {
+    "description": "In the place of errServerSignInText (errServerPlanEndedPhoto: of errServerSignIn) when Anthropic turned the server away for its account's plan: connecting Claude again would change nothing."
+  },
   "errServerPlanLimit": "Your server's Claude plan has reached its limit until {time}. The photo is kept and retried after that.",
   "@errServerPlanLimit": {
     "description": "A photo the user's own server could not analyze because its Claude plan's usage window is closed. {time} is dayTimeLabel, such as 'today 15:00': when it opens again.",
@@ -3223,6 +3358,27 @@
       }
     }
   },
+  "pickedNotYetMsg": "Not analyzed yet ({reason}).",
+  "@pickedNotYetMsg": {
+    "description": "The first sentence of outcomePickWaitsMsg. reason is reasonNetwork or another reason*, with no full stop of its own.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "outcomePickWaitsMsg": "{line} {count, plural, =1{The photo waits on Today.} other{The {count} photos wait on Today.}}",
+  "@outcomePickWaitsMsg": {
+    "description": "Message about photos picked in Recent photos that could not be sent while the user was elsewhere in the app. line is pickedNotYetMsg or another whole sentence that says why. Today has the row todayPickedWaiting for them, with Retry.",
+    "placeholders": {
+      "line": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "pickedPhotosNotSent": "{line} {count, plural, =1{The photo picked after it was not sent.} other{The {count} photos picked after it were not sent.}}",
   "@pickedPhotosNotSent": {
     "description": "Snackbar for several photos picked on Recent photos, when the user has left the screen and the checking ended early. {line} is the snackbar of the photo it ended at, a whole sentence (outcomePickRetryMsg or outcomeFailedKeptMsg); {count} is how many photos behind it were dropped without being sent.",
@@ -3250,6 +3406,7 @@
   "reasonNetwork": "network or service issue",
   "reasonServerBusy": "your server is busy with another analysis",
   "reasonServerSignIn": "your server's Claude sign-in is no longer accepted",
+  "reasonServerPlanEnded": "your server's Claude plan may have ended, or a payment is past due",
   "reasonServerPlanLimit": "your server's Claude plan has reached its limit",
   "reasonServerModelLimit": "the Claude model your server uses has reached its limit",
   "reasonServerFailed": "your server could not analyze it",
@@ -3792,6 +3949,18 @@
       }
     }
   },
+  "nlWeightLoggedLb": "⚖️ Logged {lb} lb for {date}.",
+  "@nlWeightLoggedLb": {
+    "description": "nlWeightLogged for a user whose units are imperial; only in English.",
+    "placeholders": {
+      "lb": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "nlActivityUnreadable": "🏃 I couldn't find any activity numbers to log. Try “burned 450 kcal running 5 km”.",
   "nlActivityLogged": "🏃 Logged activity: {bits} ({date}).",
   "@nlActivityLogged": {
@@ -3818,6 +3987,15 @@
   "@nlKmAmount": {
     "placeholders": {
       "km": {
+        "type": "String"
+      }
+    }
+  },
+  "nlMilesAmount": "{miles} mi",
+  "@nlMilesAmount": {
+    "description": "nlKmAmount for a user whose units are imperial; only in English.",
+    "placeholders": {
+      "miles": {
         "type": "String"
       }
     }
@@ -4985,6 +5163,15 @@
   "backupRestorePartial": "Some pictures ({months, plural, =1{1 month} other{{months} months}}) could not be read from iCloud; the rest came in.",
   "@backupRestorePartial": {
     "description": "Snackbar after a restore when some months of pictures failed.",
+    "placeholders": {
+      "months": {
+        "type": "int"
+      }
+    }
+  },
+  "backupRestorePicturesLater": "The pictures of {months, plural, =1{1 month} other{{months} months}} have not come in from iCloud yet. Chopstats tries again the next time you open it.",
+  "@backupRestorePicturesLater": {
+    "description": "Snackbar after a restore when some months of pictures did not come in, most often offline, and the app will fetch them by itself later.",
     "placeholders": {
       "months": {
         "type": "int"
@@ -6800,6 +6987,15 @@
   },
   "apiKeyRefusedFix": "Copy the whole key again, or create a new one, and paste it.",
   "apiKeySavedNotChecked": "The key is saved, but it could not be checked.",
+  "apiKeyServiceDown": "{provider} was reached, but it is not working properly right now. Your connection is fine. Try again in a few minutes.",
+  "@apiKeyServiceDown": {
+    "description": "Under apiKeySavedNotChecked, over the button Retry: the AI service answered with an error of its own (too busy, or broken), so neither the key nor the connection is to blame. {provider} is a name like 'Gemini'.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
   "apiKeyPickModel": "Pick another model below.",
   "apiKeyModelNotActivated": "The key works, but this model is not activated yet.",
   "@apiKeyModelNotActivated": {
@@ -6871,6 +7067,10 @@
   "describeDayLabel": "Log this meal on",
   "@describeDayLabel": {
     "description": "On the Describe page, over two choices, once the words typed name another day (\"yesterday I had ramen\"): that day, which is chosen, and today or the day of the page."
+  },
+  "describeDayLabelMeals": "Log these meals on",
+  "@describeDayLabelMeals": {
+    "description": "describeDayLabel when the words describe several meals and the choice names the time of each: \"Today, 8:00 AM, 12:30 PM\"."
   },
   "describeNow": "Now",
   "@describeNow": {

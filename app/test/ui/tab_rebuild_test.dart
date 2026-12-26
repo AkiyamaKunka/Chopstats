@@ -4,11 +4,17 @@
 // frame: a units change made in Settings must be on Body's first frame,
 // not after its (async) reload lands. A hidden tab's animations stand
 // still too: nobody sees them, and each frame costs battery.
+import 'dart:async';
+
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/services/photo/scan_status.dart';
 import 'package:calorie_tracker/ui/app.dart';
+import 'package:calorie_tracker/ui/format.dart' show isoDate;
+import 'package:calorie_tracker/ui/meal_reveal.dart';
 import 'package:calorie_tracker/ui/screens/body_screen.dart';
+import 'package:calorie_tracker/ui/screens/day_detail_screen.dart';
 import 'package:calorie_tracker/ui/screens/history_screen.dart';
+import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/screens/settings_screen.dart';
 import 'package:calorie_tracker/ui/screens/today_screen.dart';
 import 'package:flutter/material.dart';
@@ -26,6 +32,32 @@ class _SlowBodyDao extends FakeDao {
   }
 }
 
+/// Notes what is read, in order, and keeps Today waiting for its meals.
+class _WaitingDao extends FakeDao {
+  final List<String> reads = [];
+  final Completer<void> today = Completer();
+
+  @override
+  Future<List<Meal>> mealsBetween(String startDate, String endDate) async {
+    reads.add('meals');
+    if (!today.isCompleted) await today.future;
+    return super.mealsBetween(startDate, endDate);
+  }
+
+  @override
+  Future<List<DayIntake>> dayIntakes({String? from, String? to}) async {
+    reads.add('history');
+    return const [];
+  }
+
+  @override
+  Future<List<WeightEntry>> listBodyWeights(
+      String startDate, String endDate) async {
+    reads.add('weights');
+    return super.listBodyWeights(startDate, endDate);
+  }
+}
+
 final _phones = TargetPlatformVariant(
     const {TargetPlatform.android, TargetPlatform.iOS});
 
@@ -36,6 +68,115 @@ T _tab<T extends Widget>(WidgetTester tester) =>
     tester.widget<T>(find.byType(T, skipOffstage: false));
 
 void main() {
+  testWidgets('Edit meal closed: Today and History each read their meals '
+      'again once', (tester) async {
+    final dao = _WaitingDao()
+      ..today.complete()
+      ..seed(foodMeal(
+          id: 1,
+          date: isoDate(DateTime.now()),
+          items: [foodItem('Porridge', 300)]));
+    await tester.pumpWidget(CalorieTrackerApp(
+        services: makeServices(dao: dao, settings: FakeSettings(apiKey: 'k'))));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Porridge').first);
+    await tester.pumpAndSettle();
+    expect(find.byType(MealEditorScreen), findsOneWidget);
+    dao.reads.clear();
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    expect(find.byType(MealEditorScreen), findsNothing);
+    // Today's own day, and the seven before it for the typical day.
+    expect(dao.reads.where((r) => r == 'meals'), hasLength(2));
+    expect(dao.reads.where((r) => r == 'history'), hasLength(1));
+  });
+
+  group('the app\'s start', () {
+    Finder there(Type tab) => find.byType(tab, skipOffstage: false);
+
+    testWidgets('draws the tab on screen alone, and reads Today\'s meals '
+        'before anything the other tabs show', (tester) async {
+      final dao = _WaitingDao();
+      await tester.pumpWidget(CalorieTrackerApp(
+          services:
+              makeServices(dao: dao, settings: FakeSettings(apiKey: 'k'))));
+      await tester.pump();
+      expect(there(TodayScreen), findsOneWidget);
+      for (final tab in [HistoryScreen, BodyScreen, SettingsScreen]) {
+        expect(there(tab), findsNothing);
+      }
+      expect(dao.reads, ['meals']);
+
+      dao.today.complete();
+      await tester.pump();
+      expect(find.byKey(const Key('todayEmpty')), findsOneWidget);
+      expect(there(HistoryScreen), findsNothing,
+          reason: 'they do not hold up the frame that shows the meals');
+      await tester.pumpAndSettle();
+      for (final tab in [HistoryScreen, BodyScreen, SettingsScreen]) {
+        expect(there(tab), findsOneWidget);
+      }
+      expect(dao.reads, ['meals', 'meals', 'history', 'weights']);
+    });
+
+    testWidgets('a tab opened before Today has its meals is there at once, '
+        'and stays as it was', (tester) async {
+      final dao = _WaitingDao();
+      await tester.pumpWidget(CalorieTrackerApp(
+          services:
+              makeServices(dao: dao, settings: FakeSettings(apiKey: 'k'))));
+      await tester.tap(_navTab('Body'));
+      await tester.pump();
+      expect(find.byType(BodyScreen), findsOneWidget);
+      expect(there(HistoryScreen), findsNothing);
+      final body = tester.state(find.byType(BodyScreen));
+
+      dao.today.complete();
+      await tester.pumpAndSettle();
+      expect(there(HistoryScreen), findsOneWidget);
+      expect(tester.state(find.byType(BodyScreen)), same(body));
+    });
+
+    testWidgets('a card tapped to start the app opens its day, though '
+        'History is not there yet', (tester) async {
+      final dao = _WaitingDao();
+      final reveals = MealReveals()..request(const MealReveal.day('2026-11-05'));
+      await tester.pumpWidget(CalorieTrackerApp(
+          services: makeServices(
+              dao: dao,
+              settings: FakeSettings(apiKey: 'k'),
+              mealReveals: reveals)));
+      await tester.pump();
+      dao.today.complete();
+      await tester.pumpAndSettle();
+      expect(
+          tester.widget<DayDetailScreen>(find.byType(DayDetailScreen)).date,
+          '2026-11-05');
+    });
+
+    testWidgets('a meal\'s card tapped to start the app shows the meal, though '
+        'the app starts on Settings and Today is not there yet',
+        (tester) async {
+      final dao = FakeDao();
+      for (var i = 1; i <= 11; i++) {
+        dao.seed(foodMeal(
+            id: i,
+            date: isoDate(DateTime.now()),
+            time: '${'$i'.padLeft(2, '0')}:00 AM',
+            items: [foodItem('Meal $i', 300)]));
+      }
+      final reveals = MealReveals()..request(const MealReveal(11));
+      await tester.pumpWidget(CalorieTrackerApp(
+          services: makeServices(
+              dao: dao,
+              settings: FakeSettings(apiKey: ''),
+              mealReveals: reveals)));
+      await tester.pumpAndSettle();
+      expect(find.byType(TodayScreen), findsOneWidget);
+      expect(find.text('Meal 11').hitTestable(), findsOneWidget);
+    });
+  });
+
   testWidgets('a tab tap rebuilds only the tab it selects', (tester) async {
     await tester.pumpWidget(
         CalorieTrackerApp(services: makeServices(settings: FakeSettings())));

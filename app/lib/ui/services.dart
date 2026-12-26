@@ -99,6 +99,10 @@ abstract class SettingsStore {
   /// [reachedGeneration] (went through the endpoint that refuses regions).
   Future<void> credentialsProven({required bool reachedGeneration});
 
+  /// Whether the service in use refused the saved key, the last time it was
+  /// asked (AppSettings.activeKeyRefused).
+  bool get activeKeyRefused;
+
   /// Whether the user allowed meal data to go to the AI recipient [route]
   /// (core/ai_consent.dart aiConsentRoute: the provider id, or
   /// `server:<plan>`). App Store 5.1.2(i): ui/ai_consent.dart asks before

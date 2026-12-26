@@ -246,6 +246,10 @@ class _GirthCard extends StatelessWidget {
 
     // The chart draws dated numbers; these are in cm.
     final entries = [for (final (date, cm) in shown) WeightEntry(date, cm)];
+    // As the weight's: what is a break goes by all the days before it.
+    final pauses = WeightTrendPainter.pausesIn(
+            [for (final (date, cm) in series) WeightEntry(date, cm)])
+        .sublist(series.length - shown.length);
 
     return GroupedCard(
       key: const Key('girthCard'),
@@ -338,6 +342,7 @@ class _GirthCard extends StatelessWidget {
                 chartKey: const Key('girthTrendChart'),
                 painter: (picked) => WeightTrendPainter(
                   entries: entries,
+                  pauses: pauses,
                   valueText: imperial ? _inches : _centimetres,
                   line: colors.accent,
                   axis: colors.separator,

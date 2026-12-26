@@ -231,8 +231,10 @@ Widget _sectionFooter(BuildContext context, String footer,
       child: unitText(
         context.l10n,
         footer,
-        style:
+        style: wholeWordStyle(context, footer,
             theme.textTheme.bodySmall?.copyWith(color: colors.secondaryLabel),
+            width: min(MediaQuery.sizeOf(context).width, kContentMaxWidth) -
+                2 * (kGroupInset + AppSpace.footerSide)),
       ),
     ),
   );
@@ -540,11 +542,18 @@ class GroupedRow extends StatelessWidget {
               ),
             );
       if (stacked) {
+        // From the screen and not from a LayoutBuilder, which a dialog that
+        // sizes itself to its content cannot hold.
+        final room = min(MediaQuery.sizeOf(context).width, kContentMaxWidth) -
+            2 * (kGroupInset + AppSpace.rowH);
         body = Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(title, style: titleStyle),
+            Text(title,
+                style: bare && (trailing == null || switchBelow)
+                    ? wholeWordStyle(context, title, titleStyle, width: room)
+                    : titleStyle),
             ?sub,
             if (value != null)
               Padding(
@@ -1001,6 +1010,7 @@ class _SheetDragHandleState extends State<SheetDragHandle> {
       key: const Key('sheetDragHandle'),
       label: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       container: true,
+      button: true,
       onTap: _close,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,

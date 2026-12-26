@@ -19,6 +19,7 @@ class MealDayChoice extends StatelessWidget {
     required this.selected,
     required this.said,
     required this.onSelected,
+    this.several = false,
   });
 
   /// The days ('YYYY-MM-DD') in their order, each as it is shown; or two times
@@ -34,6 +35,9 @@ class MealDayChoice extends StatelessWidget {
 
   final ValueChanged<String> onSelected;
 
+  /// The words describe more than one meal, each with a time of its own.
+  final bool several;
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
@@ -47,7 +51,9 @@ class MealDayChoice extends StatelessWidget {
           label: said,
           excludeSemantics: true,
           child: Text(
-            context.l10n.describeDayLabel,
+            several
+                ? context.l10n.describeDayLabelMeals
+                : context.l10n.describeDayLabel,
             style: Theme.of(context)
                 .textTheme
                 .bodySmall

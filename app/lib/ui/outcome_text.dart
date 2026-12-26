@@ -75,6 +75,9 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
     if (o.errorKind == AnalysisErrorKind.serverSignIn) {
       return l.errServerSignInText;
     }
+    if (o.errorKind == AnalysisErrorKind.serverPlanEnded) {
+      return l.errServerPlanEnded;
+    }
     final limit = serverLimitText(l, o.message);
     if (limit != null) return limit;
     final reason = switch (o.errorKind) {
@@ -184,6 +187,7 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
             ? l.errServerFailed
             : _serverFinal(l, o),
         AnalysisErrorKind.serverSignIn => l.errServerSignIn,
+        AnalysisErrorKind.serverPlanEnded => l.errServerPlanEndedPhoto,
         AnalysisErrorKind.serverPlanLimit ||
         AnalysisErrorKind.serverModelLimit =>
           serverLimitPhotoText(l, o.message),
@@ -197,9 +201,19 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
         AnalysisErrorKind.modelRefused =>
           l.errServerModelRefused(serverReason(o.message) ?? _bare(o.message)),
         AnalysisErrorKind.serverNotReady => serverNotReadyText(l, o.message),
-        AnalysisErrorKind.none || AnalysisErrorKind.unknown => o.message,
+        AnalysisErrorKind.none ||
+        AnalysisErrorKind.unknown =>
+          requestFailedText(l, o.message),
       };
   }
+}
+
+/// A refusal the app knows no reason for, by its HTTP status; any other
+/// [message] as it came.
+String requestFailedText(AppLocalizations l, String message) {
+  final status =
+      RegExp(r'^Provider request failed: HTTP (\d{3})$').firstMatch(message);
+  return status == null ? message : l.errRequestFailed(status.group(1)!);
 }
 
 /// Why the picked photo [o] was not analyzed, and what to do about it: in
@@ -212,8 +226,11 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
 /// without credit are said without sending the user anywhere else.
 String pickedFailureText(AppLocalizations l, PhotoOutcome o,
     {required DateTime? pausedUntil}) {
+  if (o.reason == notSentYetReason) return l.pickedNotSentYet;
   if (o.errorKind == AnalysisErrorKind.noApiKey) return l.pickedNoAiYet;
-  if (o.errorKind == AnalysisErrorKind.billing) return l.errBillingText;
+  if (o.errorKind == AnalysisErrorKind.billing) {
+    return billingText(l, o.message, photo: false);
+  }
   if (o.errorKind != AnalysisErrorKind.quotaPaused) {
     // As a photo picked here: the own server's final lines name Photo
     // Coverage for other photos, and that page may not list this one.
@@ -224,14 +241,34 @@ String pickedFailureText(AppLocalizations l, PhotoOutcome o,
       : l.outcomeQuotaPausedPickMsg(dayTimeLabel(l, pausedUntil.toLocal()));
 }
 
+/// [pickedFailureText] for Today's row of the photos that wait
+/// (widgets/picked_photos_row.dart). Its first line says that they are not
+/// analyzed, and Retry stands under it: where that is all there is to do, the
+/// reason alone is left.
+String pickedWaitingText(AppLocalizations l, PhotoOutcome o,
+    {required DateTime? pausedUntil}) {
+  final reason = couldNotBeHad(o.errorKind) &&
+          o.errorKind != AnalysisErrorKind.serverSignIn &&
+          serverLimitText(l, o.message) == null
+      ? retryReason(l, o)
+      : null;
+  if (reason == null) return pickedFailureText(l, o, pausedUntil: pausedUntil);
+  final line =
+      _sentence(l, '${reason[0].toUpperCase()}${reason.substring(1)}');
+  return o.errorKind == AnalysisErrorKind.network
+      ? withNetworkAdvice(l, line)
+      : line;
+}
+
 /// Whether [outcomeBody] says of the failed photo [o] that it "is kept and
 /// retried later". Watch Camera Roll's scans are what retries it, so Photo
 /// Coverage, which works with it off too, asks before it says so.
 bool promisesRetry(PhotoOutcome o) =>
     o.kind == PhotoOutcomeKind.failed &&
     o.retryable &&
-    // Its line asks for a new sign-in instead.
+    // Their lines ask for a new sign-in, or a renewed plan, instead.
     o.errorKind != AnalysisErrorKind.serverSignIn &&
+    o.errorKind != AnalysisErrorKind.serverPlanEnded &&
     (couldNotBeHad(o.errorKind) ||
         o.errorKind == AnalysisErrorKind.quotaPaused);
 
@@ -332,8 +369,18 @@ String? savedOnDay(AppLocalizations l, String? day, {DateTime? now}) {
 ///
 /// A share's files that gave no photo get one line after its photos'
 /// ([refusedFilesLine]). Picked photos that were not sent because of this
-/// one ([PhotoOutcome.unsent]) are counted at the end of its line.
+/// one ([PhotoOutcome.unsent]) are counted at the end of its line. Those that
+/// wait on Today ([PhotoOutcome.waits]) are not to be picked again: the line
+/// says where they are.
 String outcomeSnackbar(AppLocalizations l, PhotoOutcome o, {DateTime? now}) {
+  if (o.waits) {
+    final reason = retryReason(l, o);
+    return l.outcomePickWaitsMsg(
+        reason == null
+            ? _sentence(l, outcomeBody(l, o))
+            : l.pickedNotYetMsg(reason),
+        o.unsent + 1);
+  }
   final line = _snackbarLine(l, o, now: now);
   return o.unsent == 0 ? line : l.pickedPhotosNotSent(line, o.unsent);
 }
@@ -520,6 +567,7 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
             : l.reasonNetwork,
     AnalysisErrorKind.serverBusy => l.reasonServerBusy,
     AnalysisErrorKind.serverSignIn => l.reasonServerSignIn,
+    AnalysisErrorKind.serverPlanEnded => l.reasonServerPlanEnded,
     AnalysisErrorKind.serverPlanLimit => l.reasonServerPlanLimit,
     AnalysisErrorKind.serverModelLimit => l.reasonServerModelLimit,
     AnalysisErrorKind.serverError ||
@@ -569,6 +617,7 @@ String leftoverFailureText(AppLocalizations l, String? error) {
     AnalysisErrorKind.regionBlocked =>
       outcomeBody(l, o),
     AnalysisErrorKind.serverSignIn => l.errServerSignInText,
+    AnalysisErrorKind.serverPlanEnded => l.errServerPlanEnded,
     AnalysisErrorKind.serverPlanLimit ||
     AnalysisErrorKind.serverModelLimit
         when serverPlanLimitUntil(o.message) != null =>
@@ -666,10 +715,15 @@ String _bare(String message) {
 String rejectionCode(String message) =>
     RegExp(r'\(([a-z_]+)\)').firstMatch(message)?.group(1) ?? '?';
 
+/// claude_analyzer.py _plan_refusal, for a model the service does not know.
+final RegExp _modelNotServed =
+    RegExp(r'cannot serve the selected model \(([^()]+)\)$');
+
 /// The server's own reason out of "The server cannot analyze right now:
 /// `<reason>.`" (ServerAnalyzer.unavailableMessage) — trailing periods off,
 /// bounded, since it is the server's (or the Claude CLI's) prose; null
-/// when the message carries none.
+/// when the message carries none. Of a model the plan does not serve, only
+/// its name: every line that takes it says the rest.
 String? serverReason(String message) {
   const marker = 'cannot analyze right now: ';
   final at = message.indexOf(marker);
@@ -679,6 +733,8 @@ String? serverReason(String message) {
     reason = reason.substring(0, reason.length - 1).trimRight();
   }
   if (reason.isEmpty) return null;
+  final model = _modelNotServed.firstMatch(reason)?.group(1);
+  if (model != null) return model;
   final runes = reason.runes.toList();
   return runes.length <= 160
       ? reason
@@ -755,11 +811,10 @@ bool isModelNotFree(String? message) =>
 
 /// The line for a key whose account or project may not use the service
 /// ([AnalysisErrorKind.accountBlocked]): Google's project, a Doubao model
-/// that is not activated, which its bad-model line explains, or a Qwen model
-/// that is not open to the key.
+/// that is not activated, or a Qwen model that is not open to the key.
 String accountBlockedText(AppLocalizations l, String? message) {
   final m = message ?? '';
-  if (m.startsWith('Doubao')) return l.errBadModelDoubao;
+  if (m.startsWith('Doubao')) return l.errModelNotActivatedDoubao;
   if (m.startsWith('Qwen')) return l.errBadModelQwen;
   return l.errProjectBlocked;
 }

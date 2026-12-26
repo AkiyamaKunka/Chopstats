@@ -16,6 +16,8 @@ library;
 
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
+
 import '../../core/coerce.dart' show isoDate, normalizeImageHash;
 import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart' show allLeftoverPhotosOf;
@@ -158,6 +160,11 @@ class CoverageAuditor {
         _hasher = hasher,
         _samePhoto = SamePhotoMeals(dao, thumbnailer ?? makeMealThumbAny),
         _clock = clock ?? DateTime.now;
+
+  /// The photos the page is sending to the AI, how many of them are done; null
+  /// when none are. The run goes on after its page is left, so it is kept
+  /// here: a page opened meanwhile shows it, and starts no second one.
+  final ValueNotifier<({int done, int total})?> sending = ValueNotifier(null);
 
   final PhotoLibrary _library;
   final MealsDao _dao;

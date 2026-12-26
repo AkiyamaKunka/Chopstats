@@ -461,7 +461,7 @@ sent again (below).
 | `POST /api/text_intent` | Natural-language intent parsing for corrections and text-described meals, and per-meal note corrections from Edit meal (the phone composes the prompt; nothing changes on the server). |
 | `POST /api/restaurant_lookup` | Queue a published-nutrition lookup for chain-restaurant items (off unless `CLAUDE_LOOKUP_ENABLED=1`). Structured fields only; `202 {job_id}` or `200` from the 24 h cache. |
 | `POST /api/restaurant_lookup/status` | `{job_id}` → `queued` / `running` / `done` (with the result) / `failed` / `unknown`. |
-| `POST /api/garmin_daily` | One day's activity from the server's Garmin sign-in, for the app's energy line: `{"date": "YYYY-MM-DD"}` → calories, steps and distance, or `{"available": false}`. |
+| `POST /api/garmin_daily` | One day's activity from the server's Garmin sign-in, for the app's energy line: `{"date": "YYYY-MM-DD"}` → calories, steps and distance, or `{"available": false, "reason": …}`: `no_data`, `not_configured`, or `sign_in` when Garmin no longer accepts the saved sign-in and `scripts/mint_garmin_token.py` has to make a new one. |
 | `POST /api/claude_auth/start` / `complete` / `cancel` | Phone-initiated OAuth re-connect for the server's Claude subscription. The PKCE verifier and token never leave the server. |
 
 Response contract worth knowing:
@@ -521,6 +521,14 @@ Response contract worth knowing:
   are never held back. A 429 that says nothing about the plan's window
   (the service limits requests for a moment) is not remembered and names
   no time.
+- What only you can put right is said as such. A sign-in that Anthropic
+  refuses (401), or that was never made, answers `retry: "later"` and asks
+  to connect Claude again. A plan that has ended or has a payment past due
+  (a 403 with those words) also answers `"later"` and asks to renew it at
+  claude.ai: a new sign-in to the same account would change nothing. A
+  model that does not exist or that the plan does not have (404) answers
+  `retry: false`, and the app pauses the automatic scan until another model
+  is chosen; the photos are kept.
 - Before it answers "busy", the server makes the request wait for the
   CLI: up to `CLAUDE_API_BUSY_WAIT_SECONDS` (the default wait is 20 s),
   and at most 2 requests wait at a time, one more is answered at once.

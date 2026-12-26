@@ -330,6 +330,12 @@ Future<List<String>> _formTexts(WidgetTester tester,
       ],
     ];
 
+/// The seeds of the random edits ([randomEdits]) that run in this file. They
+/// take minutes, so the others run in files of their own, which can run beside
+/// this one or on another machine: meal_editor_link_random_2_test.dart and
+/// meal_editor_link_random_3_test.dart.
+const _seedsHere = [1, 2, 3, 4, 5, 6, 7, 8];
+
 void main() {
   setUpAll(loadIphoneFonts);
   story.useInProcessSqlite();
@@ -3669,6 +3675,95 @@ void main() {
     });
   });
 
+  randomEdits(_seedsHere);
+
+  group('everywhere the form is drawn', () {
+    testWidgets('Chinese, on a 375 pt phone: the same links, written in '
+        'plain digits', (tester) async {
+      await _open(tester,
+          meal: _bowl(),
+          locale: const Locale('zh'),
+          size: const Size(375, 2400));
+      // A comma for the decimal point, as the decimal pad types it in many
+      // regions.
+      await _type(tester, 'editorCalories', ['600,4']);
+      expect(_totals(tester), ['600,4', '62.3', '63.5', '6.2']);
+      expect(await _row(tester, 0), ['309', '57.3', '0', '6.2']);
+      expect(await _row(tester, 1), ['291', '5', '63.5', '0']);
+      await _leaveField(tester);
+      expect(_text(tester, 'editorCalories'), '600');
+    });
+
+    testWidgets('at the largest text size, where a row\'s fields stack',
+        (tester) async {
+      await _open(tester,
+          meal: _bowl(), scale: 3.1, size: const Size(390, 9000));
+      await _type(tester, 'itemCal0', ['310']);
+      expect(await _row(tester, 0), ['310', '57.5', '0', '6.3']);
+      await _type(tester, 'itemFat0', ['7.3']);
+      expect(await _row(tester, 0), ['319', '57.5', '0', '7.3']);
+      expect(_totals(tester), ['553', '61.5', '51', '7.3']);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
+  group('what Save stores, read back from the real database (R5, P1)', () {
+    testWidgets('after a total edit the stored totals are the stored '
+        'items\' sums', (tester) async {
+      final phone = await story.Phone.boot(DateTime(2026, 12, 4, 12, 0));
+      addTearDown(phone.shutDown);
+      await story.pumpApp(tester, phone);
+      final id = await phone.photo(story.aiSays([
+        story.foodItem(_chicken, 248, p: 46, c: 0, f: 5),
+        story.foodItem(_rice, 234, p: 4, c: 51, f: 0),
+      ], description: 'Chicken rice bowl'));
+      await tester.pumpAndSettle();
+
+      Future<void> edit(String key, String typed) async {
+        final meal = (await phone.dao.mealSnapshot(id))!.meal;
+        await story.pushFromLog(tester,
+            MealEditorScreen(dao: phone.dao, meal: meal, now: phone.clock));
+        await _type(tester, key, [typed]);
+        // Save with the keyboard still up.
+        await _save(tester);
+        expect(find.byType(MealEditorScreen), findsNothing);
+      }
+
+      // Calories with decimals: the items are whole and add up to 601.
+      await edit('editorCalories', '600.5');
+      var a = await phone.analysis(id);
+      expect(a['total_calories'], 601);
+      expect([
+        for (final item in a['food_items'] as List)
+          [
+            item['estimated_calories'],
+            item['protein_g'],
+            item['carbs_g'],
+            item['fat_g'],
+          ],
+      ], [
+        [309, 57.3, 0, 6.2],
+        [292, 5, 63.5, 0],
+      ]);
+      _expectTotalsAreSums(a);
+      expect(await phone.corrected(id), isTrue);
+
+      // Opened again, a total macro: 62.3 → 70 g of protein.
+      await edit('editorProtein', '70');
+      a = await phone.analysis(id);
+      expect(a['total_protein_g'], 70);
+      expect(a['total_calories'], 632);
+      _expectTotalsAreSums(a);
+      // And an item: the totals follow as before.
+      await edit('itemCal1', '300');
+      a = await phone.analysis(id);
+      _expectTotalsAreSums(a);
+    });
+  });
+}
+
+/// The random edits of [seeds], one test each.
+void randomEdits(List<int> seeds) {
   group('whatever is typed', () {
     const totalKeys = [
       'editorCalories',
@@ -3842,7 +3937,7 @@ void main() {
       return saved;
     }
 
-    for (var seed = 1; seed <= 24; seed++) {
+    for (final seed in seeds) {
       testWidgets('random edits, seed $seed: stored meals (their items '
           'lacking totals too) and new ones, names, Add item, Remove, the '
           'focus moving, refused Saves; nothing throws, the totals are the '
@@ -4257,89 +4352,5 @@ void main() {
         expect(saves, sequences);
       });
     }
-  });
-
-  group('everywhere the form is drawn', () {
-    testWidgets('Chinese, on a 375 pt phone: the same links, written in '
-        'plain digits', (tester) async {
-      await _open(tester,
-          meal: _bowl(),
-          locale: const Locale('zh'),
-          size: const Size(375, 2400));
-      // A comma for the decimal point, as the decimal pad types it in many
-      // regions.
-      await _type(tester, 'editorCalories', ['600,4']);
-      expect(_totals(tester), ['600,4', '62.3', '63.5', '6.2']);
-      expect(await _row(tester, 0), ['309', '57.3', '0', '6.2']);
-      expect(await _row(tester, 1), ['291', '5', '63.5', '0']);
-      await _leaveField(tester);
-      expect(_text(tester, 'editorCalories'), '600');
-    });
-
-    testWidgets('at the largest text size, where a row\'s fields stack',
-        (tester) async {
-      await _open(tester,
-          meal: _bowl(), scale: 3.1, size: const Size(390, 9000));
-      await _type(tester, 'itemCal0', ['310']);
-      expect(await _row(tester, 0), ['310', '57.5', '0', '6.3']);
-      await _type(tester, 'itemFat0', ['7.3']);
-      expect(await _row(tester, 0), ['319', '57.5', '0', '7.3']);
-      expect(_totals(tester), ['553', '61.5', '51', '7.3']);
-      expect(tester.takeException(), isNull);
-    });
-  });
-
-  group('what Save stores, read back from the real database (R5, P1)', () {
-    testWidgets('after a total edit the stored totals are the stored '
-        'items\' sums', (tester) async {
-      final phone = await story.Phone.boot(DateTime(2026, 12, 4, 12, 0));
-      addTearDown(phone.shutDown);
-      await story.pumpApp(tester, phone);
-      final id = await phone.photo(story.aiSays([
-        story.foodItem(_chicken, 248, p: 46, c: 0, f: 5),
-        story.foodItem(_rice, 234, p: 4, c: 51, f: 0),
-      ], description: 'Chicken rice bowl'));
-      await tester.pumpAndSettle();
-
-      Future<void> edit(String key, String typed) async {
-        final meal = (await phone.dao.mealSnapshot(id))!.meal;
-        await story.pushFromLog(tester,
-            MealEditorScreen(dao: phone.dao, meal: meal, now: phone.clock));
-        await _type(tester, key, [typed]);
-        // Save with the keyboard still up.
-        await _save(tester);
-        expect(find.byType(MealEditorScreen), findsNothing);
-      }
-
-      // Calories with decimals: the items are whole and add up to 601.
-      await edit('editorCalories', '600.5');
-      var a = await phone.analysis(id);
-      expect(a['total_calories'], 601);
-      expect([
-        for (final item in a['food_items'] as List)
-          [
-            item['estimated_calories'],
-            item['protein_g'],
-            item['carbs_g'],
-            item['fat_g'],
-          ],
-      ], [
-        [309, 57.3, 0, 6.2],
-        [292, 5, 63.5, 0],
-      ]);
-      _expectTotalsAreSums(a);
-      expect(await phone.corrected(id), isTrue);
-
-      // Opened again, a total macro: 62.3 → 70 g of protein.
-      await edit('editorProtein', '70');
-      a = await phone.analysis(id);
-      expect(a['total_protein_g'], 70);
-      expect(a['total_calories'], 632);
-      _expectTotalsAreSums(a);
-      // And an item: the totals follow as before.
-      await edit('itemCal1', '300');
-      a = await phone.analysis(id);
-      _expectTotalsAreSums(a);
-    });
   });
 }

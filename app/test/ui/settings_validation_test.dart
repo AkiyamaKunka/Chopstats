@@ -694,6 +694,8 @@ void main() {
       requestPhotoPermission: () async => false,
     )));
 
+    await tester.ensureVisible(find.byKey(const Key('watcherToggle')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('watcherToggle')));
     await tester.pumpAndSettle();
 
@@ -1513,6 +1515,7 @@ void planTuningTests() {
     testWidgets('iOS: the Photos footer says when photos are checked, and the '
         'Background scan page explains the OS cadence and force-quit',
         (tester) async {
+      _tallView(tester);
       const short = 'now and then in the background; iOS decides when';
       Widget bg({
         Future<DateTime?> Function()? last,
@@ -1785,6 +1788,7 @@ void planTuningTests() {
     // frozen time with no hint and no link, exactly like a healthy phone.
     testWidgets('Android Restricted battery → "Restricted", tap opens App info',
         (tester) async {
+      _tallView(tester);
       var opened = 0;
       await tester.pumpWidget(_wrap(SettingsScreen(
         key: UniqueKey(),
@@ -1917,12 +1921,13 @@ void planTuningTests() {
       await tester.pumpAndSettle();
       final hint = find.byKey(const Key('mealCardsOffHint'));
       expect(tester.widget<Text>(hint).data,
-          'To get meal alerts, allow notifications.');
+          'To be told when a meal is logged, allow notifications.');
       await tester.tap(find.byKey(const Key('mealCardsOffOpenSettings')));
       await tester.pumpAndSettle();
       expect(opened, 1);
       expect(tester.widget<Text>(hint).data,
-          'Notifications are off, so there are no meal alerts.');
+          'Notifications are off, so nothing tells you when a meal is '
+              'logged.');
 
       await tester.tap(find.byKey(const Key('mealCardsToggle')));
       await tester.pumpAndSettle();

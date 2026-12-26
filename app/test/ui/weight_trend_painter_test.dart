@@ -496,6 +496,58 @@ void main() {
           reason: 'the lowest, and the highest, which is the latest');
     });
 
+    test('a break is more than a week, and much more than was usual', () {
+      List<int> pauses(List<int> backs) {
+        final found = WeightTrendPainter.pausesIn(log(backs));
+        return [
+          for (final (i, back) in backs.indexed)
+            if (found[i]) back,
+        ];
+      }
+
+      final week = [for (var b = 6; b >= 0; b--) b];
+      List<int> ago(int days) => [for (final b in week) b + days];
+      expect(pauses(week), isEmpty);
+      expect(pauses([...ago(13), 5]), [5], reason: '8 days without one');
+      expect(pauses([...ago(12), 5]), isEmpty, reason: '7 days');
+      expect(pauses([90, 60, 30, 0]), isEmpty, reason: 'once a month');
+      expect(pauses([90, 60, 30, ...week]), isEmpty);
+      expect(pauses([24, 22, 20, 17, 15, 12, 0]), isEmpty,
+          reason: 'three times a week, with one week left out');
+      expect(pauses([34, 32, 29, 27, 25, 22, 0]), [0]);
+      expect(pauses([60, 0]), isEmpty, reason: 'no habit to break');
+      // Daily, then once a month: only the first month is a hole.
+      expect(pauses([...ago(120), 90, 60, 30, 0]), [90]);
+    });
+
+    test('ends before a break and does not join what came after it', () {
+      final entries = log([for (var b = 59; b >= 0; b--) b + 21, 0]);
+      final averages = [for (final e in entries.skip(1)) e.kg, null];
+      final pauses = WeightTrendPainter.pausesIn(entries);
+      expect(WeightTrendPainter.drawsAverage(entries, averages), isFalse);
+      expect(
+          WeightTrendPainter.drawsAverage(entries, averages, pauses), isTrue);
+      for (final trend in [true, false]) {
+        final canvas = _Recorder();
+        WeightTrendPainter(
+          entries: entries,
+          averages: trend ? averages : const [],
+          pauses: pauses,
+          line: Colors.red,
+          axis: Colors.grey,
+          label: Colors.black,
+          textDirection: TextDirection.ltr,
+        ).paint(canvas, const Size(309, 150));
+        final runs = canvas.paths.single.computeMetrics().toList();
+        final last = runs.where((run) => run.length > 0).single;
+        // 59 of the 80 days.
+        expect(last.getTangentForOffset(last.length)!.position.dx,
+            closeTo(4.5 + 300 * 59 / 80, 0.1),
+            reason: 'trend: $trend');
+        expect(canvas.dots.last.dx, closeTo(304.5, 0.1));
+      }
+    });
+
     test('entryAt finds the weigh-in nearest to a finger by day', () {
       const chart = WeightTrendPainter.new;
       final p = chart(

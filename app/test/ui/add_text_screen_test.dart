@@ -395,6 +395,78 @@ void main() {
       expect(await sent(tester), ('2026-12-21', '08:00 AM'));
     });
 
+    testWidgets('several meals of today, told in the evening: each gets its '
+        'own time, and none one that is to come', (tester) async {
+      now = DateTime(2026, 12, 22, 18);
+      Map<String, dynamic> mealOf(int kcal) => {
+            'is_food': true,
+            'description': 'Meal of $kcal',
+            'food_items': [foodItem('Food', kcal)],
+            'total_calories': kcal,
+          };
+      DescribeOutcome meals(int count) => DescribeOutcome(
+          analysis: mealOf(300),
+          more: [for (var i = 1; i < count; i++) mealOf(500)]);
+      executor.nextDescribe = meals(3);
+      await open(tester);
+      await tester.enterText(
+          _field, 'eggs for breakfast, a burger for lunch, pizza for dinner');
+      await tester.pumpAndSettle();
+      expect(choices(tester),
+          ['Today, 8:00 AM, 12:30 PM, 6:00 PM', 'Now']);
+      expect(find.text('Log these meals on'), findsOneWidget);
+      expect(chosen(tester, 'then'), isTrue);
+      await tester.tap(_send);
+      await tester.pumpAndSettle();
+      expect([for (final meal in dao.saved) (meal.date, meal.time)], [
+        ('2026-12-22', '08:00 AM'),
+        ('2026-12-22', '12:30 PM'),
+        ('2026-12-22', '06:00 PM'),
+      ]);
+
+      // Now, for all of them.
+      dao.saved.clear();
+      executor.nextDescribe = meals(2);
+      await open(tester);
+      await tester.enterText(_field, '中午吃了面，晚上吃了火锅');
+      await tester.pumpAndSettle();
+      expect(choices(tester), ['Today, 12:30 PM, 6:00 PM', 'Now']);
+      await tester.tap(_choice('now'));
+      await tester.pumpAndSettle();
+      await tester.tap(_send);
+      await tester.pumpAndSettle();
+      expect([for (final meal in dao.saved) meal.time],
+          ['06:00 PM', '06:00 PM']);
+    });
+
+    testWidgets('dinner told after midnight: the evening before is offered',
+        (tester) async {
+      now = DateTime(2027, 1, 1, 0, 30);
+      await open(tester);
+      await tester.enterText(_field, '晚饭吃了火锅');
+      await tester.pumpAndSettle();
+      expect(choices(tester), ['Yesterday, Dec 31, 2026, 7:00 PM', 'Today']);
+      expect(chosen(tester, '2027-01-01'), isTrue);
+      await tester.tap(_choice('2026-12-31'));
+      await tester.pumpAndSettle();
+      expect(await sent(tester), ('2026-12-31', '07:00 PM'));
+    });
+
+    testWidgets('a whole day told the next morning: the day before is offered, '
+        'each meal at its time', (tester) async {
+      now = DateTime(2026, 12, 22, 9, 59);
+      await open(tester);
+      await tester.enterText(_field,
+          'oatmeal for breakfast, a burrito at noon, pasta for dinner');
+      await tester.pumpAndSettle();
+      expect(choices(tester),
+          ['Yesterday, Dec 21, 8:00 AM, 12:00 PM, 7:00 PM', 'Today']);
+      expect(chosen(tester, '2026-12-22'), isTrue);
+      await tester.tap(_choice('2026-12-21'));
+      await tester.pumpAndSettle();
+      expect(await sent(tester), ('2026-12-21', '08:00 AM'));
+    });
+
     testWidgets('a time that may not be the meal\'s is only offered',
         (tester) async {
       await open(tester);
@@ -684,6 +756,55 @@ void main() {
         await tester.tap(_send);
         await tester.pumpAndSettle();
         expect((entry.day, entry.time), ('2026-12-22', time));
+      }
+    });
+
+    testWidgets('a dinner added to them in the evening is not at the hour '
+        'they were first sent, also after a restart', (tester) async {
+      for (final restart in [false, true]) {
+        now = DateTime(2026, 12, 22, 14);
+        dao = FakeDao();
+        store = FakeLocalStore();
+        executor.nextDescribe = const DescribeOutcome(error: 'No connection.');
+        await open(tester);
+        await tester.enterText(_field, 'eggs for breakfast, soup for lunch');
+        await tester.tap(_send);
+        await tester.pumpAndSettle();
+        now = DateTime(2026, 12, 22, 21);
+        await open(tester, edit: line.entries.single);
+        expect(find.text('Today, 8:00 AM, 12:30 PM'), findsOneWidget);
+        await tester.enterText(_field,
+            'eggs for breakfast, soup for lunch, pizza for dinner');
+        await tester.pumpAndSettle();
+        expect(find.text('Today, 8:00 AM, 12:30 PM, 7:00 PM'),
+            findsOneWidget);
+        if (restart) {
+          await away(tester);
+          line = DescribedMeals(
+              executor: executor,
+              dao: dao,
+              settings: FakeSettings(),
+              store: store,
+              clock: () => now);
+          await line.resume();
+          await back(tester);
+        }
+        const meal = {
+          'is_food': true,
+          'description': 'Meal',
+          'food_items': <Object>[],
+          'total_calories': 300,
+        };
+        executor.nextDescribe =
+            const DescribeOutcome(analysis: meal, more: [meal, meal]);
+        if (restart) {
+          line.retry(line.entries.single);
+        } else {
+          await tester.tap(_send);
+        }
+        await tester.pumpAndSettle();
+        expect([for (final meal in dao.saved) meal.time],
+            ['08:00 AM', '12:30 PM', '07:00 PM'], reason: 'restart: $restart');
       }
     });
 
