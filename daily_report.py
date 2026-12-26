@@ -653,6 +653,17 @@ def resolve_auto_target_date(local_time: datetime, health_data: dict) -> Optiona
     return target
 
 
+def _garmin_sign_in_failed_before(target_date: str) -> bool:
+    """Whether the sync before this one, for another day, could not use the
+    saved sign-in either."""
+    import garmin
+    last = _load_service_health().get("activity")
+    return (isinstance(last, dict)
+            and last.get("last_target_date") != target_date
+            and last.get("last_error_summary") in (
+                garmin.SIGN_IN_REFUSED_SUMMARY, garmin.SIGN_IN_UNSURE_SUMMARY))
+
+
 def _sync_garmin_activity(target_date: str):
     """Best-effort Garmin daily-activity pull + persist for ``target_date``.
 
@@ -696,7 +707,12 @@ def _sync_garmin_activity(target_date: str):
             database.save_activity(chat_id, target_date, **kwargs)
             ok = True
         else:
-            error_summary = "Garmin returned no activity for this date."
+            if garmin.sign_in_unsure() and _garmin_sign_in_failed_before(target_date):
+                garmin.note_sign_in_refused()
+            error_summary = (
+                garmin.SIGN_IN_REFUSED_SUMMARY if garmin.sign_in_refused()
+                else garmin.SIGN_IN_UNSURE_SUMMARY if garmin.sign_in_unsure()
+                else "Garmin returned no activity for this date.")
     except Exception as e:
         error_summary = f"{type(e).__name__}: {e}"
         print(f"[WARN] Garmin activity sync failed: {error_summary}")
@@ -705,6 +721,30 @@ def _sync_garmin_activity(target_date: str):
         _record_activity_health(ok, target_date, source="garmin", error_summary=error_summary)
     except Exception:
         pass
+
+
+def _garmin_sign_in_refused() -> bool:
+    """Whether the last sync found that the saved sign-in no longer works."""
+    try:
+        import garmin
+        return garmin.sign_in_refused()
+    except Exception:
+        return False
+
+
+def with_garmin_notice(report: str) -> str:
+    """[report], with a line at its end while Garmin refuses the saved
+    sign-in: the day would read like one without a step."""
+    if not report or not _garmin_sign_in_refused():
+        return report
+    return (f"{report}\n\n⚠️ Garmin no longer accepts the saved sign-in, so "
+            "its activity is missing. Make a new one with "
+            "scripts/mint_garmin_token.py.")
+
+
+def _garmin_notice_told() -> bool:
+    activity = _load_service_health().get("activity")
+    return isinstance(activity, dict) and bool(activity.get("sign_in_told"))
 
 
 def _nothing_to_report(target_date: str) -> bool:
@@ -747,7 +787,11 @@ def main():
     _sync_garmin_activity(target_date)
 
     try:
-        if is_auto and _nothing_to_report(target_date):
+        # Its first night is something to report: without the sign-in no
+        # report might come again.
+        tell_garmin = _garmin_sign_in_refused() and not _garmin_notice_told()
+        if (is_auto and not tell_garmin
+                and _nothing_to_report(target_date)):
             print(f"[SKIP] nothing to report for {target_date}, and the chat bot is off")
             _update_service_health(
                 lambda data: service_health.apply_report_skipped(
@@ -755,7 +799,7 @@ def main():
             return 0
 
         # Generate report
-        report = generate_report(target_date)
+        report = with_garmin_notice(generate_report(target_date))
         if not report:
             print("[ERROR] Report generation returned empty content. Aborting send.")
             _record_daily_report_health(False, target_date, source=source, error_summary="Report generation returned empty content.")
@@ -777,6 +821,9 @@ def main():
             error_summary="" if telegram_ok else " ".join(
                 ["Telegram send failed.", _telegram_refusal]).strip(),
         )
+
+        if telegram_ok and tell_garmin:
+            _update_service_health(service_health.apply_activity_sign_in_told)
 
         # 2. Send to WeChat via PushPlus
         send_wechat(report, target_date)

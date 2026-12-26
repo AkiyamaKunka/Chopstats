@@ -250,6 +250,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
           when reason != null && reason.toLowerCase().contains('credit') =>
         _l.nlServerModelRefused(reason),
       AnalysisErrorKind.serverSignIn => '❌ ${_l.errServerSignInText}',
+      AnalysisErrorKind.serverPlanEnded => '❌ ${_l.errServerPlanEnded}',
       AnalysisErrorKind.serverPlanLimit ||
       AnalysisErrorKind.serverModelLimit
           when serverPlanLimitUntil(error) != null =>

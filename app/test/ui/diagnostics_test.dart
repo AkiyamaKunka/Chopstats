@@ -513,25 +513,33 @@ void main() {
       }
     });
 
-    test("the own server's refused Claude sign-in is no temporary problem "
-        '($locale)', () async {
-      final results = await _diag(
-        settings: FakeSettings(watcherEnabled: true),
-        analyzer: FakeAnalyzer()
-          ..nextPhotoOutcome = const AnalysisOutcome(
-              error: "The server cannot analyze right now: the server's "
-                  'Claude sign-in was refused (API 401); connect Claude '
-                  'again from the app.',
-              retryable: true,
-              wall: Duration.zero),
-        l10n: l,
-      ).run().toList();
-      final photo =
-          results.singleWhere((r) => r.stage == l.diagStagePhoto);
-      expect(photo.status, DiagStatus.fail);
-      expect(photo.summary, l.diagPhotoPermFail);
-      expect(photo.fix, l.errServerSignInText);
-    });
+    for (final (why, fix) in [
+      ('(API 401); connect Claude again from the app', l.errServerSignInText),
+      (
+        '(API 403): its plan has ended or a payment is past due; renew it '
+            'at claude.ai',
+        l.errServerPlanEnded
+      ),
+    ]) {
+      test("the own server's refused Claude sign-in is no temporary problem "
+          '($why, $locale)', () async {
+        final results = await _diag(
+          settings: FakeSettings(watcherEnabled: true),
+          analyzer: FakeAnalyzer()
+            ..nextPhotoOutcome = AnalysisOutcome(
+                error: "The server cannot analyze right now: the server's "
+                    'Claude sign-in was refused $why.',
+                retryable: true,
+                wall: Duration.zero),
+          l10n: l,
+        ).run().toList();
+        final photo =
+            results.singleWhere((r) => r.stage == l.diagStagePhoto);
+        expect(photo.status, DiagStatus.fail);
+        expect(photo.summary, l.diagPhotoPermFail);
+        expect(photo.fix, fix);
+      });
+    }
 
     for (final whose in ['plan', 'model']) {
       test("the own server's used-up $whose is said with the phone's time "

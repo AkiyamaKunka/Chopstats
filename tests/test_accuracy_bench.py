@@ -615,6 +615,7 @@ def test_the_reason_of_the_api_reaches_the_owner(setup):
                 "result": words})))
 
     runs = [turned_away(400, "Image was too large. Try another."),
+            turned_away(500, "API Error: 500 Internal server error."),
             turned_away(404, "There's an issue with the selected model (x).")]
     setup.monkeypatch.setattr(claude_analyzer, "analyze_food_photo", ANALYZE)
     setup.monkeypatch.setattr(claude_analyzer, "_cli_path",
@@ -622,11 +623,15 @@ def test_the_reason_of_the_api_reaches_the_owner(setup):
     setup.monkeypatch.setattr(claude_analyzer.subprocess, "run",
                               lambda *args, **kwargs: runs.pop(0))
     code, out = _run(*setup.command, "--model", "x", "--limit", 2, "--yes")
-    assert code == 1 and runs == []
+    assert code == 1 and len(runs) == 1
     first, second = [line["error"] for line in _lines(setup.out)]
     assert "Image was too large. Try another." in first and first in out
-    assert "(API 404)" in second and "the selected model (x)" in second
+    assert "(API 500)" in second and "Internal server error" in second
     assert "xxxx" not in out
+    # A model that is not there is the same for every photo: it stops.
+    code, out = _run(*setup.command, "--model", "x", "--limit", 2, "--yes")
+    assert code == 1 and runs == []
+    assert "this plan cannot serve the selected model (x)" in out
 
 
 def test_a_mistyped_model_does_not_spoil_the_run_file(setup):

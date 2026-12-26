@@ -154,6 +154,42 @@ void main() {
         reason: 'but the connection itself must be visible');
   });
 
+  // It drew nothing, or a day without activity, for as long as it lasted.
+  testWidgets('a sign-in Garmin refused is said, and not as a day without '
+      'activity', (tester) async {
+    for (final (locale, words) in [
+      (null, 'sign in again on your server'),
+      (const Locale('zh'), 'Garmin 登录已失效'),
+    ]) {
+      await pump(tester,
+          locale: locale,
+          eatenKcal: 1200,
+          garmin: (date) async => parseGarminDailyBody(
+              200, '{"available": false, "reason": "sign_in"}'));
+      expect(
+          tester.widget<Text>(find.byKey(const Key('garminSignInLine'))).data,
+          contains(words));
+      expect(find.byKey(const Key('garminIdleLine')), findsNothing);
+      expect(find.byKey(const Key('garminBurnLine')), findsNothing);
+    }
+  });
+
+  test('every other answer without numbers stays "no line"', () {
+    for (final body in [
+      '{"available": false, "reason": "no_data"}',
+      '{"available": false, "reason": "not_configured"}',
+      '{"available": false}',
+      '{"reason": "sign_in"}',
+      '<html>sign_in</html>',
+    ]) {
+      expect(parseGarminDailyBody(200, body), isNull, reason: body);
+    }
+    expect(
+        parseGarminDailyBody(
+            503, '{"available": false, "reason": "sign_in"}'),
+        isNull);
+  });
+
   testWidgets('a fetch that throws leaves the screen intact', (tester) async {
     await pump(tester,
         garmin: (date) async => throw Exception('server down'));

@@ -1325,6 +1325,30 @@ def _gemini_health_label_from(gemini: Dict) -> str:
     return "⚪ No Gemini health data yet"
 
 
+def _claude_refusal() -> Optional[str]:
+    """Why the Claude analyzer answers nothing until its owner acts, and
+    what to do, as a sentence without its full stop; None when nothing of
+    that kind is known."""
+    if not claude_analyzer.is_configured():
+        return None
+    if claude_analyzer.sign_in_refused():
+        return ("The server's Claude sign-in was refused. Connect Claude again "
+                "in the app (Settings › AI Provider › Your own server)")
+    if claude_analyzer.plan_ended():
+        return ("The server's Claude plan has ended or a payment is past due. "
+                "Renew it at claude.ai")
+    return None
+
+
+def _analysis_failure_context() -> str:
+    """Why no analyzer took a photo: the refused Claude sign-in, which the
+    owner can put right, before Gemini, which the server may not use."""
+    refusal = _claude_refusal()
+    if refusal:
+        return f"{refusal}."
+    return _gemini_failure_context()
+
+
 def _gemini_failure_context() -> str:
     gemini = _load_service_health().get("gemini", {})
     ok_24h, fail_24h = _gemini_recent_counts(24)
@@ -2641,7 +2665,7 @@ def _retry_failed_upload_path(gemini_client, path: Path) -> Dict:
         return {
             "status": "analysis_failed",
             "name": path.name,
-            "message": "Gemini analysis failed; file kept for retry",
+            "message": "analysis failed; file kept for retry",
         }
 
     if not analysis.get("is_food"):
@@ -2698,7 +2722,7 @@ def retry_failed_upload(gemini_client, selector: str = "latest") -> str:
     if result["status"] == "analysis_failed":
         return (
             f"❌ Retry failed for <code>{escape(path.name)}</code>.\n\n"
-            f"{_gemini_failure_context()}\n\n"
+            f"{_analysis_failure_context()}\n\n"
             "Photo status: still saved for later retry."
         )
     if result["status"] == "save_error":
@@ -2791,7 +2815,7 @@ def retry_all_failed_uploads(gemini_client, limit: int = 3) -> str:
     lines.append(f"\nRemaining failed saved uploads: {remaining}")
     if counts.get("analysis_failed"):
         lines.append("")
-        lines.append(_gemini_failure_context())
+        lines.append(_analysis_failure_context())
 
     return "\n".join(lines)
 
@@ -2930,6 +2954,27 @@ def maybe_warn_stale_android_heartbeat(bot: TelegramBot) -> bool:
     return True
 
 
+def _sign_in_status_lines(health: Dict) -> List[str]:
+    """/status lines for the Claude analyzer, when it is on, and for a Garmin
+    sign-in that no longer works. The Gemini lines say nothing of either."""
+    lines = []
+    if claude_analyzer.is_configured():
+        if claude_analyzer.sign_in_refused():
+            lines.append("Claude: 🔴 sign-in refused — Connect Claude again in "
+                         "the app")
+        elif claude_analyzer.plan_ended():
+            lines.append("Claude: 🔴 its plan has ended or a payment is past "
+                         "due — renew it at claude.ai")
+        elif claude_analyzer.status_label() == "enabled":
+            lines.append("Claude: 🟢 on")
+        else:
+            lines.append("Claude: 🔴 its program was not found on the server")
+    if garmin.sign_in_refused_by_ledger(health.get("activity")):
+        lines.append("Garmin: 🔴 sign-in no longer accepted — make a new one "
+                     "with <code>scripts/mint_garmin_token.py</code>")
+    return lines
+
+
 def format_operational_status() -> str:
     health = _load_service_health()
     last_ping = database.get_last_android_heartbeat()
@@ -2971,6 +3016,7 @@ def format_operational_status() -> str:
         "🧭 <b>CalorieTracker Status</b>",
         android_line,
         polling_line,
+        *_sign_in_status_lines(health),
         f"Gemini: {_gemini_health_label_from(gemini)}",
         f"Gemini 24h: {ok_24h} success(es), {fail_24h} failure(s)",
         f"Last Gemini probe: {_format_age(gemini.get('last_probe_at'))}",
@@ -3154,7 +3200,8 @@ def generate_report_for_command(selector: str = "today") -> str:
         except Exception:
             log.warning("Garmin sync for /report failed; continuing.", exc_info=True)
 
-        report = daily_report.generate_report(target_date)
+        report = daily_report.with_garmin_notice(
+            daily_report.generate_report(target_date))
         if not report:
             _record_report_health(False, target_date, error_summary="Report generation returned empty content.")
             return "❌ Report generation returned empty content."
@@ -3389,6 +3436,9 @@ def run_doctor(gemini_client) -> str:
     if claude_state == "enabled" and claude_analyzer.sign_in_refused():
         lines.append("❌ Claude sign-in refused — connect Claude again in "
                      "the app")
+    elif claude_state == "enabled" and claude_analyzer.plan_ended():
+        lines.append("❌ Claude plan ended or a payment is past due — renew it "
+                     "at claude.ai")
     elif claude_state == "enabled":
         lines.append("✅ Claude analyzer enabled (CLI found)")
     elif claude_state == "off":
@@ -5174,14 +5224,13 @@ def _analyze_telegram_photo_background(
 
             database.release_photo_hash(chat_id, img_hash)
             reserved_photo = False
-            if claude_analyzer.is_configured() \
-                    and claude_analyzer.sign_in_refused():
+            refusal = _claude_refusal()
+            if refusal:
                 bot.send_message(
                     chat_id,
                     "❌ <b>I couldn't analyze that photo.</b>\n\n"
-                    "The server's Claude sign-in was refused. Connect Claude "
-                    "again in the app (Settings › AI Provider › Your own "
-                    "server), then send the photo again." + caption_note,
+                    f"{refusal}, then send the photo again."
+                    + caption_note,
                 )
                 return
             bot.send_message(
@@ -5664,6 +5713,8 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
         fetch is a real network round-trip to Garmin. {"available": false}
         covers every miss (unconfigured, network down, no data yet) — the
         app renders the day unchanged, exactly like the report integrator.
+        Its "reason" is "sign_in" when Garmin refused the server's sign-in,
+        which does not pass by itself: the app says so.
         """
         if not garmin.is_configured():
             return jsonify({"available": False, "reason": "not_configured"})
@@ -5684,7 +5735,9 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             if len(_garmin_cache) > 40:  # bound: the app only asks re: recent days
                 _garmin_cache.pop(next(iter(_garmin_cache)))
         if daily is None:
-            return jsonify({"available": False, "reason": "no_data"})
+            return jsonify({"available": False,
+                            "reason": "sign_in" if garmin.sign_in_refused()
+                            else "no_data"})
         return jsonify({
             "available": True,
             "date": date_str,
@@ -6397,6 +6450,8 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
                             "photo, or raise <code>IMAGE_DECODE_BUDGET_MB</code>, restart the "
                             "server and retry."
                             if too_large else
+                            _analysis_failure_context()
+                            if _claude_refusal() else
                             f"I retried Gemini {GEMINI_ANALYSIS_MAX_ATTEMPTS} time(s), but it still failed.\n\n"
                             f"{_gemini_failure_context()}"
                         )

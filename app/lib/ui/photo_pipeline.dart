@@ -348,6 +348,7 @@ bool couldNotBeHad(AnalysisErrorKind kind) =>
     kind == AnalysisErrorKind.serverBusy ||
     kind == AnalysisErrorKind.serverError ||
     kind == AnalysisErrorKind.serverSignIn ||
+    kind == AnalysisErrorKind.serverPlanEnded ||
     kind == AnalysisErrorKind.serverPlanLimit ||
     kind == AnalysisErrorKind.serverModelLimit ||
     kind == AnalysisErrorKind.rateLimited;

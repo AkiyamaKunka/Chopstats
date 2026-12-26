@@ -1361,6 +1361,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get garminIdleLine => 'Garmin 已连接 · 今天还没有活动数据';
 
   @override
+  String get garminSignInLine => 'Garmin 登录已失效 · 请在你的服务器上重新登录';
+
+  @override
   String coachTitle(String kcal) {
     return '今天：$kcal 千卡';
   }
@@ -2999,6 +3002,14 @@ class AppLocalizationsZh extends AppLocalizations {
       '你服务器上的 Claude 登录已失效，请到 设置 › AI 服务 › 你自己的服务器 重新「连接 Claude」。';
 
   @override
+  String get errServerPlanEndedPhoto =>
+      '你的服务器用不了它的 Claude 套餐。照片已保留。可能是套餐已到期，或有欠费，请到 claude.ai 查看。';
+
+  @override
+  String get errServerPlanEnded =>
+      '你的服务器用不了它的 Claude 套餐，可能是套餐已到期，或有欠费。请到 claude.ai 查看，处理好后再试。';
+
+  @override
   String errServerPlanLimit(String time) {
     return '你服务器上的 Claude 套餐额度已用完，$time 恢复。照片已保留，到时会自动重试。';
   }
@@ -3088,6 +3099,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get reasonServerSignIn => '你服务器上的 Claude 登录已失效';
+
+  @override
+  String get reasonServerPlanEnded => '你服务器上的 Claude 套餐可能已到期，或有欠费';
 
   @override
   String get reasonServerPlanLimit => '你服务器上的 Claude 套餐额度已用完';

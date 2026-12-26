@@ -1379,6 +1379,10 @@
   "activityDeleteTitle": "Delete this activity?",
   "activityDeleteBody": "Your meals and totals stay as they are. This cannot be undone.",
   "garminIdleLine": "Garmin connected · no activity recorded yet today",
+  "garminSignInLine": "Garmin sign-in expired · sign in again on your server",
+  "@garminSignInLine": {
+    "description": "In the place of garminIdleLine on Today, while the user's own server cannot read Garmin until its owner signs in there again."
+  },
   "coachTitle": "Today: {kcal} kcal",
   "@coachTitle": {
     "placeholders": {
@@ -3230,6 +3234,11 @@
   "@errServerSignInText": {
     "description": "errServerSignIn for typed words, a leftover photo and the photo row of Test AI provider, where no photo is kept."
   },
+  "errServerPlanEndedPhoto": "Your server can't use its Claude plan. The photo is kept. The plan may have ended, or a payment is past due: check it on claude.ai.",
+  "errServerPlanEnded": "Your server can't use its Claude plan. The plan may have ended, or a payment is past due. Check it on claude.ai, then try again.",
+  "@errServerPlanEnded": {
+    "description": "In the place of errServerSignInText (errServerPlanEndedPhoto: of errServerSignIn) when Anthropic turned the server away for its account's plan: connecting Claude again would change nothing."
+  },
   "errServerPlanLimit": "Your server's Claude plan has reached its limit until {time}. The photo is kept and retried after that.",
   "@errServerPlanLimit": {
     "description": "A photo the user's own server could not analyze because its Claude plan's usage window is closed. {time} is dayTimeLabel, such as 'today 15:00': when it opens again.",
@@ -3363,6 +3372,7 @@
   "reasonNetwork": "network or service issue",
   "reasonServerBusy": "your server is busy with another analysis",
   "reasonServerSignIn": "your server's Claude sign-in is no longer accepted",
+  "reasonServerPlanEnded": "your server's Claude plan may have ended, or a payment is past due",
   "reasonServerPlanLimit": "your server's Claude plan has reached its limit",
   "reasonServerModelLimit": "the Claude model your server uses has reached its limit",
   "reasonServerFailed": "your server could not analyze it",

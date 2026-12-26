@@ -689,7 +689,8 @@ error when Telegram was not reached (`ConnectionError`).
 the way the server expects: run the init check of
 [the lookup order](#restaurant-lookup-websearch-on-your-server).
 `sign-in was refused` means Connect Claude is due, in the app under
-Settings › AI Provider › Your own server. `.env update failed` means that
+Settings › AI Provider › Your own server; with `its plan has ended` after it,
+the plan has to be renewed at claude.ai instead. `.env update failed` means that
 a sign-in made there is lost at the next restart: see who owns `.env`.
 `usage window closed` and `Claude plan refused the` are normal, the photos
 come later. `after its answer` and `did not end` are runs whose answer was

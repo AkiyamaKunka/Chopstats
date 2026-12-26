@@ -529,8 +529,12 @@ def _plan_token() -> str:
 # new sign-in and is refused after it says nothing about the new one. "" is
 # the CLI's own stored login, used when there is no token.
 _refused_sign_in: Optional[str] = None
-# The sign-in of the Claude run in progress; runs are one at a time under
-# _CLI_LOCK (_cli_env sets it).
+# Whether that refusal was the account's plan (ended, a payment past due):
+# the sign-in itself works, and a new one would change nothing.
+_refused_for_plan = False
+# The sign-in of the CLI run in progress; runs are one at a time under
+# _CLI_LOCK (_run_cli sets it). Not set by _cli_env, which Connect Claude
+# calls too, also while a run with the old token is under way.
 _running_sign_in: Optional[str] = None
 
 
@@ -538,6 +542,15 @@ def sign_in_refused() -> bool:
     """Whether the API turned the server's present Claude sign-in away in
     the last run that could tell. A new sign-in, or an answered run, ends
     it."""
+    return _present_sign_in_turned_away() and not _refused_for_plan
+
+
+def plan_ended() -> bool:
+    """The same for the plan of the account: its owner has to renew it."""
+    return _present_sign_in_turned_away() and _refused_for_plan
+
+
+def _present_sign_in_turned_away() -> bool:
     return _refused_sign_in is not None and _refused_sign_in == _plan_token()
 
 
@@ -907,9 +920,6 @@ def _cli_env(backend: str = "claude") -> Dict[str, str]:
     # itself is no such attachment: the stream run sends it as an image, and
     # the Read-file and vision runs read it with their tool.
     env = dict(os.environ)
-    if backend == "claude":
-        global _running_sign_in
-        _running_sign_in = (env.get("CLAUDE_CODE_OAUTH_TOKEN") or "").strip()
     env["DISABLE_AUTOUPDATER"] = "1"
     env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
     env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
@@ -1158,6 +1168,9 @@ def _run_cli(cmd: List[str], **kwargs) -> subprocess.CompletedProcess:
     in place of a byte that is not: one such byte, also in a side message
     on stderr, used to cost the whole answer.
     """
+    global _running_sign_in
+    _running_sign_in = (
+        (kwargs.get("env") or {}).get("CLAUDE_CODE_OAUTH_TOKEN") or "").strip()
     try:
         proc = subprocess.run(
             cmd, capture_output=True, text=True, encoding="utf-8",
@@ -1231,7 +1244,8 @@ class PlanRefused(Exception):
         self.retry_after: Optional[int] = None
 
 
-def _plan_refusal(stdout: str) -> Optional[PlanRefused]:
+def _plan_refusal(stdout: str,
+                  backend: str = "claude") -> Optional[PlanRefused]:
     """The PlanRefused (not raised) a stream output describes, or None.
 
     The CLI reports these as a terminal result envelope carrying
@@ -1241,7 +1255,9 @@ def _plan_refusal(stdout: str) -> Optional[PlanRefused]:
     preferred verbatim over anything we could invent.
 
     terminal is True only for the credits case — the errorCode says
-    credits_required, or the CLI's sentence says credits. Anything else
+    credits_required, or the CLI's sentence says credits — and for a model
+    that the API does not know or does not give this account (404, on the
+    Claude plan, whose models the app offers). Anything else
     is refused for now. window_closed is True for a rejected
     rate_limit_info that says which window of the plan it is
     (rateLimitType) or when it opens again (resetsAt), unless usage
@@ -1295,6 +1311,14 @@ def _plan_refusal(stdout: str) -> Optional[PlanRefused]:
                 terminal = True
             if isinstance(text, str) and text.strip():
                 message = text.strip()
+            if status == 404 and backend == "claude":
+                # No such model, or not for this account: the same for every
+                # photo until another is chosen. The app pauses on these
+                # words (server_analyzer.dart _refusesModel).
+                refused = terminal = True
+                name = _MODEL_NAME_RE.search(message or "")
+                message = "this plan cannot serve the selected model" + (
+                    f" ({name.group(1)})" if name else "")
     if not refused:
         return None
     return PlanRefused(
@@ -1332,6 +1356,16 @@ def _log_cli_exit(proc) -> None:
 # sign-in or key instead, which the owner can put right.
 _REQUEST_REFUSED_STATUSES = (400, 413)
 _SIGN_IN_REFUSED_STATUSES = (401, 403)
+# The CLI's words when it has no sign-in to use. It then asks no API, so
+# there is no status; 2.1.354 also gives "api_error": "no_credential".
+_NO_SIGN_IN_WORDS = "Not logged in"
+# What the CLI says of a 403. 2.1.354: "Claude Code can't use your Claude
+# subscription, usually because your plan has ended or a payment is past
+# due", and "API Error: 403 Forbidden" when a page came back in place of
+# the API's own answer.
+_PLAN_ENDED_RE = re.compile(r"plan has ended|payment is past due", re.I)
+_SIGN_IN_WORDS_RE = re.compile(r"authenticat|oauth|/login", re.I)
+_MODEL_NAME_RE = re.compile(r"\(([A-Za-z0-9._:/\[\]-]{1,80})\)")
 _BACKEND_NAMES = {"claude": "Claude", "glm": "GLM", "doubao": "Doubao"}
 # The CLI's own words in a reason the app shows: at most this many
 # characters.
@@ -1354,6 +1388,22 @@ def _cli_words(text) -> Optional[str]:
     return words or None
 
 
+def _claude_sign_in_refused(why: str,
+                            plan: bool = False) -> AnalyzerUnavailable:
+    """Keep that the run's sign-in, or with [plan] its account's plan, does
+    not work, and say so. The app knows the sentences by their words
+    (core/outcome_kind.dart, ui/outcome_text.dart)."""
+    global _refused_sign_in, _refused_for_plan
+    _refused_sign_in, _refused_for_plan = _running_sign_in, plan
+    if plan:
+        return AnalyzerUnavailable(
+            f"the server's Claude sign-in was refused ({why}): its plan has "
+            "ended or a payment is past due; renew it at claude.ai")
+    return AnalyzerUnavailable(
+        f"the server's Claude sign-in was refused ({why}); "
+        "connect Claude again from the app")
+
+
 def _unanswered(envelope, returncode: int,
                 backend: str) -> Optional[AnalyzerUnavailable]:
     """Why no model answered a run that gave nothing usable, as an
@@ -1370,6 +1420,10 @@ def _unanswered(envelope, returncode: int,
         status = envelope.get("api_error_status")
         if isinstance(status, bool) or not isinstance(status, int):
             words = _cli_words(envelope.get("result"))
+            if backend == "claude" and (
+                    envelope.get("api_error") == "no_credential"
+                    or (words or "").startswith(_NO_SIGN_IN_WORDS)):
+                return _claude_sign_in_refused("not signed in")
             return AnalyzerUnavailable(
                 f"the {name} run failed: {words}" if words
                 else f"the {name} run failed")
@@ -1377,11 +1431,14 @@ def _unanswered(envelope, returncode: int,
             return None
         if status in _SIGN_IN_REFUSED_STATUSES:
             if backend == "claude":
-                global _refused_sign_in
-                _refused_sign_in = _running_sign_in
+                words = _cli_words(envelope.get("result")) or ""
+                if status == 403 and _PLAN_ENDED_RE.search(words):
+                    return _claude_sign_in_refused(f"API {status}", plan=True)
+                if status == 401 or _SIGN_IN_WORDS_RE.search(words):
+                    return _claude_sign_in_refused(f"API {status}")
+                # A 403 of another kind, such as a proxy's or a region's.
                 return AnalyzerUnavailable(
-                    f"the server's Claude sign-in was refused (API {status}); "
-                    "connect Claude again from the app")
+                    f"the Claude API refused the server (API {status})")
             return AnalyzerUnavailable(
                 f"the server's {name} plan key was refused (API {status})")
         return AnalyzerUnavailable(
@@ -1402,7 +1459,7 @@ def _raise_unanswered(proc, backend: str, envelope=None) -> None:
 
     [envelope] is the result envelope the caller already read; None
     reads the last result line of the run's output."""
-    refusal = _plan_refusal(proc.stdout)
+    refusal = _plan_refusal(proc.stdout, backend)
     if refusal:
         # A CLI that reports the refusal with exit 0: as if exit 1.
         log.warning(
@@ -1437,8 +1494,8 @@ def _service_gave_no_answer(proc, backend: str, envelope=None) -> bool:
         return False
     status = envelope.get("api_error_status")
     has_status = isinstance(status, int) and not isinstance(status, bool)
-    if not has_status and not str(
-            envelope.get("result")).startswith("API Error"):
+    if not has_status and not str(envelope.get("result")).startswith(
+            ("API Error", _NO_SIGN_IN_WORDS)):
         return False
     log.warning(f"No model answered the run: {unanswered.reason}")
     return True
@@ -1631,7 +1688,7 @@ def _attempt_stream(
             # failure: the file fallback would reproduce it verbatim and
             # the user needs the reason, not a retry (Fable-on-Pro,
             # 2026-08-06).
-            refusal = _plan_refusal(proc.stdout)
+            refusal = _plan_refusal(proc.stdout, backend)
             if refusal:
                 log.warning(
                     f"Claude plan refused the run "
@@ -2440,7 +2497,7 @@ def analyze_text_prompt(prompt: str, backend: str = "claude",
             # that needs credits) is said once, in the CLI's words, like
             # the photo path does: a generic "no usable result" hid the
             # reset time (review 1.7.0).
-            refusal = _plan_refusal(proc.stdout)
+            refusal = _plan_refusal(proc.stdout, backend)
             if refusal:
                 log.warning(
                     f"Claude plan refused the text intent "

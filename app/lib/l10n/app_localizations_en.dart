@@ -1449,6 +1449,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Garmin connected · no activity recorded yet today';
 
   @override
+  String get garminSignInLine =>
+      'Garmin sign-in expired · sign in again on your server';
+
+  @override
   String coachTitle(String kcal) {
     return 'Today: $kcal kcal';
   }
@@ -3324,6 +3328,14 @@ class AppLocalizationsEn extends AppLocalizations {
       'Your server\'s Claude sign-in is no longer accepted. Connect Claude again in Settings › AI Provider › Your own server.';
 
   @override
+  String get errServerPlanEndedPhoto =>
+      'Your server can\'t use its Claude plan. The photo is kept. The plan may have ended, or a payment is past due: check it on claude.ai.';
+
+  @override
+  String get errServerPlanEnded =>
+      'Your server can\'t use its Claude plan. The plan may have ended, or a payment is past due. Check it on claude.ai, then try again.';
+
+  @override
   String errServerPlanLimit(String time) {
     return 'Your server\'s Claude plan has reached its limit until $time. The photo is kept and retried after that.';
   }
@@ -3427,6 +3439,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get reasonServerSignIn =>
       'your server\'s Claude sign-in is no longer accepted';
+
+  @override
+  String get reasonServerPlanEnded =>
+      'your server\'s Claude plan may have ended, or a payment is past due';
 
   @override
   String get reasonServerPlanLimit =>

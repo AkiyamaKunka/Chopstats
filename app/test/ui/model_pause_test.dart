@@ -148,6 +148,13 @@ void main() {
     const noSentence = 'this plan cannot serve the selected model right now';
     expect(kindOf(false, _credits), AnalysisErrorKind.modelRefused);
     expect(kindOf(false, noSentence), AnalysisErrorKind.modelRefused);
+    expect(kindOf(false, 'this plan cannot serve the selected model (m-5)'),
+        AnalysisErrorKind.modelRefused);
+    expect(
+        serverReason('The server cannot use the selected model, so it cannot '
+            'analyze right now: this plan cannot serve the selected model '
+            '(m-5).'),
+        'm-5');
     expect(kindOf('later', _credits), AnalysisErrorKind.serverError);
     expect(kindOf('later', noSentence), AnalysisErrorKind.serverError);
     expect(kindOf(false, 'the analysis ran but produced no usable result'),

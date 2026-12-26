@@ -2173,6 +2173,12 @@ abstract class AppLocalizations {
   /// **'Garmin connected · no activity recorded yet today'**
   String get garminIdleLine;
 
+  /// In the place of garminIdleLine on Today, while the user's own server cannot read Garmin until its owner signs in there again.
+  ///
+  /// In en, this message translates to:
+  /// **'Garmin sign-in expired · sign in again on your server'**
+  String get garminSignInLine;
+
   /// No description provided for @coachTitle.
   ///
   /// In en, this message translates to:
@@ -4733,6 +4739,18 @@ abstract class AppLocalizations {
   /// **'Your server\'s Claude sign-in is no longer accepted. Connect Claude again in Settings › AI Provider › Your own server.'**
   String get errServerSignInText;
 
+  /// No description provided for @errServerPlanEndedPhoto.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server can\'t use its Claude plan. The photo is kept. The plan may have ended, or a payment is past due: check it on claude.ai.'**
+  String get errServerPlanEndedPhoto;
+
+  /// In the place of errServerSignInText (errServerPlanEndedPhoto: of errServerSignIn) when Anthropic turned the server away for its account's plan: connecting Claude again would change nothing.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server can\'t use its Claude plan. The plan may have ended, or a payment is past due. Check it on claude.ai, then try again.'**
+  String get errServerPlanEnded;
+
   /// A photo the user's own server could not analyze because its Claude plan's usage window is closed. {time} is dayTimeLabel, such as 'today 15:00': when it opens again.
   ///
   /// In en, this message translates to:
@@ -4858,6 +4876,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'your server\'s Claude sign-in is no longer accepted'**
   String get reasonServerSignIn;
+
+  /// No description provided for @reasonServerPlanEnded.
+  ///
+  /// In en, this message translates to:
+  /// **'your server\'s Claude plan may have ended, or a payment is past due'**
+  String get reasonServerPlanEnded;
 
   /// No description provided for @reasonServerPlanLimit.
   ///

@@ -409,12 +409,18 @@ class ProviderDiagnostics {
           l.diagStagePhoto, DiagStatus.fail, l.diagPhotoTempFail,
           detail: l.diagQuotaPaused,
           fix: keepsPhotos ? l.diagFixQuota : l.diagFixQuotaPlay);
-    } else if (classifyAnalysisError(photo.error) ==
-        AnalysisErrorKind.serverSignIn) {
-      // Nothing passes by itself here: the fix is Connect Claude.
+    } else if (classifyAnalysisError(photo.error)
+        case final kind &&
+            (AnalysisErrorKind.serverSignIn ||
+                AnalysisErrorKind.serverPlanEnded)) {
+      // Nothing passes by itself here: the fix is Connect Claude, or the
+      // plan renewed.
       yield DiagResult(
           l.diagStagePhoto, DiagStatus.fail, l.diagPhotoPermFail,
-          detail: photo.error, fix: l.errServerSignInText);
+          detail: photo.error,
+          fix: kind == AnalysisErrorKind.serverPlanEnded
+              ? l.errServerPlanEnded
+              : l.errServerSignInText);
     } else if (!isServer &&
         classifyAnalysisError(photo.error) == AnalysisErrorKind.billing) {
       // The photo is kept until there is credit, but no minute of waiting

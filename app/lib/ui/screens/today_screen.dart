@@ -980,7 +980,13 @@ class TodayScreenState extends State<TodayScreen>
           ),
           if (garmin != null) ...[
             const SizedBox(height: AppSpace.s4),
-            if (garmin.activeCalories <= 0)
+            if (garmin.signInRefused)
+              Text(
+                l.garminSignInLine,
+                key: const Key('garminSignInLine'),
+                style: footnote,
+              )
+            else if (garmin.activeCalories <= 0)
               Text(
                 l.garminIdleLine,
                 key: const Key('garminIdleLine'),

@@ -84,11 +84,14 @@ void main() {
         body = body.replaceAll('raw english line', '');
       }
       // A provider's NAME is not English leaking (Gemini's region line and
-      // the one about its project are about Google's service specifically).
+      // the one about its project are about Google's service specifically),
+      // and neither is the site where the server's plan is renewed.
       expect(
           RegExp(r'[a-z]{4,}').hasMatch(
               body.replaceAll(
-                  RegExp('Gemini|Google Cloud|Google|AI Studio|Claude'), '')),
+                  RegExp('Gemini|Google Cloud|Google|AI Studio|Claude'
+                      r'|claude\.ai'),
+                  '')),
           isFalse,
           reason: '$kind -> $body');
     }
@@ -723,6 +726,24 @@ void main() {
         expect(l.errServerSignIn, contains(l.subPageTitle));
       }
       expect(couldNotBeHad(o.errorKind), isTrue);
+    });
+
+    test('a plan that ended asks to renew it, not for a new sign-in', () {
+      const ended = "The server cannot analyze right now: the server's Claude "
+          'sign-in was refused (API 403): its plan has ended or a payment is '
+          'past due; renew it at claude.ai.';
+      final o = failed(ended);
+      expect(o.errorKind, AnalysisErrorKind.serverPlanEnded);
+      expect(couldNotBeHad(o.errorKind), isTrue);
+      expect(promisesRetry(o), isFalse);
+      for (final l in [en, zh]) {
+        expect(outcomeBody(l, o), l.errServerPlanEndedPhoto);
+        expect(outcomeBody(l, o, deliberate: true), l.errServerPlanEnded);
+        expect(leftoverFailureText(l, ended), l.errServerPlanEnded);
+        expect(retryReason(l, o), l.reasonServerPlanEnded);
+        expect('${l.errServerPlanEnded}${l.errServerPlanEndedPhoto}',
+            isNot(contains(l.connectClaude)));
+      }
     });
 
     test('a used-up plan says until when', () {

@@ -5,6 +5,8 @@ imported with its ``Garmin`` symbol possibly ``None``, and every test that
 needs a client injects a fake via monkeypatch.
 """
 
+import pytest
+
 import garmin
 
 
@@ -121,6 +123,114 @@ def test_fetch_returns_none_when_a_call_raises(monkeypatch):
 
     # ANY exception below the config gate -> None, never propagated.
     assert garmin.fetch_daily_activity("2026-07-14") is None
+
+
+# ─── A sign-in that Garmin no longer takes ────────────────────────
+class GarminConnectAuthenticationError(Exception):
+    """Named as garminconnect names its own, which is not installed here."""
+
+
+class GarminConnectTooManyRequestsError(Exception):
+    pass
+
+
+class GarminConnectConnectionError(Exception):
+    pass
+
+
+def _chained(error, cause):
+    try:
+        raise error from cause
+    except Exception as e:
+        return e
+
+
+@pytest.mark.parametrize("error, refused", [
+    (GarminConnectAuthenticationError("Authentication error"), True),
+    (RuntimeError("Error in request: 401 Client Error: Unauthorized for "
+                  "url: https://connectapi.garmin.com/oauth"), True),
+    (FileNotFoundError(2, "No such file or directory", "oauth1_token.json"),
+     True),
+    (_chained(GarminConnectAuthenticationError("Login failed"),
+              ConnectionError("Name or service not known")), False),
+    (_chained(GarminConnectAuthenticationError("Login failed"),
+              GarminConnectTooManyRequestsError("429")), False),
+    (_chained(GarminConnectAuthenticationError("Failed to retrieve social profile"),
+              GarminConnectConnectionError("HTTP error: 503")), False),
+    (GarminConnectAuthenticationError("Username and password are required"),
+     False),
+    (TimeoutError("timed out"), False),
+    (RuntimeError("403 Client Error: Forbidden"), False),
+    (ValueError("500 from Garmin"), False),
+], ids=["the library says so", "401", "no saved sign-in", "no network",
+        "too many requests", "garmin is down", "not sure", "timeout", "403", "500"])
+def test_a_refused_sign_in_is_told_from_a_garmin_that_is_down(
+        monkeypatch, error, refused):
+    class _Refused(_FakeGarmin):
+        def login(self, token_dir=None):
+            raise error
+    monkeypatch.setattr(garmin, "Garmin", lambda: _Refused())
+    _enable(monkeypatch)
+    assert garmin.fetch_daily_activity("2026-07-14") is None
+    assert garmin.sign_in_refused() is refused
+
+
+def test_a_sign_in_that_works_again_ends_it_and_an_outage_does_not(monkeypatch):
+    errors = [GarminConnectAuthenticationError("x"), TimeoutError(), None]
+
+    class _Client(_FakeGarmin):
+        def login(self, token_dir=None):
+            error = errors.pop(0)
+            if error is not None:
+                raise error
+    monkeypatch.setattr(garmin, "Garmin", lambda: _Client())
+    _enable(monkeypatch)
+    said = []
+    for _ in range(3):
+        garmin.fetch_daily_activity("2026-07-14")
+        said.append(garmin.sign_in_refused())
+    assert said == [True, True, False]
+
+
+def test_an_answer_that_may_pass_counts_after_an_hour(monkeypatch):
+    """garminconnect 0.3 asks for a password both when Garmin took the
+    sign-in back and when only the network failed as it was renewed."""
+    class _AsksForAPassword(_FakeGarmin):
+        def login(self, token_dir=None):
+            raise GarminConnectAuthenticationError(
+                "Username and password are required")
+    now = [100.0]
+    monkeypatch.setattr(garmin, "_unsure_clock", lambda: now[0])
+    monkeypatch.setattr(garmin, "Garmin", _AsksForAPassword)
+    _enable(monkeypatch)
+    said = []
+    for after in (0, 3000, 700):
+        now[0] += after
+        garmin.fetch_daily_activity("2026-07-14")
+        said.append(garmin.sign_in_refused())
+    assert said == [False, False, True]
+    monkeypatch.setattr(garmin, "Garmin", _FakeGarmin)
+    garmin.fetch_daily_activity("2026-07-14")
+    assert not garmin.sign_in_refused() and not garmin.sign_in_unsure()
+
+
+def test_the_nightly_reports_finding_counts_until_this_process_asks(monkeypatch):
+    """The report runs in a process of its own: the bot's /status knew of
+    the refusal only after the app had asked too."""
+    monkeypatch.setattr(garmin, "Garmin", _FakeGarmin)
+    _enable(monkeypatch)
+    found = {"last_ok": False, "last_error_summary": garmin.SIGN_IN_REFUSED_SUMMARY}
+    assert garmin.sign_in_refused_by_ledger(found) is True
+    for other in (None, [], {}, {"last_error_summary": "TimeoutError: x"}):
+        assert garmin.sign_in_refused_by_ledger(other) is False
+    garmin.fetch_daily_activity("2026-07-14")  # signed in again since
+    assert garmin.sign_in_refused_by_ledger(found) is False
+
+
+def test_a_garmin_that_is_switched_off_has_no_refused_sign_in(monkeypatch):
+    monkeypatch.setattr(garmin, "_sign_in_refused", True)
+    monkeypatch.setattr(garmin, "Garmin", None)
+    assert garmin.sign_in_refused() is False
 
 
 # ─── to_activity_kwargs ───────────────────────────────────────────
