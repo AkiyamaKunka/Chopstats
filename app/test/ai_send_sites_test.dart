@@ -85,6 +85,9 @@ const _httpFiles = {
   'lib/services/assist/clients/http_lookup_client.dart',
   'lib/services/assist/clients/lookup_clients.dart',
   'lib/services/assist/clients/server_lookup_client.dart',
+  // Makes the client with the limit on connecting that the files here send
+  // with; it sends nothing itself.
+  'lib/services/connect_limit.dart',
   'lib/services/garmin_client.dart',
   'lib/services/http_reply.dart',
   'lib/services/photo/run_traffic.dart',

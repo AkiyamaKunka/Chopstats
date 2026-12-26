@@ -361,6 +361,12 @@ void main() {
             '${f.path.substring(root.length + 1)}: '
                 '${m[0]!.replaceAll(RegExp(r'\s'), '')}',
     ];
-    expect(found, ['lib/services/http_reply.dart: .toBytes(']);
+    expect(
+        found,
+        unorderedEquals([
+          // Makes the client with the limit on connecting; reads nothing.
+          'lib/services/connect_limit.dart: HttpClient(',
+          'lib/services/http_reply.dart: .toBytes(',
+        ]));
   });
 }
