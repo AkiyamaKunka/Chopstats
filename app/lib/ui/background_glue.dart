@@ -944,6 +944,8 @@ Future<bool> headlessBackfillWith({
 @visibleForTesting
 String backgroundLeftFor(PhotoOutcome o) => switch (o.errorKind) {
       AnalysisErrorKind.serverBusy ||
+      AnalysisErrorKind.serverPlanLimit ||
+      AnalysisErrorKind.serverModelLimit ||
       AnalysisErrorKind.rateLimited =>
         BackgroundLeft.busy,
       AnalysisErrorKind.network => BackgroundLeft.unreachable,

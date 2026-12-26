@@ -45,6 +45,7 @@ import 'outcome_text.dart'
         accountBlockedText,
         isBadServerAddress,
         isModelNotFree,
+        serverLimitText,
         serverNotReadyText,
         topUpFix;
 import 'provider_names.dart';
@@ -408,6 +409,17 @@ class ProviderDiagnostics {
           l.diagStagePhoto, DiagStatus.fail, l.diagPhotoTempFail,
           detail: l.diagQuotaPaused,
           fix: keepsPhotos ? l.diagFixQuota : l.diagFixQuotaPlay);
+    } else if (classifyAnalysisError(photo.error) ==
+        AnalysisErrorKind.serverSignIn) {
+      // Nothing passes by itself here: the fix is Connect Claude.
+      yield DiagResult(
+          l.diagStagePhoto, DiagStatus.fail, l.diagPhotoPermFail,
+          detail: photo.error, fix: l.errServerSignInText);
+    } else if (serverLimitText(l, photo.error) case final limit?) {
+      // Not photo.error: its time is written for the app to read.
+      yield DiagResult(
+          l.diagStagePhoto, DiagStatus.fail, l.diagPhotoLimit,
+          fix: limit);
     } else {
       yield DiagResult(
           l.diagStagePhoto,

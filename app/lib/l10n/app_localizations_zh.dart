@@ -1597,6 +1597,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagPhotoTempFail => '照片分析失败，属于临时性问题。';
 
   @override
+  String get diagPhotoLimit => '照片分析失败：额度已用完。';
+
+  @override
   String get diagPhotoPermFail => '照片分析失败，重试也无法解决。';
 
   @override
@@ -2919,6 +2922,34 @@ class AppLocalizationsZh extends AppLocalizations {
   String get errServerFailed => '你的服务器这次没能分析这张照片 —— 已保留，稍后会自动重试。';
 
   @override
+  String get errServerSignIn =>
+      '你服务器上的 Claude 登录已失效。照片已保留，请到 设置 › AI 服务 › 你自己的服务器 重新「连接 Claude」。';
+
+  @override
+  String get errServerSignInText =>
+      '你服务器上的 Claude 登录已失效，请到 设置 › AI 服务 › 你自己的服务器 重新「连接 Claude」。';
+
+  @override
+  String errServerPlanLimit(String time) {
+    return '你服务器上的 Claude 套餐额度已用完，$time 恢复。照片已保留，到时会自动重试。';
+  }
+
+  @override
+  String errServerPlanLimitText(String time) {
+    return '你服务器上的 Claude 套餐额度已用完，$time 恢复，请到时再试。';
+  }
+
+  @override
+  String errServerModelLimit(String time) {
+    return '你服务器所用的 Claude 模型额度已用完，$time 恢复。照片已保留，到时会自动重试。想现在继续，可在 设置 › AI 服务 › 你自己的服务器 › 模型 里换一个模型。';
+  }
+
+  @override
+  String errServerModelLimitText(String time) {
+    return '你服务器所用的 Claude 模型额度已用完，$time 恢复。请到时再试，或在 设置 › AI 服务 › 你自己的服务器 › 模型 里换一个模型。';
+  }
+
+  @override
   String errServerFailedFinal(String reason) {
     return '你的服务器没能分析这张照片：$reason。可在 设置 › 照片覆盖检查 里重试。';
   }
@@ -2975,6 +3006,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get reasonServerBusy => '你的服务器正在处理另一张照片';
+
+  @override
+  String get reasonServerSignIn => '你服务器上的 Claude 登录已失效';
+
+  @override
+  String get reasonServerPlanLimit => '你服务器上的 Claude 套餐额度已用完';
+
+  @override
+  String get reasonServerModelLimit => '你服务器所用的 Claude 模型额度已用完';
 
   @override
   String get reasonServerFailed => '你的服务器这次没能分析';

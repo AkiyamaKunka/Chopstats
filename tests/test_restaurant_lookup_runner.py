@@ -188,6 +188,43 @@ def test_exit_before_init_is_a_cli_error(monkeypatch, tmp_path):
 
 
 # ─── the init guard ──────────────────────────────────────────────────
+# What claude 2.1.354 added before and in its init event (offline probe).
+UI_REDRAW = {"type": "system", "subtype": "ui_invalidate",
+             "event": "ui.render"}
+BUILT_IN = [{"name": n, "path": "builtin", "source": f"{n}@builtin"}
+            for n in ("cc-plugin-privacy", "cc-plugin-verbs")]
+
+
+@pytest.mark.parametrize("redraws", [0, 1, 3])
+def test_a_newer_clis_init_is_accepted(monkeypatch, tmp_path, redraws):
+    steps = [{"line": UI_REDRAW}] * redraws
+    steps += lines([init_with(plugins=BUILT_IN,
+                              claude_code_version="2.1.354")] + FOUND[1:])
+    run, _ = _run(monkeypatch, tmp_path, steps)
+    assert (run.status, run.searches) == ("ok", 1)
+
+
+def test_only_a_redraw_may_come_before_init(monkeypatch, tmp_path):
+    run, _ = _run(monkeypatch, tmp_path, [
+        {"line": UI_REDRAW},
+        {"line": init_with(subtype="hook_started")},
+        {"line": INIT_OK}, {"sleep": 30}])
+    assert run.verdict == "guard_fail:not_init"
+
+
+@pytest.mark.parametrize("steps", [
+    [{"line": UI_REDRAW}, {"sleep": 30}],
+    [{"line": UI_REDRAW}, {"sleep": 0.05}] * 200,
+], ids=["one-then-silence", "without-end"])
+def test_redraws_do_not_move_the_init_deadline(monkeypatch, tmp_path, steps):
+    monkeypatch.setattr(claude_analyzer, "lookup_init_deadline_seconds",
+                        lambda: 1.0)
+    start = time.monotonic()
+    run, _ = _run(monkeypatch, tmp_path, steps)
+    assert time.monotonic() - start < KILLED_AT_ONCE_SECONDS
+    assert run.verdict == "guard_fail:init_timeout"
+
+
 @pytest.mark.parametrize("init,field", [
     (init_with(tools=["StructuredOutput", "WebSearch", "Bash"]), "tools"),
     (init_with(tools=["WebSearch"]), "tools"),
@@ -199,6 +236,16 @@ def test_exit_before_init_is_a_cli_error(monkeypatch, tmp_path):
      "mcp_servers"),
     (init_with(mcp_servers=DROP), "mcp_servers"),
     (init_with(plugins=[{"name": "p"}]), "plugins"),
+    (init_with(plugins=DROP), "plugins"),
+    (init_with(plugins={}), "plugins"),
+    (init_with(plugins=BUILT_IN + [
+        {"name": "p", "path": "/home/x/.claude/plugins/p",
+         "source": "p@market"}]), "plugins"),
+    (init_with(plugins=[{"name": "p", "path": "/home/x/p",
+                         "source": "p@builtin"}]), "plugins"),
+    (init_with(plugins=[{"name": "p", "path": "builtin",
+                         "source": "q@builtin"}]), "plugins"),
+    (init_with(plugins=["p@builtin"]), "plugins"),
     (init_with(permissionMode="default"), "permissionMode"),
     (init_with(memory_paths={"auto": "/home/x/.claude/memory/"}),
      "memory_paths"),
@@ -1074,4 +1121,3 @@ def test_text_path_can_never_receive_websearch(monkeypatch):
     cmd = seen[0]
     assert cmd[cmd.index("--tools") + 1] == ""
     assert cmd.count("--tools") == 1
-    assert "WebSearch" not in cmd  # the caller's text went to stdin

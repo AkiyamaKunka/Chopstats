@@ -510,9 +510,35 @@ def login_state() -> str:
     server is already signed in instead of implying a re-connect is needed
     (2026-09-28). Presence, not validity: validity is proven by the next
     real analysis, whose auth failure the app reports explicitly (an
-    AnalyzerUnavailable that says the sign-in was refused).
+    AnalyzerUnavailable that says the sign-in was refused). Once the API
+    has refused the present token, this says 'none' (sign_in_refused).
     """
-    return "token" if (os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or "").strip() else "none"
+    if sign_in_refused():
+        return "none"
+    return "token" if _plan_token() else "none"
+
+
+def _plan_token() -> str:
+    return (os.environ.get("CLAUDE_CODE_OAUTH_TOKEN") or "").strip()
+
+
+# The sign-in the API refused last (401 or 403), None when the last run that
+# could tell was answered. The phone shows "Signed in" by login_state(), and
+# it said so for as long as a dead token lay in .env, while every meal
+# waited. Kept as the token itself, not as a flag: a run that began before a
+# new sign-in and is refused after it says nothing about the new one. "" is
+# the CLI's own stored login, used when there is no token.
+_refused_sign_in: Optional[str] = None
+# The sign-in of the Claude run in progress; runs are one at a time under
+# _CLI_LOCK (_cli_env sets it).
+_running_sign_in: Optional[str] = None
+
+
+def sign_in_refused() -> bool:
+    """Whether the API turned the server's present Claude sign-in away in
+    the last run that could tell. A new sign-in, or an answered run, ends
+    it."""
+    return _refused_sign_in is not None and _refused_sign_in == _plan_token()
 
 
 def backend_status() -> Dict[str, str]:
@@ -881,6 +907,9 @@ def _cli_env(backend: str = "claude") -> Dict[str, str]:
     # itself is no such attachment: the stream run sends it as an image, and
     # the Read-file and vision runs read it with their tool.
     env = dict(os.environ)
+    if backend == "claude":
+        global _running_sign_in
+        _running_sign_in = (env.get("CLAUDE_CODE_OAUTH_TOKEN") or "").strip()
     env["DISABLE_AUTOUPDATER"] = "1"
     env["CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"] = "1"
     env["CLAUDE_CODE_DISABLE_AUTO_MEMORY"] = "1"
@@ -1105,6 +1134,52 @@ def _parse_stream_result(stdout: str) -> Optional[Dict]:
     return envelope
 
 
+def _printed_result(stdout: str) -> Optional[Dict]:
+    """The envelope of a run with --output-format json: the whole output,
+    or its last result line when the CLI printed something before it (a
+    warning). ValueError when there is neither."""
+    try:
+        return json.loads(stdout or "")
+    except ValueError:
+        envelope = _parse_stream_result(stdout)
+        if envelope is None:
+            raise
+        return envelope
+
+
+def _run_cli(cmd: List[str], **kwargs) -> subprocess.CompletedProcess:
+    """subprocess.run for the photo, leftover and text runs. An answer the
+    CLI has printed counts, whatever its process does after that: when it
+    does not end within the time limit, or ends with an error code, the run
+    comes back as one that ended well. The answer used to be thrown away,
+    and the photo paid for again at the next scan.
+
+    Its output is read as UTF-8 whatever the service's locale, with a mark
+    in place of a byte that is not: one such byte, also in a side message
+    on stderr, used to cost the whole answer.
+    """
+    try:
+        proc = subprocess.run(
+            cmd, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=_timeout_seconds(), **kwargs)
+    except subprocess.TimeoutExpired as e:
+        # What was read so far, as bytes even in text mode.
+        out = e.stdout or b""
+        if isinstance(out, bytes):
+            out = out.decode("utf-8", "replace")
+        if _result_text(_parse_stream_result(out)) is None:
+            raise
+        log.warning("Claude CLI printed its answer and did not end; "
+                    "the answer is used.")
+        return subprocess.CompletedProcess(cmd, 0, out, "")
+    if proc.returncode != 0 and _result_text(
+            _parse_stream_result(proc.stdout)) is not None:
+        log.warning(f"Claude CLI exited {proc.returncode} after its answer; "
+                    "the answer is used.")
+        return subprocess.CompletedProcess(cmd, 0, proc.stdout, proc.stderr)
+    return proc
+
+
 def _result_text(envelope) -> Optional[str]:
     """The result string of a non-error envelope; None for any other shape."""
     if not isinstance(envelope, dict) or envelope.get("is_error"):
@@ -1137,6 +1212,7 @@ class PlanRefused(Exception):
     (rate_limit_info names the window), and [resets_at] when it opens
     again (epoch seconds), None when it does not say. A 429 without that
     is not the plan's: the service limits requests for a moment.
+    [window] is the CLI's name for that window, None when it gives none.
     [retry_after] is set on a refusal that is kept for the app's next
     automatic photos (_hold_closed_window): for how many more seconds
     they get this answer without a run.
@@ -1144,12 +1220,14 @@ class PlanRefused(Exception):
 
     def __init__(self, reason: str, terminal: bool = False,
                  window_closed: bool = False,
-                 resets_at: Optional[float] = None):
+                 resets_at: Optional[float] = None,
+                 window: Optional[str] = None):
         super().__init__(reason)
         self.reason = reason
         self.terminal = terminal
         self.window_closed = window_closed
         self.resets_at = resets_at
+        self.window = window
         self.retry_after: Optional[int] = None
 
 
@@ -1178,6 +1256,7 @@ def _plan_refusal(stdout: str) -> Optional[PlanRefused]:
     window_closed = False
     message = None
     resets_at = None
+    window = None
     for line in (stdout or "").splitlines():
         line = line.strip()
         if not line:
@@ -1204,6 +1283,8 @@ def _plan_refusal(stdout: str) -> Optional[PlanRefused]:
                     if ((info.get("rateLimitType") or resets_at is not None)
                             and info.get("isUsingOverage") is not True):
                         window_closed = True
+                        if isinstance(info.get("rateLimitType"), str):
+                            window = info["rateLimitType"]
         if event.get("type") == "result" and event.get("is_error"):
             status = event.get("api_error_status")
             text = event.get("result")
@@ -1218,7 +1299,8 @@ def _plan_refusal(stdout: str) -> Optional[PlanRefused]:
         return None
     return PlanRefused(
         message or "this plan cannot serve the selected model right now",
-        terminal=terminal, window_closed=window_closed, resets_at=resets_at)
+        terminal=terminal, window_closed=window_closed, resets_at=resets_at,
+        window=window)
 
 
 def _log_cli_exit(proc) -> None:
@@ -1295,6 +1377,8 @@ def _unanswered(envelope, returncode: int,
             return None
         if status in _SIGN_IN_REFUSED_STATUSES:
             if backend == "claude":
+                global _refused_sign_in
+                _refused_sign_in = _running_sign_in
                 return AnalyzerUnavailable(
                     f"the server's Claude sign-in was refused (API {status}); "
                     "connect Claude again from the app")
@@ -1536,12 +1620,9 @@ def _attempt_stream(
         # put there: the run used to inherit the service's working
         # directory (see CLI_RUNS_DIR).
         with _cli_run_dir("ct_stream_") as work_dir:
-            proc = subprocess.run(
+            proc = _run_cli(
                 cmd,
                 input=_stream_stdin(image_bytes, prompt),
-                capture_output=True,
-                text=True,
-                timeout=_timeout_seconds(),
                 cwd=work_dir,
                 env=env,
             )
@@ -1715,8 +1796,11 @@ def _refuse_glm_during_blind_cooldown() -> None:
 # (claude_auth.apply_token_to_env).
 CLOSED_WINDOW_SECONDS = 600
 _CLOSED_WINDOW_LOCK = threading.Lock()
-# {model: (when an automatic photo makes the next run, the refusal's words)}
-_closed_windows: Dict[str, Tuple[float, str]] = {}
+# {model: (when an automatic photo makes the next run, the refusal's words,
+#          when the CLI said the window opens, in epoch seconds, or None,
+#          and its name for the window, or None)}
+_closed_windows: Dict[
+    str, Tuple[float, str, Optional[float], Optional[str]]] = {}
 # The clocks it reads, one for how long and one for resetsAt; tests stand
 # in their own.
 _closed_window_clock: Callable[[], float] = time.monotonic
@@ -1732,8 +1816,39 @@ def _hold_closed_window(model: str, refusal: PlanRefused) -> None:
             hold = min(left, hold)
     with _CLOSED_WINDOW_LOCK:
         _closed_windows[model] = (_closed_window_clock() + hold,
-                                  refusal.reason)
+                                  refusal.reason, refusal.resets_at,
+                                  refusal.window)
     refusal.retry_after = math.ceil(hold)
+
+
+def window_opens_at(refusal: PlanRefused) -> Optional[int]:
+    """When the plan answers again after [refusal], in epoch seconds. None
+    when it is not a closed usage window, or the CLI gave no time that is
+    still to come."""
+    at = refusal.resets_at
+    if not refusal.window_closed or at is None \
+            or at <= _closed_window_wall_clock():
+        return None
+    return int(at)
+
+
+# Whose limit a closed window is, by the CLI's name for it (rateLimitType).
+# The plan's weekly limit for one model leaves the other models open, so it
+# is not the plan's. A name that is not here is neither.
+_WINDOW_CODES = {
+    "five_hour": "plan_limit",
+    "seven_day": "plan_limit",
+    "seven_day_opus": "model_limit",
+    "seven_day_sonnet": "model_limit",
+}
+
+
+def window_code(refusal: PlanRefused) -> Optional[str]:
+    """'plan_limit' or 'model_limit' for a closed usage window; None when it
+    is not one, or not known whose."""
+    if not refusal.window_closed or refusal.window is None:
+        return None
+    return _WINDOW_CODES.get(refusal.window)
 
 
 def _refuse_while_window_closed(model: str) -> None:
@@ -1742,25 +1857,32 @@ def _refuse_while_window_closed(model: str) -> None:
         kept = _closed_windows.get(model)
     if kept is None:
         return
-    until, reason = kept
+    until, reason, resets_at, window = kept
     left = until - _closed_window_clock()
     if left <= 0:
         return
     log.info("Claude usage window closed: automatic photo answered 'later' "
              "without a run.")
-    refusal = PlanRefused(reason, window_closed=True)
+    refusal = PlanRefused(reason, window_closed=True, resets_at=resets_at,
+                          window=window)
     refusal.retry_after = math.ceil(left)
     raise refusal
 
 
 def _open_closed_window(model: str) -> None:
-    """A run on [model] was answered: its window is open."""
+    """A run on [model] was answered: its window is open, and the sign-in
+    works."""
+    global _refused_sign_in
+    _refused_sign_in = None
     with _CLOSED_WINDOW_LOCK:
         _closed_windows.pop(model, None)
 
 
 def forget_closed_windows() -> None:
-    """A new sign-in: another account's windows are its own."""
+    """A new sign-in: another account's windows are its own, and what was
+    refused was the old one."""
+    global _refused_sign_in
+    _refused_sign_in = None
     with _CLOSED_WINDOW_LOCK:
         _closed_windows.clear()
 
@@ -1855,15 +1977,12 @@ def _attempt_glm_vision(
                 "--strict-mcp-config",
             ]
             _append_model_and_extra_flags(cmd, "glm")
-            proc = subprocess.run(
+            proc = _run_cli(
                 cmd,
                 input=_utf8_safe(
                     f"Use the zai vision tool to analyze the image file "
                     f"at {tmp_path}, then answer.\n\n"
                     f"{prompt or FOOD_DETECTION_PROMPT}"),
-                capture_output=True,
-                text=True,
-                timeout=_timeout_seconds(),
                 cwd=work_dir,
                 env=_glm_vision_env(env),
             )
@@ -1873,7 +1992,7 @@ def _attempt_glm_vision(
                 _raise_unanswered(proc, "glm")
             return None
         try:
-            envelope = json.loads(proc.stdout)
+            envelope = _printed_result(proc.stdout)
         except ValueError as e:
             log.warning(f"Could not parse GLM CLI output: {e}")
             if no_answer_raises:
@@ -1992,14 +2111,11 @@ def _attempt_file(
                 "--setting-sources", "",
             ]
             _append_model_and_extra_flags(cmd, model=model, effort=effort)
-            proc = subprocess.run(
+            proc = _run_cli(
                 cmd,
                 # By its real path: the CLI refuses the photo when a link
                 # leads to the folder (a data folder on another disk).
                 input=_build_prompt(os.path.realpath(tmp_path), prompt),
-                capture_output=True,
-                text=True,
-                timeout=_timeout_seconds(),
                 cwd=work_dir,
                 env=env,
             )
@@ -2008,7 +2124,7 @@ def _attempt_file(
             return None
 
         # `claude -p --output-format json` wraps the reply in a result envelope.
-        envelope = json.loads(proc.stdout)
+        envelope = _printed_result(proc.stdout)
         text = _result_text(envelope)
         if text is None:
             log.warning("Claude CLI returned an unusable result envelope.")
@@ -2313,12 +2429,9 @@ def analyze_text_prompt(prompt: str, backend: str = "claude",
         # The photo, leftover and text runs' folder (see CLI_RUNS_DIR): it
         # used to inherit the service's working directory.
         with _cli_run_dir("ct_text_") as work_dir:
-            proc = subprocess.run(
+            proc = _run_cli(
                 cmd,
                 input=_utf8_safe(prompt),
-                capture_output=True,
-                text=True,
-                timeout=_timeout_seconds(),
                 cwd=work_dir,
                 env=_cli_env(backend),
             )
@@ -2341,7 +2454,7 @@ def analyze_text_prompt(prompt: str, backend: str = "claude",
                 _raise_unanswered(proc, backend)
             return None
         try:
-            envelope = json.loads(proc.stdout or "")
+            envelope = _printed_result(proc.stdout)
         except ValueError:
             log.warning("Claude CLI text output was not JSON.")
             if raise_on_busy:
@@ -2659,9 +2772,12 @@ def analyze_food_photo(
 #   * env: exactly LOOKUP_ENV_KEYS plus three fixed switches — no upload
 #     key, plan key or API key reaches a process that reads web pages, and
 #     "@" and a path in a dish name attach no file (_cli_env says why);
-#   * the FIRST stdout line must be the system/init event and match
+#   * the first stdout line must be the system/init event and match
 #     LOOKUP_INIT_EXPECT, or the process group is SIGKILLed before another
-#     line is read. Verified on 2026-10-23 against the installed
+#     line is read. Only system/ui_invalidate lines may come before it:
+#     claude 2.1.354 asks its own screen to redraw with one, and it says
+#     nothing about the run. That version also lists the plugins that are
+#     part of its program (_built_in_plugin); any other is a kill. Verified on 2026-10-23 against the installed
 #     claude 2.1.233 with this exact argv (offline: fake token, API base
 #     on a closed localhost port): tools == [StructuredOutput, WebSearch]
 #     (--json-schema adds StructuredOutput), mcp_servers == [],
@@ -2680,7 +2796,6 @@ LOOKUP_DISALLOWED_TOOLS = ("Bash,Read,Write,Edit,Glob,Grep,LS,WebFetch,"
 LOOKUP_INIT_EXPECT = {
     "tools": frozenset({"WebSearch", "StructuredOutput"}),
     "mcp_servers": [],
-    "plugins": [],
     "permissionMode": "dontAsk",
     "absent": ("memory_paths",),
 }
@@ -2776,6 +2891,23 @@ def lookup_env() -> Dict[str, str]:
     return env
 
 
+def _built_in_plugin(plugin) -> bool:
+    """Whether an entry of the init event's plugins is part of the CLI's own
+    program (claude 2.1.354 lists six, also under --safe-mode), not one
+    installed on this machine, whose path is a folder."""
+    if not isinstance(plugin, dict):
+        return False
+    name = plugin.get("name")
+    return (isinstance(name, str) and bool(name)
+            and plugin.get("path") == "builtin"
+            and plugin.get("source") == f"{name}@builtin")
+
+
+def _is_ui_redraw(event) -> bool:
+    return (isinstance(event, dict) and event.get("type") == "system"
+            and event.get("subtype") == "ui_invalidate")
+
+
 def lookup_init_verdict(event, key_sources=None) -> Optional[str]:
     """None when the init event matches LOOKUP_INIT_EXPECT, else the name
     of the first field that does not (missing counts as different)."""
@@ -2788,9 +2920,13 @@ def lookup_init_verdict(event, key_sources=None) -> Optional[str]:
             or not all(isinstance(t, str) for t in tools) \
             or set(tools) != expected:
         return "tools"
-    for key in ("mcp_servers", "plugins", "permissionMode"):
+    for key in ("mcp_servers", "permissionMode"):
         if key not in event or event[key] != LOOKUP_INIT_EXPECT[key]:
             return key
+    plugins = event.get("plugins")
+    if not isinstance(plugins, list) \
+            or not all(_built_in_plugin(p) for p in plugins):
+        return "plugins"
     for key in LOOKUP_INIT_EXPECT["absent"]:
         if key in event:
             return key
@@ -3087,17 +3223,24 @@ def _read_lookup_stream(proc, run: LookupRun, start: float,
     envelope = None
     refused = False
     try:
-        line = reader.readline(
-            min(deadline, start + lookup_init_deadline_seconds()))
-        if not line:
-            run.status, run.verdict = "cli_error", "no_init"
-            return
+        init_deadline = min(deadline, start + lookup_init_deadline_seconds())
+        while True:
+            line = reader.readline(init_deadline)
+            if not line:
+                run.status, run.verdict = "cli_error", "no_init"
+                return
+            try:
+                event = json.loads(line)
+            except (ValueError, RecursionError):
+                event = None
+            if not _is_ui_redraw(event):
+                break
+            # Not counted in lines_read: no init in time is init_timeout,
+            # with or without such a line before the wait.
+            if time.monotonic() >= init_deadline:
+                raise _ReadTimeout()
         run.lines_read = 1
         run.init_s = round(time.monotonic() - start, 2)
-        try:
-            event = json.loads(line)
-        except (ValueError, RecursionError):
-            event = None
         verdict = lookup_init_verdict(event)
         if verdict is not None:
             _signal_group(proc)  # before ANY further line is read

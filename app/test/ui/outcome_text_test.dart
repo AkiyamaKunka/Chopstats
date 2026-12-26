@@ -88,7 +88,7 @@ void main() {
       expect(
           RegExp(r'[a-z]{4,}').hasMatch(
               body.replaceAll(
-                  RegExp('Gemini|Google Cloud|Google|AI Studio'), '')),
+                  RegExp('Gemini|Google Cloud|Google|AI Studio|Claude'), '')),
           isFalse,
           reason: '$kind -> $body');
     }
@@ -679,6 +679,70 @@ void main() {
     });
   });
 
+  group("the own server's Claude plan", () {
+    const refused = 'The server cannot analyze right now: the server\'s Claude '
+        'sign-in was refused (API 401); connect Claude again from the app.';
+    final at = DateTime(2030, 3, 4, 15);
+    final full = "The server's Claude plan has reached its limit until "
+        "${at.toUtc().toIso8601String()}, so it cannot analyze right now: "
+        "You've hit your limit.";
+    PhotoOutcome failed(String line) =>
+        PhotoOutcome(PhotoOutcomeKind.failed, line,
+            retryable: true, errorKind: classifyAnalysisError(line));
+
+    test('a refused sign-in names Connect Claude', () {
+      final o = failed(refused);
+      expect(o.errorKind, AnalysisErrorKind.serverSignIn);
+      for (final l in [en, zh]) {
+        expect(outcomeBody(l, o), l.errServerSignIn);
+        // Nothing keeps a picked or a leftover photo.
+        expect(outcomeBody(l, o, deliberate: true), l.errServerSignInText);
+        expect(leftoverFailureText(l, refused), l.errServerSignInText);
+        expect(retryReason(l, o), l.reasonServerSignIn);
+        expect(l.errServerSignIn, contains(l.connectClaude));
+        expect(l.errServerSignIn, contains(l.subPageTitle));
+      }
+      expect(couldNotBeHad(o.errorKind), isTrue);
+    });
+
+    test('a used-up plan says until when', () {
+      final o = failed(full);
+      expect(o.errorKind, AnalysisErrorKind.serverPlanLimit);
+      expect(serverPlanLimitUntil(full), at);
+      for (final l in [en, zh]) {
+        final time = dayTimeLabel(l, at);
+        expect(outcomeBody(l, o), l.errServerPlanLimit(time));
+        expect(outcomeBody(l, o, deliberate: true),
+            l.errServerPlanLimitText(time));
+        expect(leftoverFailureText(l, full), l.errServerPlanLimitText(time));
+        expect(retryReason(l, o), l.reasonServerPlanLimit);
+      }
+      expect(couldNotBeHad(o.errorKind), isTrue);
+    });
+
+    test('the limit of one model names the way to another', () {
+      final line = full.replaceFirst('Claude plan', 'Claude model');
+      final o = failed(line);
+      expect(o.errorKind, AnalysisErrorKind.serverModelLimit);
+      for (final l in [en, zh]) {
+        final time = dayTimeLabel(l, at);
+        expect(outcomeBody(l, o), l.errServerModelLimit(time));
+        expect(outcomeBody(l, o, deliberate: true),
+            l.errServerModelLimitText(time));
+        expect(leftoverFailureText(l, line), l.errServerModelLimitText(time));
+        expect(retryReason(l, o), l.reasonServerModelLimit);
+        for (final text in [
+          l.errServerModelLimit(time),
+          l.errServerModelLimitText(time)
+        ]) {
+          expect(text, contains(l.subPageTitle));
+          expect(text, contains(time));
+        }
+      }
+      expect(couldNotBeHad(o.errorKind), isTrue);
+    });
+  });
+
   group('a deliberate add (the add-flow dialog)', () {
     // Its photo was RELEASED on a transient failure and nothing re-offers
     // a picked photo, so "kept and retried later" was a false promise
@@ -1010,7 +1074,7 @@ void main() {
       // The short reason the other wording needs.
       if (promises) expect(retryReason(en, o), isNotNull, reason: why);
     }
-    expect(outcomes.where(promisesRetry), hasLength(7));
+    expect(outcomes.where(promisesRetry), hasLength(9));
   });
 
   test('a server rejection shows the CODE in both languages', () {

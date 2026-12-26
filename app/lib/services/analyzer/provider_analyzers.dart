@@ -63,6 +63,7 @@ import '../assist/clients/lookup_clients.dart';
 import '../assist/clients/lookup_contract_adapter.dart' show LookupRequest;
 import '../assist/clients/lookup_cost.dart' show LookupBudget;
 import '../assist/clients/server_lookup_client.dart';
+import '../connect_limit.dart';
 import '../http_reply.dart';
 import '../settings/app_settings.dart';
 import 'api_key_chars.dart';
@@ -98,7 +99,7 @@ abstract class _HttpVisionAnalyzer
     http.Client? client,
     Future<void> Function(Duration)? sleep,
     Future<Uint8List?> Function(Uint8List)? normalizer,
-  })  : client = client ?? http.Client(),
+  })  : client = client ?? connectLimitedClient(),
         _sleep = sleep ?? ((d) => Future<void>.delayed(d)),
         _normalize = normalizer ?? _computeNormalize;
 
@@ -981,7 +982,7 @@ class _ErrorInReply implements Exception {
 /// between two tries of one call.
 class _MainlandLock extends http.BaseClient {
   _MainlandLock(this._settings, http.Client? client)
-      : _client = client ?? http.Client();
+      : _client = client ?? connectLimitedClient();
 
   final AppSettings _settings;
   final http.Client _client;

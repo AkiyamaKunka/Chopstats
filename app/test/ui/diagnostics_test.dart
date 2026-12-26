@@ -19,6 +19,7 @@ import 'package:calorie_tracker/services/photo/background_runs.dart';
 import 'package:calorie_tracker/services/photo/glasses_check.dart';
 import 'package:calorie_tracker/services/photo/photo_changes.dart';
 import 'package:calorie_tracker/ui/diagnostics.dart';
+import 'package:calorie_tracker/ui/outcome_text.dart' show dayTimeLabel;
 import 'package:calorie_tracker/ui/provider_names.dart';
 import 'package:calorie_tracker/ui/restaurant_assist_controls.dart'
     show RestaurantLookupsDiagnostics;
@@ -511,6 +512,58 @@ void main() {
         expect(photo.fix, fix);
       }
     });
+
+    test("the own server's refused Claude sign-in is no temporary problem "
+        '($locale)', () async {
+      final results = await _diag(
+        settings: FakeSettings(watcherEnabled: true),
+        analyzer: FakeAnalyzer()
+          ..nextPhotoOutcome = const AnalysisOutcome(
+              error: "The server cannot analyze right now: the server's "
+                  'Claude sign-in was refused (API 401); connect Claude '
+                  'again from the app.',
+              retryable: true,
+              wall: Duration.zero),
+        l10n: l,
+      ).run().toList();
+      final photo =
+          results.singleWhere((r) => r.stage == l.diagStagePhoto);
+      expect(photo.status, DiagStatus.fail);
+      expect(photo.summary, l.diagPhotoPermFail);
+      expect(photo.fix, l.errServerSignInText);
+    });
+
+    for (final whose in ['plan', 'model']) {
+      test("the own server's used-up $whose is said with the phone's time "
+          '($locale)', () async {
+        final at = DateTime.now().add(const Duration(days: 3));
+        final results = await _diag(
+          settings: FakeSettings(watcherEnabled: true),
+          analyzer: FakeAnalyzer()
+            ..nextPhotoOutcome = AnalysisOutcome(
+                error: "The server's Claude $whose has reached its limit "
+                    'until ${at.toUtc().toIso8601String()}, so it cannot '
+                    "analyze right now: You've hit your limit.",
+                retryable: true,
+                wall: Duration.zero),
+          l10n: l,
+        ).run().toList();
+        final photo =
+            results.singleWhere((r) => r.stage == l.diagStagePhoto);
+        expect(photo.status, DiagStatus.fail);
+        expect(photo.summary, l.diagPhotoLimit);
+        final time = dayTimeLabel(l, at);
+        expect(
+            photo.fix,
+            whose == 'plan'
+                ? l.errServerPlanLimitText(time)
+                : l.errServerModelLimitText(time));
+        for (final r in results) {
+          expect('${r.summary} ${r.detail} ${r.fix}',
+              isNot(matches(RegExp(r'\d{4}-\d\d-\d\dT'))));
+        }
+      });
+    }
 
     // Control: an account that cannot pay keeps the top-up line, Gemini's
     // included (its balance and its spending cap end in the same line as

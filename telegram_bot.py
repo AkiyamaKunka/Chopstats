@@ -3386,7 +3386,10 @@ def run_doctor(gemini_client) -> str:
     lines.append("✅ Gemini key configured" if GEMINI_API_KEY else "❌ Gemini key missing")
 
     claude_state = claude_analyzer.status_label()
-    if claude_state == "enabled":
+    if claude_state == "enabled" and claude_analyzer.sign_in_refused():
+        lines.append("❌ Claude sign-in refused — connect Claude again in "
+                     "the app")
+    elif claude_state == "enabled":
         lines.append("✅ Claude analyzer enabled (CLI found)")
     elif claude_state == "off":
         lines.append("⚪ Claude analyzer off — photos go straight to Gemini")
@@ -5171,6 +5174,16 @@ def _analyze_telegram_photo_background(
 
             database.release_photo_hash(chat_id, img_hash)
             reserved_photo = False
+            if claude_analyzer.is_configured() \
+                    and claude_analyzer.sign_in_refused():
+                bot.send_message(
+                    chat_id,
+                    "❌ <b>I couldn't analyze that photo.</b>\n\n"
+                    "The server's Claude sign-in was refused. Connect Claude "
+                    "again in the app (Settings › AI Provider › Your own "
+                    "server), then send the photo again." + caption_note,
+                )
+                return
             bot.send_message(
                 chat_id,
                 "❌ <b>I couldn't analyze that photo.</b>\n\n"
@@ -5725,12 +5738,13 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
         return jsonify({"ok": True,
                         "cancelled": claude_auth.cancel_session()})
 
-    def _api_come_back_later(reason, retry_after=None):
+    def _api_come_back_later(reason, retry_after=None, **more):
         """503 for a TEMPORARY refusal: the plan's closed usage window, a
         CLI timeout, a run that no model answered (AnalyzerUnavailable).
         "retry": "later" is deliberately NOT a bool. [retry_after], when
         known, goes out as the Retry-After header: until then the app's
-        automatic photos get the same answer, without a run.
+        automatic photos get the same answer, without a run. [more] goes
+        into the body; an app that does not know a field ignores it.
 
         The installed app's ServerAnalyzer.unavailableRetry accepts bools
         only, so a non-bool lands on its "no verdict" branch: the photo
@@ -5743,7 +5757,7 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
         """
         reply = jsonify({"error": "claude_unavailable",
                          "reason": reason,
-                         "retry": "later"})
+                         "retry": "later", **more})
         if retry_after is None:
             return reply, 503
         return reply, 503, {"Retry-After": str(retry_after)}
@@ -5758,7 +5772,14 @@ def _build_api_app(bot: TelegramBot, gemini_client) -> Flask:
             return jsonify({"error": "claude_unavailable",
                             "reason": refusal.reason,
                             "retry": False}), 503
-        return _api_come_back_later(refusal.reason, refusal.retry_after)
+        opens_at = claude_analyzer.window_opens_at(refusal)
+        code = claude_analyzer.window_code(refusal)
+        # Retry-After is only how long the app's automatic photos are held
+        # back here; the app shows this time, and whose limit it is.
+        more = {} if opens_at is None or code is None else {
+            "code": code, "resets_at": opens_at}
+        return _api_come_back_later(refusal.reason, refusal.retry_after,
+                                    **more)
 
     def _api_jpeg_bytes(data):
         """The bytes the analyzer may be shown, or None when unusable.

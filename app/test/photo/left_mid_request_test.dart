@@ -43,6 +43,12 @@ const _late = AnalysisOutcome(
     retryable: true,
     wall: Duration(seconds: 90));
 
+/// What a photo gives that only the graphics chip could have decoded, which
+/// an app in the background may not use.
+const _undecoded = AnalysisOutcome(
+    error: 'Could not process this photo (decode failed: unsupported)',
+    wall: Duration.zero);
+
 /// Holds the first request until [first] is completed; [then] answers the
 /// others.
 class _Service extends FakeAnalyzer {
@@ -163,6 +169,20 @@ void main() {
     _comeBack();
     await until(() => !line.checking, 'the end of the line');
     expect(await meals(), 2);
+  });
+
+  test('a photo that could not be decoded while the app was away is tried '
+      'again on the return', () async {
+    final line = pick(3, pipeline());
+    await until(() => service.asked == 1, 'the first request');
+    _leave();
+    service.first.complete(_undecoded);
+    await aMoment();
+    expect(service.asked, 1);
+    _comeBack();
+    await until(() => !line.checking, 'the end of the line');
+    expect(service.asked, 4);
+    expect(await meals(), 3);
   });
 
   test('shared photos: the copy of the one that was cut off is kept until it '

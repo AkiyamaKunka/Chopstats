@@ -25,7 +25,8 @@ import '../core/contracts.dart' show IntakePhoto;
 import '../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../services/analysis_keep_alive.dart';
 import '../services/local_store.dart' show LocalNoBackupStore, pruneByTtl;
-import '../services/photo/filename_dates.dart' show datedForPage;
+import '../services/photo/filename_dates.dart'
+    show datedForPage, exifCapturedAt, validateCapturedAt;
 import 'meal_reveal.dart' show MealReveal, revealForMeal;
 import 'photo_pipeline.dart';
 import 'services.dart' show ChosenPhoto, RecentAsset, SettingsStore;
@@ -454,7 +455,19 @@ class PickedPhotoQueue extends ChangeNotifier {
           picked.onUnreadable();
         } else if (endsPhotoRun(answer.outcome)) {
           _stopped = answer;
-          if (!_tell(answer, unsent: _line.length - 1)) {
+          // The app is still there after it, so it does not count as a turn
+          // the app was closed over: three starts without a connection would
+          // give the photo up. The service's own error can be about the photo.
+          if (answer.photo != null && // it had its turn
+              answer.outcome.retryable &&
+              answer.outcome.errorKind != AnalysisErrorKind.serverError) {
+            picked.sends--;
+          }
+          // Photos from before the app was closed were promised a day: with
+          // no screen there the line stands still, for Retry on Recent photos
+          // or the next start.
+          if (!_tell(answer, unsent: _line.length - 1) &&
+              !_line.any((p) => p.resumed)) {
             _line.clear();
             _forget();
           }
@@ -467,9 +480,11 @@ class PickedPhotoQueue extends ChangeNotifier {
           }
           _last = answer.outcome;
           _lastMeal = revealForMeal(answer.outcome) ?? _lastMeal;
-          // Logged before the app was closed, and said then.
+          // Logged before the app was closed, and said then. "Duplicate" is
+          // the same for a meal of the last minutes.
           if (!picked.resumed ||
-              answer.outcome.kind != PhotoOutcomeKind.alreadyTracked) {
+              answer.outcome.kind != PhotoOutcomeKind.alreadyTracked &&
+                  answer.outcome.kind != PhotoOutcomeKind.duplicate) {
             _tell(answer);
           }
         }
@@ -483,7 +498,7 @@ class PickedPhotoQueue extends ChangeNotifier {
       _running = false;
       showing?.cancel();
     }
-    if (_screen == null) clear();
+    if (_screen == null && _stopped == null) clear();
     notifyListeners();
   }
 
@@ -496,8 +511,20 @@ class PickedPhotoQueue extends ChangeNotifier {
       if (photo == null || !_line.contains(picked)) return null;
       if (picked.apart) photo = photo.asSeparateMeal();
       // Its answer is given here, so the pipeline does not say it as well.
-      photo = picked.photo =
-          datedForPage(photo, picked.day).withCallerAnnouncing();
+      photo = datedForPage(photo, picked.day).withCallerAnnouncing();
+      // One with no usable date is logged for the moment it is handed in: for
+      // the user that was when they picked it, not the start that goes on.
+      // The camera's own date is the pipeline's to read, and comes first.
+      if (picked.resumed && photo.capturedAt == null) {
+        final now = DateTime.now();
+        final then = validateCapturedAt(picked.since.toLocal(), now: now);
+        if (then != null &&
+            validateCapturedAt(exifCapturedAt(photo.bytes), now: now) ==
+                null) {
+          photo = photo.withCapturedAt(then);
+        }
+      }
+      picked.photo = photo;
     }
     // Counted before it is sent: a photo that ends the app is not sent again
     // at every start.

@@ -268,6 +268,29 @@ void main() {
           '❌ ${AppLocalizationsZh().errBadModelQwen}');
     });
 
+    test("the server's refused sign-in and used-up plan are named", () async {
+      analyzer
+        ..next = null
+        ..nextError = "The server cannot analyze right now: the server's "
+            'Claude sign-in was refused (API 401); connect Claude again from '
+            'the app.';
+      expect((await zh().describeMeal('一碗米饭')).error,
+          '❌ ${AppLocalizationsZh().errServerSignInText}');
+      expect((await en().handleText('x')).single.text,
+          '❌ ${AppLocalizationsEn().errServerSignInText}');
+      final at = DateTime(2030, 3, 4, 15);
+      analyzer.nextError = "The server's Claude plan has reached its limit "
+          'until ${at.toUtc().toIso8601String()}, so it cannot analyze right '
+          'now: x.';
+      expect((await zh().describeMeal('一碗米饭')).error,
+          '❌ 你服务器上的 Claude 套餐额度已用完，3月4日 15:00 恢复，请到时再试。');
+      analyzer.nextError = "The server's Claude model has reached its limit "
+          'until ${at.toUtc().toIso8601String()}, so it cannot analyze right '
+          'now: x.';
+      expect((await zh().describeMeal('一碗米饭')).error,
+          '❌ ${AppLocalizationsZh().errServerModelLimitText('3月4日 15:00')}');
+    });
+
     test('the plan refusing the model for credits says "switch model"',
         () async {
       // retry:false from the Claude Plan server: the selected model needs

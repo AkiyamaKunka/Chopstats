@@ -338,6 +338,9 @@ bool couldNotBeHad(AnalysisErrorKind kind) =>
     kind == AnalysisErrorKind.network ||
     kind == AnalysisErrorKind.serverBusy ||
     kind == AnalysisErrorKind.serverError ||
+    kind == AnalysisErrorKind.serverSignIn ||
+    kind == AnalysisErrorKind.serverPlanLimit ||
+    kind == AnalysisErrorKind.serverModelLimit ||
     kind == AnalysisErrorKind.rateLimited;
 
 /// What Today's "Checking photos" row hears of each photo's turn
@@ -829,8 +832,9 @@ class PhotoPipeline {
   /// return the request is past its deadline or its connection is gone.
   /// Nothing was wrong with the photo, and nothing would offer it again: a
   /// shared photo's copy goes with its verdict, and the line of picked photos
-  /// ends at it. Its place in the queue is kept meanwhile. A failure with the
-  /// app in front all the time is the answer, as before.
+  /// ends at it. Its place in the queue is kept meanwhile. So is a photo that
+  /// could not be decoded because the app was away: a retryable badPhoto. A
+  /// failure with the app in front all the time is the answer, as before.
   Future<PhotoOutcome> _turnOf(IntakePhoto photo) async {
     if (!photo.deliberate || backgrounded == null) return process(photo);
     for (var sends = 1;; sends++) {
@@ -847,7 +851,8 @@ class PhotoPipeline {
           _abandoned ||
           outcome.kind != PhotoOutcomeKind.failed ||
           !outcome.retryable ||
-          !couldNotBeHad(outcome.errorKind)) {
+          !(couldNotBeHad(outcome.errorKind) ||
+              outcome.errorKind == AnalysisErrorKind.badPhoto)) {
         return outcome;
       }
       if (_inBackground()) await _inFront();

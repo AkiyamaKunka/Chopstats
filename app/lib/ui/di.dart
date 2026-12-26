@@ -1590,10 +1590,13 @@ class _ShareIntakePicker implements RecentPhotoPicker {
   final Map<String, LibraryAsset> _listed = {};
 
   /// [id]'s file name, '' when it is unknown or the look-up fails; the
-  /// dating then falls back to the asset's create date.
+  /// dating then falls back to the asset's create date. A photo picked
+  /// before the app was closed (PickedPhotoQueue.resume) is in no listing:
+  /// the library is asked for it.
   Future<String> _nameOf(String id) async {
     try {
-      return await _listed[id]?.fileName() ?? '';
+      final asset = _listed[id] ?? (await _library.imagesByIds([id]))[id];
+      return await asset?.fileName() ?? '';
     } catch (_) {
       return '';
     }

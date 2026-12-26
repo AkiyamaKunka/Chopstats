@@ -14,7 +14,9 @@ import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/picked_photo_queue.dart';
 import 'package:calorie_tracker/ui/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/intl.dart' show DateFormat;
 
+import '../photo/exif_dating_test.dart' show jpegWithExif;
 import 'fakes.dart';
 
 const _saved = PhotoOutcome(PhotoOutcomeKind.saved, 'ok');
@@ -26,7 +28,7 @@ class _Run {
         loadOriginal: (asset) async {
           if (gone.contains(asset.id)) return null;
           loaded.add(asset);
-          return IntakePhoto(Uint8List(8), asset.id, '', deliberate: true);
+          return IntakePhoto(bytes, asset.id, '', deliberate: true);
         },
         process: (photo) {
           sent.add(photo);
@@ -42,6 +44,7 @@ class _Run {
 
   late final PickedPhotoQueue line;
   final gone = <String>{};
+  Uint8List bytes = Uint8List(8);
   final loaded = <RecentAsset>[];
   final sent = <IntakePhoto>[];
   final turns = <String, Completer<PhotoOutcome>>{};
@@ -173,14 +176,108 @@ void main() {
     expect(last.sentIds, ['b']);
   });
 
+  const offline = PhotoOutcome(PhotoOutcomeKind.failed, 'offline',
+      retryable: true, errorKind: AnalysisErrorKind.network);
+
+  /// A start that finds no connection: the first photo is asked about, and
+  /// the line stands still.
+  Future<_Run> offlineStart() async {
+    final run = _Run(root, screen: false);
+    await run.line.resume();
+    await until(() => run.sent.isNotEmpty, 'the first photo');
+    run.turns.values.single.complete(offline);
+    await until(() => run.line.stopped != null, 'the end');
+    await aMoment();
+    return run;
+  }
+
+  test('no connection at the next starts: the line is kept, however many '
+      'they are, and goes on once there is one', () async {
+    await closedOver(['a', 'b', 'c']);
+    for (var start = 0; start <= PickedPhotoQueue.maxSends; start++) {
+      final run = await offlineStart();
+      expect(run.sentIds, ['a']);
+      expect(run.said.single.unsent, 2);
+      expect(kept(), ['a', 'b', 'c']);
+    }
+    final next = _Run(root, screen: false);
+    await next.line.resume();
+    for (final id in ['a', 'b', 'c']) {
+      await until(() => next.turns.containsKey(id), id);
+      next.turns[id]!.complete(_saved);
+    }
+    await until(() => next.said.length == 3, 'the answers');
+    await until(() => kept() == null, 'the line to go');
+  });
+
+  test('a line that stood still at the start waits for Retry on the screen, '
+      'and is dropped with it', () async {
+    await closedOver(['a', 'b']);
+    final run = await offlineStart();
+    run.line.enter(run._take);
+    expect(run.line.stateOf('a'), PickedPhotoState.stopped);
+    expect(run.line.stateOf('b'), PickedPhotoState.waiting);
+    run.line.retry();
+    await until(() => run.sent.length == 2, 'a again');
+    run.turns['a']!.complete(offline);
+    await until(() => run.line.stopped != null, 'the end');
+    run.leave();
+    await until(() => kept() == null, 'nothing kept');
+  });
+
+  test("the service's own error at each start: the photo is given up, the "
+      'others are not', () async {
+    await closedOver(['a', 'b']);
+    for (var start = 2; start <= PickedPhotoQueue.maxSends; start++) {
+      final run = _Run(root, screen: false);
+      await run.line.resume();
+      await until(() => run.turns.containsKey('a'), 'start $start');
+      run.turns['a']!.complete(const PhotoOutcome(
+          PhotoOutcomeKind.failed, 'error',
+          retryable: true, errorKind: AnalysisErrorKind.serverError));
+      await until(() => run.line.stopped != null, 'the end');
+      await aMoment();
+    }
+    final last = _Run(root, screen: false);
+    await last.line.resume();
+    await until(() => last.sent.isNotEmpty, 'b');
+    expect(last.sentIds, ['b']);
+  });
+
+  test('a photo with no usable date is dated when it was picked; its own '
+      'date comes first', () async {
+    final then = DateTime.now().subtract(const Duration(hours: 20));
+    final first = _Run(root, clock: () => then)
+      ..pick('a')
+      ..pick('b');
+    await until(() => first.sent.isNotEmpty, 'the first photo');
+    expect(first.sent.single.capturedAt, isNull);
+    await until(() => kept()?.length == 2, 'the line on disk');
+
+    final next = _Run(root, screen: false);
+    await next.line.resume();
+    await until(() => next.turns.containsKey('a'), 'a');
+    expect(next.sent[0].capturedAt, then);
+    final shot = DateTime.now().subtract(const Duration(days: 2));
+    next.bytes = jpegWithExif(
+        dateTimeOriginal: DateFormat('yyyy:MM:dd HH:mm:ss').format(shot));
+    next.turns['a']!.complete(_saved);
+    await until(() => next.turns.containsKey('b'), 'b');
+    expect(next.sent[1].capturedAt, isNull,
+        reason: 'the pipeline reads the date of the camera');
+  });
+
   test('one that is a meal by now, or gone from the library, is not worth a '
       'word', () async {
-    await closedOver(['a', 'b', 'c']);
+    await closedOver(['a', 'b', 'just now', 'c']);
     final next = _Run(root, screen: false)..gone.add('b');
     await next.line.resume();
     await until(() => next.turns.containsKey('a'), 'a');
     next.turns['a']!
         .complete(const PhotoOutcome(PhotoOutcomeKind.alreadyTracked, ''));
+    await until(() => next.turns.containsKey('just now'), 'the third');
+    next.turns['just now']!
+        .complete(const PhotoOutcome(PhotoOutcomeKind.duplicate, ''));
     await until(() => next.turns.containsKey('c'), 'c');
     next.turns['c']!.complete(_saved);
     await until(() => next.said.isNotEmpty, 'the answer');

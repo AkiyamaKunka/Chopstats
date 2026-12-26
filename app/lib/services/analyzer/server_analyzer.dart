@@ -71,6 +71,13 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
             return 'The server cannot run its AI, so it cannot analyze right '
                 'now: $reason.';
           }
+          final until = _planLimitUntil(decoded);
+          if (until != null) {
+            final whose = decoded['code'] == 'model_limit' ? 'model' : 'plan';
+            return "The server's Claude $whose has reached its limit until "
+                '${until.toIso8601String()}, so it cannot analyze right now: '
+                '$reason.';
+          }
           return 'The server cannot analyze right now: $reason.';
         }
       }
@@ -78,6 +85,26 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
       // fall through to the generic transient message
     }
     return null;
+  }
+
+  /// When the server's Claude plan, or the one model it was asked to use,
+  /// answers again (telegram_bot.py _api_plan_refused, "resets_at" in epoch
+  /// seconds), in UTC. Null when the
+  /// server does not say, or names a time that is over or more than a month
+  /// away, further than any window of a plan.
+  static DateTime? _planLimitUntil(Map decoded) {
+    final at = decoded['resets_at'];
+    if (!const {'plan_limit', 'model_limit'}.contains(decoded['code']) ||
+        at is! num ||
+        !at.isFinite) {
+      return null;
+    }
+    final now = DateTime.now().millisecondsSinceEpoch;
+    final ms = at * 1000;
+    if (ms <= now || ms > now + const Duration(days: 32).inMilliseconds) {
+      return null;
+    }
+    return DateTime.fromMillisecondsSinceEpoch(ms.toInt(), isUtc: true);
   }
 
   /// The plan's terminal refusal of the model, in the words the server

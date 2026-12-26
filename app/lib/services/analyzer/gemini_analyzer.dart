@@ -15,6 +15,7 @@ import '../../core/leftover_logic.dart' show formatRecentMealsBlock;
 import '../../core/prompts.dart';
 import '../../core/shared_generated.dart';
 import '../assist/clients/http_failure.dart' show providerSentence;
+import '../connect_limit.dart';
 import '../http_reply.dart';
 import '../settings/app_settings.dart';
 import 'api_key_chars.dart';
@@ -319,7 +320,7 @@ class GeminiAnalyzer
     http.Client? client,
     Future<void> Function(Duration)? sleep,
     Future<Uint8List?> Function(Uint8List)? normalizer,
-  })  : _client = client ?? http.Client(),
+  })  : _client = client ?? connectLimitedClient(),
         _sleep = sleep ?? ((d) => Future<void>.delayed(d)),
         _normalize = normalizer ?? _computeNormalize;
 

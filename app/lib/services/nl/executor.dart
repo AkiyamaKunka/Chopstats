@@ -44,6 +44,7 @@ import '../../ui/outcome_text.dart'
         dayTimeLabel,
         isBadServerAddress,
         regionProvider,
+        serverLimitText,
         serverNotReadyText,
         serverReason,
         withNetworkAdvice;
@@ -248,6 +249,11 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       AnalysisErrorKind.serverError
           when reason != null && reason.toLowerCase().contains('credit') =>
         _l.nlServerModelRefused(reason),
+      AnalysisErrorKind.serverSignIn => '❌ ${_l.errServerSignInText}',
+      AnalysisErrorKind.serverPlanLimit ||
+      AnalysisErrorKind.serverModelLimit
+          when serverPlanLimitUntil(error) != null =>
+        '❌ ${serverLimitText(_l, error)}',
       AnalysisErrorKind.network =>
         withNetworkAdvice(_l, _l.nlErrorContactingAi),
       _ => _l.nlErrorContactingAi,
