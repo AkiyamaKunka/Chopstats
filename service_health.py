@@ -137,5 +137,16 @@ def apply_activity_health(data: dict, ok: bool, target_date: str, *, source: str
     observable in the shared health ledger without colliding with the
     daily_report record.
     """
-    return _apply_attempt(data, "activity", ok, target_date, source=source,
-                          error_summary=error_summary)
+    _apply_attempt(data, "activity", ok, target_date, source=source,
+                   error_summary=error_summary)
+    if ok:
+        data["activity"].pop("sign_in_told", None)
+    return data
+
+
+def apply_activity_sign_in_told(data: dict) -> dict:
+    """Mutate `data`: a report that said the sign-in no longer works has
+    arrived. A server whose reports hold nothing else sends one, not one a
+    night, until a sync works again (apply_activity_health)."""
+    data.setdefault("activity", {})["sign_in_told"] = True
+    return data

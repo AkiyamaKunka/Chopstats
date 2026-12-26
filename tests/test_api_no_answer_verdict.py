@@ -251,6 +251,100 @@ def test_an_error_result_without_a_status_gives_the_clis_own_words(
         "the Claude run failed: Invalid API key · Please run /login")
 
 
+# What claude 2.1.354 makes of these replies of the API, seen offline.
+PLAN_ENDED = _api_error(
+    403, "Claude Code can't use your Claude subscription, usually because "
+         "your plan has ended or a payment is past due \u00b7 Pay or renew at "
+         "https://claude.ai/settings/billing (if you just paid, try again "
+         "shortly)")
+PROXY_PAGE = {**_api_error(403, "API Error: 403 Forbidden"),
+              "api_error": "request_forbidden"}
+NO_SUCH_MODEL = _api_error(
+    404, "There's an issue with the selected model (claude-opus-5). It may "
+         "not exist or you may not have access to it.")
+
+
+def test_a_plan_that_ended_does_not_ask_for_a_new_sign_in(
+        client, server, monkeypatch):
+    """A new sign-in to the same account changes nothing."""
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "sk-ant-oat01-old")
+    _Cli(monkeypatch, (1, _stream(INIT, PLAN_ENDED)))
+    reason = _later(_photo(client))
+    assert reason == ("the server's Claude sign-in was refused (API 403): its "
+                      "plan has ended or a payment is past due; renew it at "
+                      "claude.ai")
+    assert claude_analyzer.plan_ended() is True
+    assert claude_analyzer.sign_in_refused() is False
+    assert _login(client) == "token"
+    assert _photo(client).status_code == 200
+    assert claude_analyzer.plan_ended() is False
+
+
+def test_a_page_in_the_apis_place_says_nothing_of_the_sign_in(
+        client, server, monkeypatch):
+    _Cli(monkeypatch, (1, _stream(INIT, PROXY_PAGE)))
+    assert _later(_photo(client)) == "the Claude API refused the server (API 403)"
+    assert claude_analyzer.sign_in_refused() is False
+    assert claude_analyzer.plan_ended() is False
+
+
+@pytest.mark.parametrize("send", [_photo, _text], ids=["photo", "text"])
+def test_a_model_the_account_does_not_have_asks_for_another(
+        client, server, monkeypatch, send):
+    """It was "kept and retried later", at every scan, for good. The app
+    pauses on these words and names the model setting."""
+    cli = _Cli(monkeypatch, (1, _stream(INIT, NO_SUCH_MODEL)))
+    resp = send(client)
+    assert resp.status_code == 503
+    assert resp.get_json() == {
+        "error": "claude_unavailable", "retry": False,
+        "reason": "this plan cannot serve the selected model (claude-opus-5)"}
+    assert len(cli.runs) == 1
+
+
+def test_another_plans_404_is_still_a_run_for_later(client, server, monkeypatch):
+    """Their models are not chosen in the app."""
+    monkeypatch.setenv("DOUBAO_PLAN_KEY", "made-up")
+    _Cli(monkeypatch, (1, _stream(INIT, NO_SUCH_MODEL)))
+    assert _later(_text(client, backend="doubao")) == (
+        "the Doubao API could not answer (API 404)")
+
+
+@pytest.mark.parametrize("extra", [{"api_error": "no_credential"}, {}],
+                         ids=["2.1.354", "older"])
+def test_a_server_that_never_signed_in_asks_for_connect_claude(
+        client, server, monkeypatch, extra):
+    """The CLI has no sign-in to use, so it asks no API and gives no status.
+    The phone said "kept and retried later" for every meal, for good."""
+    monkeypatch.delenv("CLAUDE_CODE_OAUTH_TOKEN", raising=False)
+    nobody = {**_api_error(None, "Not logged in \u00b7 Please run /login"),
+              **extra}
+    cli = _Cli(monkeypatch, *[(1, _stream(INIT, nobody))] * 2,
+               (1, json.dumps(nobody)))
+    reason = SIGN_IN_REFUSED.format(401).replace("API 401", "not signed in")
+    assert _later(_photo(client)) == reason
+    assert claude_analyzer.sign_in_refused() is True
+    # A Telegram photo does not start the CLI twice to hear it again.
+    assert claude_analyzer.analyze_food_photo(JPEG) is None
+    assert len(cli.runs) == 2
+
+
+def test_a_run_of_the_old_sign_in_says_nothing_of_the_new_one(
+        client, server, monkeypatch):
+    """Connect Claude tapped again while a photo still runs on the old
+    token: its refusal was taken for the new token's."""
+    monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "old")
+
+    def run(cmd, **kwargs):
+        monkeypatch.setenv("CLAUDE_CODE_OAUTH_TOKEN", "new")
+        claude_analyzer._cli_env()  # what /api/claude_auth/start gives it
+        return SimpleNamespace(returncode=1, stdout=_stream(INIT, EXPIRED),
+                               stderr="")
+    monkeypatch.setattr(claude_analyzer.subprocess, "run", run)
+    assert _later(_photo(client)) == SIGN_IN_REFUSED.format(401)
+    assert claude_analyzer.sign_in_refused() is False
+
+
 def test_the_clis_words_are_cut_and_carry_no_plan_key(client, server,
                                                       monkeypatch):
     """The reason travels to the phone: like the journal's line

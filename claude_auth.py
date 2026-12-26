@@ -311,7 +311,9 @@ def complete_session(code: str, apply_token) -> Dict:
             break
         if _REFUSED_MARK in _strip_ansi(output):
             # It says why and waits for another code, which the phone
-            # never sends to this session.
+            # never sends to this session. The rest of its line may still
+            # be on the way.
+            output += _read_available(sess["fd"], 0.5)
             break
         if sess["proc"].poll() is not None and not token:
             # Process ended; one last drain, then give up.
@@ -438,13 +440,15 @@ def apply_token_to_env(token: str, env_path: Optional[Path] = None) -> None:
         except FileNotFoundError:
             lines = []
         key = "CLAUDE_CODE_OAUTH_TOKEN="
-        replaced = False
-        for i, line in enumerate(lines):
-            if line.strip().startswith(key):
-                lines[i] = f"{key}{token}\n"
-                replaced = True
-                break
-        if not replaced:
+        old = [i for i, line in enumerate(lines)
+               if line.strip().startswith(key)]
+        if old:
+            # Of two such lines the last one counts at the next start, so an
+            # old token must not stay behind the new one.
+            lines[old[0]] = f"{key}{token}\n"
+            for i in reversed(old[1:]):
+                del lines[i]
+        else:
             if lines and not lines[-1].endswith("\n"):
                 lines[-1] += "\n"
             lines.append(f"{key}{token}\n")

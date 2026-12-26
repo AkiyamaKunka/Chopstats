@@ -75,6 +75,9 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
     if (o.errorKind == AnalysisErrorKind.serverSignIn) {
       return l.errServerSignInText;
     }
+    if (o.errorKind == AnalysisErrorKind.serverPlanEnded) {
+      return l.errServerPlanEnded;
+    }
     final limit = serverLimitText(l, o.message);
     if (limit != null) return limit;
     final reason = switch (o.errorKind) {
@@ -184,6 +187,7 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
             ? l.errServerFailed
             : _serverFinal(l, o),
         AnalysisErrorKind.serverSignIn => l.errServerSignIn,
+        AnalysisErrorKind.serverPlanEnded => l.errServerPlanEndedPhoto,
         AnalysisErrorKind.serverPlanLimit ||
         AnalysisErrorKind.serverModelLimit =>
           serverLimitPhotoText(l, o.message),
@@ -262,8 +266,9 @@ String pickedWaitingText(AppLocalizations l, PhotoOutcome o,
 bool promisesRetry(PhotoOutcome o) =>
     o.kind == PhotoOutcomeKind.failed &&
     o.retryable &&
-    // Its line asks for a new sign-in instead.
+    // Their lines ask for a new sign-in, or a renewed plan, instead.
     o.errorKind != AnalysisErrorKind.serverSignIn &&
+    o.errorKind != AnalysisErrorKind.serverPlanEnded &&
     (couldNotBeHad(o.errorKind) ||
         o.errorKind == AnalysisErrorKind.quotaPaused);
 
@@ -562,6 +567,7 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
             : l.reasonNetwork,
     AnalysisErrorKind.serverBusy => l.reasonServerBusy,
     AnalysisErrorKind.serverSignIn => l.reasonServerSignIn,
+    AnalysisErrorKind.serverPlanEnded => l.reasonServerPlanEnded,
     AnalysisErrorKind.serverPlanLimit => l.reasonServerPlanLimit,
     AnalysisErrorKind.serverModelLimit => l.reasonServerModelLimit,
     AnalysisErrorKind.serverError ||
@@ -611,6 +617,7 @@ String leftoverFailureText(AppLocalizations l, String? error) {
     AnalysisErrorKind.regionBlocked =>
       outcomeBody(l, o),
     AnalysisErrorKind.serverSignIn => l.errServerSignInText,
+    AnalysisErrorKind.serverPlanEnded => l.errServerPlanEnded,
     AnalysisErrorKind.serverPlanLimit ||
     AnalysisErrorKind.serverModelLimit
         when serverPlanLimitUntil(o.message) != null =>
@@ -708,10 +715,15 @@ String _bare(String message) {
 String rejectionCode(String message) =>
     RegExp(r'\(([a-z_]+)\)').firstMatch(message)?.group(1) ?? '?';
 
+/// claude_analyzer.py _plan_refusal, for a model the service does not know.
+final RegExp _modelNotServed =
+    RegExp(r'cannot serve the selected model \(([^()]+)\)$');
+
 /// The server's own reason out of "The server cannot analyze right now:
 /// `<reason>.`" (ServerAnalyzer.unavailableMessage) — trailing periods off,
 /// bounded, since it is the server's (or the Claude CLI's) prose; null
-/// when the message carries none.
+/// when the message carries none. Of a model the plan does not serve, only
+/// its name: every line that takes it says the rest.
 String? serverReason(String message) {
   const marker = 'cannot analyze right now: ';
   final at = message.indexOf(marker);
@@ -721,6 +733,8 @@ String? serverReason(String message) {
     reason = reason.substring(0, reason.length - 1).trimRight();
   }
   if (reason.isEmpty) return null;
+  final model = _modelNotServed.firstMatch(reason)?.group(1);
+  if (model != null) return model;
   final runes = reason.runes.toList();
   return runes.length <= 160
       ? reason

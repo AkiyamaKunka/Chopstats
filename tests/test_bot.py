@@ -2325,6 +2325,72 @@ def test_format_operational_status_with_no_state(monkeypatch, tmp_path):
     assert "Telegram polling: OK" in status
 
 
+@pytest.fixture
+def refused_claude(monkeypatch, tmp_path):
+    """The server's Claude sign-in is dead and there is no Gemini key; one
+    upload that failed lies on the disk."""
+    failed_dir = tmp_path / "failed_uploads"
+    failed_dir.mkdir()
+    (failed_dir / "20260628T232700_deadbeefcafe.jpg").write_bytes(b"photo")
+    monkeypatch.setattr(telegram_bot, "SERVICE_HEALTH_PATH", tmp_path / "missing.json")
+    monkeypatch.setattr(telegram_bot, "API_UPLOAD_PENDING_DIR", tmp_path / "no-pending")
+    monkeypatch.setattr(telegram_bot, "API_UPLOAD_FAILED_DIR", failed_dir)
+    monkeypatch.setattr(telegram_bot.claude_analyzer, "is_configured", lambda: True)
+    monkeypatch.setattr(telegram_bot.claude_analyzer, "sign_in_refused", lambda: True)
+    monkeypatch.setattr(telegram_bot, "analyze_food_photo_with_retries",
+                        lambda *a, **k: None)
+    monkeypatch.setattr(telegram_bot.database, "meal_image_hash_exists", lambda *a: False)
+    monkeypatch.setattr(telegram_bot.database, "reserve_photo_hash", lambda *a, **k: True)
+    monkeypatch.setattr(telegram_bot.database, "mark_photo_hash_status", lambda *a, **k: None)
+    monkeypatch.setattr(telegram_bot.database, "get_last_android_heartbeat", lambda: None)
+
+
+def test_status_names_a_refused_claude_sign_in(refused_claude):
+    status = telegram_bot.format_operational_status()
+    assert "Claude: 🔴 sign-in refused" in status
+    assert "Connect Claude" in status
+
+
+def test_a_claude_plan_that_ended_is_named(refused_claude, monkeypatch):
+    monkeypatch.setattr(telegram_bot.claude_analyzer, "sign_in_refused", lambda: False)
+    monkeypatch.setattr(telegram_bot.claude_analyzer, "plan_ended", lambda: True)
+    assert "Claude: 🔴 its plan has ended" in telegram_bot.format_operational_status()
+    text = telegram_bot.retry_failed_upload(None, "latest")
+    assert "Renew it at claude.ai." in text
+    assert "Gemini" not in text and "Connect Claude" not in text
+
+
+def test_status_says_nothing_of_a_claude_that_is_off_or_works(
+        refused_claude, monkeypatch):
+    monkeypatch.setattr(telegram_bot.claude_analyzer, "is_configured", lambda: False)
+    assert "Claude:" not in telegram_bot.format_operational_status()
+    monkeypatch.setattr(telegram_bot.claude_analyzer, "is_configured", lambda: True)
+    monkeypatch.setattr(telegram_bot.claude_analyzer, "sign_in_refused", lambda: False)
+    for label, line in (("enabled", "Claude: 🟢 on"),
+                        ("enabled, CLI missing", "Claude: 🔴 its program was not found")):
+        monkeypatch.setattr(telegram_bot.claude_analyzer, "status_label", lambda: label)
+        assert line in telegram_bot.format_operational_status()
+
+
+def test_status_names_a_refused_garmin_sign_in(refused_claude, monkeypatch):
+    assert "Garmin" not in telegram_bot.format_operational_status()
+    monkeypatch.setattr(telegram_bot.garmin, "is_configured", lambda: True)
+    monkeypatch.setattr(telegram_bot.garmin, "_sign_in_refused", True)
+    assert "Garmin: 🔴 sign-in" in telegram_bot.format_operational_status()
+
+
+@pytest.mark.parametrize("retry", [
+    lambda: telegram_bot.retry_failed_upload(None, "latest"),
+    lambda: telegram_bot.retry_all_failed_uploads(None),
+], ids=["one", "all"])
+def test_a_retry_lost_to_a_refused_claude_sign_in_blames_claude(
+        refused_claude, retry):
+    """It said "Gemini status: unknown" on a server without a Gemini key."""
+    text = retry()
+    assert "Claude sign-in was refused" in text and "Connect Claude" in text
+    assert "Gemini" not in text
+
+
 def test_format_operational_status_warns_on_poll_failure_streak(monkeypatch, tmp_path):
     import json as _json
 
