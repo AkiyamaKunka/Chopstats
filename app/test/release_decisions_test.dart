@@ -1853,7 +1853,7 @@ void main() {
           'newer than the iPhone app in the App Store',
           'Meta glasses photos are not checked for food on the phone, so '
               'Watch Camera Roll leaves them out until you turn on **Meta '
-              'glasses photos** (Settings › Photos).',
+              'Glasses Photos** (Settings › Photos).',
           'There is no iCloud Backup',
         ),
         (

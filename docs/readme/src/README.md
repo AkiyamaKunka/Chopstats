@@ -133,9 +133,10 @@ Since 2026-11-13 the README shows only `01-hero`, `02-how`, `03-control` and
   text under AI Provider says "stored on this phone", not "stored only on
   this phone". The photo-check row on Today shows only with Watch Camera
   Roll on, which is off in the demo setup, and the row of a meal you
-  described only until that meal is logged. Until the slides are shot
-  again, the hero caption in both READMEs keeps 1.8 and says that Edit
-  meal has looked different since 1.9 (README.md's maintainer notes,
+  described only until that meal is logged. 1.12.0 changed the look of
+  Today, Edit meal and Settings as a whole, and the Chinese name. Until
+  the slides are shot again, the hero caption in both READMEs keeps 1.8
+  and says that 1.12 looks different (README.md's maintainer notes,
   *Lines tied to a release*).
 - iCloud Backup (on by default in 1.8.0, after a notice) copies the log to
   the user's own iCloud Drive, so no slide says the log stays on the
