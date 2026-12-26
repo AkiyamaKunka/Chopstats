@@ -404,6 +404,14 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
+/// The place of a tab that is not built yet ([_HomeShellState._allTabs]).
+class _TabToCome extends StatelessWidget {
+  const _TabToCome();
+
+  @override
+  Widget build(BuildContext context) => const SizedBox.shrink();
+}
+
 class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   late int _index;
   final GlobalKey<TodayScreenState> _todayKey = GlobalKey<TodayScreenState>();
@@ -471,6 +479,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final settings = widget.services.settings;
     _index =
         settings.apiKey.trim().isEmpty && !settings.mealLogged ? 3 : 0;
+    _buildAllTabsSoon();
     // Debug-only: headless simulator screenshot runs force a tab by
     // dropping a one-byte file into the app's Documents dir (simctl has no
     // tap injection; env forwarding and HOME-derived paths both proved
@@ -1025,8 +1034,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       return;
     }
     setState(() => _index = 1);
+    // Not opened before, it is there after this frame ([_allTabs]).
+    if (_historyKey.currentState == null) {
+      await WidgetsBinding.instance.endOfFrame;
+    }
     final history = _historyKey.currentState;
-    if (history == null) return;
+    if (history == null || !mounted) return;
     unawaited(history.reload());
     await history.openDay(date, revealMealId: reveal.ring ? meal?.id : null);
   }
@@ -1287,7 +1300,11 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void _onMealsChanged() {
     if (!mounted) return;
     _todayKey.currentState?.reload();
-    _historyKey.currentState?.reload();
+    if (_index == 1) {
+      _historyKey.currentState?.reload();
+    } else {
+      _historyKey.currentState?.reloadHidden();
+    }
     final settings = widget.services.settings;
     if (!settings.mealLogged) {
       unawaited(settings.markMealLogged().then((_) {}, onError: (Object _) {}));
@@ -1529,6 +1546,21 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// The tab widgets as last placed in the IndexedStack.
   List<Widget>? _tabs;
 
+  /// Whether the tabs nobody has opened yet are built. Not in the app's first
+  /// frame: they are most of it, and what History and Body read there came
+  /// between Today and its meals.
+  bool _allTabs = false;
+
+  /// Builds them once Today's meals, read after the first frame, are drawn.
+  /// One that is opened before that is built then ([_onlySelectedRebuilds]).
+  void _buildAllTabsSoon() {
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      await _todayKey.currentState?.lastReload;
+      await WidgetsBinding.instance.endOfFrame;
+      if (mounted) setState(() => _allTabs = true);
+    });
+  }
+
   /// Only the SELECTED tab gets this build's widget; the hidden ones keep
   /// their last one, which Flutter then skips. A tab tap used to rebuild
   /// all four screens, the hidden Body one re-deriving its whole history
@@ -1540,9 +1572,12 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     final kept = _tabs;
     return _tabs = [
       for (var i = 0; i < fresh.length; i++)
-        i == _index || kept == null || kept.length != fresh.length
-            ? fresh[i]
-            : kept[i],
+        if (i == _index)
+          fresh[i]
+        else if (kept != null && kept[i] is! _TabToCome)
+          kept[i]
+        else
+          _allTabs ? fresh[i] : const _TabToCome(),
     ];
   }
 

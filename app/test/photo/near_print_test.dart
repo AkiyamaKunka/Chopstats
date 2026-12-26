@@ -62,6 +62,7 @@
 // 0.4 and 3 of 16 at 0.25, a hand with chopsticks in 2 of 16 at 0.25, and
 // the step to the side in 2 of 16 at 0.55 and 0.4 and 12 of 16 at 0.25.
 import 'dart:async';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:calorie_tracker/services/analyzer/normalize.dart'
@@ -133,44 +134,84 @@ class _HandStopwatch implements Stopwatch {
   void stop() => _running = false;
 }
 
-/// The corpus at [light] of its light: each scene's second shots and other
-/// photos against its first shot, all at that light, both ways round, kind
-/// by kind. [pairs], when given, gets the looks of half the scenes' pairs.
-Map<String, _Scores> _measure(double light,
-    {List<(NearLook, NearLook, bool)>? pairs}) {
-  final out = <String, _Scores>{};
-  for (final seed in corpusSeeds) {
+/// Light -> kind -> scores, and the looks of some pairs.
+typedef _Measured = (
+  Map<double, Map<String, _Scores>>,
+  List<(NearLook, NearLook, bool)>,
+);
+
+/// The scenes of [seeds] at their own light and at each of [dimLights]: each
+/// scene's second shots and other photos against its first shot, all at that
+/// light, both ways round, kind by kind; and the looks of half the pairs in
+/// the corpus's own light.
+_Measured _measure(List<int> seeds) {
+  final out = <double, Map<String, _Scores>>{};
+  final pairs = <(NearLook, NearLook, bool)>[];
+  for (final seed in seeds) {
     final scene = CorpusScene(seed);
-    final first = cameraJpeg(scene, firstShot.inLight(light));
-    final others = {
-      for (final shot in duplicateShots)
-        shot.name: (cameraJpeg(scene, shot.inLight(light)), true),
-      for (final nd in notDuplicates)
-        nd.name: (nd.make(seed, light: light), false),
-    };
-    for (final style in ThumbStyle.values) {
-      final a = nearLookOf(libraryThumb(first, style: style))!;
-      others.forEach((name, value) {
-        final (jpeg, near) = value;
-        final b = nearLookOf(libraryThumb(jpeg, style: style))!;
-        out.putIfAbsent(name, () => _Scores(near))
-          ..firstChecked.add(nearCopyScore(a, b) ?? double.infinity)
-          ..otherChecked.add(nearCopyScore(b, a) ?? double.infinity);
-        if (style == ThumbStyle.fitLong && seed <= 4) pairs?.add((a, b, near));
-      });
+    for (final light in const [1.0, ...dimLights]) {
+      final kinds = out[light] ??= {};
+      final first = img.decodeJpg(cameraJpeg(scene, firstShot.inLight(light)))!;
+      final others = {
+        for (final shot in duplicateShots)
+          shot.name: (cameraJpeg(scene, shot.inLight(light)), true),
+        for (final nd in notDuplicates)
+          nd.name: (nd.make(seed, light: light), false),
+      }.map((name, value) =>
+          MapEntry(name, (img.decodeJpg(value.$1)!, value.$2)));
+      for (final style in ThumbStyle.values) {
+        final a = nearLookOf(thumbOfPhoto(first, style: style))!;
+        others.forEach((name, value) {
+          final (photo, near) = value;
+          final b = nearLookOf(thumbOfPhoto(photo, style: style))!;
+          kinds.putIfAbsent(name, () => _Scores(near))
+            ..firstChecked.add(nearCopyScore(a, b) ?? double.infinity)
+            ..otherChecked.add(nearCopyScore(b, a) ?? double.infinity);
+          if (light == 1 && style == ThumbStyle.fitLong && seed <= 4) {
+            pairs.add((a, b, near));
+          }
+        });
+      }
     }
   }
-  return out;
+  return (out, pairs);
+}
+
+/// [_measure] of every scene, a quarter of them in each of four isolates: a
+/// minute's work one after the other, in a file others wait for.
+Future<_Measured> _measureAll() async {
+  final parts = await Future.wait([
+    for (var part = 0; part < 4; part++)
+      Isolate.run(() => _measure([
+            for (final (i, seed) in corpusSeeds.indexed)
+              if (i % 4 == part) seed,
+          ])),
+  ]);
+  final (scores, pairs) = parts.first;
+  for (final (more, morePairs) in parts.skip(1)) {
+    more.forEach((light, kinds) => kinds.forEach((name, s) {
+          scores[light]![name]!
+            ..firstChecked.addAll(s.firstChecked)
+            ..otherChecked.addAll(s.otherChecked);
+        }));
+    pairs.addAll(morePairs);
+  }
+  return (scores, pairs);
 }
 
 void main() {
   // Every comparison in the corpus's own light, once: kind -> scores.
   var scores = <String, _Scores>{};
+  // Light -> kind -> scores, over the scenes and both styles.
+  var dim = <double, Map<String, _Scores>>{};
   // (first, other) looks of half the scenes, for the symmetry test.
-  final pairs = <(NearLook, NearLook, bool)>[];
+  var pairs = <(NearLook, NearLook, bool)>[];
 
-  setUpAll(() {
-    scores = _measure(1, pairs: pairs);
+  setUpAll(() async {
+    final (measured, looks) = await _measureAll();
+    scores = measured[1.0]!;
+    dim = {for (final light in dimLights) light: measured[light]!};
+    pairs = looks;
   });
 
   test('the corpus has every kind the threshold was chosen against', () {
@@ -205,6 +246,8 @@ void main() {
   test('the verdict is the same whichever photo is checked first', () {
     // Each engine compares the photo it holds with the one already known:
     // two near-copies must find each other from either side.
+    expect(pairs,
+        hasLength(4 * (duplicateShots.length + notDuplicates.length)));
     for (final (a, b, near) in pairs) {
       expect(looksLikeNearCopy(a, b), near);
       expect(looksLikeNearCopy(b, a), near);
@@ -231,15 +274,6 @@ void main() {
 
   group('in dim light: the first photo and the other both taken at a '
       'fraction of the light, each checked against the other', () {
-    // Light -> kind -> scores, over the scenes and both styles.
-    final dim = <double, Map<String, _Scores>>{};
-
-    setUpAll(() {
-      for (final light in dimLights) {
-        dim[light] = _measure(light);
-      }
-    });
-
     test('every second shot is a near-copy whichever photo is checked, with '
         'the same margin', () {
       expect(dim.keys, dimLights);
