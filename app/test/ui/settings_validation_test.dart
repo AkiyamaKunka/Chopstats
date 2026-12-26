@@ -694,6 +694,8 @@ void main() {
       requestPhotoPermission: () async => false,
     )));
 
+    await tester.ensureVisible(find.byKey(const Key('watcherToggle')));
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('watcherToggle')));
     await tester.pumpAndSettle();
 
@@ -1513,6 +1515,7 @@ void planTuningTests() {
     testWidgets('iOS: the Photos footer says when photos are checked, and the '
         'Background scan page explains the OS cadence and force-quit',
         (tester) async {
+      _tallView(tester);
       const short = 'now and then in the background; iOS decides when';
       Widget bg({
         Future<DateTime?> Function()? last,
@@ -1785,6 +1788,7 @@ void planTuningTests() {
     // frozen time with no hint and no link, exactly like a healthy phone.
     testWidgets('Android Restricted battery → "Restricted", tap opens App info',
         (tester) async {
+      _tallView(tester);
       var opened = 0;
       await tester.pumpWidget(_wrap(SettingsScreen(
         key: UniqueKey(),

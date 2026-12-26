@@ -492,7 +492,8 @@ void main() {
     await tester.tap(find.byKey(const Key('backupNowRow')));
     await tester.pumpAndSettle();
     expect(find.text(_en.backupNoticeTitle), findsNothing);
-    expect(find.text(_en.backupStatusUnavailable), findsOneWidget);
+    expect(find.text(_en.backupStatusUnavailable), findsNWidgets(2),
+        reason: 'the status, and the answer to the tap');
     expect(find.text(_en.backupStatusNotStarted), findsNothing);
     expect(footerOf(tester), contains(_en.backupICloudFooterOff));
     expect(prefs.getBool(BackupPrefs.kNoticeSeen), isNull);

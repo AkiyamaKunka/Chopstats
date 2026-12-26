@@ -856,7 +856,7 @@ class AppServices {
       notificationsEnabled: notifier.summaryNotificationsEnabled,
       nextSummaryAt: () async {
         await summaryArmed.future;
-        return notifier.scheduledDailyAt();
+        return notifier.scheduledDailyAt(after: DateTime.now());
       },
       summaryWaitsForMeal: () => notifier.summaryWaitsForMeal,
       summaryArms: notifier.summaryArms,
