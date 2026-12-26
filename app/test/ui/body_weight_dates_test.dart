@@ -182,9 +182,9 @@ void main() {
       ]);
       expect(tester.takeException(), isNull);
       expect(text(tester, 'bodyWaistLatest'), '81 cm');
-      expect(deltas(tester, 'bodyWaist'), ['▲ +1.0'],
+      expect(deltas(tester, 'bodyWaist'), ['▲ +1.0 cm'],
           reason: 'up 1 cm since Oct 26, not down 14 since the import');
-      expect(text(tester, 'bodyMeasurementsAsOf'), 'as of Nov 10');
+      expect(text(tester, 'bodyMeasurementsAsOf'), 'Nov 10, change since Oct 26');
       expect(find.byKey(const Key('bodyDay2026-11-1')), findsOneWidget);
     });
 

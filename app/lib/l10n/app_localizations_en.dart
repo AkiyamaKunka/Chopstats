@@ -239,27 +239,101 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get bodyYesterday => 'Yesterday';
+
+  @override
+  String bodyThanYesterday(String direction, String change) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': '$change more than yesterday',
+      'down': '$change less than yesterday',
+      'other': 'Same as yesterday',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bodyThanOn(String direction, String change, String date) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': '$change more than on $date',
+      'down': '$change less than on $date',
+      'other': 'Same as on $date',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bodyLastYesterday(String weight) {
+    return 'Last: $weight yesterday';
+  }
+
+  @override
+  String bodyLastOn(String weight, String date) {
+    return 'Last: $weight on $date';
+  }
+
+  @override
+  String bodyMonthAverage(String month, String average) {
+    return '$month · average $average';
+  }
+
+  @override
+  String bodyMonthMean(String average) {
+    return 'Average $average';
+  }
+
+  @override
+  String bodyMonthWeighIns(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count weigh-ins',
+      one: '1 weigh-in',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String bodyMonthMeasured(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count days with measurements',
+      one: '1 day with measurements',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get bodyEarlierHeader => 'Earlier';
+
+  @override
   String bodyAsOf(String date) {
     return 'as of $date';
+  }
+
+  @override
+  String bodyAsOfSince(String date, String since) {
+    return '$date, change since $since';
   }
 
   @override
   String get bodyNoChange => 'no change';
 
   @override
-  String bodyAverage(String average) {
-    return '7-day average: $average';
-  }
+  String get bodyAverageLabel => '7-day average';
 
   @override
   String bodyAverageChange(String direction, String change) {
     String _temp0 = intl.Intl.selectLogic(direction, {
-      'up': 'up $change from the 7 days before',
-      'down': 'down $change from the 7 days before',
-      'other': 'the same as the 7 days before',
+      'up': '$change more in a week',
+      'down': '$change less in a week',
+      'other': 'Same as the week before',
     });
     return '$_temp0';
   }
+
+  @override
+  String get bodyChartStarts => 'The chart starts with your second weigh-in.';
 
   @override
   String bodyRangeFew(int count, int days) {
@@ -283,6 +357,18 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String bodyChartSemanticsAverage(
+    String from,
+    String to,
+    String highest,
+    String lowest,
+    String first,
+    String last,
+  ) {
+    return 'Weight chart from $from to $to: highest $highest, lowest $lowest, 7-day average from $first to $last';
+  }
+
+  @override
   String get bodyWaist => 'Waist';
 
   @override
@@ -301,6 +387,47 @@ class AppLocalizationsEn extends AppLocalizations {
   String get bodyHipShort => 'H';
 
   @override
+  String bodyChangeSpoken(String direction, String change) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': 'up $change',
+      'other': 'down $change',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bodyRangeChange(String direction, String change, String date) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': 'Up $change since $date',
+      'down': 'Down $change since $date',
+      'other': 'No change since $date',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bodyGirthFew(int count, int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Measured only once in the past $days days.',
+      zero: 'Not measured in the past $days days.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String bodyGirthChartSemantics(
+    String name,
+    String from,
+    String to,
+    String largest,
+    String smallest,
+  ) {
+    return '$name chart from $from to $to: largest $largest, smallest $smallest';
+  }
+
+  @override
   String get bodyEmptyTitle => 'No body data yet.';
 
   @override
@@ -308,17 +435,13 @@ class AppLocalizationsEn extends AppLocalizations {
       'Tap Log to record your weight or your waist, chest and hip measurements.';
 
   @override
-  String bodySheetLogTitle(String date) {
-    return 'Log body · $date';
-  }
+  String get bodySheetLogTitle => 'Log weight';
 
   @override
-  String bodySheetEditTitle(String date) {
-    return 'Edit $date';
-  }
+  String get bodySheetEditTitle => 'Edit entry';
 
   @override
-  String get bodySheetHint => 'Leave anything you did not measure empty.';
+  String get bodySheetMeasurements => 'Measurements (optional)';
 
   @override
   String get bodySheetDate => 'Date';
@@ -970,7 +1093,28 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get profileFooter =>
-      'Preferences and cultural context the AI reads alongside every photo — e.g. \"vegetarian\", \"Cantonese home cooking, light oil\", \"cutting, high protein\". Saves as you type.';
+      'The AI reads this with every photo. Say in your own words how you cook and eat. Saves as you type.';
+
+  @override
+  String get profileTipsHeader => 'Tap to add';
+
+  @override
+  String get profileTipVegetarian => 'Vegetarian';
+
+  @override
+  String get profileTipLittleOil => 'Home cooking, little oil';
+
+  @override
+  String get profileTipNoSugar => 'Coffee without sugar';
+
+  @override
+  String get profileTipSmall => 'Small portions';
+
+  @override
+  String get profileTipLarge => 'Large portions';
+
+  @override
+  String get profileTipHalal => 'Halal';
 
   @override
   String get profileHint =>

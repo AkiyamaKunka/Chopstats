@@ -130,14 +130,14 @@ void main() {
     // value, the marks)
     const cases = [
       // Waists in cm, shown in inches.
-      (80.1, 80.2, 'imperial', 'W\u00A031.5', '31.6 in', ['▲ +0.1']),
+      (80.1, 80.2, 'imperial', 'W\u00A031.5', '31.6 in', ['▲ +0.1 in']),
       // Two decimals.
-      (80.04, 80.06, 'metric', 'W\u00A080.0', '80.1 cm', ['▲ +0.1']),
-      (80.06, 80.04, 'metric', 'W\u00A080.1', '80.0 cm', ['▼ 0.1']),
+      (80.04, 80.06, 'metric', 'W\u00A080.0', '80.1 cm', ['▲ +0.1 cm']),
+      (80.06, 80.04, 'metric', 'W\u00A080.1', '80.0 cm', ['▼ 0.1 cm']),
       // The same number printed twice: no mark.
       (80.06, 80.14, 'metric', 'W\u00A080.1', '80.1 cm', <String>[]),
       // Unchanged: an ordinary drop.
-      (84.0, 83.5, 'metric', 'W\u00A084', '83.5 cm', ['▼ 0.5']),
+      (84.0, 83.5, 'metric', 'W\u00A084', '83.5 cm', ['▼ 0.5 cm']),
     ];
     for (final (before, now, units, row, latest, expected) in cases) {
       testWidgets('$row then $latest: $expected', (tester) async {
