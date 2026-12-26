@@ -65,6 +65,11 @@ bool _nothingCanBeSent(SettingsStore s) =>
             serverAddressUnusable(s.serverBaseUrl)) ||
     serverKeyForOtherAddress(s);
 
+/// Whether the pause is ended where the key is entered (the own server's
+/// address and key on its page), and not by another service or model.
+bool autoScanFixIsConnection(SettingsStore s) =>
+    _nothingCanBeSent(s) || s.autoScanBlockedKind == 'rejectedKey';
+
 /// Where the user ends the pause [autoScanPausedText] tells of; [none] where
 /// it ends by itself (the daily limit). A dietary profile that is too long
 /// is shortened on its own page.

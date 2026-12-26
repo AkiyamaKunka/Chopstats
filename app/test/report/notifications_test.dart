@@ -1411,6 +1411,29 @@ void main() {
     expect(await notifier.scheduledDailyAt(), isNull);
   });
 
+  // Android lists a card until its late alarm has come, and for good one
+  // whose alarm the phone dropped.
+  test('scheduledDailyAt after now: never a slot that has passed', () async {
+    final pending = <PendingNotificationRequest>[];
+    final notifier = ReportNotifier(
+      scheduler: (id, title, body, _, payload) async =>
+          pending.add(PendingNotificationRequest(id, title, body, payload)),
+      pendingRequests: () async => pending,
+    );
+    for (var k = 0; k < 2; k++) {
+      await notifier.scheduleDailyAt(
+          id: ReportNotifier.dailyReportNotificationId + k,
+          when: DateTime(2026, 11, 13 + k, 21),
+          title: 't',
+          body: 'b');
+    }
+    expect(
+        await notifier.scheduledDailyAt(after: DateTime(2026, 11, 13, 21, 20)),
+        DateTime(2026, 11, 14, 21));
+    expect(await notifier.scheduledDailyAt(after: DateTime(2026, 11, 15)),
+        isNull);
+  });
+
   test('scheduledDailyAt trusts what was armed when the OS will not say',
       () async {
     final notifier = ReportNotifier(

@@ -611,7 +611,6 @@ void main() {
           'reportTimeTile',
           'nextSummaryRow',
           'calorieGoalTile',
-          'languageRow',
         ];
 
         Finder titleOf(WidgetTester tester, Finder row) => find.descendant(
@@ -634,6 +633,7 @@ void main() {
             // value; its title ('Watch Camera Roll') was cut at 2.0x in en.
             final rows = <(String, Finder)>[
               for (final k in aiRows) (k, find.byKey(Key(k))),
+              for (final k in summaryRows) (k, find.byKey(Key(k))),
               (
                 'watcherToggle',
                 find.ancestor(
@@ -656,7 +656,7 @@ void main() {
                   matching: find.byType(GroupedRow),
                 ),
               ),
-              for (final k in summaryRows) (k, find.byKey(Key(k))),
+              ('languageRow', find.byKey(const Key('languageRow'))),
             ];
             // The page behind the Restaurant nutrition row, each of its rows.
             final restaurantRows = <(String, Finder)>[

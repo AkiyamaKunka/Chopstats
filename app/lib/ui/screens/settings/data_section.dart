@@ -854,6 +854,14 @@ class _DataSectionState extends State<DataSection>
                         0) {
                       _say(l.backupActionFailed);
                     }
+                  } else if (context.mounted) {
+                    // No backup came of it (signed out of iCloud, paused):
+                    // the tap is answered with why, or it seemed to do
+                    // nothing. The status line may be out of sight.
+                    final now = backup.status.value;
+                    if (!now.busy && now.state == state) {
+                      _say(backupStatusLine(context, now));
+                    }
                   }
                 },
         ),

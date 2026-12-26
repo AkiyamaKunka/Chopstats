@@ -5,8 +5,11 @@
 /// a line) stop fitting a 390 pt phone well before the largest iOS size
 /// (AX5, ~3.1x): titles squeeze to a couple of glyphs a line and field
 /// labels end in '…'. Above this scale those layouts stack instead. Text is
-/// never shrunk to fit; the size is the user's choice.
+/// never shrunk to fit; the size is the user's choice. The one exception is
+/// a single word wider than its column ([wholeWordStyle]).
 library;
+
+import 'dart:math' show max;
 
 import 'package:flutter/widgets.dart';
 
@@ -33,6 +36,38 @@ double textWidth(BuildContext context, String text, TextStyle? style) {
     painter.dispose();
   }
 }
+
+/// [style] for [text] in a column [width] wide: the user's text size, or as
+/// much less as its longest word is wider than the column at that size. At
+/// the largest size 'Background' has no room on a 320 pt phone, and was
+/// drawn 'Backgrou|nd'. Chinese breaks between any two characters, so only
+/// words of letters count. An address is no word: it breaks where it must,
+/// or one long one would make a whole paragraph tiny.
+TextStyle? wholeWordStyle(BuildContext context, String text, TextStyle? style,
+    {required double width}) {
+  final size = style?.fontSize;
+  if (size == null || !isLargeText(context)) return style;
+  final words = [
+    for (final m in _words.allMatches(text))
+      if (m[0]!.length <= 20 && !m[0]!.contains('/')) m[0]!,
+  ];
+  final longest = words.fold(0, (n, w) => max(n, w.length));
+  var widest = 0.0;
+  for (final word in words) {
+    // Not every word of a paragraph: a much shorter one is not the widest.
+    if (word.length < longest - 3) continue;
+    widest = max(widest, textWidth(context, word, style));
+  }
+  // A whole pixel to spare: a line's width is rounded up.
+  return widest <= width || width < 2
+      ? style
+      : style!.copyWith(fontSize: size * (width - 1) / widest);
+}
+
+/// A run of letters no line is broken in: up to a space, a hyphen or a
+/// character of Chinese.
+final RegExp _words =
+    RegExp(r'[^\s\u200B\u2E80-\u9FFF\uF900-\uFAFF\uFF00-\uFFEF—-]+-?');
 
 /// The height of a [Text] of [text] with [style] that is [width] wide, on
 /// as many lines as it needs.
