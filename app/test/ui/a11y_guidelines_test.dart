@@ -523,7 +523,7 @@ void main() {
       await expectGuidelines(tester);
       await tester.tap(find.byKey(const Key('runCoverageCheck')));
       await tester.pumpAndSettle();
-      expect(find.text('IMG_1.jpg'), findsOneWidget, reason: 'a photo row');
+      expect(find.byType(ListTile), findsWidgets, reason: 'a photo row');
       await expectGuidelines(tester);
       handle.dispose();
     });

@@ -411,6 +411,16 @@ abstract class MealsDao {
   Future<List<BackupThumb>> thumbsForMonth(String month);
 }
 
+/// A food log that can let go of the photos a closed app left in the middle
+/// of their check (SqfliteMealsDao).
+abstract interface class InterruptedPhotoStore {
+  /// Releases every automatic photo that has been in work since before
+  /// [before], so that the next scan takes it up again. Only when no run can
+  /// still be working on one (background_glue.dart
+  /// releaseInterruptedPhotos).
+  Future<void> releaseInterrupted(DateTime before);
+}
+
 /// [MealsDao.backupCounts].
 class BackupCounts {
   const BackupCounts({
@@ -920,9 +930,9 @@ class IntakePhoto {
 
   /// Asked right before the photo is sent: no lets it go unsent, to be
   /// offered again. The camera-roll scans set it, because a photo can take
-  /// seconds to read, and the user can meanwhile agree to another AI service
-  /// or choose to look back less (services/photo/catch_up_reach.dart). Null:
-  /// nothing to ask.
+  /// seconds to read, and the user can meanwhile switch Watch Camera Roll
+  /// off, agree to another AI service or choose to look back less
+  /// (services/photo/catch_up_reach.dart). Null: nothing to ask.
   final bool Function()? mayStillGo;
 
   /// Not a photo: the files of share [shareDelivery] that gave none

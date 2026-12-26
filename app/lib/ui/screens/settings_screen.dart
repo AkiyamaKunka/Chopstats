@@ -51,6 +51,8 @@ import '../meal_edit_logic.dart' show normalizeTypedNumber;
 import '../theme/app_dialog.dart';
 import '../theme/app_theme.dart' show AppButtonStyles;
 import '../theme/tokens.dart';
+import '../widgets/photo_access.dart'
+    show fixPhotoAccess, fixesPhotoAccessInPlace;
 import '../widgets/pickers.dart';
 import 'settings/settings_kit.dart' show showChoiceSheet;
 import 'settings/about_section.dart';
@@ -156,6 +158,10 @@ class SettingsScreen extends StatefulWidget {
   final Future<PhotoOutcome> Function(IntakePhoto photo)? processPhoto;
   final PhotoLibrary? photoLibrary;
 
+  /// Opens a meal in Edit meal, from Photo Coverage's logged photos; null
+  /// (tests) lists them without a tap.
+  final Future<void> Function(BuildContext context, Meal meal)? openMeal;
+
   /// Android (UiServices.analysisKeepAlive): the Coverage screen's bulk
   /// Log/Retry is kept alive as one request (CoverageScreen.keepAlive).
   final AnalysisKeepAlive? analysisKeepAlive;
@@ -196,6 +202,7 @@ class SettingsScreen extends StatefulWidget {
     this.coverage,
     this.processPhoto,
     this.photoLibrary,
+    this.openMeal,
     this.analysisKeepAlive,
     this.startClaudeAuth,
     this.completeClaudeAuth,
@@ -633,23 +640,13 @@ class _SettingsScreenState extends State<SettingsScreen>
 
   /// Android: partial photo access is fixed in place, with Android 14+'s
   /// own reselect dialog (Play push). iOS keeps system settings.
-  bool get _fixesPhotoAccessInPlace =>
-      defaultTargetPlatform == TargetPlatform.android;
+  bool get _fixesPhotoAccessInPlace => fixesPhotoAccessInPlace;
 
-  /// The Fix for photo access that is not full: on Android the reselect
-  /// dialog (reselectPhotoAccess), or system settings when it cannot help
-  /// (no access before or after it: a permanent denial, below Android 14,
-  /// an error); on iOS system settings. Then the notice re-reads the
-  /// access.
+  /// The Fix for photo access that is not full ([fixPhotoAccess]). On
+  /// Android the notice then re-reads the access.
   Future<void> _fixPhotoAccess() async {
-    final open = widget.openSystemSettings;
-    if (_fixesPhotoAccessInPlace) {
-      final fix = await reselectPhotoAccess();
-      if (fix == PhotoAccessFix.openSettings) await open?.call();
-      await _probePhotoAccess();
-      return;
-    }
-    await open?.call();
+    await fixPhotoAccess(widget.openSystemSettings);
+    if (_fixesPhotoAccessInPlace) await _probePhotoAccess();
   }
 
   Future<void> _toggleWatchGlasses(bool include) async {
@@ -1292,6 +1289,7 @@ class _SettingsScreenState extends State<SettingsScreen>
                   lookbackDays: _lookbackDays,
                   library: widget.photoLibrary,
                   keepAlive: widget.analysisKeepAlive,
+                  openMeal: widget.openMeal,
                 )),
               ),
           ],

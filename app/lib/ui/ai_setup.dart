@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 
 import '../core/mainland_edition.dart';
 import 'screens/settings/api_key_page.dart';
+import 'screens/settings/provider_page.dart' show ProviderSettingsPage;
 import 'screens/settings/restaurant_section.dart'
     show promptIfRestaurantRecipientChanged, restaurantLookupSupport;
 import 'screens/settings/subscription_page.dart';
@@ -34,21 +35,44 @@ bool aiKeyMissing(SettingsStore s) =>
 /// back. The restaurant assist's question for a new recipient comes
 /// on the way back, as it does after AI Provider in Settings; the AI
 /// consent is the caller's, before it sends anything.
-Future<void> openAiSetup(BuildContext context, UiServices services) async {
+Future<void> openAiSetup(BuildContext context, UiServices services) {
+  final settings = services.settings;
+  final ownServer = settings.provider == 'server' && !mainlandEdition;
+  return _openAndAsk(
+      context,
+      services,
+      ownServer
+          ? SubscriptionProviderPage(
+              settings: settings,
+              startClaudeAuth: services.startClaudeAuth,
+              completeClaudeAuth: services.completeClaudeAuth,
+              serverLoginState: services.serverLoginState)
+          : ApiKeyProviderPage(settings: settings, analyzer: services.analyzer));
+}
+
+/// Opens AI Provider, the page behind Settings' row of that name, where a
+/// service that stopped answering is put right (its key, its model, Test
+/// This Provider), and returns once the user is back.
+Future<void> openAiProvider(BuildContext context, UiServices services) =>
+    _openAndAsk(
+        context,
+        services,
+        ProviderSettingsPage(
+            settings: services.settings,
+            analyzer: services.analyzer,
+            startClaudeAuth: services.startClaudeAuth,
+            completeClaudeAuth: services.completeClaudeAuth,
+            serverLoginState: services.serverLoginState,
+            dao: services.dao,
+            restaurantAssist: services.restaurantAssist));
+
+Future<void> _openAndAsk(
+    BuildContext context, UiServices services, Widget child) async {
   final settings = services.settings;
   final assist = services.restaurantAssist;
   final stampBefore =
       assist == null ? null : restaurantLookupSupport(assist).recipientStamp;
-  final ownServer = settings.provider == 'server' && !mainlandEdition;
-  final page = MaterialPageRoute<void>(
-    builder: (_) => ownServer
-        ? SubscriptionProviderPage(
-            settings: settings,
-            startClaudeAuth: services.startClaudeAuth,
-            completeClaudeAuth: services.completeClaudeAuth,
-            serverLoginState: services.serverLoginState)
-        : ApiKeyProviderPage(settings: settings, analyzer: services.analyzer),
-  );
+  final page = MaterialPageRoute<void>(builder: (_) => child);
   await Navigator.of(context).push(page);
   // The page saves what was typed last (a server address, a custom model)
   // as it closes, a moment after Back: wait until it is gone, or the caller

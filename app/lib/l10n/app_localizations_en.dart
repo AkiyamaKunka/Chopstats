@@ -2498,6 +2498,15 @@ class AppLocalizationsEn extends AppLocalizations {
   String get covLogAll => 'Log all';
 
   @override
+  String covLogPicked(int count) {
+    return 'Log $count';
+  }
+
+  @override
+  String get covMissingHelp =>
+      'Tap the photos that show a meal to log only those. Each photo is one AI request.';
+
+  @override
   String covMoreLogAll(int count) {
     return '…and $count more — \"Log all\" still covers every one.';
   }
@@ -2511,8 +2520,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get covAnalyzeAgain => 'Analyze again';
 
   @override
+  String covAnalyzePicked(int count) {
+    return 'Analyze $count again';
+  }
+
+  @override
+  String get covEnterYourself => 'Enter it yourself';
+
+  @override
   String get covNotFoodHelp =>
-      'The AI saw no food in these photos. If one was a meal, tap it to enter it yourself, or use \"Analyze again\" to ask the AI again.';
+      'The AI saw no food in these photos. \"Analyze again\" asks it about all of them. If one was a meal, tap that photo to ask about it alone, or its pencil to enter it yourself.';
 
   @override
   String covFailedEarlier(int count) {
@@ -2523,8 +2540,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get covRetryAll => 'Retry all';
 
   @override
+  String covRetryPicked(int count) {
+    return 'Retry $count';
+  }
+
+  @override
   String get covFailedHelp =>
-      '\"Retry all\" asks the AI again (the same error often comes back); tap a row to enter it yourself.';
+      '\"Retry all\" asks the AI again (the same error often comes back). Tap photos to retry only those, or a pencil to enter that one yourself.';
 
   @override
   String covMoreRetryAll(int count) {
@@ -2659,7 +2681,12 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String get covUnnamedPhoto => '(unnamed photo)';
+  String covLogged(int count) {
+    return 'Logged ($count)';
+  }
+
+  @override
+  String get covShowLogged => 'Show logged photos';
 
   @override
   String covDone(String label, int count) {

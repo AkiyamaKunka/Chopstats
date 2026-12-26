@@ -2190,6 +2190,16 @@
     }
   },
   "covLogAll": "Log all",
+  "covLogPicked": "Log {count}",
+  "@covLogPicked": {
+    "description": "Photo Coverage, the button of the never scanned photos in place of Log all (covLogAll) while the user has picked some of them.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "covMissingHelp": "Tap the photos that show a meal to log only those. Each photo is one AI request.",
   "covMoreLogAll": "…and {count} more — \"Log all\" still covers every one.",
   "@covMoreLogAll": {
     "placeholders": {
@@ -2207,7 +2217,20 @@
     }
   },
   "covAnalyzeAgain": "Analyze again",
-  "covNotFoodHelp": "The AI saw no food in these photos. If one was a meal, tap it to enter it yourself, or use \"Analyze again\" to ask the AI again.",
+  "covAnalyzePicked": "Analyze {count} again",
+  "@covAnalyzePicked": {
+    "description": "Photo Coverage, in place of Analyze again (covAnalyzeAgain) while the user has picked some of the photos judged not food.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "covEnterYourself": "Enter it yourself",
+  "@covEnterYourself": {
+    "description": "The name of the pencil button on a photo row in Photo Coverage: opens the form to type the meal in, without the AI."
+  },
+  "covNotFoodHelp": "The AI saw no food in these photos. \"Analyze again\" asks it about all of them. If one was a meal, tap that photo to ask about it alone, or its pencil to enter it yourself.",
   "covFailedEarlier": "Failed earlier ({count})",
   "@covFailedEarlier": {
     "placeholders": {
@@ -2217,7 +2240,16 @@
     }
   },
   "covRetryAll": "Retry all",
-  "covFailedHelp": "\"Retry all\" asks the AI again (the same error often comes back); tap a row to enter it yourself.",
+  "covRetryPicked": "Retry {count}",
+  "@covRetryPicked": {
+    "description": "Photo Coverage, in place of Retry all (covRetryAll) while the user has picked some of the photos that failed.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "covFailedHelp": "\"Retry all\" asks the AI again (the same error often comes back). Tap photos to retry only those, or a pencil to enter that one yourself.",
   "covMoreRetryAll": "…and {count} more — \"Retry all\" still covers every one.",
   "@covMoreRetryAll": {
     "placeholders": {
@@ -2366,7 +2398,16 @@
       }
     }
   },
-  "covUnnamedPhoto": "(unnamed photo)",
+  "covLogged": "Logged ({count})",
+  "@covLogged": {
+    "description": "Photo Coverage, the header over the photos that became meals.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "covShowLogged": "Show logged photos",
   "covDone": "{label} done ({count, plural, =1{1 photo} other{{count} photos}}).",
   "@covDone": {
     "placeholders": {

@@ -856,8 +856,10 @@ void main() {
             findsOneWidget);
         var p = _paragraph(tester);
         expect(p.didExceedMaxLines, isFalse);
-        // The card's width less its padding, the spinner and the gap.
-        expect(p.size.width, lessThanOrEqualTo(_se.width - 32 - 32 - 34));
+        // The card's width less its padding: the spinner is above the line.
+        expect(p.size.width, lessThanOrEqualTo(_se.width - 32 - 32));
+        expect(tester.getRect(find.byKey(const Key('photoScanSpinner'))).bottom,
+            lessThanOrEqualTo(p.localToGlobal(Offset.zero).dy));
         final caption = tester.renderObject<RenderParagraph>(find
             .descendant(
                 of: find.byKey(const Key('photoScanCaption')),
