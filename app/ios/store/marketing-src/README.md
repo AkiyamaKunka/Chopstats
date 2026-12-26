@@ -1,44 +1,44 @@
 # Captioned App Store screenshots (source)
 
 Eight captioned, slide-style screenshots per language for the App Store page of
-Chopstats · 筷拍, built from real **1.10.0** screens (demo data). The Chinese
-name is 动筷日记 from the next version on: before the zh-Hans set is used, its
-captures are taken again and the captions of `03` and `08` get the new name.
-The rendered PNGs live in `../screenshots-marketing/en-US/` and
+Chopstats · 动筷日记, built from real screens of the app (demo data). The
+rendered PNGs live in `../screenshots-marketing/en-US/` and
 `../screenshots-marketing/zh-Hans/`.
-The plain screenshots in `../screenshots/` show 1.6.0 (the set of the 1.6.0
-listing, the App Store version until 2026-11-30) and are not for 1.8.0 or
-later.
+The plain screenshots in `../screenshots/` (Today, Edit meal, History, the Log a
+meal sheet, Body, the photo settings) are whole captures of the same build and
+day, saved without an alpha channel.
 
-This set is for **1.10.0**. Every frame was shot again on 2026-12-22 on `main`
-at 0a47be14c, before the version bump (its pubspec still said 1.9.0+13; no
-frame shows a version number). That build used Flutter 3.44.2; the release is
-built with 3.47.9. The thirteen English captures were taken again with a 3.47.9
-build the same day: below the status bar twelve are identical to the pixel, and
-the Quick check card differs in 56 faint pixels at the corners of its buttons.
-App Review guideline 2.3 wants screenshots that match the current version, so a
-release that changes these screens needs new captures first. 1.11.0 changed none
-of them and went to the store with this set. What changed since the 1.9.0 set:
+This set is for **1.12.0**. The screens were shot again on 2026-12-26 at
+2bdd3dc19, before the version bump (its pubspec still said 1.11.0+15; no frame
+shows a version number). App Review guideline 2.3 wants screenshots that match
+the current version, so a release that changes these screens needs new captures
+first. What changed since the 1.10.0 set:
 
-- `04`: My usual foods has a second section, "Since yesterday". It was captured
-  in the evening, so "Around this time" heads the list.
-- `05` is new: Quick check.
-- `06`: History shows 7, 30 or 90 days, or all, with a macro bar and an average
-  that leaves today out until the day is over; Body's weight card has the
-  7-day average. The old sub-line ("30 days of History.") was no longer the
-  whole truth.
-- `07`: the Log a meal sheet starts with two usual foods of this time of day.
-- `01`, `02`, `03` and `08` keep their layout. Macro shares now add up to
-  100 %, and in Chinese the macro chips are written out (蛋白, 碳水, 脂肪).
+- `01`, `07` and `08`: a meal's card has its calories at the top right, and the
+  time and the macros in one row under the name.
+- `04`: up to eight foods of this time of day, each with a plus button; the line
+  "6 of the last 90 days" is gone. Eight foods fill the picture, so the second
+  section, "Since yesterday", no longer shows.
+- `05`: the meal card, and Quick check, which has five shares now (¼, ⅓, ½, ¾,
+  All).
+- `06`: History and Body in their new look: the average and the weight are the
+  large numbers, and the shares stand under the chart. The two cards are taller
+  than before, so their crops start at the range control and at the weight card
+  and are drawn a little smaller (`scale` 0.81 instead of 0.8667).
+- `07`: the sheet has a new order: From recent photos, Describe a meal, My usual
+  foods, Enter manually, then Leftovers and Fix or delete a meal.
+- `03`: the AI card in Settings goes on under the AI Provider row.
+- `03` and `08` in Chinese: the name, 动筷日记.
+- `02` came out the same from the new captures in both languages, so it keeps
+  the PNGs of the 1.10.0 set.
 
-**On the store** since 2026-12-22 is this set, in both size classes and en-US
-only: the eight PNGs of `../screenshots-marketing/en-US/` (6.9-inch, 1320×2868)
-and the eight of `../screenshots-marketing-medium/en-US/` (6.3-inch, 1206×2622,
-made the `--medium` way from the same PNGs), in file order. They went to the
-1.10.0 version page on 2026-12-22 through the App Store Connect API and took the
-place of the seven frames of 1.9.0 (no `05`). The listing has only the en-US
-locale, so the zh-Hans set is not for the store. Upload only with the owner's
-OK.
+**On the store** since 2026-12-22 is the set before this one (1.10.0), in both
+size classes and en-US only: eight PNGs at 6.9-inch (1320×2868) and eight at
+6.3-inch (1206×2622, made the `--medium` way from the same PNGs), in file order.
+They went to the 1.10.0 version page on 2026-12-22 through the App Store Connect
+API and took the place of the seven frames of 1.9.0 (no `05`); 1.11.0 changed
+none of those screens and kept them. The listing has only the en-US locale, so
+the zh-Hans set is not for the store. Upload only with the owner's OK.
 
 Sets before this one: the 1.6 look (1.6.0, 1.6.1) went to the 1.6.1 draft on
 2026-11-12. That draft was renamed 1.8.0, and on 2026-11-27 the first set in
@@ -55,15 +55,15 @@ only and not available with the default provider. The iCloud Backup frame of
 the 1.8.0 plan is left out too: it needs a simulator signed in to iCloud (a
 dedicated test Apple Account, the owner's call).
 
-| File | Caption (en-US) | Caption (zh-Hans) | Picture (real 1.10.0 UI) |
+| File | Caption (en-US) | Caption (zh-Hans) | Picture (real 1.12.0 UI) |
 |---|---|---|---|
 | `01_snap_get_numbers` | Snap a meal. / Get the numbers. — *Your AI estimates calories, protein, carbs and fat.* | 拍下这一餐 / 热量一目了然 — *你选的 AI 估算热量、蛋白质、碳水和脂肪* | Unsplash photo of the yogurt bowl → its meal card on Today (~388 kcal, P/C/F, portions) |
 | `02_correct_with_note` | Not quite right? / Say what changed. — *Type a note. Your AI fills in new numbers; you check them, then save.* | 估得不对？/ 一句话改好 — *写一句说明，AI 填好新数值，你核对后再保存* | Edit meal after the note "only half the rice" / 「米饭只吃了一半」: the meal's new totals, macro bar and one-line items (rice ~200 g → ~100 g), then the card "Changed from your note — not saved yet" with a ring and the label *Your note* / 「你的说明」 (two slices of one state; see "Frame 02") |
-| `03_your_ai_your_key` | Your AI, / your choice — *Nine AI providers, or your own server. No Chopstats account.* | 你的 AI / 你来选 — *9 家 AI 服务任选，或用你自己的服务器；无需注册筷拍账户* | Settings › AI with Gemini picked (ring on the AI Provider row, label *Goes to the AI you pick* / 交给你选的 AI 服务), the AI Provider page's connection type rows, and three check rows: Nine AI services to choose from / Or your own server / Switch any time in Settings (9 家 AI 服务可选 / 也可以用你自己的服务器 / 随时在设置里切换) |
-| `04_usual_foods` | Your usual foods, / one tap away — *No photo, no AI, nothing sent.* | 常吃的 / 点一下就记 — *不用拍照，不用 AI，不发送任何内容* | My usual foods in the evening: five foods of this time of day, touch point on the first, then two meals logged since yesterday |
+| `03_your_ai_your_key` | Your AI, / your choice — *Nine AI providers, or your own server. No Chopstats account.* | 你的 AI / 你来选 — *9 家 AI 服务任选，或用你自己的服务器；无需注册动筷日记账户* | Settings › AI with Gemini picked (ring on the AI Provider row, label *Goes to the AI you pick* / 交给你选的 AI 服务), the AI Provider page's connection type rows, and three check rows: Nine AI services to choose from / Or your own server / Switch any time in Settings (9 家 AI 服务可选 / 也可以用你自己的服务器 / 随时在设置里切换) |
+| `04_usual_foods` | Your usual foods, / one tap away — *No photo, no AI, nothing sent.* | 常吃的 / 点一下就记 — *不用拍照，不用 AI，不发送任何内容* | My usual foods in the evening: eight foods of this time of day, touch point on the first |
 | `05_quick_check` | A photo can’t show / how much you ate. — *Ate half? One tap, and the numbers follow.* | 照片看不出 / 你吃了多少 — *吃了一半？点一下，数字跟着变* | A logged burrito bowl in three slices: photo and meal card (~791 kcal), the Quick check card with ½ tapped (ring), the same meal card after it (~396 kcal); see "Frame 05" |
 | `06_trend` (dark) | See the trend, / not just today — *From 7 days to your whole log in History. Weight and measurements in Body.* | 不只看今天 / 也看清趋势 — *「历史」可看 7 天、30 天、90 天或全部，「身体」记录体重和围度* | History for 30 days (range control, average, macro bar, chart) and Body's weight card, dark mode |
-| `07_log_your_way` | Photo, words, / or just numbers — *Describe a meal in any language, or type the numbers with no AI.* | 拍照、描述 / 或者只填数字 — *用任何语言描述一餐，或者手动输入，不用 AI* | The Log a meal sheet over the dimmed Today, two usual foods on top; rings on "no AI" / "any language" / "no AI" |
+| `07_log_your_way` | Photo, words, / or just numbers — *Describe a meal in any language, or type the numbers with no AI.* | 拍照、描述 / 或者只填数字 — *用任何语言描述一餐，或者手动输入，不用 AI* | The Log a meal sheet over the dimmed Today, two usual foods on top; rings on "any language" / "no AI" / "no AI" |
 | `08_privacy` | We never see / your meals. — *No ads. No tracking. Open source.* | 饮食记录 / 开发者看不到 — *没有广告，不做追踪，代码公开* | Today's day page plus three check rows: No Chopstats account / Nothing is sent until you allow it / Backups stay in your own cloud drive (see "Privacy frame") |
 
 `frames.json` holds every caption, crop, ring, touch point and label, and a
@@ -118,7 +118,7 @@ platforms or stores (2.3.10); no third-party logos (5.2.1); no Apple device
 art: the app sits in plain rounded "screen cards", no bezels, no Dynamic
 Island, no buttons; status bars are cropped out.
 
-Copy: only claims that the version the set is for (1.10.0) and
+Copy: only claims that the version the set is for (1.12.0) and
 `docs/PRIVACY.md` back up. Never in added text: free / no
 subscription / in-app purchase / any price; best, #1, first, only (as a
 ranking), unique; accurate, precise, instant, in seconds; ratings,
@@ -147,7 +147,8 @@ the recipient ("Claude (server)"), so the frame shows two slices of the same
 state, without the footer, and frame 03 can show Gemini. Nothing was saved:
 the edit was discarded, so the demo data stays as imported.
 
-Both languages show the demo data's Chicken curry with rice of December 17.
+Both languages show a Chicken curry with rice of the demo data (December 17 in
+the PNGs, which are those of 1.10.0; the date is not in the picture).
 Edit meal gives each item one line, its name and kcal (the arrow at its end
 opens protein, carbs, fat and Remove), and both are closed, as the answer
 leaves them. The legend under the color bar gives percentages only, so the
@@ -181,7 +182,7 @@ bowl comes from.
 
 Both languages show the day log plus three check rows drawn in CSS (No
 Chopstats account / Nothing is sent until you allow it / Backups stay in your
-own cloud drive; 无需注册筷拍账户 / 未经你同意，不发送任何内容 /
+own cloud drive; 无需注册动筷日记账户 / 未经你同意，不发送任何内容 /
 备份存在你自己的云盘里). The headline changed for 1.8.0: with iCloud Backup on
 by default, "Your log stays on your phone" (the 1.6 headline) is no longer the
 whole truth; "We never see your meals" / 「开发者看不到」 is (the developer
@@ -202,7 +203,10 @@ Watch Camera Roll sends new photos without asking again).
    (`flutter build ios --simulator --debug`). A simulator build is a debug
    build: Flutter's DEBUG ribbon sits in the status bar's top-right corner
    (rows 0–168 of the capture), so every crop starts below the status bar
-   (y ≥ 200), as the rule above says; no capture is edited. Status bar 9:41,
+   (y ≥ 200), as the rule above says; no capture is edited. For the plain screenshots in
+   `../screenshots/` the ribbon is switched off in the running app, through the
+   service extension `ext.flutter.debugAllowBanner` (`enabled=false`) at the VM
+   service address that the app prints when it starts. Status bar 9:41,
    full bars (`xcrun simctl status_bar … override`); light mode except
    `06_trend`. The device stays in English (en_US); for the Chinese captures
    start the app with `xcrun simctl launch <udid>
@@ -227,9 +231,12 @@ Watch Camera Roll sends new photos without asking again).
    foods and the two foods on top of the Log a meal sheet follow the time of
    day. `SIMCTL_CHILD_TZ=<zone>` in front of `simctl launch` gives the app
    another time zone and leaves the Mac's clock alone; pick one where it is
-   still the capture day. This shoot ran from about 16:00 UTC and used 20:00
-   (Asia/Dubai) and, for My usual foods, 20:34 (EN, Asia/Kabul) and 20:59 (ZH,
-   Asia/Karachi): from 20:31 to 21:01 that list holds the same five foods.
+   still the capture day. The 1.12.0 shoot ran from about
+   18:00 UTC with Africa/Johannesburg (UTC+2): Today, the sheet and My usual
+   foods stand at about 20:00 to 20:30, when that list holds the same eight
+   foods in both languages. The sheet gives a food's name one line: at 20:31
+   its second food is "Roast chicken with potatoes and green bea…", so look at
+   both names.
 4. Capture these screens into `screens/en/` and `screens/zh/` (git-ignored):
    - before the import, the three of frame 05: `05a_logged_all`,
      `05b_quick_check`, `05a_logged_half` (the photo added with `simctl

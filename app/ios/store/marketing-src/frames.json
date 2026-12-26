@@ -1,5 +1,5 @@
 {
-  "about": "Captioned App Store screenshots for Chopstats 1.10.0: every frame re-shot on 2026-12-22 on main 0a47be14c, the code of 1.10.0 before its version bump (the build still called itself 1.9.0). Rendered by render_store.py; rules and re-render steps in README.md. Coordinates in rings/touches/chips are SOURCE pixels of the 1320x2868 capture; crops are [x0, y0, x1, y1] in the same pixels. headline and sub are lists of explicit lines.",
+  "about": "Captioned App Store screenshots for Chopstats 1.12.0: screens re-shot on 2026-12-26 at 2bdd3dc19, the code of 1.12.0 before its version bump (the build still called itself 1.11.0). Frame 02 came out the same in both languages and keeps its 1.10.0 PNGs. Rendered by render_store.py; rules and re-render steps in README.md. Coordinates in rings/touches/chips are SOURCE pixels of the 1320x2868 capture; crops are [x0, y0, x1, y1] in the same pixels. headline and sub are lists of explicit lines.",
   "defaults": {
     "theme": "light",
     "headline_px": {
@@ -52,9 +52,9 @@
             "src": "screens/en/01_today.png",
             "crop": [
               48,
-              1239,
+              1203,
               1272,
-              1761
+              1695
             ],
             "scale": 0.934641,
             "radius": 52
@@ -89,9 +89,9 @@
             "src": "screens/zh/01_today.png",
             "crop": [
               48,
-              1239,
+              1203,
               1272,
-              1761
+              1635
             ],
             "scale": 0.934641,
             "radius": 52
@@ -101,7 +101,7 @@
     },
     {
       "id": "02_correct_with_note",
-      "notes": "Correct with a note (since 1.8.0). facts: Edit meal > Correct with a note sends the note with this meal's description, foods and numbers to the AI the user set up; the answer only fills the form and the card 'Changed from your note — not saved yet' lists the changes; nothing is written until Save (meal_editor_screen.dart). Two slices of ONE state of the editor (Chicken curry with rice, Dec 17, demo data; the date row is cropped out): the meal's new totals, the ~kcal line, the macro bar and the items (both rows closed, as the answer leaves them), then the card, scrolled. The first slice starts at Totals, so the grams the legend does not give are on screen. The footer between them names the recipient ('Claude (server)': the capture used a fake own server, never a real key), so it is left out and frame 03 can show Gemini. The answer came from a copy of the QA rig's fake own server (stdlib Python on 127.0.0.1, not in the repo) whose canned answer was reworded like a real model's (portion in the name, a plain reason line). Numbers: 640 -> 510 (curry 380 + rice 260 -> 130), P 33 -> 30.5, C 71 -> 42.5, F 23; legend 24 % / 34 % / 42 % (the 1.9.0 capture said 41 % for fat; the shares add up to 100 now); rice ~200 g -> ~100 g. EN note typed 'only half the rice'; ZH note pasted 米饭只吃了一半; in ZH '260 → 130 千卡' wraps before 130, never inside 千卡.",
+      "notes": "Correct with a note (since 1.8.0). facts: Edit meal > Correct with a note sends the note with this meal's description, foods and numbers to the AI the user set up; the answer only fills the form and the card 'Changed from your note — not saved yet' lists the changes; nothing is written until Save (meal_editor_screen.dart). Two slices of ONE state of the editor (Chicken curry with rice of the demo data, Dec 25 in the 1.12.0 capture; the date row is cropped out): the meal's new totals, the ~kcal line, the macro bar and the items (both rows closed, as the answer leaves them), then the card, scrolled. The first slice starts at Totals, so the grams the legend does not give are on screen. The footer between them names the recipient ('Claude (server)': the capture used a fake own server, never a real key), so it is left out and frame 03 can show Gemini. The answer came from a copy of the QA rig's fake own server (stdlib Python on 127.0.0.1, not in the repo) whose canned answer was reworded like a real model's (portion in the name, a plain reason line). Numbers: 640 -> 510 (curry 380 + rice 260 -> 130), P 33 -> 30.5, C 71 -> 42.5, F 23; legend 24 % / 34 % / 42 % (the 1.9.0 capture said 41 % for fat; the shares add up to 100 now); rice ~200 g -> ~100 g. EN note typed 'only half the rice'; ZH note pasted 米饭只吃了一半; in ZH '260 → 130 千卡' wraps before 130, never inside 千卡.",
       "en": {
         "headline": [
           "Not quite right?",
@@ -217,7 +217,7 @@
     },
     {
       "id": "03_your_ai_your_key",
-      "notes": "Your AI, no Chopstats account. facts §3 (nine providers with your own key, or your own server), §5 (no sign-up or account; key in the iOS Keychain). Settings with Gemini picked (a placeholder key 'demo-key-not-real' was typed so the first-run card is gone, as on a set-up phone; nothing was sent with it). The ring is on the AI Provider row. Both crops end above their footers: Settings' footer says the key is 'stored only on this phone' (not accurate: the Keychain item comes back with a phone backup; owner OK 2026-11-13), and the AI Provider page's footer has 'free tier' / 'charge' (no pricing terms). The API Key provider list is NOT used: it shows 'free tier' / VPN notes. Check rows name no provider (no third-party marks in added text). The large titles show the native iOS design.",
+      "notes": "Your AI, no Chopstats account. facts §3 (nine providers with your own key, or your own server), §5 (no sign-up or account; key in the iOS Keychain). Settings with Gemini picked (a placeholder key 'demo-key-not-real' was typed so the first-run card is gone, as on a set-up phone; nothing was sent with it). The ring is on the AI Provider row. The Settings crop ends under the first row: since 1.12.0 its card goes on with Stop Sharing with Gemini, Dietary Profile and Restaurant Nutrition. The AI Provider crop ends above that page's footer, which has 'free tier' / 'charge' (no pricing terms). The API Key provider list is NOT used: it shows 'free tier' / VPN notes. Check rows name no provider (no third-party marks in added text). The large titles show the native iOS design. In Chinese the sub-line has the new name, 动筷日记.",
       "deco": {
         "d": 1640,
         "t": 76,
@@ -241,7 +241,7 @@
               0,
               300,
               1320,
-              822
+              814
             ],
             "rings": [
               {
@@ -296,7 +296,7 @@
         ],
         "sub": [
           "9 家 AI 服务任选，或用你自己的服务器",
-          "无需注册筷拍账户"
+          "无需注册动筷日记账户"
         ],
         "stage": [
           {
@@ -306,7 +306,7 @@
               0,
               300,
               1320,
-              818
+              814
             ],
             "rings": [
               {
@@ -357,7 +357,7 @@
     },
     {
       "id": "04_usual_foods",
-      "notes": "My usual foods. facts §2: meals logged on at least 2 of the last 90 days; tap to log again with no photo and no AI; nothing is sent. 1.10.0 adds a second section, 'Since yesterday' / 「昨天和今天」. Captured in the evening on the app's clock (EN 20:34, ZH 20:59; README step 2): from 20:31 to 21:01 'Around this time' holds the same five foods in both languages. Every row's kcal/macros equal the demo file's item sums (Mapo tofu with rice 590 = 330+260, P23 C67 F24), and so do its days and its last date. Both crops end in the gap above the next header ('More' / 「其他」). The touch point sits on blank space of the first row, not on text: the Chinese row's second line is longer, so there it stands higher, between that line and the dots.",
+      "notes": "My usual foods. facts §2: meals logged on at least 2 of the last 90 days; tap to log again with no photo and no AI; nothing is sent. Captured in the evening on the app's clock (20:13): 'Around this time' / 「这个时间常吃的」 holds the same eight foods in both languages, and in the same order. Every row's kcal/macros equal the demo file's item sums (Mapo tofu with rice 590 = 330+260, P23 C67 F24). Both crops end in the gap above the next header ('Since yesterday' / 「昨天和今天」). The Chinese rows are three lines high, so that crop is drawn at scale 0.82. The touch point sits on blank space of the first row, between its text and the plus.",
       "en": {
         "headline": [
           "Your usual foods,",
@@ -374,12 +374,12 @@
               0,
               200,
               1320,
-              2465
+              2300
             ],
             "touches": [
               [
-                960,
-                530
+                910,
+                645
               ]
             ]
           }
@@ -401,21 +401,22 @@
               0,
               200,
               1320,
-              2396
+              2650
             ],
             "touches": [
               [
-                1058,
-                532
+                884,
+                675
               ]
-            ]
+            ],
+            "scale": 0.82
           }
         ]
       }
     },
     {
       "id": "05_quick_check",
-      "notes": "Quick check, new in 1.10.0 (the caption does not say so). facts: under a meal the AI read from a photo, the card asks what a photo cannot show (the share eaten, oil and sauces, the sugar in a drink); a tap changes the meal's numbers, worked out on the phone with no AI call (meal_check_logic.dart), and is saved right away on this sheet (meal_result_sheet.dart). Three slices of one 'Meal logged' sheet: the photo and the meal card before the tap, the Quick check card after the tap on ½, the meal card after it. The photo is docs/readme/photos/burrito-bowl.jpg (Andrew Relf, Unsplash License), picked under From recent photos; the answer came from the same fake own server, with the demo file's numbers for that bowl. Numbers: ~791 -> ~396 kcal, P 45 -> 23, C 85 -> 43, F 29 -> 15 g (halves, rounded up); 'About 10 g counted, 90 kcal' is half of the 20 g, 180 kcal it counted. The Items list between the slices is left out: it shows the halved calories beside the grams as served. The ring is on the tapped answer, not a touch point: that would cover the ½. No promise of accuracy: the headline says what a photo cannot show, the sub-line what a tap does.",
+      "notes": "Quick check (since 1.10.0). 1.12.0 has five shares: ¼, ⅓, ½, ¾, All. facts: under a meal the AI read from a photo, the card asks what a photo cannot show (the share eaten, oil and sauces, the sugar in a drink); a tap changes the meal's numbers, worked out on the phone with no AI call (meal_check_logic.dart), and is saved right away on this sheet (meal_result_sheet.dart). Three slices of one 'Meal logged' sheet: the photo and the meal card before the tap, the Quick check card after the tap on ½, the meal card after it. The photo is docs/readme/photos/burrito-bowl.jpg (Andrew Relf, Unsplash License), picked under From recent photos; the answer came from the same fake own server, with the demo file's numbers for that bowl. Numbers: ~791 -> ~396 kcal, P 45 -> 23, C 85 -> 43, F 29 -> 15 g (halves, rounded up); 'About 10 g counted, 90 kcal' is half of the 20 g, 180 kcal it counted. The Items list between the slices is left out: it shows the halved calories beside the grams as served. The ring is on the tapped answer, not a touch point: that would cover the ½. No promise of accuracy: the headline says what a photo cannot show, the sub-line what a tap does.",
       "en": {
         "headline": [
           "A photo can’t show",
@@ -432,7 +433,7 @@
               0,
               508,
               1320,
-              1386
+              1404
             ]
           },
           {
@@ -444,17 +445,17 @@
             "src": "screens/en/05b_quick_check.png",
             "crop": [
               0,
-              1668,
+              1612,
               1320,
-              2536
+              2472
             ],
             "rings": [
               {
                 "box": [
-                  380,
-                  1988,
-                  656,
-                  2113
+                  549,
+                  1928,
+                  771,
+                  2054
                 ],
                 "pad": 8
               }
@@ -471,7 +472,7 @@
               0,
               1088,
               1320,
-              1384
+              1404
             ]
           }
         ]
@@ -492,7 +493,7 @@
               0,
               508,
               1320,
-              1386
+              1404
             ]
           },
           {
@@ -504,17 +505,17 @@
             "src": "screens/zh/05b_quick_check.png",
             "crop": [
               0,
-              1812,
+              1612,
               1320,
-              2536
+              2472
             ],
             "rings": [
               {
                 "box": [
-                  766,
-                  2060,
-                  914,
-                  2185
+                  549,
+                  1928,
+                  771,
+                  2054
                 ],
                 "pad": 8
               }
@@ -531,7 +532,7 @@
               0,
               1088,
               1320,
-              1384
+              1404
             ]
           }
         ]
@@ -540,7 +541,7 @@
     {
       "id": "06_trend",
       "theme": "dark",
-      "notes": "History and Body, dark mode. facts §2: History for 7 days, 30 days, 90 days or all, with an average that leaves today out until the day is over; Body: weight with its 7-day average and chart, plus waist/chest/hip, which stand below this crop. Demo file, both languages: average ~1,873 kcal/day of the 29 days before today, P 99 g 21 %, C 199 g 43 %, F 75 g 36 %; highest 2,153 (Nov 28), today 1,896. EN 161.4 lb on Dec 22 (down 0.4), 7-day average 161.8 lb, down 0.7; highest 164.7, lowest 161.2. ZH 73.2 kg (down 0.2), average 73.4 kg, 0.3 less; 74.7 and 73.1. 1.10.0's History card is taller (range control, macro bar), so Body shows the weight card alone. ZH has its own bottom margin (88): its pictures start 60 px lower than EN's.",
+      "notes": "History and Body, dark mode. facts §2: History for 7 days, 30 days, 90 days or all, with an average that leaves today out until the day is over; Body: weight with its 7-day average and chart, plus waist/chest/hip, which stand below this crop. Demo file, both languages: average ~1,903 kcal/day of the 29 days before today (1,903.8 in the file), P 99 g 21 %, C 200 g 42 %, F 77 g 37 %; highest 2,156 (Dec 4), today 1,896. EN 161.4 lb on Dec 26 (0.4 less than the day before), 7-day average 161.8 lb, 0.7 less in a week, 2.5 less since Nov 29; highest 164.7, lowest 161.2. ZH 73.2 kg (0.2 less), average 73.4 kg, 0.3 less, 1.1 less since Nov 29; 74.7 and 73.1. 1.12.0's cards are taller, so both crops start under the large title, at the range control and at the weight card, and are drawn at scale 0.81. ZH has its own bottom margin (88): its pictures start 60 px lower than EN's.",
       "en": {
         "headline": [
           "See the <em>trend</em>,",
@@ -556,11 +557,12 @@
             "src": "screens/en/22_dark_history.png",
             "crop": [
               0,
-              450,
+              456,
               1320,
-              1690
+              1778
             ],
-            "tag": "History"
+            "tag": "History",
+            "scale": 0.81
           },
           {
             "type": "gap",
@@ -571,11 +573,12 @@
             "src": "screens/en/23_dark_body.png",
             "crop": [
               0,
-              450,
+              456,
               1320,
-              1494
+              1521
             ],
-            "tag": "Body"
+            "tag": "Body",
+            "scale": 0.81
           }
         ]
       },
@@ -594,11 +597,12 @@
             "src": "screens/zh/22_dark_history.png",
             "crop": [
               0,
-              460,
+              456,
               1320,
-              1684
+              1778
             ],
-            "tag": "历史"
+            "tag": "历史",
+            "scale": 0.81
           },
           {
             "type": "gap",
@@ -609,11 +613,12 @@
             "src": "screens/zh/23_dark_body.png",
             "crop": [
               0,
-              460,
+              456,
               1320,
-              1490
+              1521
             ],
-            "tag": "身体"
+            "tag": "身体",
+            "scale": 0.81
           }
         ],
         "bottom": 88
@@ -621,7 +626,7 @@
     },
     {
       "id": "07_log_your_way",
-      "notes": "Log a meal sheet over the dimmed Today, as the app shows it. facts §2: Describe a meal in any language; Enter manually needs no AI; My usual foods needs no AI. 1.10.0 puts the two usual foods of this time of day on top (about 20:00 on the app's clock: Mapo tofu with rice 590 kcal, Spaghetti bolognese 656 kcal, the demo file's sums). Today was scrolled so the dimmed yogurt card shows whole above the sheet: no text is cut by the sheet's edge. The rings are on the rows' own values (no AI / any language / no AI). The crop ends below the 'Fix or delete a meal' card: with the examples under it the Chinese slice is too tall.",
+      "notes": "Log a meal sheet over the dimmed Today, as the app shows it. facts §2: Describe a meal in any language; Enter manually needs no AI; My usual foods needs no AI. The two usual foods of this time of day stand on top (about 20:00 on the app's clock: Mapo tofu with rice 590 kcal, Chicken curry with rice 640 kcal, the demo file's sums). 1.12.0 has a new order: From recent photos, Describe a meal, My usual foods, Enter manually; then Leftovers and Fix or delete a meal. Today was scrolled so the dimmed yogurt card shows whole above the sheet: no text is cut by the sheet's edge. The rings are on the rows' own values (any language / no AI / no AI). The crop ends below the 'Fix or delete a meal' row, above the text under it.",
       "en": {
         "headline": [
           "Photo, words,",
@@ -637,29 +642,17 @@
             "src": "screens/en/09_log_sheet.png",
             "crop": [
               0,
-              318,
+              336,
               1320,
-              2620
+              2608
             ],
             "rings": [
               {
                 "box": [
-                  1033,
-                  1917,
-                  1142,
-                  1954
-                ],
-                "pad": [
-                  12,
-                  18
-                ]
-              },
-              {
-                "box": [
                   844,
-                  2181,
+                  1915,
                   1144,
-                  2229
+                  1963
                 ],
                 "pad": [
                   12,
@@ -669,9 +662,21 @@
               {
                 "box": [
                   1033,
-                  2316,
+                  2050,
                   1142,
-                  2353
+                  2087
+                ],
+                "pad": [
+                  12,
+                  18
+                ]
+              },
+              {
+                "box": [
+                  1033,
+                  2183,
+                  1142,
+                  2220
                 ],
                 "pad": [
                   12,
@@ -697,29 +702,17 @@
             "src": "screens/zh/09_log_sheet.png",
             "crop": [
               0,
-              356,
+              456,
               1320,
-              2670
+              2660
             ],
             "rings": [
               {
                 "box": [
-                  982,
-                  1967,
-                  1141,
-                  2012
-                ],
-                "pad": [
-                  12,
-                  18
-                ]
-              },
-              {
-                "box": [
-                  940,
-                  2231,
+                  939,
+                  1965,
                   1143,
-                  2278
+                  2013
                 ],
                 "pad": [
                   12,
@@ -729,9 +722,21 @@
               {
                 "box": [
                   982,
-                  2366,
-                  1141,
-                  2411
+                  2100,
+                  1142,
+                  2146
+                ],
+                "pad": [
+                  12,
+                  18
+                ]
+              },
+              {
+                "box": [
+                  982,
+                  2233,
+                  1142,
+                  2279
                 ],
                 "pad": [
                   12,
@@ -745,7 +750,7 @@
     },
     {
       "id": "08_privacy",
-      "notes": "Privacy, captions since 1.8.0: iCloud Backup is on by default, so 'Your log stays on your phone' is no longer the whole truth. facts §5: no ads, no analytics/tracking SDK; open source (MIT); the app asks first and names the company; Chopstats has no backend and the developer receives none of your data; iCloud Backup copies the log to the user's own iCloud Drive (API keys never included). Added text says 'your own cloud drive', never iCloud (an Apple mark). The picture is the day log (today's day page: ~1,896 kcal = 388+587+130+791, 4 meals; P 134 g 29 %, C 152 g 32 %, F 81 g 39 %) plus CSS check rows.",
+      "notes": "Privacy, captions since 1.8.0: iCloud Backup is on by default, so 'Your log stays on your phone' is no longer the whole truth. facts §5: no ads, no analytics/tracking SDK; open source (MIT); the app asks first and names the company; Chopstats has no backend and the developer receives none of your data; iCloud Backup copies the log to the user's own iCloud Drive (API keys never included). Added text says 'your own cloud drive', never iCloud (an Apple mark). In Chinese the first check row has the new name, 动筷日记. The picture is the day log (today's day page: ~1,896 kcal = 388+587+130+791, 4 meals; P 134 g 29 %, C 152 g 32 %, F 81 g 39 %) plus CSS check rows.",
       "en": {
         "headline": [
           "We never see",
@@ -760,9 +765,9 @@
             "src": "screens/en/07_day_detail.png",
             "crop": [
               0,
-              330,
+              318,
               1320,
-              1898
+              1960
             ]
           },
           {
@@ -794,9 +799,9 @@
             "src": "screens/zh/07_day_detail.png",
             "crop": [
               0,
-              330,
+              318,
               1320,
-              2030
+              1840
             ]
           },
           {
@@ -807,7 +812,7 @@
             "type": "checks",
             "h": 440,
             "rows": [
-              "无需注册筷拍账户",
+              "无需注册动筷日记账户",
               "未经你同意，不发送任何内容",
               "备份存在你自己的云盘里"
             ]
