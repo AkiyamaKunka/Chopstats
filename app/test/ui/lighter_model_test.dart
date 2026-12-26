@@ -262,6 +262,45 @@ void main() {
       expect(models, hasLength(1));
     });
 
+    testWidgets('the limit was reached before the app was opened ($on): no '
+        'photo waits yet, and the lighter model is offered all the same',
+        (tester) async {
+      final settings = _Settings()..pause();
+      final status = PhotoScanStatus(
+          held: () =>
+              settings.isQuotaPaused ? AnalysisErrorKind.quotaPaused : null,
+          watching: () => true);
+      settings.addListener(status.refresh); // as di.dart
+      final models = <String>[];
+      await pumpApp(
+          tester,
+          Scaffold(
+              body: TodayScreen(
+                  dao: FakeDao(),
+                  scanStatus: status,
+                  settings: settings,
+                  onOpenAiProvider: () {},
+                  onRetryScan: () async => models.add(settings.model))),
+          locale: locale,
+          size: size,
+          scale: scale);
+      final use = _key('photoScanUseLighter');
+      await tester.scrollUntilVisible(use, 200,
+          scrollable: find.byType(Scrollable).first);
+      await tester.pumpAndSettle();
+      expect(find.text(l.autoScanPausedTitle), findsOneWidget);
+      expect(find.text(l.lighterModelOffer(lighterGeminiModel)),
+          findsOneWidget);
+      expect(_key('photoScanOpenProvider'), findsNothing);
+      _expectButton(tester, use, l);
+      expect(tester.takeException(), isNull);
+
+      await tester.tap(use);
+      await tester.pumpAndSettle();
+      expect(models, [lighterGeminiModel], reason: 'and the photos are looked at');
+      expect(_key('photoScanRow'), findsNothing);
+    });
+
     testWidgets('a described meal ($on): the tap sends its words with it',
         (tester) async {
       final settings = _Settings()..pause();

@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 
 import '../../core/contracts.dart';
@@ -356,6 +357,17 @@ class GeminiAnalyzer
       '${Uri.encodeComponent(_settings.model)}'
       ':generateContent?key=${Uri.encodeQueryComponent(key)}');
 
+  /// Google refused the `store` field in this run of the app ([_post]).
+  static bool _storeRefused = false;
+
+  @visibleForTesting
+  static void resetStoreRefused() => _storeRefused = false;
+
+  /// A 400 that names the field, e.g. `Unknown name "store": Cannot find
+  /// field.`
+  static bool _refusesStore(http.Response resp) =>
+      resp.statusCode == 400 && RegExp(r'\bstore\b').hasMatch(resp.body);
+
   /// One POST to generateContent (spec §3.2 request shape). Returns the raw
   /// response body on HTTP 200 — which also clears the daily-quota pause
   /// latch ("any later Gemini success clears the pause", spec §3.3). Throws
@@ -374,31 +386,41 @@ class GeminiAnalyzer
       throw GeminiException(
           apiKeyUnsendableMessage('Gemini', apiKeySites['gemini']!));
     }
-    final body = jsonEncode({
-      'contents': [
-        {'parts': parts}
-      ],
-      // Spec §3.2: JSON mode guarantees syntax, not schema.
-      'generationConfig':
-          generationConfig ?? const {'response_mime_type': 'application/json'},
-      // Google keeps the requests of a paid project created since
-      // 2026-10-26 in its logs, 55 days by default, unless the request says
-      // no (aistudio.google.com/docs/logs-datasets).
-      'store': false,
-    });
-    http.Response resp;
-    try {
-      final req = http.Request('POST', _endpoint(key))
-        ..headers['Content-Type'] = 'application/json'
-        ..body = body;
-      resp = await sendWithin(_client, req, httpDeadline);
-    } on TimeoutException {
-      // Spec §3.2: a deadline hit is a retryable network error.
-      throw const GeminiException(_deadlineHit);
-    } catch (e) {
-      // The error's type only: a transport error's text can quote the
-      // address, and the key is in it.
-      throw GeminiException('CONNECTION error: ${e.runtimeType}');
+    String body({required bool askNotToKeep}) => jsonEncode({
+          'contents': [
+            {'parts': parts}
+          ],
+          // Spec §3.2: JSON mode guarantees syntax, not schema.
+          'generationConfig': generationConfig ??
+              const {'response_mime_type': 'application/json'},
+          // Google keeps the requests of a paid project created since
+          // 2026-10-26 in its logs, 55 days by default, unless the request
+          // says no (aistudio.google.com/docs/logs-datasets).
+          if (askNotToKeep) 'store': false,
+        });
+    Future<http.Response> send(String body) async {
+      try {
+        final req = http.Request('POST', _endpoint(key))
+          ..headers['Content-Type'] = 'application/json'
+          ..body = body;
+        return await sendWithin(_client, req, httpDeadline);
+      } on TimeoutException {
+        // Spec §3.2: a deadline hit is a retryable network error.
+        throw const GeminiException(_deadlineHit);
+      } catch (e) {
+        // The error's type only: a transport error's text can quote the
+        // address, and the key is in it.
+        throw GeminiException('CONNECTION error: ${e.runtimeType}');
+      }
+    }
+
+    var resp = await send(body(askNotToKeep: !_storeRefused));
+    if (!_storeRefused && _refusesStore(resp)) {
+      // Google refuses a request over a field it does not take, and the
+      // meal matters more than the field: once more without it, and from
+      // then on, while the app runs, without asking first.
+      resp = await send(body(askNotToKeep: false));
+      _storeRefused = resp.statusCode != 400;
     }
     if (resp.statusCode != 200) {
       throw GeminiException('HTTP ${resp.statusCode}: ${resp.body}');

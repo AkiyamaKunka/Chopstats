@@ -499,7 +499,8 @@ App REST equivalent — `POST https://generativelanguage.googleapis.com/v1beta/m
 ```
 
 `store: false` (the app only) keeps the request out of the logs of the key's Google project, which
-a paid project created since 2026-10-26 fills by default.
+a paid project created since 2026-10-26 fills by default. A 400 that names the field gets the same
+request once more without it, and the app leaves it out while it runs.
 
 Text-handler call: same, with a single text part. Extract the text of `candidates[0].content.parts`
 (the app joins every part that is not marked `thought`, as Google's libraries do) and feed it to the
