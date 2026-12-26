@@ -1596,22 +1596,54 @@
   "logManually": "Log manually",
   "describeTitle": "Describe a meal",
   "describeLabel": "What did you eat?",
-  "describeHint": "e.g. \"two eggs and toast with butter\"\nor \"a bowl of beef noodle soup with an egg\"",
+  "describeHint": "e.g. \"two eggs and toast with butter\"\nor \"last night: a bowl of beef noodle soup\"",
+  "@describeHint": {
+    "description": "Two examples in the empty field. The second names another day, which the page then offers (describeDayLabel)."
+  },
   "describeHelp": "Any language works. The meal goes on today's list once it is estimated. You can change it there, its day too.",
   "@describeHelp": {
-    "description": "On the Describe page, for a meal of today. The words may name another day ('last night: dumplings'), which the app does not read: the meal is logged on today."
+    "description": "On the Describe page, for a meal of today."
   },
   "describeHelpOtherDay": "Any language works. The meal goes on the list once it is estimated. You can change it there.",
   "@describeHelpOtherDay": {
-    "description": "In place of describeHelp when the meal goes on another day than today; describeOnDay under it names the day."
+    "description": "In place of describeHelp when the meal goes on another day than today, which the page names above or below it (describeDayLabel, describeOnDay)."
   },
   "describeEstimating": "Estimating…",
   "describeEstimate": "Estimate and log",
   "describeOnDay": "Will be logged on {day}.",
   "@describeOnDay": {
-    "description": "On the Describe page, and on the row of a description that is still being estimated, when its meal goes on another day than today.",
+    "description": "On the Describe page, and on the row of a description that is still being estimated, when its meal goes on another day than today. A screen reader also says it when the words typed name a day (describeDayLabel); {day} can then have a time (describeDayTime).",
     "placeholders": {
       "day": {
+        "type": "String"
+      }
+    }
+  },
+  "describeOnToday": "Goes on today's list.",
+  "@describeOnToday": {
+    "description": "Said by a screen reader when the user sets the day that the words name back to today."
+  },
+  "describeDayLabel": "Log this meal on",
+  "@describeDayLabel": {
+    "description": "On the Describe page, over two choices, once the words typed name another day (\"yesterday I had ramen\"): that day, which is chosen, and today or the day of the page."
+  },
+  "describeYesterday": "Yesterday, {date}",
+  "@describeYesterday": {
+    "description": "A choice under describeDayLabel. {date} is a short date: Dec 24.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "describeDayTime": "{day}, {time}",
+  "@describeDayTime": {
+    "description": "A day under describeDayLabel or in describeOnDay with the time the words give the meal: Yesterday, Dec 24, 7:00 PM.",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "time": {
         "type": "String"
       }
     }

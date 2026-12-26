@@ -55,18 +55,26 @@ enum DescribedState {
 /// One description in the line.
 class DescribedMeal {
   DescribedMeal._(this._text,
-      {required this.day, required this.time, required this.at});
+      {required this._day, required this._time, required this.at});
 
   /// As the user typed it.
   String get text => _text;
   String _text;
 
-  /// Typed over [text] in Edit text and not sent yet ([DescribedMeals.keepEdit]).
-  String? _typed;
+  /// Typed over [text] in Edit text and not sent yet ([DescribedMeals.keepEdit]),
+  /// with the day and the clock the page showed.
+  ({String text, String day, String time})? _typed;
 
-  /// The day ('YYYY-MM-DD') and the clock its meal is logged with.
-  final String day;
-  final String time;
+  /// The day ('YYYY-MM-DD') and the clock its meal is logged with. Other
+  /// words can name another day ([DescribedMeals.replace]).
+  String get day => _day;
+  String _day;
+  String get time => _time;
+  String _time;
+
+  /// The days it had before: its meal may be in the log there already
+  /// ([_maybeLogged]).
+  final Set<String> _daysBefore = {};
 
   /// When it was submitted: the timestamp of its meal, which tells it from
   /// every other one, also after the phone has closed the app.
@@ -143,11 +151,21 @@ class DescribedMeal {
     _pause = _shown = null;
   }
 
+  void _moveTo(String day, String time) {
+    if (day != _day) _daysBefore.add(_day);
+    _day = day;
+    _time = time;
+    _daysBefore.remove(day);
+  }
+
   Map<String, Object?> _toJson() => {
-        'text': _typed ?? _text,
-        'day': day,
-        'time': time,
+        'text': _typed?.text ?? _text,
+        'day': _typed?.day ?? day,
+        'time': _typed?.time ?? time,
         'at': at,
+        if ({..._daysBefore, day}..remove(_typed?.day ?? day)
+            case final before when before.isNotEmpty)
+          'before': [...before],
         if (_state == DescribedState.failed) 'failed': true,
         // Of the words that were sent, not of those typed since.
         if (_typed == null) ...{
@@ -180,6 +198,9 @@ class DescribedMeal {
     final entry = DescribedMeal._(text, day: day, time: time, at: at)
       .._sends = sends is int ? sends : 0
       .._maybeLogged = true;
+    if (kept['before'] case final List before) {
+      entry._daysBefore.addAll(before.whereType<String>().where(isRealIsoDate));
+    }
     entry._sent = kept['sent'] == true || entry._sends > 0;
     if (kept['failed'] == true) {
       final reason = kept['reason'], language = kept['language'];
@@ -314,8 +335,8 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
       at = at.add(const Duration(seconds: 1)); // a clock that stands still
     }
     final entry = DescribedMeal._(text.trim(),
-        day: day != null && isRealIsoDate(day) ? day : isoDate(now),
-        time: time != null && parseClock(time) != null ? time : formatClock(now),
+        day: _dayOr(day, isoDate(now)),
+        time: _timeOr(time, formatClock(now)),
         at: at.toIso8601String());
     _entries.add(entry);
     _changed();
@@ -324,15 +345,24 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
     return entry;
   }
 
+  static String _dayOr(String? day, String other) =>
+      day != null && isRealIsoDate(day) ? day : other;
+  static String _timeOr(String? time, String other) =>
+      time != null && parseClock(time) != null ? time : other;
+
   /// Sends one that failed again. Call it after the consent question only.
   void retry(DescribedMeal entry) => _restart(entry, entry._text);
 
-  /// [retry] with other words, for the same day and time.
-  void replace(DescribedMeal entry, String text) {
+  /// [retry] with other words, for the same day and time unless the page of
+  /// the words has shown others.
+  void replace(DescribedMeal entry, String text, {String? day, String? time}) {
     if (text.trim() != entry._text) {
       entry
         .._answer = null
         .._sent = false;
+    }
+    if (entry._state == DescribedState.failed) {
+      entry._moveTo(_dayOr(day, entry.day), _timeOr(time, entry.time));
     }
     _restart(entry, text.trim());
     look(entry);
@@ -341,13 +371,17 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
   /// Keeps [words], typed over those of [entry] and not sent yet, for the
   /// next start of the app, while the user is in another one: the phone may
   /// close this one there. Null once that is over. The line itself goes on
-  /// with the words it has.
-  void keepEdit(DescribedMeal entry, String? words) {
+  /// with the words it has. [day] and [time] are those the page showed.
+  void keepEdit(DescribedMeal entry, String? words, {String? day, String? time}) {
     final typed = words == null ||
             words.trim().isEmpty ||
             words.trim() == entry._text
         ? null
-        : words;
+        : (
+            text: words,
+            day: _dayOr(day, entry.day),
+            time: _timeOr(time, entry.time),
+          );
     if (typed == entry._typed) return;
     entry._typed = typed;
     if (_entries.contains(entry)) unawaited(_write());
@@ -725,10 +759,12 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// The described meals of [entry]'s day that are in the log, by timestamp.
+  /// The described meals of [entry]'s day, and of those it had before, that
+  /// are in the log, by timestamp.
   Future<Map<String, Meal>> _loggedOf(DescribedMeal entry) async => {
-        for (final meal in await dao.mealsBetween(entry.day, entry.day))
-          if (meal.source == MealSource.manualText) meal.timestamp: meal,
+        for (final day in {entry.day, ...entry._daysBefore})
+          for (final meal in await dao.mealsBetween(day, day))
+            if (meal.source == MealSource.manualText) meal.timestamp: meal,
       };
 }
 

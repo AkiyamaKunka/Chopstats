@@ -1901,7 +1901,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get describeHint =>
-      'e.g. \"two eggs and toast with butter\"\nor \"a bowl of beef noodle soup with an egg\"';
+      'e.g. \"two eggs and toast with butter\"\nor \"last night: a bowl of beef noodle soup\"';
 
   @override
   String get describeHelp =>
@@ -1920,6 +1920,22 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String describeOnDay(String day) {
     return 'Will be logged on $day.';
+  }
+
+  @override
+  String get describeOnToday => 'Goes on today\'s list.';
+
+  @override
+  String get describeDayLabel => 'Log this meal on';
+
+  @override
+  String describeYesterday(String date) {
+    return 'Yesterday, $date';
+  }
+
+  @override
+  String describeDayTime(String day, String time) {
+    return '$day, $time';
   }
 
   @override

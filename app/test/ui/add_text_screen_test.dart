@@ -1,17 +1,20 @@
 // Describe-a-meal screen: the words go in the line of described meals and
 // the page closes at once. Nobody waits for the estimate; the meal comes into
 // the list by itself (owner, 2026-12-22). What becomes of the words then is
-// described_meals_test.dart's and described_meals_rows_test.dart's.
+// described_meals_test.dart's and described_meals_rows_test.dart's; which day
+// they name, sentence by sentence, meal_when_test.dart's.
 import 'dart:async';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/services/describe_draft.dart';
 import 'package:calorie_tracker/ui/described_meals.dart';
 import 'package:calorie_tracker/ui/screens/add_flow.dart';
+import 'package:calorie_tracker/ui/widgets/meal_day_choice.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:intl/date_symbol_data_local.dart';
 
+import '../support/app_theme_harness.dart';
 import 'fakes.dart';
 
 /// The kept words (services/describe_draft.dart), in memory.
@@ -20,6 +23,8 @@ class _Draft implements DescribeDraft {
   String? kept;
   String? day;
   String? time;
+  DateTime? begun;
+  String? setBack;
 
   /// Holds a read until it completes.
   Completer<void>? slowRead;
@@ -28,17 +33,22 @@ class _Draft implements DescribeDraft {
   Future<String?> read() async => (await words())?.text;
 
   @override
-  Future<({String text, String? day, String? time})?> words() async {
+  Future<KeptWords?> words() async {
     await slowRead?.future;
     final text = kept;
-    return text == null ? null : (text: text, day: day, time: time);
+    return text == null
+        ? null
+        : (text: text, day: day, time: time, begun: begun, setBack: setBack);
   }
 
   @override
-  Future<void> keep(String text, {String? day, String? time}) async {
+  Future<void> keep(String text,
+      {String? day, String? time, DateTime? begun, String? setBack}) async {
     kept = text.trim().isEmpty ? null : text;
     this.day = day;
     this.time = time;
+    this.begun = begun;
+    this.setBack = setBack;
   }
 
   @override
@@ -47,6 +57,9 @@ class _Draft implements DescribeDraft {
 
 final _field = find.byKey(const Key('addTextField'));
 final _send = find.byKey(const Key('addTextSend'));
+
+/// One of the two days to choose from, once the words name one.
+Finder _choice(String day) => find.byKey(Key('mealDay_$day'));
 
 void main() {
   late FakeDao dao;
@@ -202,12 +215,223 @@ void main() {
     expect((dao.saved.single.date, dao.saved.single.time),
         ('2026-12-20', '07:05 PM'));
 
-    // Words that name another day ("last night: dumplings") are not read
-    // for it: that it goes on today is said, and that its day can be changed.
     for (final day in ['2026-12-22', null]) {
       await open(tester, day: day);
       expect(find.byKey(const Key('addTextDay')), findsNothing);
       expect(help(), allOf(contains("today's list"), contains('its day')));
+    }
+  });
+
+  group('words that name a day', () {
+    /// The names of the days to choose from, the chosen one with a tick.
+    List<String> choices(WidgetTester tester) => [
+          for (final text in tester.widgetList<Text>(find.descendant(
+              of: find.byType(Wrap), matching: find.byType(Text))))
+            text.data ?? text.textSpan!.toPlainText(),
+        ];
+    bool chosen(WidgetTester tester, String day) => tester
+        .widget<Semantics>(_choice(day))
+        .properties
+        .selected!;
+    Future<(String, String)> sent(WidgetTester tester) async {
+      await tester.tap(_send);
+      await tester.pumpAndSettle();
+      expect(find.byType(AddTextScreen), findsNothing);
+      return (dao.saved.last.date, dao.saved.last.time);
+    }
+
+    testWidgets('are shown while they are typed, and the meal goes there, at '
+        'the time they say', (tester) async {
+      await open(tester);
+      await tester.enterText(_field, 'yester');
+      await tester.pumpAndSettle();
+      expect(find.byType(MealDayChoice), findsNothing);
+      await tester.enterText(_field, 'yesterday I had ramen');
+      await tester.pumpAndSettle();
+      expect(choices(tester), ['Yesterday, Dec 21', 'Today']);
+      await tester.enterText(_field, 'yesterday I had ramen for dinner');
+      await tester.pumpAndSettle();
+      expect(choices(tester), ['Yesterday, Dec 21, 7:00 PM', 'Today']);
+      expect(chosen(tester, '2026-12-21'), isTrue);
+      expect(chosen(tester, '2026-12-22'), isFalse);
+      expect(find.byKey(const Key('addTextDay')), findsNothing,
+          reason: 'said once');
+      expect(dao.saved, isEmpty);
+      expect(executor.describedTexts, isEmpty, reason: 'read on the phone');
+      expect(await sent(tester), ('2026-12-21', '07:00 PM'));
+      expect(executor.describedTexts, ['yesterday I had ramen for dinner'],
+          reason: 'what is sent is what was typed');
+    });
+
+    testWidgets('with no time in them: the clock of the page', (tester) async {
+      await open(tester);
+      await tester.enterText(_field, 'on Sunday I had ramen');
+      await tester.pumpAndSettle();
+      expect(choices(tester), ['Sunday, Dec 20', 'Today']);
+      expect(await sent(tester), ('2026-12-20', '07:05 PM'));
+    });
+
+    testWidgets('today is one tap away, and so is the way back',
+        (tester) async {
+      await open(tester);
+      await tester.enterText(_field, 'last night: dumplings');
+      await tester.pumpAndSettle();
+      await tester.tap(_choice('2026-12-22'));
+      await tester.pumpAndSettle();
+      expect(chosen(tester, '2026-12-22'), isTrue);
+      expect(chosen(tester, '2026-12-21'), isFalse);
+      await tester.tap(_choice('2026-12-21'));
+      await tester.pumpAndSettle();
+      expect(chosen(tester, '2026-12-21'), isTrue);
+      await tester.tap(_choice('2026-12-22'));
+      await tester.pumpAndSettle();
+      // Typed on, it stays as the user set it.
+      await tester.enterText(_field, 'last night: dumplings and a beer');
+      await tester.pumpAndSettle();
+      expect(chosen(tester, '2026-12-22'), isTrue);
+      expect(await sent(tester), ('2026-12-22', '07:05 PM'),
+          reason: "today's meal has the clock of the moment");
+    });
+
+    testWidgets('set back, and then another day is named: that one is offered',
+        (tester) async {
+      await open(tester);
+      await tester.enterText(_field, 'yesterday: dumplings');
+      await tester.pumpAndSettle();
+      await tester.tap(_choice('2026-12-22'));
+      await tester.enterText(_field, 'on Sunday: dumplings');
+      await tester.pumpAndSettle();
+      expect(chosen(tester, '2026-12-20'), isTrue);
+      // Words without a day: nothing to choose, and today.
+      await tester.enterText(_field, 'dumplings for lunch');
+      await tester.pumpAndSettle();
+      expect(find.byType(MealDayChoice), findsNothing);
+      expect(await sent(tester), ('2026-12-22', '07:05 PM'));
+    });
+
+    testWidgets('on the page of a past day: its day stays unless they clearly '
+        'name another', (tester) async {
+      await open(tester, day: '2026-12-18');
+      expect(find.text('Will be logged on Friday, Dec 18.'), findsOneWidget);
+      // From today, or from that Friday?
+      await tester.enterText(_field, 'yesterday I had ramen for dinner');
+      await tester.pumpAndSettle();
+      expect(find.byType(MealDayChoice), findsNothing);
+      expect(find.text('Will be logged on Friday, Dec 18, 7:00 PM.'),
+          findsOneWidget);
+      await tester.enterText(_field, 'on Sunday I had ramen for dinner');
+      await tester.pumpAndSettle();
+      expect(choices(tester),
+          ['Sunday, Dec 20, 7:00 PM', 'Friday, Dec 18, 7:00 PM']);
+      expect(find.byKey(const Key('addTextDay')), findsNothing);
+      expect(await sent(tester), ('2026-12-20', '07:00 PM'));
+
+      await open(tester, day: '2026-12-18');
+      await tester.enterText(_field, 'on Sunday I had ramen for dinner');
+      await tester.pumpAndSettle();
+      await tester.tap(_choice('2026-12-18'));
+      await tester.pumpAndSettle();
+      expect(await sent(tester), ('2026-12-18', '07:00 PM'));
+    });
+
+    testWidgets("on yesterday's page, yesterday is that page's day",
+        (tester) async {
+      await open(tester, day: '2026-12-21');
+      await tester.enterText(_field, 'last night: dumplings');
+      await tester.pumpAndSettle();
+      expect(find.byType(MealDayChoice), findsNothing);
+      expect(find.text('Will be logged on Monday, Dec 21, 7:00 PM.'),
+          findsOneWidget);
+      expect(await sent(tester), ('2026-12-21', '07:00 PM'));
+    });
+
+    testWidgets('begun before midnight and sent after it: still the day the '
+        'page showed', (tester) async {
+      now = DateTime(2026, 12, 22, 23, 55);
+      await open(tester);
+      await tester.enterText(_field, 'yesterday: ramen for lunch');
+      await tester.pumpAndSettle();
+      now = DateTime(2026, 12, 23, 0, 5);
+      await tester.enterText(_field, 'yesterday: ramen for lunch, a coke');
+      await tester.pumpAndSettle();
+      expect(choices(tester), ['Monday, Dec 21, 12:30 PM', 'Today']);
+      expect(await sent(tester), ('2026-12-21', '12:30 PM'));
+    });
+
+    testWidgets('typed over in one go, they are counted from now',
+        (tester) async {
+      now = DateTime(2026, 12, 22, 23, 55);
+      await open(tester);
+      await tester.enterText(_field, 'yesterday: ramen');
+      await tester.pump();
+      final field = tester.widget<TextField>(_field).controller!;
+      field.selection =
+          TextSelection(baseOffset: 0, extentOffset: field.text.length);
+      now = DateTime(2026, 12, 23, 8);
+      await tester.enterText(_field, 'yesterday: soup');
+      await tester.pumpAndSettle();
+      expect(choices(tester), ['Yesterday, Dec 22', 'Today']);
+    });
+
+    testWidgets('a screen reader is told the day, and which one is chosen',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await open(tester);
+      await tester.enterText(_field, 'yesterday I had ramen for dinner');
+      await tester.pumpAndSettle();
+      final said = find.byKey(const Key('mealDaySaid'));
+      expect(
+          tester.getSemantics(said),
+          isSemantics(
+              label: 'Will be logged on Monday, Dec 21, 7:00 PM.',
+              isLiveRegion: true));
+      expect(
+          tester.getSemantics(_choice('2026-12-21')),
+          isSemantics(
+              label: 'Yesterday, Dec 21, 7:00 PM',
+              isButton: true,
+              isSelected: true,
+              hasSelectedState: true,
+              isInMutuallyExclusiveGroup: true,
+              hasTapAction: true));
+      expect(tester.getSemantics(_choice('2026-12-22')),
+          isSemantics(label: 'Today', isButton: true, hasSelectedState: true));
+      await tester.tap(_choice('2026-12-22'));
+      await tester.pumpAndSettle();
+      expect(tester.getSemantics(said),
+          isSemantics(label: "Goes on today's list.", isLiveRegion: true));
+      handle.dispose();
+    });
+
+    for (final (locale, words, label) in const [
+      (Locale('en'), 'the day before yesterday I had ramen for dinner',
+          'Sunday, Dec 20, 7:00 PM'),
+      (Locale('zh'), '前天晚上吃了一碗牛肉面', '12月20日周日 19:00'),
+    ]) {
+      testWidgets('$locale: at 320 pt and the largest text both days are whole '
+          'and in reach', (tester) async {
+        line = DescribedMeals(
+            executor: executor,
+            dao: dao,
+            settings: FakeSettings(),
+            clock: () => now);
+        await pumpApp(
+            tester,
+            AddTextScreen(
+                line: line, settings: FakeSettings(), now: () => now),
+            size: const Size(320, 568),
+            scale: 53 / 17,
+            locale: locale);
+        await tester.enterText(_field, words);
+        await tester.pumpAndSettle();
+        expect(find.text(label), findsOneWidget);
+        await tester.ensureVisible(_choice('2026-12-22'));
+        await tester.pumpAndSettle();
+        await tester.tap(_choice('2026-12-22'));
+        await tester.pumpAndSettle();
+        expect(chosen(tester, '2026-12-22'), isTrue);
+        expect(tester.takeException(), isNull);
+      });
     }
   });
 
@@ -262,6 +486,48 @@ void main() {
       expect((dao.saved.single.date, dao.saved.single.time),
           ('2026-12-20', '07:05 PM'));
       expect(line.entries, isEmpty);
+    });
+
+    testWidgets('changed to name a day: it is offered, and the meal goes '
+        'there', (tester) async {
+      executor.nextDescribe =
+          const DescribeOutcome(error: "🚫 I couldn't detect food in that.");
+      await open(tester);
+      await tester.enterText(_field, 'a rock');
+      await tester.tap(_send);
+      await tester.pumpAndSettle();
+      final entry = line.entries.single;
+      await open(tester, edit: entry);
+      expect(find.byType(MealDayChoice), findsNothing);
+      await tester.enterText(_field, 'yesterday, a rock cake at breakfast');
+      await tester.pumpAndSettle();
+      expect(find.text('Yesterday, Dec 21, 8:00 AM'), findsOneWidget);
+      await tester.tap(_send);
+      await tester.pumpAndSettle();
+      expect((entry.day, entry.time), ('2026-12-21', '08:00 AM'));
+
+      // A day later the words are still those of then.
+      now = DateTime(2026, 12, 23, 9);
+      expect(entry.state, DescribedState.failed);
+      await open(tester, edit: entry);
+      expect(find.text('Monday, Dec 21, 8:00 AM'), findsOneWidget);
+      expect(find.text('Yesterday, Dec 22'), findsOneWidget,
+          reason: 'the day they were sent');
+      await tester.tap(_choice('2026-12-22'));
+      await tester.pumpAndSettle();
+      await tester.tap(_send);
+      await tester.pumpAndSettle();
+      expect((entry.day, entry.time), ('2026-12-22', '07:05 PM'));
+
+      // And so is what the user chose.
+      executor.nextDescribe = FakeExecutor().nextDescribe;
+      await open(tester, edit: entry);
+      expect(tester.widget<Semantics>(_choice('2026-12-22')).properties.selected,
+          isTrue);
+      await tester.tap(_send);
+      await tester.pumpAndSettle();
+      expect((dao.saved.single.date, dao.saved.single.time),
+          ('2026-12-22', '07:05 PM'));
     });
 
     testWidgets('Back leaves them in the line; changed ones ask first',
@@ -375,6 +641,65 @@ void main() {
       await tester.pumpAndSettle();
       expect((dao.saved.last.date, dao.saved.last.time),
           ('2026-12-23', '08:30 AM'));
+    });
+
+    testWidgets('the day they name comes back with them, or the one the user '
+        'set it back to', (tester) async {
+      for (final setBack in [false, true]) {
+        now = DateTime(2026, 12, 22, 22);
+        final draft = _Draft();
+        await open(tester, draft: draft);
+        await tester.enterText(_field, 'yesterday: half a roast duck');
+        await tester.pumpAndSettle();
+        if (setBack) await tester.tap(_choice('2026-12-22'));
+        await away(tester);
+        now = DateTime(2026, 12, 23, 8, 30);
+        // The phone has closed the app meanwhile.
+        final kept = _Draft(draft.kept)
+          ..day = draft.day
+          ..time = draft.time
+          ..begun = draft.begun
+          ..setBack = draft.setBack;
+        await tester.pumpWidget(const SizedBox());
+        await back(tester);
+        await open(tester, draft: kept);
+        expect(shown(tester), 'yesterday: half a roast duck');
+        expect(find.text('Monday, Dec 21'), findsOneWidget);
+        expect(find.text('Yesterday, Dec 22'), findsOneWidget);
+        // Changed, they are still counted from the evening before.
+        await tester.enterText(_field, 'yesterday: half a roast duck, rice');
+        await tester.pumpAndSettle();
+        await tester.tap(_send);
+        await tester.pumpAndSettle();
+        expect((dao.saved.last.date, dao.saved.last.time),
+            (setBack ? '2026-12-22' : '2026-12-21', '10:00 PM'));
+      }
+    });
+
+    testWidgets('a day typed into them the next morning is counted from that '
+        'morning', (tester) async {
+      now = DateTime(2026, 12, 22, 22);
+      final draft = _Draft();
+      await open(tester, draft: draft);
+      await tester.enterText(_field, 'half a roast duck');
+      await away(tester);
+      now = DateTime(2026, 12, 23, 8, 30);
+      await back(tester);
+      expect(find.text('Will be logged on Tuesday, Dec 22.'), findsOneWidget);
+      // That is their day already.
+      await tester.enterText(_field, 'last night: half a roast duck');
+      await tester.pumpAndSettle();
+      expect(find.byType(MealDayChoice), findsNothing);
+      expect(find.text('Will be logged on Tuesday, Dec 22, 7:00 PM.'),
+          findsOneWidget);
+      await tester.enterText(
+          _field, 'the day before yesterday: half a roast duck');
+      await tester.pumpAndSettle();
+      expect(find.text('Monday, Dec 21'), findsOneWidget);
+      expect(find.text('Yesterday, Dec 22'), findsOneWidget);
+      await tester.tap(_send);
+      await tester.pumpAndSettle();
+      expect(dao.saved.last.date, '2026-12-21');
     });
 
     // The page stays for its slide out (about 300 ms). Leaving the app in

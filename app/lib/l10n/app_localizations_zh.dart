@@ -1799,8 +1799,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get describeLabel => '你吃了什么？';
 
   @override
-  String get describeHint =>
-      '例如：「一碗牛肉面加一个鸡蛋」\n或「two eggs and toast with butter」';
+  String get describeHint => '例如：「一碗牛肉面加一个鸡蛋」\n或「昨晚吃了一盘饺子」';
 
   @override
   String get describeHelp =>
@@ -1819,6 +1818,22 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String describeOnDay(String day) {
     return '会记在$day。';
+  }
+
+  @override
+  String get describeOnToday => '会记在今天。';
+
+  @override
+  String get describeDayLabel => '这一餐记在';
+
+  @override
+  String describeYesterday(String date) {
+    return '昨天 $date';
+  }
+
+  @override
+  String describeDayTime(String day, String time) {
+    return '$day $time';
   }
 
   @override

@@ -19,8 +19,9 @@ import 'package:intl/intl.dart' show DateFormat;
 
 import '../../core/app_channel.dart' show photoLibraryInBuild;
 import '../../core/coerce.dart'
-    show formatClock, isoDate, otherDay, safeNumber;
+    show addCalendarDays, formatClock, isoDate, otherDay, safeNumber;
 import '../../core/contracts.dart';
+import '../../core/meal_when.dart';
 import '../../core/photo_marks.dart';
 import '../../core/shared_generated.dart' show SharedConstants;
 import '../../core/leftover_logic.dart' show revertedLeftover;
@@ -35,6 +36,7 @@ import '../../services/report/notification_permission.dart'
     show holdNotificationAsk;
 import '../ai_consent.dart';
 import '../ai_setup.dart';
+import '../app_formats.dart';
 import '../described_meals.dart';
 import '../outcome_text.dart';
 import '../overflow_scroll_physics.dart';
@@ -51,6 +53,7 @@ import '../theme/tokens.dart';
 import '../widgets/discard_guard.dart';
 import '../widgets/grouped.dart';
 import '../widgets/headings.dart';
+import '../widgets/meal_day_choice.dart';
 import '../widgets/meal_result_sheet.dart';
 import '../widgets/message_bar.dart';
 import '../widgets/photo_access.dart';
@@ -1682,6 +1685,12 @@ double _topInset(BuildContext context) =>
 /// estimate goes on behind it, and the meal comes into the day's list by
 /// itself (owner, 2026-12-22; until then the user waited here and saw the
 /// estimate before it was saved).
+///
+/// Nobody looks at the meal before it is logged, so what its words say of the
+/// day ("yesterday I had ramen for dinner", core/meal_when.dart) is shown
+/// here while they are typed, beside the day the page would log it on
+/// ([MealDayChoice]). The meal goes on the one that is chosen there, and only
+/// what the page shows is applied.
 class AddTextScreen extends StatefulWidget {
   final DescribedMeals line;
 
@@ -1706,8 +1715,8 @@ class AddTextScreen extends StatefulWidget {
   final DescribeDraft? draft;
 
   /// A description of [line] that could not be estimated, to change its words
-  /// and send it again ([editDescription]). It keeps its day and time. Null:
-  /// a new one.
+  /// and send it again ([editDescription]). It keeps its day and time, unless
+  /// the changed words name others. Null: a new one.
   final DescribedMeal? edit;
   const AddTextScreen(
       {super.key,
@@ -1758,8 +1767,23 @@ class _AddTextScreenState extends State<AddTextScreen>
   String? _wordsDay;
   String? _wordsTime;
 
+  /// When the words in the field were begun, or the day they name was typed:
+  /// "yesterday" is counted from then, also once it is past midnight, or the
+  /// next morning.
+  DateTime? _begun;
+
+  /// What the words say of when the meal was eaten.
+  MealWhen _said = const MealWhen();
+
+  /// The day they name, when the user did not want it.
+  String? _setBack;
+
+  /// The day and the clock of [AddTextScreen.edit] without those its words
+  /// gave it.
+  late final ({String day, String time}) _editOwn;
+
   /// The field before its last change.
-  TextEditingValue _before = TextEditingValue.empty;
+  late TextEditingValue _before;
 
   /// Words of another day are kept, which this page does not show: they
   /// stay for that day's page and for Today's button.
@@ -1770,27 +1794,50 @@ class _AddTextScreenState extends State<AddTextScreen>
   @override
   void initState() {
     super.initState();
+    if (widget.edit case final edit?) _readEdit(edit);
+    _before = _controller.value;
     _controller.addListener(() {
-      _letGoOfDay();
+      _readWords();
       if (mounted && _typed != _shownTyped) setState(() {});
     });
     WidgetsBinding.instance.addObserver(this);
     unawaited(_putBack());
   }
 
-  /// Words that were all deleted, or typed over in one go, take their day
-  /// with them: what is typed instead is another meal.
-  void _letGoOfDay() {
+  /// The words of [edit] are those of the moment they were sent, and it has
+  /// the day the page showed then: the one they name, or its own.
+  void _readEdit(DescribedMeal edit) {
+    final at = DateTime.parse(edit.at);
+    _begun = at;
+    _said = mealWhen(edit.text, at);
+    if (_said.day == edit.day) {
+      _editOwn = (day: isoDate(at), time: formatClock(at));
+    } else {
+      _editOwn = (day: edit.day, time: edit.time);
+      _setBack = _said.day;
+    }
+  }
+
+  /// Reads the words again after a change. Those that were all deleted, or
+  /// typed over in one go, take their day with them: what is typed instead is
+  /// another meal.
+  void _readWords() {
     final before = _before;
     final now = _before = _controller.value;
-    if (_wordsDay == null) return;
+    if (now.text == before.text) return;
+    final day = _wordsDay;
     if (now.text.trim().isEmpty ||
-        (now.text != before.text &&
-            before.selection.isValid &&
+        (before.selection.isValid &&
             before.selection.textInside(before.text) == before.text)) {
-      _wordsDay = _wordsTime = null;
-      setState(() {}); // the line that names the day
+      _wordsDay = _wordsTime = _setBack = null;
+      _begun = null;
     }
+    var said = mealWhen(now.text, _begun ??= _now());
+    if (said.day != null && said.day != _said.day) {
+      said = mealWhen(now.text, _begun = _now());
+    }
+    if (said == _said && said.day == null && day == _wordsDay) return;
+    setState(() => _said = said); // what names the day
   }
 
   /// The words kept when the phone closed the app, unless the user has
@@ -1804,12 +1851,17 @@ class _AddTextScreenState extends State<AddTextScreen>
       return;
     }
     if (_controller.text.isNotEmpty) return;
-    _controller.value = TextEditingValue(
+    final begun = kept.begun ?? _now();
+    // No change of the user's: they are read here.
+    _controller.value = _before = TextEditingValue(
         text: kept.text,
         selection: TextSelection.collapsed(offset: kept.text.length));
     setState(() {
       _wordsDay = kept.day;
       _wordsTime = kept.time;
+      _begun = begun;
+      _said = mealWhen(kept.text, begun);
+      _setBack = kept.setBack;
     });
   }
 
@@ -1825,7 +1877,11 @@ class _AddTextScreenState extends State<AddTextScreen>
     if (_popped) return;
     final text = _controller.text;
     final edit = widget.edit;
-    if (edit != null) return widget.line.keepEdit(edit, text);
+    if (edit != null) {
+      final goes = _goesOn(_day);
+      return widget.line
+          .keepEdit(edit, text, day: goes.day, time: goes.time);
+    }
     if (text.trim().isNotEmpty) {
       _othersKept = false; // these take their place
       final now = _now();
@@ -1834,7 +1890,8 @@ class _AddTextScreenState extends State<AddTextScreen>
     } else if (_othersKept) {
       return;
     }
-    unawaited(widget.draft?.keep(text, day: _wordsDay, time: _wordsTime));
+    unawaited(widget.draft?.keep(text,
+        day: _wordsDay, time: _wordsTime, begun: _begun, setBack: _setBack));
   }
 
   @override
@@ -1867,9 +1924,65 @@ class _AddTextScreenState extends State<AddTextScreen>
   /// [mounted].
   bool get _popped => !(ModalRoute.of(context)?.isActive ?? true);
 
-  /// The day the meal is logged on, when that is not today.
-  String? get _otherDay =>
-      otherDay(widget.edit?.day ?? widget.initialDate ?? _wordsDay, _now());
+  /// The day and the clock of the meal when its words name none: those of the
+  /// page, of words left in the field earlier, or now.
+  ({String day, String time}) get _own {
+    if (widget.edit != null) return _editOwn;
+    final now = _now();
+    return (
+      day: widget.initialDate ?? _wordsDay ?? isoDate(now),
+      time: _wordsTime ?? formatClock(now),
+    );
+  }
+
+  /// The day the words name, when it is another one than [_own]. On the page
+  /// of a past day "yesterday" may be counted from today or from that day:
+  /// the page's day stays.
+  String? get _named {
+    final day = _said.day, begun = _begun, own = _own.day;
+    if (day == null || begun == null || day == own) return null;
+    final pastDaysPage = (widget.initialDate != null || widget.edit != null) &&
+        own.compareTo(isoDate(begun)) < 0;
+    return _said.counted && pastDaysPage ? null : day;
+  }
+
+  /// The day the meal is logged on, as the page shows it.
+  String get _day {
+    final named = _named;
+    return named == null || named == _setBack ? _own.day : named;
+  }
+
+  /// What the meal is logged with on [day]. For another day than today, or
+  /// than the one the words were typed on, the clock is the one they say
+  /// ("for dinner"), and the page shows it.
+  ({String day, String time, bool said}) _goesOn(String day) {
+    final minute = _said.minute, begun = _begun;
+    return minute == null ||
+            begun == null ||
+            day == isoDate(begun) ||
+            otherDay(day, _now()) == null
+        ? (day: day, time: _own.time, said: false)
+        : (
+            day: day,
+            time: formatClock(DateTime(2000, 1, 1, 0, minute)),
+            said: true
+          );
+  }
+
+  /// [day] as the page names it, with the clock that its words give the meal.
+  String _nameOf(String day, {bool inSentence = false}) {
+    final l = context.l10n;
+    final now = _now();
+    final goes = _goesOn(day);
+    final name = !inSentence && day == isoDate(addCalendarDays(now, -1))
+        ? l.describeYesterday(AppFormats.shortDate(context, day, now: now))
+        : dayTitle(context, day, now);
+    return goes.said ? l.describeDayTime(name, context.clock(goes.time)) : name;
+  }
+
+  /// "Will be logged on Thursday, Dec 24, 7:00 PM."
+  String _goesOnLine(String day) =>
+      context.l10n.describeOnDay(_nameOf(day, inSentence: true));
 
   /// Puts the words in line and closes the page: nothing is waited for here.
   Future<void> _send() async {
@@ -1895,21 +2008,53 @@ class _AddTextScreenState extends State<AddTextScreen>
       _error = null;
     });
     final edit = widget.edit;
+    final goes = _goesOn(_day);
     if (edit == null) {
-      widget.line.add(text,
-          day: widget.initialDate ?? _wordsDay ?? isoDate(_now()),
-          time: _wordsTime ?? formatClock(_now()));
+      widget.line.add(text, day: goes.day, time: goes.time);
     } else {
-      widget.line.replace(edit, text);
+      widget.line.replace(edit, text, day: goes.day, time: goes.time);
     }
     closeOwnRoute(context);
+  }
+
+  /// The day the words name and the page's own, to choose from; nothing when
+  /// they name none.
+  Widget _dayChoice(BuildContext context) {
+    final named = _named, own = _own.day, day = _day;
+    final choice = named == null
+        ? const SizedBox(width: double.infinity)
+        : Padding(
+            padding: const EdgeInsets.only(
+                top: AppSpace.s12, bottom: AppSpace.s4),
+            child: MealDayChoice(
+              days: [
+                for (final day in [named, own])
+                  (day: day, label: _nameOf(day)),
+              ],
+              selected: day,
+              said: otherDay(day, _now()) == null
+                  ? context.l10n.describeOnToday
+                  : _goesOnLine(day),
+              onSelected: (day) =>
+                  setState(() => _setBack = day == named ? null : named),
+            ),
+          );
+    // What is under it slides instead of jumping (described_meals_rows.dart).
+    final duration = AppMotion.of(context, AppMotion.standard);
+    if (duration == Duration.zero) return choice;
+    return AnimatedSize(
+      duration: duration,
+      curve: AppMotion.curve,
+      alignment: Alignment.topCenter,
+      child: choice,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final error = _error;
-    final day = _otherDay;
+    final day = otherDay(_day, _now());
     final small = theme.textTheme.bodySmall
         ?.copyWith(color: context.colors.secondaryLabel);
     _shownTyped = _typed;
@@ -1944,6 +2089,7 @@ class _AddTextScreenState extends State<AddTextScreen>
                 hintText: context.l10n.describeHint,
               ),
             ),
+            _dayChoice(context),
             const SizedBox(height: AppSpace.s8),
             Text(
                 day == null
@@ -1951,14 +2097,10 @@ class _AddTextScreenState extends State<AddTextScreen>
                     : context.l10n.describeHelpOtherDay,
                 key: const Key('addTextHelp'),
                 style: small),
-            if (day != null) ...[
+            if (day != null && _named == null) ...[
               const SizedBox(height: AppSpace.s8),
-              unitText(
-                  context.l10n,
-                  context.l10n
-                      .describeOnDay(dayTitle(context, day, _now())),
-                  key: const Key('addTextDay'),
-                  style: small),
+              unitText(context.l10n, _goesOnLine(day),
+                  key: const Key('addTextDay'), style: small),
             ],
             if (error != null) ...[
               const SizedBox(height: AppSpace.s12),

@@ -102,9 +102,10 @@ children.
   meal's next note (see "What is sent, and to whom"), and included in your
   exports and your phone's backups (and in iCloud Backup on iPhone), until
   you remove them in Edit meal or delete the meal.
-- Words you typed in **Describe a meal** and have not sent are kept for up
-  to a day while you are in another app, so that they are still there if
-  the phone closes Chopstats meanwhile. They are deleted when you send them
+- Words you typed in **Describe a meal** and have not sent are kept, with
+  the day and time of their meal and when you typed them, for up to a day
+  while you are in another app, so that they are still there if the phone
+  closes Chopstats meanwhile. They are deleted when you send them
   or leave that screen. After a day, or once you have logged another
   meal, they are not put back, and the app deletes them the next time it
   starts; while an earlier description is still waiting to be logged, only
