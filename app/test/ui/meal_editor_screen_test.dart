@@ -10,7 +10,7 @@ import 'package:calorie_tracker/core/leftover_logic.dart'
 import 'package:calorie_tracker/core/meal_check_logic.dart'
     show withMealCheck;
 import 'package:calorie_tracker/core/usual_foods_logic.dart'
-    show usualStamp;
+    show marksOwnNumbers, usualStamp;
 import 'package:calorie_tracker/core/restaurant_assist_logic.dart'
     show
         AssistDecision,
@@ -985,20 +985,97 @@ void main() {
       expect(fieldText(tester, 'editorDescription'), 'Breakfast');
     });
 
-    testWidgets('a tap that lands before the form shows its typing writes '
-        'nothing and says to save first', (tester) async {
+    testWidgets('over unsaved changes Use fills the form beside them, and '
+        'Save stores all of it', (tester) async {
       final (dao, _) = await open(tester);
-      // The button as it was drawn, before the typing rebuilt it.
-      final use = tester
-          .widget<FilledButton>(find.byKey(const Key('usualUseMine')))
-          .onPressed!;
       await tester.enterText(
           find.byKey(const Key('editorDescription')), 'Big breakfast');
-      use();
       await tester.pumpAndSettle();
-      expect(find.byKey(const Key('assistEditFirstSnack')), findsOneWidget);
+      expect(
+          find.descendant(
+              of: find.byKey(const Key('usualOfferCard')),
+              matching:
+                  find.text('Save your changes first to use these buttons.')),
+          findsNothing);
+      await tester.tap(find.byKey(const Key('usualUseMine')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('usualOfferCard')), findsNothing);
+      expect(find.text('Used your usual numbers: 450 → 540 kcal'),
+          findsOneWidget);
+      expect(dao.updates, isEmpty, reason: 'only Save writes');
+      expect(fieldText(tester, 'itemCal0'), '350');
+      expect(fieldText(tester, 'editorCalories'), '540');
+      expect(fieldText(tester, 'editorDescription'), 'Big breakfast');
+
+      await tester.tap(find.byKey(const Key('saveMealButton')));
+      await tester.pumpAndSettle();
+      final saved = dao.byId(1).analysis;
+      expect(saved['meal_description'], 'Big breakfast');
+      expect(saved['total_calories'], 540);
+      expect(saved['total_fat_g'], 22);
+      for (final (food, numbers) in [
+        ((saved['food_items'] as List)[0] as Map, [350, 12, 50, 14]),
+        ((saved['food_items'] as List)[1] as Map, [190, 4, 24, 8]),
+      ]) {
+        expect([
+          food['estimated_calories'],
+          food['protein_g'],
+          food['carbs_g'],
+          food['fat_g'],
+        ], numbers);
+        expect(marksOwnNumbers(food), isTrue);
+      }
+    });
+
+    testWidgets('a food renamed since keeps its name; one that was removed is '
+        'off the card and stays out', (tester) async {
+      final (dao, _) = await open(tester);
+      final card = find.byKey(const Key('usualOfferCard'));
+      Finder line(String food) => find.descendant(
+          of: card, matching: find.textContaining('$food: AI'));
+      await tester.enterText(
+          find.byKey(const Key('itemName1')), 'Soy milk latte');
+      await openItemRow(tester, 0);
+      await tester.tap(find.byKey(const Key('removeItem0')));
+      await tester.pumpAndSettle(const Duration(seconds: 1));
+      expect(line('Oatmeal'), findsNothing);
+      expect(line('Oat milk latte'), findsOneWidget);
+      await tester.tap(find.byKey(const Key('usualUseMine')));
+      await tester.pumpAndSettle();
+      expect(fieldText(tester, 'itemName0'), 'Soy milk latte');
+      expect(fieldText(tester, 'itemCal0'), '190');
+      expect(fieldText(tester, 'editorCalories'), '190');
       expect(dao.updates, isEmpty);
-      expect(dao.byId(1).corrected, isFalse);
+    });
+
+    testWidgets('Keep AI estimate over unsaved changes: the card goes, what '
+        'was typed stays', (tester) async {
+      final (dao, usual) = await open(tester);
+      await tester.enterText(find.byKey(const Key('itemCal1')), '200');
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const Key('usualKeepAi')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('usualOfferCard')), findsNothing);
+      expect(fieldText(tester, 'editorCalories'), '500');
+      expect(dao.updates, isEmpty);
+      expect(await usual.offerFor(dao.byId(1)), isNull);
+    });
+
+    testWidgets('a meal on a day the calendar would not offer still opens it',
+        (tester) async {
+      useTallSurface(tester);
+      for (final day in ['2026-08-02', '2018-03-04']) {
+        final dao = FakeDao()..seed(foodMeal(
+              id: 1, date: day, items: [foodItem('Oatmeal', 300)]));
+        await tester.pumpWidget(const SizedBox());
+        await tester.pumpWidget(host(
+            MealEditorScreen(dao: dao, meal: dao.byId(1), now: clock)));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('editorDateButton')));
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull, reason: day);
+        expect(find.byType(DatePickerDialog), findsOneWidget, reason: day);
+      }
     });
 
     testWidgets('Keep AI estimate: an offer still on its way does not bring '
@@ -1063,40 +1140,6 @@ void main() {
       expect(dao.byId(1).corrected, isFalse);
       expect(await usual.offerFor(dao.byId(1)), isNull,
           reason: 'turned down for this meal');
-    });
-
-    testWidgets('unsaved typing: both buttons wait and the card says why',
-        (tester) async {
-      final (dao, _) = await open(tester);
-      await tester.enterText(
-          find.byKey(const Key('editorDescription')), 'Big breakfast');
-      await tester.pump();
-      final card = find.byKey(const Key('usualOfferCard'));
-      expect(
-        find.descendant(
-            of: card,
-            matching: find.text('Save your changes first to use these buttons.')),
-        findsOneWidget,
-      );
-      expect(
-          tester.widget<FilledButton>(find.byKey(const Key('usualUseMine')))
-              .onPressed,
-          isNull);
-      expect(
-          tester.widget<OutlinedButton>(find.byKey(const Key('usualKeepAi')))
-              .onPressed,
-          isNull);
-      await tester.tap(find.byKey(const Key('usualUseMine')));
-      await tester.pumpAndSettle();
-      expect(dao.updates, isEmpty);
-      // Typing it back: the buttons are live again.
-      await tester.enterText(
-          find.byKey(const Key('editorDescription')), 'Oatmeal and a latte');
-      await tester.pump();
-      expect(
-          tester.widget<FilledButton>(find.byKey(const Key('usualUseMine')))
-              .onPressed,
-          isNotNull);
     });
   });
 

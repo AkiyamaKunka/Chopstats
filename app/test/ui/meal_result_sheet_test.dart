@@ -369,7 +369,8 @@ void main() {
       testWidgets(name, (tester) async {
         final w = _World(
             meal: _meal(foods: [_bowlFoods.first], name: 'Chicken'));
-        await _pick(tester, w);
+        // Tall enough for a strip above the sheet in any font.
+        await _pick(tester, w, size: const Size(390, 1000));
         expect(_sheet, findsOneWidget);
 
         await leave(tester);
@@ -1270,7 +1271,8 @@ void main() {
 
   group('for a screen reader', () {
     testWidgets('it reads in order: what happened, when, the meal, each food '
-        'as one stop, the Quick check, then the two buttons', (tester) async {
+        'as one stop, the Quick check, the note, then the two buttons',
+        (tester) async {
       final handle = tester.ensureSemantics();
       final w = _World();
       // Tall enough for all of it in any font: a food scrolled out of view
@@ -1296,6 +1298,7 @@ void main() {
         'I ate',
         for (final share in ['a quarter', 'a third', 'half', 'three quarters', 'all'])
           'I ate, $share',
+        'Correct with a note',
         'Edit meal',
         'Done',
       ]);
@@ -1329,6 +1332,7 @@ void main() {
         _zh.mealCheckHint,
         '我吃了',
         for (final share in ['四分之一', '三分之一', '一半', '四分之三', '全部']) '我吃了，$share',
+        '用一句话修正',
         '编辑这一餐',
         '完成',
       ]);

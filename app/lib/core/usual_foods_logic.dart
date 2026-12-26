@@ -392,6 +392,11 @@ UsualNumbers usualItemNumbers(Object? item) {
 /// check, which can ask about the oil and the sugar in them.
 const String kMarkByPortion = 'portion';
 
+/// In a mark by [kMarkByPortion]: the food's four numbers as the AI gave
+/// them, for the amount in the mark's `ai_name`. Only Edit meal's Portion
+/// field reads them, to give them back exactly.
+const String kMarkAiNumbers = 'ai_n';
+
 /// Whether [food]'s mark is for numbers of the user's own (typed, or their
 /// usual ones), not for the AI's at another amount ([kMarkByPortion]).
 bool marksOwnNumbers(Map food) {
