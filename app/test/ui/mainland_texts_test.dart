@@ -5,6 +5,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:calorie_tracker/core/cjk_spacing.dart';
+import 'package:calorie_tracker/core/contracts.dart' show DescribeOutcome;
 import 'package:calorie_tracker/core/mainland_edition.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
@@ -12,6 +13,7 @@ import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
 import 'package:calorie_tracker/services/nl/executor.dart';
 import 'package:calorie_tracker/services/photo/coverage.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
+import 'package:calorie_tracker/ui/described_meals.dart';
 import 'package:calorie_tracker/ui/di.dart' show createSettingsStore;
 import 'package:calorie_tracker/ui/diagnostics.dart';
 import 'package:calorie_tracker/ui/outcome_text.dart';
@@ -168,6 +170,58 @@ void main() {
           '❌ ${l.errRegionBlockedMainland('Qwen')}');
       expect(await said(offline: true),
           _withSwitch(l, l.nlErrorContactingAi));
+    });
+
+    testWidgets('[$lang] a description that failed before the edition does '
+        'not say why in it, also after a restart', (tester) async {
+      final executor = FakeExecutor();
+      final kept = FakeLocalStore();
+      DescribedMeals open() {
+        final line = DescribedMeals(
+            executor: executor,
+            dao: FakeDao(),
+            settings: FakeSettings()..appLanguage = lang,
+            store: kept);
+        addTearDown(line.dispose);
+        return line;
+      }
+
+      /// What the row says, now and when the app has started again.
+      Future<List<String?>> said(DescribedMeals line) async {
+        final again = open();
+        await again.resume();
+        await tester.pump();
+        return [
+          for (final one in [line, again])
+            one.reasonOf(one.entries.single, l),
+        ];
+      }
+
+      final before = '❌ ${l.errRegionBlocked('Gemini')}';
+      executor.nextDescribe = DescribeOutcome(error: before);
+      final line = open();
+      final entry = line.add('x');
+      await tester.pumpAndSettle();
+      expect(entry.state, DescribedState.failed);
+      expect(await said(line), [before, before]);
+      expect('${kept.documents}', isNot(contains('mainland')));
+
+      debugMainlandEditionOverride = true;
+      expect(await said(line), [null, null]);
+      final now = '❌ ${l.errRegionBlockedMainland('Qwen')}';
+      executor.nextDescribe = DescribeOutcome(error: now);
+      line.retry(entry);
+      await tester.pumpAndSettle();
+      expect(await said(line), [now, now]);
+
+      // The edition comes on while the other service is asked.
+      debugMainlandEditionOverride = false;
+      executor
+        ..nextDescribe = DescribeOutcome(error: before)
+        ..onDescribe = () async => debugMainlandEditionOverride = true;
+      line.retry(entry);
+      await tester.pumpAndSettle();
+      expect(await said(line), [null, null]);
     });
 
     test('[$lang] Test This Provider: each refusal, and what to do about it',
