@@ -1,5 +1,16 @@
-Describe a meal no longer keeps you waiting.
+This version makes the first steps easier, reads the day and the time out of what you type, and gives Today, History, Body and Edit meal a new look.
 
-• Tap Estimate and log, and the page closes at once. Today shows the meal as "Estimating…", and it appears in your list by itself when the estimate is ready. There is no preview to save any more: tap the meal to check or change it.
-• Describe several meals one after another, or switch to another app. What you typed is kept on your phone until its meal is logged, even if the phone closes Chopstats.
-• When a meal can't be estimated, its row says why, with Retry and Edit text. Without a connection, Chopstats first tries again by itself.
+• First steps: a button opens the page where you make your key. Copy it, come back, tap Paste, then Allow. Chopstats says at once whether the key works.
+• Log: when Chopstats may see all your photos, the ones you just took are on the Log sheet, one tap away. Touch and hold the app icon to log a photo, describe a meal or open My usual foods.
+• Describe a meal: write "last night", "on Monday", "Christmas Eve" or "at 3 pm", and the page offers that day and time before anything is logged. Describe a whole day at once, and each meal gets a time of its own.
+• Gemini's daily limit: go on with a simpler Gemini model in one tap. What was waiting is sent too.
+• Edit meal: take half of a food or double it, remove one with Undo, and see every number while you do. Right after a photo, Correct with a note takes you there.
+• History: each day names its meals. Touch the chart to read a day, open any day from the calendar, search for a food, share a past day.
+• Body: your 7-day average runs through your weigh-ins, and waist, chest and hip have pages of their own.
+• Today: protein, carbs and fat by name; swipe a meal to the left to delete it. When photos are not being logged, Today says why and opens the fix.
+• Leftovers: tap how much of a meal you ate, with no photo and no AI.
+• Restaurant nutrition: choose the restaurant and the size yourself, and undo an answer.
+• Photo Coverage: pick the photos you want to log.
+• Daily summary: one notification a day with the day's calories, meals and protein. You choose the time or turn it off.
+• Settings: what needs you stands in red, with a button to the fix.
+• Fixes: a restore or an import brings back the calories you corrected. Photos you picked are no longer lost when you leave the app while they are checked, and those that could not be sent wait on Today with Retry.
