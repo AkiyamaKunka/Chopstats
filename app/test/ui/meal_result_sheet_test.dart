@@ -1204,6 +1204,25 @@ void main() {
     }
   }, skip: !haveIphoneFonts);
 
+  for (final size in [const Size(375, 667), const Size(320, 568)]) {
+    testWidgets('at the largest text the calories are in view under a long '
+        'name too (${size.width.round()} pt)', (tester) async {
+      await _pick(
+          tester,
+          _World(
+              meal: _meal(
+                  name: 'Stir-fried pork with peppers, steamed rice and a '
+                      'cucumber salad with peanuts',
+                  foods: [foodItem('Stir-fried pork with peppers', 700)])),
+          size: size,
+          scale: 53 / 17);
+      expect(tester.takeException(), isNull);
+      expect(
+          tester.getRect(find.byKey(const Key('mealResultTotal'))).bottom,
+          lessThan(tester.getRect(_done).top));
+    }, skip: !haveIphoneFonts);
+  }
+
   testWidgets('at the largest text the sheet opens on the meal: its name and '
       'its calories, with Done in view and Edit meal at the end',
       (tester) async {
@@ -1272,7 +1291,7 @@ void main() {
         _en.mealCheckTitle,
         _en.mealCheckHint,
         'I ate',
-        for (final share in ['a quarter', 'half', 'three quarters', 'all'])
+        for (final share in ['a quarter', 'a third', 'half', 'three quarters', 'all'])
           'I ate, $share',
         'Edit meal',
         'Done',
@@ -1306,7 +1325,7 @@ void main() {
         _zh.mealCheckTitle,
         _zh.mealCheckHint,
         '我吃了',
-        for (final share in ['四分之一', '一半', '四分之三', '全部']) '我吃了，$share',
+        for (final share in ['四分之一', '三分之一', '一半', '四分之三', '全部']) '我吃了，$share',
         '编辑这一餐',
         '完成',
       ]);

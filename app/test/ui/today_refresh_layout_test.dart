@@ -68,7 +68,7 @@ String _longTitle(String lang) => lang == 'zh'
     ? '拿铁咖啡（大杯，全脂奶）和全麦三明治配水果沙拉'
     : 'Grilled chicken breast with Caesar salad and garlic croutons';
 
-/// Today with two prior days (so there is a typical day), a Garmin burn,
+/// Today with three prior days (so there is a typical day), a Garmin burn,
 /// and two meals; meal 1 has a long title and is corrected.
 Widget _today(String lang) {
   final d = FakeDao()
@@ -76,7 +76,8 @@ Widget _today(String lang) {
         title: _longTitle(lang), time: '01:30 PM', corrected: true))
     ..seed(_meal(2, 0, 50, time: '06:10 PM'))
     ..seed(_meal(3, 1, 2010))
-    ..seed(_meal(4, 2, 1760));
+    ..seed(_meal(4, 2, 1760))
+    ..seed(_meal(5, 3, 1885));
   return Scaffold(
     body: TodayScreen(
       dao: d,
@@ -245,7 +246,8 @@ void main() {
       final dao = FakeDao()
         ..seed(_meal(1, 0, 500))
         ..seed(_meal(2, 1, 2010))
-        ..seed(_meal(3, 2, 1760));
+        ..seed(_meal(3, 2, 1760))
+        ..seed(_meal(4, 3, 1885));
       await pumpApp(
           tester, Scaffold(body: TodayScreen(dao: dao)));
       expect(find.byKey(const Key('todayTotalKcal')), findsNothing);
@@ -255,7 +257,7 @@ void main() {
           tester.widget<Text>(find.byKey(const Key('ringCenterValue'))).data,
           '500');
       expect(find.text('1 meal today'), findsOneWidget);
-      // The median of 2,010 and 1,760.
+      // The median of 2,010, 1,760 and 1,885.
       expect(find.textContaining('1,885'), findsOneWidget);
       expect(_line(tester, 'todayTypicalLine'),
           'Your typical day: ~1,885 kcal');

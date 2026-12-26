@@ -490,7 +490,9 @@ sent. The rules are in `app/lib/services/photo/catch_up_reach.dart`.
 ### Today and History
 
 Today compares the running total with a typical day, which is the median of
-the previous 7 days, so under-logged days do not drag it down. History opens
+the previous 7 days, so under-logged days do not drag it down. It is shown
+from three days with meals on: with two, the median is only their mean, and
+the first day of a log is seldom a whole one. History opens
 on 30 days and also shows 7, 90 or all of them. Its average is over the days
 with meals, without today, which would pull it down until dinner. A long log
 is drawn in weeks or months, by the same average, and a tap on one opens its

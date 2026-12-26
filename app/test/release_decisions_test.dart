@@ -1268,7 +1268,9 @@ void main() {
       final enText = listing('en-US', 'full_description');
       final zhText = listing('zh-CN', 'full_description');
       expect(enText, contains(en.addUsual));
-      expect(enText, contains(en.settingsSectionRestaurant));
+      // Inside a sentence, without the row's capitals.
+      expect(enText.toLowerCase(),
+          contains(en.settingsSectionRestaurant.toLowerCase()));
       expect(zhText, contains(zh.addUsual));
       expect(zhText, contains('「${zh.settingsSectionRestaurant}」'));
     });

@@ -7,6 +7,11 @@ library;
 import 'package:flutter/material.dart';
 
 import '../core/mainland_edition.dart';
+import '../core/outcome_kind.dart';
+import '../services/analyzer/api_key_chars.dart'
+    show isApiKeyUnsendableMessage;
+import 'outcome_text.dart' show isUnusableServerAddress;
+import 'photo_pipeline.dart' show PhotoOutcome, PhotoOutcomeKind;
 import 'screens/settings/api_key_page.dart';
 import 'screens/settings/profile_page.dart' show ProfileSettingsPage;
 import 'screens/settings/provider_page.dart' show ProviderSettingsPage;
@@ -71,6 +76,56 @@ Future<void> openAiProvider(BuildContext context, UiServices services) =>
 Future<void> openDietaryProfile(BuildContext context, UiServices services) =>
     Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => ProfileSettingsPage(settings: services.settings)));
+
+/// Where the failure of a photo is put right, when that is in the AI's
+/// settings and not in trying again.
+enum AiFix {
+  /// Nothing is set up yet: [openAiSetup].
+  setUp,
+
+  /// The key or the server's address was refused or cannot be used:
+  /// [openAiSetup].
+  connection,
+
+  /// The key is right, but the service does not answer with it: its account,
+  /// its model, its region. AI Provider has the other services and models
+  /// ([openAiProvider]).
+  provider,
+}
+
+/// The [AiFix] of a photo that came to [outcome]; null when it has none.
+AiFix? aiFixFor(PhotoOutcome outcome) {
+  if (outcome.kind != PhotoOutcomeKind.failed) return null;
+  if (isApiKeyUnsendableMessage(outcome.message)) return AiFix.connection;
+  return switch (outcome.errorKind) {
+    AnalysisErrorKind.noApiKey => AiFix.setUp,
+    AnalysisErrorKind.noServerKey => isUnusableServerAddress(outcome.message)
+        ? AiFix.connection
+        : AiFix.setUp,
+    AnalysisErrorKind.rejectedKey => AiFix.connection,
+    AnalysisErrorKind.billing ||
+    AnalysisErrorKind.accountBlocked ||
+    AnalysisErrorKind.badModel ||
+    AnalysisErrorKind.modelRefused ||
+    AnalysisErrorKind.serverNotReady =>
+      AiFix.provider,
+    // The mainland edition has one service, so none to change to.
+    AnalysisErrorKind.regionBlocked => mainlandEdition ? null : AiFix.provider,
+    _ => null,
+  };
+}
+
+/// Opens the page of [fix], and returns once the user is back.
+Future<void> openAiFix(
+        BuildContext context, UiServices services, AiFix fix) =>
+    fix == AiFix.provider
+        ? openAiProvider(context, services)
+        : openAiSetup(context, services);
+
+/// Whether a photo that came to [outcome], for want of a key or a server, can
+/// be sent by now: what was missing has been added since.
+bool aiSetUpSince(SettingsStore settings, PhotoOutcome outcome) =>
+    aiFixFor(outcome) == AiFix.setUp && aiSetUp(settings);
 
 Future<void> _openAndAsk(
     BuildContext context, UiServices services, Widget child) async {

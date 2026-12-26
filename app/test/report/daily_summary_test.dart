@@ -108,9 +108,10 @@ void main() {
       'window Today uses', () async {
     final now = DateTime(2026, 8, 6, 21, 31);
     dao.put(meal(iso(now), 1600, id: 1));
-    // Two prior days → a median exists (2,000).
+    // Three prior days → a typical day exists (2,000).
     dao.put(meal(iso(now.subtract(const Duration(days: 1))), 2000, id: 2));
     dao.put(meal(iso(now.subtract(const Duration(days: 2))), 2000, id: 3));
+    dao.put(meal(iso(now.subtract(const Duration(days: 3))), 2000, id: 4));
 
     await maybePostDailySummary(deps(now: now));
     expect(posted.single.$2, contains('Your usual day: 2,000'));
@@ -120,6 +121,24 @@ void main() {
     expect(posted.single.$2, contains('Your goal: 1,200'),
         reason: 'a set goal must win over the median');
     expect(posted.single.$2, isNot(contains('usual')));
+  });
+
+  test('two days before are not a typical day yet; the third leaves a '
+      'half-logged first day out', () async {
+    // Installed at lunch on the 3rd, a full day on the 4th.
+    dao.put(meal('2026-08-03', 533, id: 1));
+    dao.put(meal('2026-08-04', 1950, id: 2));
+    dao.put(meal('2026-08-05', 1900, id: 3));
+    dao.put(meal('2026-08-06', 1850, id: 4));
+    Future<CoachSummary> on(int day) => summaryForDay(
+        dao: dao,
+        day: DateTime(2026, 8, day),
+        calorieGoal: 0,
+        strings: strings);
+    final third = await on(5);
+    expect(third.reference, CoachReference.none);
+    expect(third.body, startsWith('Logged.'));
+    expect((await on(6)).body, contains('Your usual day: 1,900'));
   });
 
   test('an empty day still reports, without inventing a deficit', () async {
@@ -231,6 +250,7 @@ void main() {
     dao.put(meal(iso(slotDay), 1000, id: 1));
     dao.put(meal(iso(slotDay.subtract(const Duration(days: 1))), 2000, id: 2));
     dao.put(meal(iso(slotDay.subtract(const Duration(days: 2))), 2000, id: 3));
+    dao.put(meal(iso(slotDay.subtract(const Duration(days: 3))), 2000, id: 4));
     final now = DateTime(2026, 8, 16, 0, 52);
     await maybePostDailySummary(deps(now: now, reportTime: '23:34'));
     // The covered day must not sit in its own baseline: anchored to the

@@ -394,8 +394,9 @@ AutoScanLatch autoScanLatchFor(AppSettings settings,
       block: (kind, revision) =>
           settings.blockAutomaticAnalysis(kind.name, revision: revision),
       clear: () async {
-        await settings.clearAnalysisBlock();
         await settings.noteScanAnswered();
+        // Last: it plans a look that the answer above would take for done.
+        await settings.clearAnalysisBlock();
       },
       notNow: (assetId, kind, revision, retryAfter) => settings
           .noteScanRefused(assetId, kind, revision: revision, named: retryAfter),

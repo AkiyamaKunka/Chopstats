@@ -448,29 +448,33 @@ class CalorieTrendChart extends StatelessWidget {
           child: SizedBox(
             height: totalHeight,
             width: width,
-            child: CustomPaint(
-              key: const Key('calorieTrendChart'),
-              painter: _TrendPainter(
-                values: values,
-                barNames: barNames,
-                onBarTap: onDayTap == null ? null : (i) => onDayTap!(dates[i]),
-                maxValue: maxV,
-                average: avg,
-                // The accent, NOT protein blue: colour follows the ENTITY
-                // (this file's own header rule) — day-kcal is the accent
-                // on the ring, the day rows, and here.
-                bar: colors.accent,
-                baseline: colors.separator,
-                averageLine: colors.tertiaryLabel,
-                labelStyle: labelStyle,
-                labelBacking: colors.cell,
-                labelHeight: labelHeight,
-                startLabel: start,
-                endLabel: end,
-                barLabels: barLabels,
-                chosen: chosen == null ? null : dates.indexOf(chosen!),
-                textDirection: textDirection,
-                textScaler: textScaler,
+            // Its own layer: a scrolled page does not lay its texts out and
+            // paint it again on each frame.
+            child: RepaintBoundary(
+              child: CustomPaint(
+                key: const Key('calorieTrendChart'),
+                painter: _TrendPainter(
+                  values: values,
+                  barNames: barNames,
+                  onBarTap: onDayTap == null ? null : (i) => onDayTap!(dates[i]),
+                  maxValue: maxV,
+                  average: avg,
+                  // The accent, NOT protein blue: colour follows the ENTITY
+                  // (this file's own header rule) — day-kcal is the accent
+                  // on the ring, the day rows, and here.
+                  bar: colors.accent,
+                  baseline: colors.separator,
+                  averageLine: colors.tertiaryLabel,
+                  labelStyle: labelStyle,
+                  labelBacking: colors.cell,
+                  labelHeight: labelHeight,
+                  startLabel: start,
+                  endLabel: end,
+                  barLabels: barLabels,
+                  chosen: chosen == null ? null : dates.indexOf(chosen!),
+                  textDirection: textDirection,
+                  textScaler: textScaler,
+                ),
               ),
             ),
           ),

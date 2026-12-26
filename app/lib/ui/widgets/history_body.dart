@@ -298,6 +298,17 @@ class SliverHistoryBody extends StatelessWidget {
   /// Between the names of a day's meals.
   static const String _between = ' · ';
 
+  /// Those names over lines. A line may end with the dot and not begin with
+  /// it, where it read as the bullet of another kind of entry; a screen
+  /// reader gets [_between] as it is.
+  static TextSpan _names(AppLocalizations l, List<String> names) {
+    final said = names.join(_between);
+    return TextSpan(
+      text: drawnUnits(l, said).replaceAll(_between, '$noBreakSpace· '),
+      semanticsLabel: said,
+    );
+  }
+
   /// Bars in ascending order with the average as a dashed reference;
   /// tapping one opens what it stands for, or, where the bars are narrow,
   /// reads it first ([_reading]). A day, week or month without
@@ -443,7 +454,7 @@ class SliverHistoryBody extends StatelessWidget {
           if (day.names.isNotEmpty)
             Padding(
               padding: const EdgeInsets.only(top: 2),
-              child: unitText(l, day.names.join(_between),
+              child: Text.rich(_names(l, day.names),
                   maxLines: stacked ? null : 2,
                   overflow: stacked ? null : TextOverflow.ellipsis,
                   style: theme.textTheme.bodySmall

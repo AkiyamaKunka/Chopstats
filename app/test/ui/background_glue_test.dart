@@ -3819,7 +3819,7 @@ void main() {
 
   // Cut on a lock screen before it said what to do.
   test('the notice that logging stopped is short, for every reason', () {
-    for (final (lang, longest) in [('en', 135), ('zh', 60)]) {
+    for (final (lang, longest) in [('en', 141), ('zh', 61)]) {
       final l = localizationsFor(lang);
       expect(l.autoScanPausedTitle.length, lessThan(30));
       for (final kind in [
@@ -3827,10 +3827,15 @@ void main() {
         'accountBlocked', 'profileTooLong', 'badModel', 'modelRefused',
         'serverNotReady',
       ]) {
-        final body = autoScanPausedNotice(l,
-            kind: kind, provider: 'gemini', serverBackend: 'claude')!;
-        expect(body.length, lessThanOrEqualTo(longest), reason: body);
-        expect(body, contains(lang == 'zh' ? '照片都会保留' : 'photos are kept'));
+        for (final provider in ['gemini', 'server']) {
+          final body = autoScanPausedNotice(l,
+              kind: kind, provider: provider, serverBackend: 'claude')!;
+          expect(body.length, lessThanOrEqualTo(longest), reason: body);
+          expect(
+              body, contains(lang == 'zh' ? '照片都会保留' : 'photos are kept'));
+          expect(body, isNot(contains('你的你')));
+          expect(body, isNot(contains('你的 你')));
+        }
       }
       expect(
           autoScanPausedNotice(l,

@@ -1353,7 +1353,7 @@ cd app && flutter build appbundle --release --dart-define=CHOPSTATS_CHANNEL=play
   `ACCESS_NETWORK_STATE` and the app's own
   `DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION`, nothing else.
 - **The app** (`app/lib/core/app_channel.dart`). Settings has no Photos
-  group (Watch Camera Roll, Meta glasses photos, Backfill Lookback,
+  group (Watch Camera Roll, Meta glasses photos, Check Earlier Photos,
   Background scan, Photo Coverage); no periodic WorkManager job (the
   background photo scan) is registered and no launch or resume catch-up
   runs, though the analysis keep-alive's one-time job still runs while an
@@ -2435,6 +2435,31 @@ alone, the Chinese *What's New* texts (App Store and Android) say that 筷拍
 is now called 动筷日记, and the pictures of
 `app/ios/store/screenshots-marketing/zh-Hans/` have to be made again (the
 captions of `03` and `08` name the app, in `frames.json`).
+
+**Waiting now: the changes of 2026-12-25.** On the day the first version
+with them is live, in the same docs PR. The app's own names are in
+`app_en.arb` and `app_zh.arb`; the pictures of Today, History, a past day,
+Body, Settings and the Log sheet show the old look everywhere (README,
+slides, both stores).
+
+| Where | What it says then |
+|---|---|
+| README, *Set up* step 3; SUPPORT, *Getting started* | Settings › AI Provider › **API Key**: **Get your Gemini key** opens the page where you make one; copy it, come back, tap **Paste**, then **Allow**. The page says at once whether the key works. *Test This Provider* is no longer a needed step. 点「获取 Gemini API Key」打开创建 Key 的网页，复制后回到应用点「粘贴」，再点「允许」，马上就能看到 Key 是否有效。 |
+| SUPPORT, where the keys are made | as in `apiKeyPages` (`app/lib/services/analyzer/api_key_chars.dart`): Claude platform.claude.com, Doubao ark.volcengine.com, GLM bigmodel.cn |
+| README, *Everything that is sent* | new: a key you paste or type is checked once you allow it: the key and the word "ping", to that provider. The Android line on lookups: printed brands and a chain you choose yourself, never where a photo was taken. |
+| README and SUPPORT, Gemini's daily limit | the app offers the lighter Gemini model, which has its own limit, with one tap |
+| README 179, 226, 280 and zh; SUPPORT 105, 203 | **Check Earlier Photos** / 「检查之前的照片」 (**Backfill Lookback** / 「补扫天数」 up to 1.11.0). Then the two l10n keys go back into `copy_consistency_test.dart`. |
+| README, *Calorie goal and daily summary* | One notification a day, at the time you set, shows the day's calories, meals and protein next to your calorie goal, or next to your typical day if you set none. Set before noon, it is about the day before. After three evenings without a meal it stops until you log again. You can turn it off. **Meal alerts** turns off the notification for each logged meal and keeps the summary. 每天在你设定的时间发一条通知，列出当天的热量、餐数和蛋白质，旁边是你的热量目标；没有设目标时，是你平时一天的热量。时间设在中午 12 点之前时，总结的是前一天。连续三个晚上没有记录后会停发，再记一餐后恢复。 |
+| README, *No photo needed*; SUPPORT, *Describe a meal* | say "last night" or "on Monday" and the page offers that day before you send. SUPPORT, a described meal that is not in the list: it may be on the day its words named, in History. 写上「昨晚」或「周一」，页面会给出那一天供你确认。 |
+| README, *Leftovers, two ways* | three ways: or tap how much of it you ate, with no photo and no AI. 也可以直接点你吃了多少，不用照片，也不用 AI。 |
+| README, *Fixes*; SUPPORT | **Fix or delete a meal** lists the newest meals: a tap opens one. ×½ under a food takes half of it; Remove has Undo; a meal is swiped to the left to delete it. |
+| README, *Several photos*; SUPPORT, *Log a meal* | while the app may see all photos, the Log sheet itself shows the ones just taken; a tap logs one. On Android up to 10 can be picked at once. |
+| README and SUPPORT, *History* | Search finds a meal by its name, by a food in it, or by its restaurant or brand. Touch the chart to read a day; the calendar opens any day; a past day can be shared as a picture, as Today can. |
+| README, *Your day and your trend* | Body draws your 7-day average through your weigh-ins and says how it changed over 7, 30 or 90 days or all of them; waist, chest and hip have pages of their own |
+| README, *Photo Coverage*; SUPPORT, missing photos | lists recent photos, shows which meal each logged one became, and lets you pick the others to log, retry or enter by hand. Today says when Watch Camera Roll is paused or cannot see all photos, with a button to the fix. |
+| README, *Import*, *Restore*; SUPPORT, *Export* | Meals already here are kept; one you never changed takes the numbers you corrected in the file or the backup. 这里没有改过的餐，会换成你在文件或备份里改过的数字。 |
+| README, *What else it does* | touch and hold the app icon to log a photo, describe a meal or open My usual foods. 长按 App 图标，可以直接选照片记录、文字描述一餐，或打开「我常吃的」。 |
+| README, *Restaurant nutrition* | when no restaurant is found, choose it yourself; the size can be changed; an answer has Undo |
 
 The iPhone app's Settings › **Help &
 Feedback** opens this page too, at its Chinese part when the app is in

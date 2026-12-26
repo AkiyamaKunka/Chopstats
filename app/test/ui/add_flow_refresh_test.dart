@@ -279,7 +279,7 @@ void main() {
       expect(
           tester.getSemantics(text),
           isSemantics(
-              label: '${_l(_en).todayScanChecking(1, 1)}\n'
+              label: '${_l(_en).todayPickedChecking(1, 1)}\n'
                   '${_l(_en).pickedPhotosMoreNote}',
               isLiveRegion: true));
       expect(tester.widget<Text>(text).style?.color, AppColors.light.label);

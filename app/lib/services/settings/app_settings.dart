@@ -543,6 +543,7 @@ class AppSettings extends ChangeNotifier {
   bool _summaryEnabled = true;
   String? _dietaryProfile;
   DateTime? _quotaPauseUntil;
+  bool _quotaPauseLifted = false;
   DateTime? _analysisBlockedUntil;
   String? _analysisBlockedKind;
   ScanWait _scanWait = ScanWait.none;
@@ -742,8 +743,7 @@ class AppSettings extends ChangeNotifier {
       // key (fresh project, fresh quota) must not inherit up to 12 h of
       // dead air — without this, "Key OK" on a new key while the stale
       // latch silently skips every analysis.
-      _quotaPauseUntil = null;
-      await _prefs.remove(_kQuotaPauseUntil);
+      await _liftQuotaPause();
     }
     await _credentialsEdited();
     notifyListeners();
@@ -757,8 +757,7 @@ class AppSettings extends ChangeNotifier {
   /// one may have some left.
   Future<void> setModel(String value) async {
     if (_modelOr(value, defaultModel) != _model && _quotaPauseUntil != null) {
-      _quotaPauseUntil = null;
-      await _prefs.remove(_kQuotaPauseUntil);
+      await _liftQuotaPause();
     }
     await _setProviderModel(
         value, _kModel, defaultModel, (v) => _model = v);
@@ -817,8 +816,7 @@ class AppSettings extends ChangeNotifier {
     _provider = value;
     await _prefs.setString(_kProvider, value.name);
     if (changed && _quotaPauseUntil != null) {
-      _quotaPauseUntil = null;
-      await _prefs.remove(_kQuotaPauseUntil);
+      await _liftQuotaPause();
     }
     await _credentialsEdited();
     notifyListeners();
@@ -1065,8 +1063,7 @@ class AppSettings extends ChangeNotifier {
     if (keyChanged &&
         _provider == AiProvider.server &&
         _quotaPauseUntil != null) {
-      _quotaPauseUntil = null;
-      await _prefs.remove(_kQuotaPauseUntil);
+      await _liftQuotaPause();
     }
     await _credentialsEdited();
     notifyListeners();
@@ -1461,8 +1458,7 @@ class AppSettings extends ChangeNotifier {
     // As setProvider and the key setter: the pause belonged to the
     // previous provider's or key's quota.
     if ((providerChanged || keyChanged) && _quotaPauseUntil != null) {
-      _quotaPauseUntil = null;
-      await _prefs.remove(_kQuotaPauseUntil);
+      await _liftQuotaPause();
     }
     await _credentialsEdited();
     notifyListeners();
@@ -1558,8 +1554,7 @@ class AppSettings extends ChangeNotifier {
     // must not inherit the previous key's quota pause. (Of the user's
     // choice: the pause of one the mainland edition put aside stays.)
     if (changed && _provider == owner && _quotaPauseUntil != null) {
-      _quotaPauseUntil = null;
-      await _prefs.remove(_kQuotaPauseUntil);
+      await _liftQuotaPause();
     }
     await _credentialsEdited();
     notifyListeners();
@@ -2007,7 +2002,7 @@ class AppSettings extends ChangeNotifier {
     notifyListeners();
   }
 
-  /// Settings › Photos › Meal alerts: whether a background run posts
+  /// Settings › Photos › Notify When Logged: whether a background run posts
   /// a card for each meal it logs or changes (default on). An iPhone has
   /// one switch for all of an app's notifications: without this one, whoever
   /// wanted no card per meal lost the daily summary too. The notice that
@@ -2122,6 +2117,14 @@ class AppSettings extends ChangeNotifier {
     final until = _quotaPauseUntil;
     if (until == null || _quotaPauseSkewed(until, DateTime.now())) return null;
     return until;
+  }
+
+  /// An edit of the AI settings ends the pause; [_credentialsEdited], which
+  /// follows, plans the look for the photos it held back.
+  Future<void> _liftQuotaPause() async {
+    _quotaPauseUntil = null;
+    _quotaPauseLifted = true;
+    await _prefs.remove(_kQuotaPauseUntil);
   }
 
   /// Whether a pause end is stored at all, however far out: what a Gemini
@@ -2459,6 +2462,7 @@ class AppSettings extends ChangeNotifier {
   /// Touches the stored keys only when a pause is actually set — in this
   /// isolate's copy, or on disk (the background engine may have armed it
   /// since this one loaded): every successful photo comes through here.
+  /// The photos the pause held back are looked for at once.
   Future<void> clearAnalysisBlock() async {
     final wasSet = _analysisBlockedUntil != null;
     if (!wasSet && !_analysisBlockStored()) {
@@ -2467,7 +2471,7 @@ class AppSettings extends ChangeNotifier {
     }
     if (_analysisBlockPutAside) return;
     await _removeAnalysisBlock();
-    if (wasSet) notifyListeners();
+    if (wasSet) await _lookForPhotosNow();
   }
 
   /// Something proved the ACTIVE provider's credentials work (测试 AI 服务's
@@ -2481,10 +2485,16 @@ class AppSettings extends ChangeNotifier {
   /// profile pause only for the next catch-up to upload a photo for the
   /// same refusal and post the notice again (r171 C22). Nor does it run
   /// the model, so a 'modelRefused' pause waits for the photo too.
+  ///
+  /// The photos that waited are looked for at once: those of the pause
+  /// lifted here, and those of one that the edit just before it lifted.
   Future<void> credentialsProven({required bool reachedGeneration}) async {
     await reloadAnalysisBlock();
     // The service itself answered: it can be asked about photos again.
-    if (reachedGeneration) await noteScanAnswered();
+    if (reachedGeneration) {
+      await noteScanAnswered();
+      if (autoScanLookAt != null) await _lookForPhotosNow();
+    }
     final kind = _prefs.getString(_kAnalysisBlockedKind);
     if (kind == null) return;
     final owner = _prefs.getString(_kAnalysisBlockedProvider);
@@ -2497,7 +2507,7 @@ class AppSettings extends ChangeNotifier {
     }
     final wasSet = _analysisBlockedUntil != null;
     await _removeAnalysisBlock();
-    if (wasSet) notifyListeners();
+    if (wasSet) await _lookForPhotosNow();
   }
 
   /// The dietary profile was edited: lift a pause the own server's refusal
@@ -2517,6 +2527,9 @@ class AppSettings extends ChangeNotifier {
     await reloadAnalysisBlock();
     if (_prefs.getString(_kAnalysisBlockedKind) != 'profileTooLong') return;
     await _removeAnalysisBlock();
+    // As after any edit that lifts a pause: a minute later.
+    await _moveScanWait((wait) => wait.edited(scanWaitClock(),
+        revision: _newestCredentialRevision, liftedPause: true));
   }
 
   bool _analysisBlockStored() =>
@@ -2698,6 +2711,13 @@ class AppSettings extends ChangeNotifier {
   Future<void> startScanVisit() =>
       _moveScanWait((wait) => wait.forVisit(scanWaitClock()));
 
+  /// The AI service works again: the open app looks for the photos that
+  /// waited now, not only when it is opened the next time. Tells the
+  /// listeners.
+  Future<void> _lookForPhotosNow() => _moveScanWait((_) => ScanWait.lookAt(
+      scanWaitClock(),
+      revision: _newestCredentialRevision));
+
   /// The user asked for the photos to be looked at now.
   Future<void> endScanWait() => _moveScanWait(
       (_) => ScanWait.askedFor(revision: _newestCredentialRevision));
@@ -2744,17 +2764,23 @@ class AppSettings extends ChangeNotifier {
   /// the ones in use their next refusal arms it again.
   ///
   /// The scan's rest ends too: a look for photos that was planned comes a
-  /// minute after the last edit ([ScanWait.edited]).
+  /// minute after the last edit ([ScanWait.edited]), and so does one for the
+  /// photos a lifted pause held back.
   ///
   /// [liftPauses] false: another service is in use with nothing edited
   /// ([setMainlandStore]).
   Future<void> _credentialsEdited({bool liftPauses = true}) async {
     final next = _newestCredentialRevision + 1;
-    final look = _wait.edited(scanWaitClock(), revision: next);
+    final liftBlock = liftPauses && !_analysisBlockPutAside;
+    final look = _wait.edited(scanWaitClock(),
+        revision: next,
+        liftedPause: _quotaPauseLifted ||
+            (liftBlock && _analysisBlockedUntil != null));
+    _quotaPauseLifted = false;
     _credentialRevision = next;
     _scanWait = look;
     await _prefs.setInt(_kCredentialRevision, next);
-    if (liftPauses && !_analysisBlockPutAside) await _removeAnalysisBlock();
+    if (liftBlock) await _removeAnalysisBlock();
     // Not over the look that a later edit planned meanwhile.
     if (_credentialRevision == next) {
       _scanWait = look;

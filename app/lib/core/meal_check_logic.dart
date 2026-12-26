@@ -47,7 +47,7 @@ import 'usual_foods_logic.dart'
         usualStamp;
 
 /// How much of the meal was eaten. 1: all of it.
-const List<double> kMealCheckShares = [0.25, 0.5, 0.75, 1];
+const List<double> kMealCheckShares = [0.25, 1 / 3, 0.5, 0.75, 1];
 
 /// How much of the oil the AI counted went in. 1: as it counted.
 const List<double> kMealCheckOils = [0, 0.5, 1, 1.5];

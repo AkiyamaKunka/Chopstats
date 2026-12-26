@@ -81,10 +81,14 @@ void main() {
   Future<void> openSheet(WidgetTester tester,
       {String? day,
       Size size = const Size(390, 844),
+      EdgeInsets padding = const EdgeInsets.only(top: 47, bottom: 34),
       double scale = 1,
-      Locale locale = const Locale('en')}) async {
+      Locale locale = const Locale('en'),
+      bool usual = false}) async {
     final services = makeServices(
         dao: dao,
+        usualFoods:
+            usual ? await makeUsualFoods(dao, clock: () => _now) : null,
         picker: roll,
         settings: settings,
         fullPhotoAccess: () async => access,
@@ -105,13 +109,28 @@ void main() {
           ),
         ),
         size: size,
-        padding: const EdgeInsets.only(top: 47, bottom: 34),
+        padding: padding,
         scale: scale,
         locale: locale);
     await tester.tap(find.byKey(const Key('open')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('addFromPhotos')), findsOneWidget);
   }
+
+  testWidgets('logged by the scan while the sheet is open: a tap shows its '
+      'meal, and sends nothing', (tester) async {
+    dao.seed(foodMeal(
+        id: 7, date: '2026-12-23', items: [foodItem('Noodles', 500)]));
+    await openSheet(tester);
+    dao.marks = {'lunch': const PhotoMark(PhotoMarkKind.logged, mealId: 7)};
+    await tester.tap(_tile(0));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const Key('mealResultSheet')), findsOneWidget);
+    expect(find.text(_en.outcomeAlreadyTracked), findsOneWidget);
+    expect(find.text('Noodles'), findsWidgets);
+    expect(sent, isEmpty);
+    expect(roll.loadedOriginals, isEmpty);
+  });
 
   testWidgets('a tap on the newest photo sends that one, with the page of '
       'Recent photos under its answer', (tester) async {
@@ -213,6 +232,30 @@ void main() {
     expect(_strip, findsNothing);
     expect(tester.takeException(), isNull);
   });
+
+  // A food in the way of the photos hid them from everybody who logs daily.
+  const notch = EdgeInsets.only(top: 47, bottom: 34);
+  for (final (name, size, padding, scale, foods) in const [
+    ('no room for both', Size(375, 667), EdgeInsets.only(top: 20), 1.0, 0),
+    ('no room for both, larger text', Size(390, 844), notch, 1.12, 0),
+    ('room for both', Size(440, 956), notch, 1.0, 1),
+  ]) {
+    testWidgets('$name: a usual food of this hour does not take the place of '
+        'the photos', (tester) async {
+      for (final day in ['20', '21', '22']) {
+        dao.seed(foodMeal(
+            id: 0,
+            date: '2026-12-$day',
+            time: '12:10 PM',
+            description: 'Chicken salad',
+            items: [foodItem('Chicken salad', 450)]));
+      }
+      await openSheet(tester,
+          size: size, padding: padding, scale: scale, usual: true);
+      expect(_strip, findsOneWidget);
+      expect(find.text(_en.usualNowHeader), findsNWidgets(foods));
+    }, skip: !haveIphoneFonts);
+  }
 
   testWidgets('each is a button that says which photo it is', (tester) async {
     final handle = tester.ensureSemantics();

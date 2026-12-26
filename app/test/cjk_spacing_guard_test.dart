@@ -38,6 +38,8 @@ const _wrapped = <String, List<String>>{
   'aiStopSharingTitle': ['lib/ui/screens/settings_screen.dart'],
   'apiKeyGet': ['lib/ui/screens/settings/api_key_page.dart'],
   'apiKeyHowTo': ['lib/ui/screens/settings/api_key_page.dart'],
+  'apiKeyNotAllowed': ['lib/ui/screens/settings/api_key_page.dart'],
+  'apiKeyNotOfThis': ['lib/ui/screens/settings/api_key_page.dart'],
   'apiKeyOfOther': ['lib/ui/screens/settings/api_key_page.dart'],
   'apiKeyOfOtherNotSaved': ['lib/ui/screens/settings/api_key_page.dart'],
   'apiKeyRefused': ['lib/ui/screens/settings/api_key_status.dart'],

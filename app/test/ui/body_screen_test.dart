@@ -420,7 +420,7 @@ void main() {
     expect(
         find.descendant(
             of: find.byKey(const Key('bodyWaistRow')),
-            matching: find.text('on Aug 2')),
+            matching: find.text('Today')),
         findsOneWidget);
     expect(
         find.descendant(

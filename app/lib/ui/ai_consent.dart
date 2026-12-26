@@ -51,6 +51,7 @@ import 'l10n.dart';
 import 'provider_names.dart' show providerDisplayLabel;
 import 'services.dart' show SettingsStore;
 import 'theme/app_dialog.dart';
+import 'unit_text.dart' show unitText;
 
 /// The recipient the current provider choice sends to.
 String currentAiConsentRoute(SettingsStore s) =>
@@ -158,11 +159,13 @@ Future<bool> showAiConsentDialog(
       return appAlertDialog(
         key: dialogKey,
         title: Text(title ?? l.aiConsentTitle),
-        content: Text(appendix == null
-            ? text
-            : leadWithAppendix
-                ? '$appendix\n\n$text'
-                : '$text\n\n$appendix'),
+        content: unitText(
+            l,
+            appendix == null
+                ? text
+                : leadWithAppendix
+                    ? '$appendix\n\n$text'
+                    : '$text\n\n$appendix'),
         actions: [
           TextButton(
               key: cancelKey,

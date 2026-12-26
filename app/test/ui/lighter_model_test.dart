@@ -348,6 +348,57 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    for (final button in ['describedUseLighter', 'photoScanUseLighter']) {
+      testWidgets('several held by the limit ($on, $button): one tap sends '
+          'them all, and the photos too', (tester) async {
+        final settings = _Settings()..pause();
+        final executor = FakeExecutor()
+          ..nextDescribe = const DescribeOutcome(
+              error: "Gemini's daily limit was reached", quotaPaused: true);
+        final dao = FakeDao();
+        final line = DescribedMeals(
+            executor: executor,
+            dao: dao,
+            settings: settings,
+            clock: tester.binding.clock.now);
+        final status = PhotoScanStatus(
+            held: () =>
+                settings.isQuotaPaused ? AnalysisErrorKind.quotaPaused : null,
+            watching: () => true);
+        settings.addListener(status.refresh);
+        var looks = 0;
+        await pumpApp(
+            tester,
+            Scaffold(
+                body: TodayScreen(
+                    dao: dao,
+                    settings: settings,
+                    described: line,
+                    scanStatus: status,
+                    onRetryScan: () async => looks++)),
+            locale: locale,
+            size: size,
+            scale: scale);
+        line
+          ..add('two eggs')
+          ..add('a salad');
+        await _frames(tester);
+        await tester.scrollUntilVisible(_key(button).first, 200,
+            scrollable: find.byType(Scrollable).first);
+        await _frames(tester);
+        executor
+          ..nextDescribe = FakeExecutor().nextDescribe
+          ..describedTexts.clear();
+        await tester.tap(_key(button).first);
+        await _frames(tester);
+        expect(executor.describedTexts, ['two eggs', 'a salad']);
+        expect(dao.meals, hasLength(2));
+        expect(looks, 1);
+        await tester.pump(DescribedMeals.loggedFor);
+        await tester.pumpAndSettle();
+      });
+    }
+
     testWidgets('a picked photo ($on): the tap sends it again with it',
         (tester) async {
       final settings = _Settings()..pause();

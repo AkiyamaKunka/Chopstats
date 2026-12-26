@@ -648,6 +648,52 @@ void main() {
       expect(headings(tester), [hint, 'Since yesterday', 'More']);
     });
 
+    testWidgets('every + stands in one column, with a ⋯ beside it or not',
+        (tester) async {
+      Set<double> columns() => {
+            for (final e
+                in find.byIcon(Icons.add_circle_outline_rounded).evaluate())
+              tester.getCenter(find.byWidget(e.widget)).dx,
+          };
+      final usual = await makeUsualFoods(onceDao(), clock: clock);
+      await pump(tester, usual);
+      expect(find.byIcon(Icons.add_circle_outline_rounded), findsNWidgets(4));
+      expect(find.byIcon(Icons.more_horiz), findsNWidgets(2));
+      expect(columns(), hasLength(1));
+      final withMenu = columns().single;
+      // The check that takes the place of a + stands there too.
+      await tester.tap(find.text('Lamb stew'));
+      await tester.pumpAndSettle();
+      expect(tester.getCenter(find.byKey(const Key('usualLoggedCheck'))).dx,
+          withMenu);
+      // No row has a ⋯: no place is kept for one.
+      await pump(tester,
+          await makeUsualFoods(onceDao(usual: false), clock: clock));
+      expect(find.byIcon(Icons.more_horiz), findsNothing);
+      expect(columns().single, greaterThan(withMenu));
+    });
+
+    testWidgets('zh: the calories have a line of their own, the macros the '
+        'next; read aloud as one', (tester) async {
+      final handle = tester.ensureSemantics();
+      await tester.pumpWidget(MaterialApp(
+        locale: const Locale('zh'),
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
+        home: UsualFoodsScreen(
+            usual: await makeUsualFoods(onceDao(usual: false), clock: clock),
+            now: clock),
+      ));
+      await tester.pumpAndSettle();
+      expect(find.text('~640 千卡\n蛋白 38g · 碳水 42g · 脂肪 30g'),
+          findsOneWidget);
+      expect(
+          find.bySemanticsLabel(
+              RegExp('~640 千卡 · 蛋白质 38 g · 碳水 42 g · 脂肪 30 g')),
+          findsOneWidget);
+      handle.dispose();
+    });
+
     testWidgets('zh', (tester) async {
       await tester.pumpWidget(MaterialApp(
         locale: const Locale('zh'),

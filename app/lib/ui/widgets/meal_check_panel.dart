@@ -28,9 +28,13 @@ import '../unit_text.dart';
 import 'grouped.dart' show GroupedCard;
 import 'headings.dart';
 
-/// [share] of a meal as it is drawn: ¼, ½, ¾ or All.
+/// Whether [share] is a third, also as what is left beside two thirds.
+bool _isThird(double share) => (share - 1 / 3).abs() < 1e-6;
+
+/// [share] of a meal as it is drawn: ¼, ⅓, ½, ¾ or All.
 String mealShareText(AppLocalizations l, double share) => switch (share) {
       0.25 => '¼',
+      _ when _isThird(share) => '⅓',
       0.5 => '½',
       0.75 => '¾',
       >= 1 => l.mealCheckAteAll,
@@ -40,6 +44,7 @@ String mealShareText(AppLocalizations l, double share) => switch (share) {
 /// [mealShareText] as a screen reader says it: 'half'.
 String mealShareSpoken(AppLocalizations l, double share) => switch (share) {
       0.25 => l.mealCheckShareSpoken('quarter'),
+      _ when _isThird(share) => l.mealCheckShareSpoken('third'),
       0.5 => l.mealCheckShareSpoken('half'),
       0.75 => l.mealCheckShareSpoken('threeQuarters'),
       >= 1 => l.mealCheckShareSpoken('all'),

@@ -261,9 +261,9 @@ void main() {
         ('en', '2026-12-21', '1 meal, today', '2 meals, the last one today'),
         ('en', '2026-12-20', '1 meal, yesterday',
             '2 meals, the last one yesterday'),
-        ('zh', '2026-12-21', '1 餐，今天', '2 餐，上次是今天'),
-        ('zh', '2026-12-20', '1 餐，昨天', '2 餐，上次是昨天'),
-        ('zh', '2026-12-16', '1 餐，5 天前', '2 餐，上次是 5 天前'),
+        ('zh', '2026-12-21', '1 餐，今天', '2 餐，最近一次是今天'),
+        ('zh', '2026-12-20', '1 餐，昨天', '2 餐，最近一次是昨天'),
+        ('zh', '2026-12-16', '1 餐，5 天前', '2 餐，最近一次是 5 天前'),
         // Dated ahead, and a stored date that is no date: the count alone.
         ('en', '2026-12-22', '1 meal', '2 meals'),
         ('en', '2026-13-40', '1 meal', '2 meals'),

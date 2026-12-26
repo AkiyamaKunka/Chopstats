@@ -2038,9 +2038,16 @@ class BackupCoordinator {
             }
             listed = {...c.header.months, ...cur.header!.months};
           case CloudResultKind.missing:
-            listed = c.header.months;
+            listed = {...c.header.months};
           default:
             return BackupDeleteResult.failed;
+        }
+        // The older copy may be the backup of the phone [c]'s was itself
+        // restored from: that phone's log goes with it, and first, for it
+        // is offered again once [c] is gone.
+        if (c.path == kRecordsFileName) {
+          final gone = await _deleteOlderCopy(c.header.installId, listed);
+          if (gone != BackupDeleteResult.deleted) return gone;
         }
         // Only [c]'s install's files go (its id stands where this
         // install's would; any seq): a month path is every install's, and
@@ -2320,6 +2327,40 @@ class BackupCoordinator {
     } finally {
       _setBusy(false);
     }
+  }
+
+  /// [startFresh]: the previous copy, when neither [owner] nor this install
+  /// wrote it, and the pictures it names that are still its install's,
+  /// unless another backup of that install names them too. Its months are
+  /// added to [listed].
+  Future<BackupDeleteResult> _deleteOlderCopy(
+      String owner, Map<String, int> listed) async {
+    final older = await _t.readHeader(kPreviousFileName,
+        allowDownload: true, timeout: const Duration(seconds: 30));
+    switch (older.kind) {
+      case CloudResultKind.ok:
+        break;
+      case CloudResultKind.missing || CloudResultKind.unknownOwner:
+        return BackupDeleteResult.deleted;
+      default:
+        return BackupDeleteResult.failed;
+    }
+    final id = older.header!.installId;
+    if (id == owner || id == _prefs.installId) {
+      return BackupDeleteResult.deleted;
+    }
+    final files = await _recordsFiles(await _t.list(), allowDownload: true);
+    final months = files.any((f) =>
+            f.header.installId == id &&
+            f.path != kPreviousFileName &&
+            f.path != kRecordsFileName)
+        ? const <String, int>{}
+        : older.header!.months;
+    listed.addAll(months);
+    return _deleteInOrder([
+      [for (final m in months.keys) picturesPath(m)],
+      const [kPreviousFileName],
+    ], WriteExpect(installId: id));
   }
 
   /// How long a delete waits, in all, for files that are not on this phone

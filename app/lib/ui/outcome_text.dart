@@ -156,7 +156,7 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
         AnalysisErrorKind.answerCutOff => l.errAnswerCutOff,
         AnalysisErrorKind.rateLimited => l.errRateLimited,
         AnalysisErrorKind.quotaPaused => l.errQuotaPaused,
-        AnalysisErrorKind.billing => l.errBilling,
+        AnalysisErrorKind.billing => billingText(l, o.message),
         AnalysisErrorKind.accountBlocked => accountBlockedText(l, o.message),
         // The own server's failed handshake is kept like any request that
         // did not get through, but it is not the network's doing.
@@ -196,10 +196,18 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
 /// its dialog (add_flow.dart), and in the bar under Recent photos for as
 /// long as the photos behind it wait. While the analysis is paused for the
 /// day it says until when ([pausedUntil], null when that is not known).
+///
+/// A button that leads to the AI's settings stands beside it where they are
+/// the way on (ai_setup.dart aiFixFor), so a missing key and an account
+/// without credit are said without sending the user anywhere else.
 String pickedFailureText(AppLocalizations l, PhotoOutcome o,
     {required DateTime? pausedUntil}) {
+  if (o.errorKind == AnalysisErrorKind.noApiKey) return l.pickedNoAiYet;
+  if (o.errorKind == AnalysisErrorKind.billing) return l.errBillingText;
   if (o.errorKind != AnalysisErrorKind.quotaPaused) {
-    return outcomeBody(l, o, deliberate: true);
+    // As a photo picked here: the own server's final lines name Photo
+    // Coverage for other photos, and that page may not list this one.
+    return outcomeBody(l, pickedOutcomeToSay(o), deliberate: true);
   }
   return pausedUntil == null
       ? l.outcomeQuotaPausedPickMsgNoTime
@@ -714,6 +722,26 @@ String accountBlockedText(AppLocalizations l, String? message) {
   return l.errProjectBlocked;
 }
 
+/// The line for an account that cannot pay ([AnalysisErrorKind.billing]),
+/// [photo]: for a photo that can be analyzed again. Qwen's free amount has a
+/// switch of its own, and the analyzer's line ends in the name of the service.
+String billingText(AppLocalizations l, String? message, {bool photo = true}) {
+  if ((message ?? '').endsWith('Qwen billing.')) {
+    return photo ? l.errBillingQwen : l.errBillingQwenText;
+  }
+  return photo ? l.errBilling : l.errBillingText;
+}
+
+/// What to do about an account at [provider] that cannot pay. The free amount
+/// of the Chinese services does not come back the next day, or there is none.
+String topUpFix(AppLocalizations l, String provider) => switch (provider) {
+      'qwen' => l.diagFixTopUpMainland,
+      _ when mainlandEdition => l.diagFixTopUpMainland,
+      'glm' => l.diagFixTopUpGlm,
+      'doubao' || 'deepseek' => l.diagFixTopUpConsole,
+      _ => l.diagFixTopUp,
+    };
+
 /// Calendar days from [from]'s date to [to]'s date (1 = the next day): the
 /// core's [calendarDaysBetween], under the name run 7's callers and tests
 /// use. Two LOCAL midnights are 23 h apart across a spring-forward change,
@@ -777,7 +805,10 @@ String? autoScanPausedLine(AppLocalizations l,
         required String serverBackend,
         DateTime? now}) =>
     switch (kind) {
-      'rejectedKey' => l.autoScanPausedKey(dayTimeLabel(l, until, now: now)),
+      // The own server has an upload key, not an API key.
+      'rejectedKey' => provider == 'server'
+          ? l.autoScanPausedServerKey(dayTimeLabel(l, until, now: now))
+          : l.autoScanPausedKey(dayTimeLabel(l, until, now: now)),
       // A saved key with a character no request can carry. Test This
       // Provider is not offered: it cannot pass with such a key.
       'unsendableKey' =>
@@ -819,7 +850,9 @@ String? autoScanPausedNotice(AppLocalizations l,
         required String provider,
         required String serverBackend}) =>
     switch (kind) {
-      'rejectedKey' => l.autoScanNoticeKey,
+      'rejectedKey' => provider == 'server'
+          ? l.autoScanNoticeServerKey
+          : l.autoScanNoticeKey,
       'unsendableKey' => l.autoScanNoticeKeyUnsendable,
       'regionBlocked' => joinCjkSpaces(l.autoScanNoticeRegion(
           providerDisplayLabel(l, provider, serverBackend))),

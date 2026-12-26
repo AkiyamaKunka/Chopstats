@@ -180,7 +180,7 @@ HTTPS connection.
   answer after 30 minutes. Two photos the phone cannot compare (a
   thumbnail it cannot read) may both be sent. Tapping **Log as a separate
   meal** in **Edit meal** sends such a photo as one you pick. **Skip
-  near-copy photos** (Settings › Photos) turns this off. It never holds
+  Near-Copy Photos** (Settings › Photos) turns this off. It never holds
   back a photo you pick or share.
 - Photos taken with **Meta glasses** that the Meta AI app imports into
   your library are treated like camera photos, under the same Watch Camera
@@ -190,7 +190,7 @@ HTTPS connection.
   built-in image classifier when it can run, and a photo it finds no food
   in is not sent. When the check cannot run (the classifier is
   unavailable, fails or takes too long), the photo is handled like any
-  camera photo and sent to the AI. **Meta glasses photos** (Settings › Photos)
+  camera photo and sent to the AI. **Meta Glasses Photos** (Settings › Photos)
   turns automatic logging of these photos off; photos you pick or share
   are still sent. From version 1.7.1, on Android, which has no such check,
   that switch is off until you turn it on. (Earlier versions on Android
@@ -217,7 +217,9 @@ HTTPS connection.
   reached or was busy, or Chopstats was closed before the meal was logged,
   the app sends them again by itself, at most three times in all (your own
   server, while it is busy, is asked more often); after that only when you
-  tap **Retry** or send them from **Edit text**.
+  tap **Retry**, send them from **Edit text**, or tap **Use lighter model**
+  or change the AI service after a tap on **Fix**. The last two send every
+  description that was waiting for that.
 - *Fix or delete a meal* (for example "the noodles were roast duck rice",
   "delete lunch", "I weigh 72 kg" or "burned 450 calories on my 5 km run";
   the last two log a weight or an activity): your text, today's date, and
@@ -414,7 +416,7 @@ Delete meals inside the app (My usual foods and your usual numbers are
 worked out from them, so they change with them), remove a note you sent
 about a meal in its Edit meal and tap **Save** (deleting the meal deletes
 its notes too), use
-**Clear learned places** (Settings › Restaurant nutrition; on Android
+**Clear learned places** (Settings › Restaurant Nutrition; on Android
 **Clear saved lookup answers**) to delete the places the restaurant lookup
 learned and its saved answers, or uninstall the app to delete what it
 stored on the phone. iOS can keep API keys in the Keychain after an app is
@@ -545,18 +547,18 @@ date. Questions: see *Who we are* above, or open an issue at
 **随照片一起发送的内容：**
 
 - 照片本身（缩小尺寸并重新编码为 JPEG；极少数情况下应用无法解码一张较小的 JPEG，则不经重新编码直接发送该文件）。照片中嵌入的元数据（例如拍摄时间、相机型号，以及相机记录了的话，拍摄地点）会从发送的这份副本中删除，文件里附带的其他图像（例如预览图）也不会被发送。
-- 你的饮食档案文字（如果你填写了）。
+- 你的饮食偏好文字（如果你填写了）。
 - 用于剩菜判断：已记录餐食的描述、食物名称、时间和热量估算（当天的餐食，凌晨 4 点前拍的照片还包括前一天的餐食；或你选作原餐的那一餐）。
 
 **随文字请求一起发送的内容：**
 
-- *文字描述一餐*（例如「我吃了一碗面」）：你输入的文字和今天的日期，不发送其他餐食。如果 AI 服务连接不上或正忙，或者应用在这一餐记录完成之前被关闭，应用会自动重新发送，总共最多三次（你自己的服务器正忙时，询问的次数会更多）；之后只有你点「**重试**」，或在「**修改文字**」里再次提交，才会再发送。
+- *文字描述一餐*（例如「我吃了一碗面」）：你输入的文字和今天的日期，不发送其他餐食。如果 AI 服务连接不上或正忙，或者应用在这一餐记录完成之前被关闭，应用会自动重新发送，总共最多三次（你自己的服务器正忙时，询问的次数会更多）；之后只有你点「**重试**」、在「**修改文字**」里再次提交，点「**改用轻量模型**」，或点「**去修复**」后更改了 AI 服务的设置，才会再发送；后两种操作会一并发送所有因此等待的描述。
 - *修改或删除某餐*（例如「那碗面其实是烧鸭饭」、「删掉午饭」、「我体重 72 公斤」或「跑 5 公里消耗了 450 千卡」；后两句会记录一次体重或一项活动）：你输入的文字、今天的日期，以及最近 7 天餐食的描述、食物、日期、时间和热量估算，便于 AI 找到你指的那一餐。
 - *在「编辑这一餐」里用一句话修正*（例如「米饭只吃了一半」或「加一个煎蛋」）：你写的说明、你以前为这一餐发送过的说明（标明已经应用，不会再次应用），以及编辑页上显示的这一餐的描述、食物和各自的热量、蛋白质、碳水、脂肪估算。不发送照片、日期或时间，也不发送其他餐食。AI 的结果会填进编辑页，你点「**保存**」之前不会保存。给一种食物改名后，点它下面的「**重新估算**」会发送同样的内容，其中的说明由应用根据新旧两个名称写成；新加的食物还没有数字时，点它下面的「**让 AI 修正**」也一样，其中的说明会写上它的名称。
 
-设置中的连接检测只会访问所选服务（或你的服务器），发送一条固定的测试消息和一张内置的测试图片；如果你填写了饮食档案，它会随测试图片一起发送。不会发送你的任何照片或餐食。
+设置中的连接检测只会访问所选服务（或你的服务器），发送一条固定的测试消息和一张内置的测试图片；如果你填写了饮食偏好，它会随测试图片一起发送。不会发送你的任何照片或餐食。
 
-你在设置里粘贴或输入某个 AI 服务商的 API Key 后，应用会向这家服务商检查 Key 是否有效。只有在你允许向这家服务商发送内容之后，才会检查（见下文「先征得同意」）。这次请求只包含这个 Key 和「ping」这个词，不包含你的个人信息、饮食档案、照片或餐食。在这个页面上，应用只在你点「**粘贴**」时读取剪贴板。
+你在设置里粘贴或输入某个 AI 服务商的 API Key 后，应用会向这家服务商检查 Key 是否有效。只有在你允许向这家服务商发送内容之后，才会检查（见下文「先征得同意」）。这次请求只包含这个 Key 和「ping」这个词，不包含你的个人信息、饮食偏好、照片或餐食。在这个页面上，应用只在你点「**粘贴**」时读取剪贴板。
 
 ### 餐厅营养查询（只有你开启后才会使用）
 
@@ -566,7 +568,7 @@ date. Questions: see *Who we are* above, or open an issue at
 - **只查询在美国吃的餐：** 内置列表里是美国的连锁店，它们公布的数值针对其美国餐厅，所以只有在美国吃的餐才会被查询。只要手机当前的时区不在美国（与 UTC 的时差不在 UTC−10（夏威夷）到 UTC−4（波多黎各及美国东部夏令时）之间），就完全不会查询，不论其他信息如何：手机默认按网络自动设置时区，所以在国外时区会变，即使地区设置没有变。应用决定是否查询时，只在手机上读取这个时差，不会保存或发送任何与它有关的内容。（新安装的应用第一次打开时也会读取一次，用来决定用磅还是公斤，而且只保存选好的单位。）在 iPhone 上开启「使用照片位置」时，应用会在手机上把餐厅餐或外卖照片的拍摄位置与内置的美国轮廓比对，判断照片是否在美国拍摄（靠近国境线拍摄的照片按不在美国处理）；这一判断不会发送任何内容。否则以你手机的地区设置为准。不在美国吃的餐，或应用无法判断在哪里吃的餐，完全不会被查询。
 - **照片位置（仅限 iPhone，且开启了「使用照片位置」）：** 对 AI 标记为在餐厅吃的或外卖的餐，应用会从照片库读取这张照片的拍摄位置，用于判断是否在美国拍摄（见上文）；对在美国拍摄的餐厅餐，还会在手机上向 Apple 地图查询附近的餐饮场所。Apple 会收到该位置（与使用地图时相同），并按 Apple 自己的隐私政策处理。Apple 地图返回的任何内容都不会被保存、显示或发送到任何地方：应用只是把这些场所与它内置的美国连锁餐厅列表比对（并看 Apple 是否把它们归在美国），然后丢弃。该位置只在这一次判断和查询期间存在于手机内存中。当你在编辑页回应查询结果（「**没错**」、「**采用公布数值**」、「**不是这家**」或「**不是餐厅的**」）时，应用会再读取一次这张照片的拍摄位置，仅用于在手机上按约 100 米的范围记住你的回答（见上文）；按印出的品牌得到的数值不会让它记住任何地点。在 Android 上，应用绝不读取照片的拍摄位置，只查询印出的品牌和你自己选的连锁店；在 iPhone 上选择「**仅按品牌**」也是如此，查询和你的回答都一样。
 - **查询会发送的内容：** 最多三个来自这份内置列表的连锁店名称（在照片拍摄地点附近找到的连锁店，照片里杯子、袋子、小票上印的品牌，或你自己选的连锁店），食物名称及其份量和单位，国家代码（总是 US：不在美国吃的餐不会被查询）以及回复所用的语言。在附近找到的连锁店会显示你当时在它附近。
-- **查询绝不会发送的内容：** 照片本身、拍摄位置、城市、街道、与任何场所的距离、Apple 地图返回的任何内容、这一餐的时间或描述、你的饮食档案或饮食记录。
+- **查询绝不会发送的内容：** 照片本身、拍摄位置、城市、街道、与任何场所的距离、Apple 地图返回的任何内容、这一餐的时间或描述、你的饮食偏好或饮食记录。
 - **由谁接收、由谁进行网页搜索：**
   - **你自己的服务器：** 你的服务器，它在你的套餐下使用 Anthropic 的 Claude 网页搜索。从 1.7.0 版本起，和其他内容一样，只有服务器地址以 `https://` 开头时，查询才会发送给你的服务器；`http://` 地址会被拒绝，也不会收到任何查询（更早的版本会向它发送只按印出的品牌进行的查询）。你的服务器会在内存中保留一次查询的请求和结果，最长 24 小时。使用你自己的服务器时，应用只会*建议*连锁店公布的数值：只有你采用后，这一餐才会改变。
   - **Anthropic**（你的 API Key）：Anthropic，由它进行网页搜索。
@@ -611,7 +613,7 @@ date. Questions: see *Who we are* above, or open an issue at
 
 接收方会收到的内容：
 
-- **每张照片**都会附带你的饮食档案（如果你填写了）和当天其他已记录餐食的简短摘要（凌晨 4 点前拍的照片还包括前一天的餐食）——最多五餐，每餐包括时间、描述、食物名称和热量估算——便于 AI 区分剩菜和新的一餐。如果你在加入前一天的餐食之前就已允许 AI 分析，应用会再询问你一次；你再次允许之后才会附带前一天的餐食。
+- **每张照片**都会附带你的饮食偏好（如果你填写了）和当天其他已记录餐食的简短摘要（凌晨 4 点前拍的照片还包括前一天的餐食）——最多五餐，每餐包括时间、描述、食物名称和热量估算——便于 AI 区分剩菜和新的一餐。如果你在加入前一天的餐食之前就已允许 AI 分析，应用会再询问你一次；你再次允许之后才会附带前一天的餐食。
 - **剩菜照片**会附带它对应的那一餐。
 - **文字描述一餐**只发送你输入的文字和今天的日期，不发送其他餐食。
 - **修改或删除某餐**会发送你输入的文字、今天的日期和最近 7 天的餐食。

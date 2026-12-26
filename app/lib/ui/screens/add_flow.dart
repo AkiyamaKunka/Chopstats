@@ -26,8 +26,6 @@ import '../../core/photo_marks.dart';
 import '../../core/shared_generated.dart' show SharedConstants;
 import '../../core/leftover_logic.dart' show revertedLeftover;
 import '../../core/outcome_kind.dart';
-import '../../services/analyzer/api_key_chars.dart'
-    show isApiKeyUnsendableMessage;
 import '../../services/analyzer/platform_decode.dart';
 import '../../services/app_shortcuts.dart' show AppShortcut;
 import '../../services/describe_draft.dart';
@@ -543,7 +541,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     // needs this route on screen. No [_tap], which leaves alone what comes
     // while the page opens.
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_pick(first));
+      if (mounted) unawaited(_takeFirst(first));
     });
   }
 
@@ -734,6 +732,19 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     }
   }
 
+  /// What the phone knows about [asset] now. Null when that is nothing, or
+  /// cannot be read.
+  Future<PhotoMark?> _markNow(RecentAsset asset) async {
+    final store = widget.services.dao;
+    if (store is! PhotoMarkStore) return null;
+    try {
+      return (await (store as PhotoMarkStore)
+          .photoMarks({asset.id: asset.createdAt}))[asset.id];
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Says why photos are missing and where to grant the rest. Shown above
   /// the grid AND in place of "no recent photos": a limited grant with
   /// nothing selected is not an empty camera roll.
@@ -788,12 +799,31 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
         _line.remove(asset.id);
         return;
       case PickedPhotoState.stopped:
-        await _showStopped();
+        // Set up since, and only the consent is missing: not "AI isn't set
+        // up yet" once more.
+        await (aiSetUpSince(widget.services.settings, _line.stopped!.outcome)
+            ? _retry()
+            : _showStopped());
         return;
       case null:
         _alone = null;
     }
-    final mark = _markOf(asset.id);
+    await _openOrPick(asset, _markOf(asset.id));
+  }
+
+  /// The photo this screen was opened for ([AddPhotoScreen.first]). The scan
+  /// may have logged it since it was offered, so its mark is read first.
+  Future<void> _takeFirst(RecentAsset first) async {
+    if (_busy) return;
+    _answering = true;
+    final mark = await _markNow(first);
+    _answering = false;
+    if (!mounted || _popped) return;
+    await _openOrPick(first, mark);
+  }
+
+  /// A photo that is not in the line: its answer, or the line.
+  Future<void> _openOrPick(RecentAsset asset, PhotoMark? mark) async {
     final outcome = _answers[asset.id]?.outcome ??
         (mark?.kind == PhotoMarkKind.noFood
             ? const PhotoOutcome(PhotoOutcomeKind.skipped, '')
@@ -963,6 +993,19 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     _goOn();
   }
 
+  /// Set up AI or Fix on the bar: that page, then on as [_retry].
+  Future<void> _fix(AiFix fix) async {
+    if (_busy) return;
+    _settingUp = true;
+    try {
+      await openAiFix(context, widget.services, fix);
+    } finally {
+      _settingUp = false;
+    }
+    if (!mounted || _popped || _line.stopped == null) return;
+    await _retry();
+  }
+
   /// The answer to a photo of the line, as soon as it has one. False when
   /// the user has left: it is said in the app's snackbar then.
   bool _take(PickedPhotoAnswer answer) {
@@ -996,9 +1039,36 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
       }
     } else if (alone) {
       _line.clear(); // no bar under its answer
-      unawaited(_showOutcome(outcome, photo: photo, asset: asset, alone: true));
+      unawaited(outcome.kind == PhotoOutcomeKind.duplicate ||
+              outcome.kind == PhotoOutcomeKind.alreadyTracked
+          ? _showInLog(answer)
+          : _showOutcome(outcome, photo: photo, asset: asset, alone: true));
     }
     return true;
+  }
+
+  /// A photo picked on its own that is in the log already, by the scan
+  /// perhaps, which had it at the same time: its meal, as for a tap on a
+  /// photo with that mark. The words of the answer alone are for one whose
+  /// meal is not known, or is the meal of another file.
+  Future<void> _showInLog(PickedPhotoAnswer answer) async {
+    final PickedPhotoAnswer(:asset, :outcome, :photo) = answer;
+    if (outcome.reason != otherFileReason) {
+      _answering = true;
+      final mark = await _markNow(asset);
+      final next = mark?.mealId == null || !mounted || _popped
+          ? _Next.pick
+          : await _showMealOf(asset, mark!);
+      _answering = false;
+      if (!mounted || _popped) {
+        _sayWhenGone(outcome);
+        return;
+      }
+      if (next == _Next.stay) return;
+      if (next == _Next.pickApart) return _pick(asset, apart: true);
+      // No meal to show.
+    }
+    await _showOutcome(outcome, photo: photo, asset: asset, alone: true);
   }
 
   /// Why the line ended, and what to do about it.
@@ -1197,7 +1267,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     // not repeat it behind the answer. A Retry hands in the same object.
     final deliberate =
         datedForPage(picked, widget.day).withCallerAnnouncing();
-    final outcome = await _process(deliberate);
+    final outcome = await _line.outside(() => _process(deliberate));
     // Popped and still mounted for the exit transition counts as gone:
     // the dialog came up over Today with buttons that did nothing once
     // the screen was disposed (h1212 race-2).
@@ -1310,28 +1380,25 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
                 widget.services.settings.canAnalyze));
     final l = context.l10n;
     // What only the AI's settings can put right: the key or the server is
-    // missing, was refused, or cannot be used. The way there is the main
-    // button then, and the photo waits for the user to come back.
-    final setUpLabel = notSetUp
-        ? l.setUpAi
-        : failed &&
-                (badAddress ||
-                    outcome.errorKind == AnalysisErrorKind.rejectedKey ||
-                    isApiKeyUnsendableMessage(outcome.message))
-            ? l.fixAction
-            : null;
+    // missing, was refused, or cannot be used, or the service does not answer
+    // with it (no credit, no such model). The way there is the main button
+    // then, and the photo waits for the user to come back.
+    final fix = aiFixFor(outcome);
+    final setUpLabel = fix == null
+        ? null
+        : fix == AiFix.setUp
+            ? l.setUpAi
+            : l.fixAction;
     final String body;
     if (lighter != null) {
       body = lighterModelPickedText(l, settings, lighter);
-    } else if (quotaPaused) {
+    } else if (failed) {
       body = pickedFailureText(l, outcome,
           pausedUntil: settings.quotaPauseUntil);
     } else if (outcome.kind == PhotoOutcomeKind.saved) {
       body = outcomeSavedLine(l, outcome);
     } else {
-      // As a photo picked here: the own server's final lines name Photo
-      // Coverage for other photos, and that page may not list this one.
-      body = outcomeBody(l, pickedOutcomeToSay(outcome), deliberate: true);
+      body = outcomeBody(l, outcome);
     }
     // "If this IS food" answers a not-food verdict only. A failed photo
     // had no verdict (no key, network, rate limit…), and an in-flight one
@@ -1379,7 +1446,9 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
               onPressed: () => Navigator.of(ctx).pop('retry'),
               child: Text(l.covAnalyzeAgain),
             ),
-          if (canRetry && setUpLabel != null)
+          // Not at large text, where a fourth button left the reason no room:
+          // the way back from Fix tries again as well.
+          if (canRetry && setUpLabel != null && !isLargeText(ctx))
             TextButton(
               key: const Key('retryAnalysisButton'),
               onPressed: () => Navigator.of(ctx).pop('retry'),
@@ -1442,7 +1511,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     if (choice == 'setUp') {
       _settingUp = true;
       try {
-        await openAiSetup(context, widget.services);
+        await openAiFix(context, widget.services, fix!);
       } finally {
         _settingUp = false;
       }
@@ -1671,6 +1740,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
           ? PickedPhotosBar(
               line: _line,
               onRetry: _retry,
+              onFix: _fix,
               onUseLighter: _retry,
               onView: _view)
           : null,
@@ -1723,6 +1793,8 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
                     icon: Icons.photo_library_rounded,
                     title: context.l10n.addNoPhotos);
               }
+              // At large text the tip and the bar left the photos no room.
+              final tipLast = isLargeText(context);
               final header = <Widget>[
                 if (_limited) _limitedNote(context),
                 if (_pickerRow || _pickerOnly)
@@ -1732,57 +1804,21 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
                         alignment: AlignmentDirectional.centerStart,
                         child: _pickerButton(context)),
                   ),
-                // Not at large text: with the tip it left the photos no room.
-                if (!isLargeText(context))
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
-                    child: Align(
-                      alignment: AlignmentDirectional.centerStart,
-                      child: Text(
-                        context.l10n.addPhotosHint,
-                        key: const Key('addPhotosHint'),
-                        style: Theme.of(context)
-                            .textTheme
-                            .bodyMedium
-                            ?.copyWith(color: context.colors.label),
-                      ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      context.l10n.addPhotosHint,
+                      key: const Key('addPhotosHint'),
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodyMedium
+                          ?.copyWith(color: context.colors.label),
                     ),
                   ),
-                // Portion accuracy is the model's weakest link, and a scale
-                // reference in frame is the cheapest fix the USER controls.
-                Padding(
-                  padding: EdgeInsets.fromLTRB(
-                      12, isLargeText(context) ? 8 : 4, 12, 4),
-                  child: Row(
-                    key: const Key('scaleReferenceTip'),
-                    // Top-aligned: at large text the tip wraps to several
-                    // lines and a centred icon floated beside the middle.
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: AppSpace.s2),
-                        child: Icon(Icons.straighten,
-                            size: 16,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          context.l10n.addPhotosTip,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant),
-                        ),
-                      ),
-                    ],
-                  ),
                 ),
+                if (!tipLast) _tip(context),
               ];
               // One scroll for the page: with a "selected photos" grant the
               // note and the tip take a whole screen at large text, and the
@@ -1797,13 +1833,19 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
                       // The last row scrolls clear of a 3-button bar
                       // (scrollEndInset).
                       padding: EdgeInsets.fromLTRB(
-                          8, 8, 8, scrollEndInset(context, 8)),
+                          8, 8, 8, tipLast ? 0 : scrollEndInset(context, 8)),
                       sliver: SliverPhotoDays(
                         takenAt: [for (final p in photos) p.createdAt],
                         now: _now,
                         photo: _photoTile,
                       ),
                     ),
+                    if (tipLast)
+                      SliverPadding(
+                        padding: EdgeInsets.only(
+                            bottom: scrollEndInset(context, 4)),
+                        sliver: SliverToBoxAdapter(child: _tip(context)),
+                      ),
                   ],
                 ),
               );
@@ -1822,6 +1864,37 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
           if (_reading)
             ColoredBox(
                 color: context.colors.scrim, child: const LoadingState()),
+        ],
+      ),
+    );
+  }
+
+  /// Portion accuracy is the model's weakest link, and a scale reference in
+  /// frame is the cheapest fix the USER controls.
+  Widget _tip(BuildContext context) {
+    final color = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      child: Row(
+        key: const Key('scaleReferenceTip'),
+        // Top-aligned: at large text the tip wraps to several lines and a
+        // centred icon floated beside the middle.
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpace.s2),
+            child: Icon(Icons.straighten, size: 16, color: color),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              context.l10n.addPhotosTip,
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: color),
+            ),
+          ),
         ],
       ),
     );
@@ -2020,8 +2093,11 @@ class _AddTextScreenState extends State<AddTextScreen>
   /// What the words say of when the meal was eaten.
   MealWhen _said = const MealWhen();
 
-  /// Of the day they name and the page's own, the one the user did not want.
+  /// Of the day they name and the page's own, the one the user did not want;
+  /// or [_then] or [_atOnce], the one the user chose where they name an earlier
+  /// time of the day.
   String? _setBack;
+  static const _then = 'then', _atOnce = 'now';
 
   /// The field before its last change.
   late TextEditingValue _before;
@@ -2055,6 +2131,14 @@ class _AddTextScreenState extends State<AddTextScreen>
       _setBack = _said.day;
     } else if (!_said.sure && edit.day != edit.own.day) {
       _setBack = edit.own.day;
+    }
+    if (_said.earlier != null) {
+      final sentNow = (day: edit.day, time: edit.time) == edit.own;
+      _setBack = sentNow == !_said.earlierSure
+          ? null
+          : sentNow
+              ? _atOnce
+              : _then;
     }
   }
 
@@ -2118,7 +2202,7 @@ class _AddTextScreenState extends State<AddTextScreen>
     final text = _controller.text;
     final edit = widget.edit;
     if (edit != null) {
-      final goes = _goesOn(_day);
+      final goes = _goes;
       return widget.line
           .keepEdit(edit, text, day: goes.day, time: goes.time);
     }
@@ -2186,19 +2270,59 @@ class _AddTextScreenState extends State<AddTextScreen>
     return _said.counted && pastDaysPage ? null : day;
   }
 
+  /// The time earlier on the day the words were typed on that they name ("an
+  /// apple at 3 pm", in the evening), when it is over an hour before that; the
+  /// usual time of a meal only when it is over two: "dinner: steak" at 8:15 PM
+  /// may well be now. Told from then on, not from now: what is sent is what
+  /// the page shows.
+  ({String day, String time})? get _earlier {
+    final minute = _said.earlier, begun = _begun;
+    if (minute == null || begun == null || _named != null) return null;
+    final day = isoDate(begun);
+    // Past midnight the page's own day is the next one.
+    final ownDay = widget.edit == null &&
+        widget.initialDate == null &&
+        _wordsDay == null;
+    if (!ownDay && _own.day != day) return null;
+    if (begun.hour * 60 + begun.minute - minute <=
+        (_said.earlierClock ? 60 : 120)) {
+      return null;
+    }
+    return (day: day, time: formatClock(DateTime(2000, 1, 1, 0, minute)));
+  }
+
+  /// [_earlier], when the meal is logged at that time.
+  ({String day, String time})? get _chosenEarlier =>
+      (_said.earlierSure ? _setBack != _atOnce : _setBack == _then)
+          ? _earlier
+          : null;
+
+  /// What the meal is logged with, as the page shows it.
+  ({String day, String time}) get _goes {
+    if (_chosenEarlier case final earlier?) return earlier;
+    final goes = _goesOn(_day);
+    return (day: goes.day, time: goes.time);
+  }
+
   /// The day the meal is logged on, as the page shows it.
   String get _day {
+    if (_chosenEarlier case final earlier?) return earlier.day;
     final named = _named;
     if (named == null || named == _setBack) return _own.day;
     // One in doubt is only offered.
     return _said.sure || _own.day == _setBack ? named : _own.day;
   }
 
+  /// The times of the meals in the words, when they name more than one: each of
+  /// them gets its own (described_meals.dart).
+  List<int> get _meals => mealTimes(_controller.text);
+
   /// What the meal is logged with on [day]. For another day than today, or
   /// than the one the words were typed on, the clock is the one they say
   /// ("for dinner"), and the page shows it.
   ({String day, String time, bool said}) _goesOn(String day) {
-    final minute = _said.minute, begun = _begun;
+    final begun = _begun;
+    final minute = _said.minute ?? _meals.firstOrNull;
     return minute == null ||
             begun == null ||
             day == isoDate(begun) ||
@@ -2211,20 +2335,61 @@ class _AddTextScreenState extends State<AddTextScreen>
           );
   }
 
-  /// [day] as the page names it, with the clock that its words give the meal.
-  String _nameOf(String day, {bool inSentence = false}) {
+  /// [day] as the page names it, with the clock that its words give the meal;
+  /// beside a choice of days, with the one it gets on another day than today.
+  /// [at]: with that clock.
+  String _nameOf(String day, {bool inSentence = false, String? at}) {
     final l = context.l10n;
     final now = _now();
     final goes = _goesOn(day);
+    final clock = at ??
+        (goes.said || _named != null && otherDay(day, now) != null
+            ? goes.time
+            : null);
     final name = !inSentence && day == isoDate(addCalendarDays(now, -1))
         ? l.describeYesterday(AppFormats.shortDate(context, day, now: now))
         : dayTitle(context, day, now);
-    return goes.said ? l.describeDayTime(name, context.clock(goes.time)) : name;
+    if (clock == null) return name;
+    final meals = at == null && goes.said ? _meals : const <int>[];
+    return l.describeDayTime(
+        name,
+        meals.isEmpty
+            ? context.clock(clock)
+            : [
+                for (final minute in meals)
+                  context.clock(formatClock(DateTime(2000, 1, 1, 0, minute))),
+              ].join(l.localeName.startsWith('zh') ? '、' : ', '));
   }
 
   /// "Will be logged on Thursday, Dec 24, 7:00 PM."
-  String _goesOnLine(String day) =>
-      context.l10n.describeOnDay(_nameOf(day, inSentence: true));
+  String _goesOnLine(String day, {String? at}) =>
+      context.l10n.describeOnDay(_nameOf(day, inSentence: true, at: at));
+
+  /// The earlier time the words name, and the page's own.
+  Widget _timeChoice(({String day, String time}) earlier) {
+    final own = _own, on = _chosenEarlier != null;
+    final isNow = widget.edit == null &&
+        _wordsTime == null &&
+        otherDay(own.day, _now()) == null;
+    return MealDayChoice(
+      days: [
+        (day: _then, label: _nameOf(earlier.day, at: earlier.time)),
+        (
+          day: _atOnce,
+          label: isNow
+              ? context.l10n.describeNow
+              : _nameOf(own.day, at: own.time)
+        ),
+      ],
+      selected: on ? _then : _atOnce,
+      said: on
+          ? _goesOnLine(earlier.day, at: earlier.time)
+          : isNow
+              ? context.l10n.describeOnToday
+              : _goesOnLine(own.day, at: own.time),
+      onSelected: (chosen) => setState(() => _setBack = chosen),
+    );
+  }
 
   /// Puts the words in line and closes the page: nothing is waited for here.
   Future<void> _send() async {
@@ -2250,7 +2415,7 @@ class _AddTextScreenState extends State<AddTextScreen>
       _error = null;
     });
     final edit = widget.edit;
-    final goes = _goesOn(_day);
+    final goes = _goes;
     if (edit == null) {
       widget.line.add(text, day: goes.day, time: goes.time, own: _own);
     } else {
@@ -2260,11 +2425,17 @@ class _AddTextScreenState extends State<AddTextScreen>
   }
 
   /// The day the words name and the page's own, to choose from; nothing when
-  /// they name none.
+  /// they name none. Or the two times of one day.
   Widget _dayChoice(BuildContext context) {
-    final named = _named, own = _own.day, day = _day;
+    final named = _named, own = _own.day, day = _day, earlier = _earlier;
     final choice = named == null
-        ? const SizedBox(width: double.infinity)
+        ? earlier == null
+            ? const SizedBox(width: double.infinity)
+            : Padding(
+                padding: const EdgeInsets.only(
+                    top: AppSpace.s12, bottom: AppSpace.s4),
+                child: _timeChoice(earlier),
+              )
         : Padding(
             padding: const EdgeInsets.only(
                 top: AppSpace.s12, bottom: AppSpace.s4),
@@ -2342,7 +2513,7 @@ class _AddTextScreenState extends State<AddTextScreen>
                     : context.l10n.describeHelpOtherDay,
                 key: const Key('addTextHelp'),
                 style: small),
-            if (day != null && _named == null) ...[
+            if (day != null && _named == null && _earlier == null) ...[
               const SizedBox(height: AppSpace.s8),
               unitText(context.l10n, _goesOnLine(day),
                   key: const Key('addTextDay'), style: small),

@@ -112,6 +112,33 @@ void main() {
           find.descendant(of: find.byKey(key), matching: find.byType(Text)))
       .data!;
 
+  // Beside the picture, the pencil and the ring it was one word a line.
+  for (final lang in const ['en', 'zh']) {
+    testWidgets('$lang: at the largest text a photo\'s day and time have the '
+        'width of the row', (tester) async {
+      library.assets = [photo(1, 8)];
+      dao.ledger['h1'] = IngestionStatus.skipped;
+      await pumpApp(tester, screen(logManually: (_) async => false),
+          size: const Size(390, 2400), scale: 53 / 17, locale: Locale(lang));
+      await tester.tap(find.byKey(const Key('runCoverageCheck')));
+      await tester.pumpAndSettle();
+      expect(tester.takeException(), isNull);
+      final l = lookupAppLocalizations(Locale(lang));
+      Finder inRow(Finder f) =>
+          find.descendant(of: _photo('p1'), matching: f);
+      final row = tester.getRect(_photo('p1'));
+      final date = tester.getRect(inRow(find.byType(Text)));
+      final pencil = inRow(find.byTooltip(l.covEnterYourself));
+      expect(date.left - row.left, lessThan(32));
+      expect(date.top, greaterThanOrEqualTo(tester.getRect(pencil).bottom));
+      // The pencil and the row still do what they did.
+      await tester.tap(_photo('p1'));
+      await tester.pumpAndSettle();
+      expect(inRow(find.byIcon(Icons.check_circle_rounded)), findsOneWidget);
+      expect(pencil.hitTestable(), findsOneWidget);
+    });
+  }
+
   for (final (lang, all, one, two) in const [
     ('en', 'Log all', 'Log 1', 'Log 2'),
     ('zh', '全部记录', '记录 1 张', '记录 2 张'),

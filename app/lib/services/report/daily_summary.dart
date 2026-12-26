@@ -18,7 +18,7 @@ import '../../core/contracts.dart';
 // headless WorkManager isolate, and it guarantees the notification's
 // numbers are computed exactly like the Today screen's.
 import '../../ui/format.dart'
-    show dailyCalorieTotals, formatKcal, isFoodMeal, isoDate, typicalDayKcal;
+    show dailyCalorieTotals, formatKcal, isFoodMeal, isoDate, typicalDayToShow;
 import 'coach_summary.dart';
 
 /// Everything the delivery needs, injected so this stays testable with no
@@ -201,7 +201,7 @@ Future<CoachSummary> summaryForDay({
   final priorFrom = isoDate(DateTime(day.year, day.month, day.day - 7));
   final priorTo = isoDate(DateTime(day.year, day.month, day.day - 1));
   final prior = await dao.mealsBetween(priorFrom, priorTo);
-  final typical = typicalDayKcal(dailyCalorieTotals(prior));
+  final typical = typicalDayToShow(dailyCalorieTotals(prior));
 
   final summary = buildCoachSummary(
     eatenKcal: cal,

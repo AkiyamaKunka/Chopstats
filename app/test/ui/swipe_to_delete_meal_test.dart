@@ -77,6 +77,27 @@ void main() {
       expect((await dao.mealsBetween(_day, _day)).map((Meal m) => m.id), [2]);
     });
 
+    testWidgets('$name: of two meals with one name the question says which',
+        (tester) async {
+      final dao = FakeDao()
+        ..seed(foodMeal(id: 1, date: _day, description: 'Chicken salad', items: [foodItem('Salad', 420)]))
+        ..seed(foodMeal(id: 2, date: _day, description: 'Chicken salad', items: [foodItem('Salad', 430)]));
+      for (final (locale, line) in const [
+        (Locale('en'), '7:40 AM · ~430 kcal'),
+        (Locale('zh'), '07:40 · ~430 千卡'),
+      ]) {
+        await pumpApp(tester, page(dao), locale: locale);
+        await swipe(tester, 2);
+        expect(
+            find.descendant(
+                of: find.byType(AlertDialog), matching: find.text(line)),
+            findsOneWidget);
+        await tester.tap(find.descendant(
+            of: find.byType(AlertDialog), matching: find.byType(TextButton)));
+        await tester.pumpAndSettle();
+      }
+    });
+
     testWidgets('$name: a delete that fails is said, and the meal stays',
         (tester) async {
       await pumpApp(tester, page(_seeded(_StuckDao())));

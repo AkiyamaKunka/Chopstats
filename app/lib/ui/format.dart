@@ -189,6 +189,13 @@ int? typicalDayKcal(Map<String, num> perDay) {
   return median.truncate(); // int(median) truncation, spec §5.1
 }
 
+/// The typical day as the app shows it: [typicalDayKcal] from three days
+/// with meals on (spec §9.0). The first day of a log is nearly always a part
+/// of a day, and the median of two days is only their mean: half a day and
+/// a full one gave a typical day that never was.
+int? typicalDayToShow(Map<String, num> perDay) =>
+    perDay.length < 3 ? null : typicalDayKcal(perDay);
+
 /// History day label: [todayLabel] for today, else [pattern] via intl —
 /// the default is the English one, 'Friday, Dec 4': the weekday, then the
 /// month and day as AppFormats.shortDate writes them, with no zero before

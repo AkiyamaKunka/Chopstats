@@ -197,6 +197,28 @@ void main() {
     expect(files(), [...others, 'intake_2026-12-02.png']..sort());
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
+  testWidgets('the picture of a day has a typical day from three days before '
+      'it on, from Today and from its own page', (tester) async {
+    shareAs(TargetPlatform.iOS); // leaves the picture where it was written
+    for (final now in [null, DateTime(2026, 12, 20, 13)]) {
+      final dao = FakeDao()..put(_meal('2026-12-10', 'Rice bowl', 650));
+      final day = DateTime(2026, 12, 10, 13);
+      Future<Uint8List> picture() async {
+        await shareDay(tester, dao, day, now: now);
+        return File('${tmp.path}/intake_2026-12-10.png').readAsBytesSync();
+      }
+
+      final alone = await picture();
+      dao
+        ..put(_meal('2026-12-08', 'Lunch', 533))
+        ..put(_meal('2026-12-09', 'Lunch', 1950));
+      expect(await picture(), equals(alone), reason: 'two days, now: $now');
+      dao.put(_meal('2026-12-07', 'Lunch', 1900));
+      expect(await picture(), isNot(equals(alone)),
+          reason: 'three days, now: $now');
+    }
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
   testWidgets('a past day is shared from its page, and swept as Today\'s is',
       (tester) async {
     shareAs(TargetPlatform.iOS);

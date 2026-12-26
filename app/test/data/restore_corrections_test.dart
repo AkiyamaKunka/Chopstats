@@ -276,6 +276,60 @@ void main() {
     });
   });
 
+  // The older copy is the first phone's whole log, under its own id.
+  group('Start Fresh over a backup that was itself restored from another '
+      'phone', () {
+    Future<BackupCandidate> thirdPhone() async {
+      await rig.otherPhoneBackup();
+      await rig.ready();
+      await rig.c.launchCheckForTest();
+      final offer = rig.c.prompt.value! as RestoreOfferPrompt;
+      expect((await rig.c.restore(offer.candidate)).ok, isTrue);
+      rig.now = rig.now.add(const Duration(hours: 1));
+      await rig.run();
+      expect(rig.cloud.headerOf(kPreviousFileName)!.installId, otherInstall);
+      await rig.c.stop();
+      await rig.prefs.clear();
+      rig.dao = await rig.openLog('third');
+      rig.c = rig.make();
+      await rig.ready();
+      await rig.c.launchCheckForTest();
+      return (rig.c.prompt.value! as RestoreOfferPrompt).candidate;
+    }
+
+    test('the older copy and its pictures go too', () async {
+      final c = await thirdPhone();
+      expect(c.path, kRecordsFileName);
+      expect(await rig.c.startFresh(c), BackupDeleteResult.deleted);
+      expect(rig.cloud.files, isEmpty);
+    });
+
+    test('one whose older copy cannot be read now deletes nothing and is '
+        'offered again', () async {
+      final c = await thirdPhone();
+      rig.cloud.unreachable.add(kPreviousFileName);
+      final before = Map.of(rig.cloud.files);
+      expect(await rig.c.startFresh(c), BackupDeleteResult.failed);
+      expect(rig.cloud.files, before);
+    });
+
+    test('pictures another backup of that phone still names stay', () async {
+      await rig.putRecords(rig.otherDao,
+          installId: otherInstall, path: 'Chopstats Backup 2.json');
+      final c = await thirdPhone();
+      final theirs = [
+        for (final p in rig.cloud.files.keys)
+          if (p != kRecordsFileName &&
+              p != kPreviousFileName &&
+              rig.cloud.headerOf(p)!.installId == otherInstall)
+            p,
+      ];
+      expect(theirs, contains('Chopstats Backup 2.json'));
+      expect(await rig.c.startFresh(c), BackupDeleteResult.deleted);
+      expect(rig.cloud.files.keys, unorderedEquals(theirs));
+    });
+  });
+
   test('the meals are announced before the pictures, and a restore says how '
       'far it is', () async {
     await rig.otherPhoneBackup();

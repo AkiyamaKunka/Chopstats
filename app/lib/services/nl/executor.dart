@@ -39,6 +39,7 @@ import '../../ui/format.dart'
 import '../../ui/outcome_text.dart'
     show
         accountBlockedText,
+        billingText,
         badModelText,
         dayTimeLabel,
         isBadServerAddress,
@@ -230,7 +231,8 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       AnalysisErrorKind.badModel => '❌ ${badModelText(_l, error)}',
       AnalysisErrorKind.answerCutOff => '❌ ${_l.errAnswerCutOff}',
       AnalysisErrorKind.contentBlocked => '❌ ${_l.errDeclinedText}',
-      AnalysisErrorKind.billing => '❌ ${_l.errBillingText}',
+      AnalysisErrorKind.billing =>
+        '❌ ${billingText(_l, error, photo: false)}',
       AnalysisErrorKind.quotaPaused when settings.isQuotaPaused =>
         _quotaPausedLine(),
       AnalysisErrorKind.accountBlocked =>
@@ -345,7 +347,9 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       return DescribeOutcome(error: _quotaPausedLine(), quotaPaused: true);
     }
     final missingKey = _missingKeyMessage();
-    if (missingKey != null) return DescribeOutcome(error: missingKey);
+    if (missingKey != null) {
+      return DescribeOutcome(error: missingKey, help: DescribeHelp.settings);
+    }
     final prompt =
         buildPrompt(const [], userText, DateTime.now()) + _everyMealRule;
     final TextIntentOutcome reply;
@@ -359,11 +363,12 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       return DescribeOutcome(
           error: reply.notJson
               ? _l.describedUnusable
-              : _textFailure(reply.error),
+              : _describeFailure(reply.error),
           passing: _mayPass(reply),
           quotaPaused: settings.isQuotaPaused &&
               classifyAnalysisError(reply.error) ==
-                  AnalysisErrorKind.quotaPaused);
+                  AnalysisErrorKind.quotaPaused,
+          help: reply.notJson ? DescribeHelp.again : _helpFor(reply.error));
     }
     // Reuse the hardened normalization: bare arrays, {actions:[...]},
     // single objects and junk all collapse to a list of actions (§4.1).
@@ -397,7 +402,8 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       meals.add(sanitized);
     }
     if (meals.isEmpty) {
-      return DescribeOutcome(error: _l.nlNoFoodDetected);
+      return DescribeOutcome(
+          error: _l.nlNoFoodDetected, help: DescribeHelp.words);
     }
     return DescribeOutcome(analysis: meals.first, more: meals.sublist(1));
   }
@@ -444,6 +450,44 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     return meals.length > 1 ||
         meals.any((meal) => own is! Map || !_sameAnalysis(meal, own));
   }
+
+  /// [_textFailure] for a description. Its row stays on Today with the
+  /// words, so it says why they did not get through, and that they are kept.
+  String _describeFailure(String? error) =>
+      switch (classifyAnalysisError(error)) {
+        AnalysisErrorKind.network when settings.provider == AiProvider.server =>
+          _l.describedServerUnreachable,
+        AnalysisErrorKind.network =>
+          withNetworkAdvice(_l, _l.describedUnreachable),
+        AnalysisErrorKind.rateLimited ||
+        AnalysisErrorKind.serverBusy =>
+          _l.describedBusy,
+        _ => _textFailure(error),
+      };
+
+  static DescribeHelp _helpFor(String? error) =>
+      switch (classifyAnalysisError(error)) {
+        AnalysisErrorKind.noApiKey ||
+        AnalysisErrorKind.noServerKey ||
+        AnalysisErrorKind.rejectedKey ||
+        AnalysisErrorKind.unsendableKey ||
+        AnalysisErrorKind.billing ||
+        AnalysisErrorKind.accountBlocked ||
+        AnalysisErrorKind.badModel ||
+        AnalysisErrorKind.regionBlocked ||
+        AnalysisErrorKind.modelRefused ||
+        AnalysisErrorKind.serverNotReady =>
+          DescribeHelp.settings,
+        // The model needs credits the plan lacks, as in [_textFailure].
+        AnalysisErrorKind.serverError
+            when serverReason(error!)?.toLowerCase().contains('credit') ??
+                false =>
+          DescribeHelp.settings,
+        AnalysisErrorKind.contentBlocked ||
+        AnalysisErrorKind.answerCutOff =>
+          DescribeHelp.words,
+        _ => DescribeHelp.again,
+      };
 
   /// Whether the same words sent again may be answered: the request did not
   /// get through, or the AI was busy. Not what it did answer, whatever that

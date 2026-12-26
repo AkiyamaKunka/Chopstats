@@ -54,16 +54,18 @@ class _ProfileSettingsPageState extends State<ProfileSettingsPage> {
   Widget _suggestions(BuildContext context) {
     final l = context.l10n;
     final written = _controller.text.toLowerCase();
+    bool has(String words) => written.contains(words.toLowerCase());
+    // One size or the other: both would tell the service opposite things.
+    final sized = has(l.profileTipSmall) || has(l.profileTipLarge);
     final left = [
       for (final words in [
         l.profileTipVegetarian,
         l.profileTipLittleOil,
         l.profileTipNoSugar,
-        l.profileTipSmall,
-        l.profileTipLarge,
+        if (!sized) ...[l.profileTipSmall, l.profileTipLarge],
         l.profileTipHalal,
       ])
-        if (!written.contains(words.toLowerCase())) words,
+        if (!has(words)) words,
     ];
     if (left.isEmpty) return const SizedBox.shrink();
     return Padding(

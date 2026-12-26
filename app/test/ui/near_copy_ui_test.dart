@@ -292,7 +292,7 @@ void main() {
 
   group('Settings › Photos › Skip near-copy photos', () {
     for (final (locale, title) in [
-      (const Locale('en'), 'Skip near-copy photos'),
+      (const Locale('en'), 'Skip Near-Copy Photos'),
       (const Locale('zh'), '跳过几乎相同的照片'),
     ]) {
       testWidgets('${locale.languageCode}: with Watch Camera Roll, on by '

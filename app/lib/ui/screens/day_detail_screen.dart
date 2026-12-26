@@ -401,7 +401,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
                 from: isoDate(addCalendarDays(first, -7)),
                 to: isoDate(addCalendarDays(first, -1)))
             .then((days) =>
-                typicalDayKcal({for (final d in days) d.date: d.kcal})));
+                typicalDayToShow({for (final d in days) d.date: d.kcal})));
     if (mounted) setState(() => _sharing = false);
   }
 

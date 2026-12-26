@@ -10,6 +10,7 @@
 ///    ([datePickerMaxTextScale]);
 ///  - its selected-date headline is made smaller where the longest date
 ///    would not fit its one line ([fittedDatePickerHeadline]);
+///  - and so is the month over its days ([fittedDatePickerMonth]);
 ///  - the numbers on the 24-hour dial stop at 1.2x
 ///    ([kDial24MaxTextScale]).
 /// Under 360 dp the form in which a time is typed also has less side
@@ -29,7 +30,8 @@ import 'package:flutter/cupertino.dart'
         CupertinoDatePicker,
         CupertinoDatePickerMode,
         CupertinoTextThemeData,
-        CupertinoTheme;
+        CupertinoTheme,
+        DefaultCupertinoLocalizations;
 import 'package:flutter/foundation.dart'
     show ValueListenable, defaultTargetPlatform;
 import 'package:flutter/material.dart';
@@ -97,49 +99,88 @@ TextStyle? fittedDatePickerHeadline(BuildContext context) {
           MediaQuery.sizeOf(context).width - 2 * _kDateDialogInset) -
       _kDateHeaderChrome;
   final l = MaterialLocalizations.of(context);
+  return _fitted(context, style, titleScaler, room, [
+    // Every month, on seven days in a row (every weekday), two-digit days.
+    for (var month = 1; month <= 12; month++)
+      for (var day = 22; day <= 28; day++)
+        l.formatMediumDate(DateTime(2026, month, day)),
+  ]);
+}
+
+/// The calendar's own width in portrait at 1x, and what its line with the
+/// month has beside the name of it: padding, the arrow to the years and the
+/// two buttons to the months before and after.
+const double _kCalendarWidth = 360;
+const double _kCalendarMonthChrome = 16 + 4 + 2 * 8 + 24 + 108;
+
+/// The style of the month over the calendar's days at this size, or null
+/// where the theme's own fits. [datePickerMaxTextScale] keeps it whole in
+/// Android's font; the iPhone's is wider, and 'September 2026' lost its year
+/// on every iPhone up to 390 pt ('September 2…').
+@visibleForTesting
+TextStyle? fittedDatePickerMonth(BuildContext context) {
+  if (!Theme.of(context).useMaterial3 ||
+      MediaQuery.orientationOf(context) != Orientation.portrait) {
+    return null;
+  }
+  final style = DatePickerTheme.of(context).toggleButtonTextStyle ??
+      DatePickerTheme.defaults(context).toggleButtonTextStyle;
+  if (style?.fontSize == null) return null;
+  final scaler = MediaQuery.textScalerOf(context);
+  final room = math.min(_kCalendarWidth * scaler.scale(14) / 14,
+          MediaQuery.sizeOf(context).width - 2 * _kDateDialogInset) -
+      _kCalendarMonthChrome;
+  final l = MaterialLocalizations.of(context);
+  return _fitted(context, style!, scaler, room, [
+    for (var month = 1; month <= 12; month++)
+      l.formatMonthYear(DateTime(2026, month)),
+  ]);
+}
+
+/// [style] at the largest size at which each of [texts] fits [room] on one
+/// line, or null where it does as it is.
+TextStyle? _fitted(BuildContext context, TextStyle style, TextScaler scaler,
+    double room, List<String> texts) {
+  final size = style.fontSize!;
   final direction = Directionality.of(context);
   final locale = Localizations.maybeLocaleOf(context);
-  // Every month, on seven days in a row (every weekday), two-digit days.
   var widest = 0.0;
-  for (var month = 1; month <= 12; month++) {
-    for (var day = 22; day <= 28; day++) {
-      final painter = TextPainter(
-        text: TextSpan(
-            text: l.formatMediumDate(DateTime(2026, month, day)),
-            style: style),
-        textDirection: direction,
-        textScaler: titleScaler,
-        locale: locale,
-        maxLines: 1,
-      )..layout();
-      widest = math.max(widest, painter.width);
-      painter.dispose();
-    }
+  for (final text in texts) {
+    final painter = TextPainter(
+      text: TextSpan(text: text, style: style),
+      textDirection: direction,
+      textScaler: scaler,
+      locale: locale,
+      maxLines: 1,
+    )..layout();
+    widest = math.max(widest, painter.width);
+    painter.dispose();
   }
   if (widest <= room) return null;
-  // The largest half point at which the widest date leaves a whole pixel
-  // of the room, for the rounding a real layout does. A date's width
+  // The largest half point at which the widest text leaves a whole pixel
+  // of the room, for the rounding a real layout does. A text's width
   // follows its scaled font size (headlineLarge has no letter spacing,
-  // which a scaler leaves alone), so the measurement at [size] gives the
-  // width at any other size through the header's own scaler. Start from
+  // which a scaler leaves alone, and the month's is next to none), so the
+  // measurement at [size] gives the width at any other size through the
+  // text's own scaler. Start from
   // the size in proportion and come down half a point while that is too
   // wide: Android 14 and later scale a smaller size by more (at font size
   // 2.0, 32 sp draws 1.24x and 29 sp 1.30x), where the size in proportion
   // still cut the date ('12月30日周…' at 345.6 dp). With a linear scaler
   // (iOS, Android 13 and earlier) it already fits, and the 1e-6 keeps a
   // rounding error from stepping it down. The steps stop at 8 sp.
-  final at = titleScaler.scale(size);
+  final at = scaler.scale(size);
   var fitted = (size * (room - 1) / widest * 2).floorToDouble() / 2;
   while (fitted > 8 &&
-      widest * titleScaler.scale(fitted) / at > room - 1 + 1e-6) {
+      widest * scaler.scale(fitted) / at > room - 1 + 1e-6) {
     fitted -= 0.5;
   }
   return style.copyWith(fontSize: fitted);
 }
 
-/// The date dialog under [fittedDatePickerHeadline]'s headline. Always
-/// the same widget above the dialog, so a rotation never rebuilds the
-/// dialog's state.
+/// The date dialog under [fittedDatePickerHeadline]'s headline and
+/// [fittedDatePickerMonth]'s month. Always the same widget above the
+/// dialog, so a rotation never rebuilds the dialog's state.
 class _DateHeaderFit extends StatelessWidget {
   const _DateHeaderFit({required this.child});
 
@@ -148,11 +189,10 @@ class _DateHeaderFit extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = DatePickerTheme.of(context);
-    final fitted = fittedDatePickerHeadline(context);
     return DatePickerTheme(
-      data: fitted == null
-          ? theme
-          : theme.copyWith(headerHeadlineStyle: fitted),
+      data: theme.copyWith(
+          headerHeadlineStyle: fittedDatePickerHeadline(context),
+          toggleButtonTextStyle: fittedDatePickerMonth(context)),
       child: child,
     );
   }
@@ -445,6 +485,7 @@ class _TimeWheelState extends State<_TimeWheel> {
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
+    final use24h = AppFormats.use24Hour(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -466,15 +507,23 @@ class _TimeWheelState extends State<_TimeWheel> {
                             fontWeight: FontWeight.normal),
                   ),
                 ),
-                child: CupertinoDatePicker(
-                  key: const Key('timeWheel'),
-                  mode: CupertinoDatePickerMode.time,
-                  use24hFormat: AppFormats.use24Hour(context),
-                  // A day no clock change falls on.
-                  initialDateTime: DateTime(2026, 1, 1, widget.initial.hour,
-                      widget.initial.minute),
-                  onDateTimeChanged: (t) =>
-                      _time = TimeOfDay(hour: t.hour, minute: t.minute),
+                child: Localizations.override(
+                  context: context,
+                  // An iPhone's 12-hour wheel shows '9'; flutter_localizations
+                  // writes '09'. The app is in English when it shows 12 hours.
+                  delegates: use24h
+                      ? null
+                      : const [DefaultCupertinoLocalizations.delegate],
+                  child: CupertinoDatePicker(
+                    key: const Key('timeWheel'),
+                    mode: CupertinoDatePickerMode.time,
+                    use24hFormat: use24h,
+                    // A day no clock change falls on.
+                    initialDateTime: DateTime(2026, 1, 1, widget.initial.hour,
+                        widget.initial.minute),
+                    onDateTimeChanged: (t) =>
+                        _time = TimeOfDay(hour: t.hour, minute: t.minute),
+                  ),
                 ),
               ),
             ),

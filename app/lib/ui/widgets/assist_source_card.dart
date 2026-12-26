@@ -40,6 +40,7 @@ import '../app_formats.dart';
 import '../assist_view.dart';
 import '../format.dart' show formatKcal, formatOneDecimal;
 import '../l10n.dart';
+import '../large_text.dart' show addressText;
 import '../theme/tokens.dart' show AppSpace;
 import '../unit_text.dart';
 import 'small_spinner.dart';
@@ -395,7 +396,7 @@ class AssistSourceCard extends StatelessWidget {
                         child: Padding(
                           padding: const EdgeInsets.symmetric(vertical: 4),
                           child: Text(
-                            l.assistSourceHost(host),
+                            l.assistSourceHost(addressText(context, host)),
                             style: theme.textTheme.bodyMedium?.copyWith(
                               color: scheme.primary,
                               decoration: TextDecoration.underline,

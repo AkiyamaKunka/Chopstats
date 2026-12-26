@@ -90,14 +90,26 @@ class WeightTrendPainter extends CustomPainter {
   /// The colour of [picked]'s dot and words; null takes [label].
   final Color? pickedColor;
 
-  /// Whether the chart's line is the average: on every weigh-in shown, or
-  /// on a week of them at least and on most. In a first week, and in a log
-  /// with weeks between the weigh-ins, the line joins the weigh-ins.
-  static bool drawsAverage(List<double?> averages) {
-    final known = averages.nonNulls.length;
-    return known >= 2 &&
-        (known == averages.length ||
-            (known >= 7 && known * 3 >= averages.length * 2));
+  /// Whether the chart's line is the average: on every one of [entries], or
+  /// on a week of them at least and on most, over half of the time shown and
+  /// up to a week before the latest. In a first week, in a log with weeks
+  /// between the weigh-ins, and right after a break, the line joins the
+  /// weigh-ins.
+  static bool drawsAverage(
+      List<WeightEntry> entries, List<double?> averages) {
+    final days = <int>[], known = <int>[];
+    for (final (i, e) in entries.indexed) {
+      final day = _dayNumber(e.date);
+      if (day == null) continue;
+      days.add(day);
+      if (i < averages.length && averages[i] != null) known.add(day);
+    }
+    if (known.length < 2) return false;
+    return known.length == days.length ||
+        (known.length >= 7 &&
+            known.length * 3 >= days.length * 2 &&
+            (known.last - known.first) * 2 >= days.last - days.first &&
+            days.last - known.last <= 7);
   }
 
   /// The weigh-in nearest to [dx] on a chart [width] wide, as its index in
@@ -139,7 +151,11 @@ class WeightTrendPainter extends CustomPainter {
   static const double _quiet = 0.45;
 
   /// One label band: a label line plus its gap.
-  static double labelBand(TextStyle style, TextScaler scaler) {
+  static double labelBand(TextStyle style, TextScaler scaler) =>
+      lineHeight(style, scaler) + _labelGap;
+
+  /// How tall one line of text in [style] is.
+  static double lineHeight(TextStyle style, TextScaler scaler) {
     final tp = TextPainter(
       text: TextSpan(text: '0', style: style),
       textDirection: TextDirection.ltr,
@@ -147,7 +163,7 @@ class WeightTrendPainter extends CustomPainter {
     )..layout();
     final h = tp.height;
     tp.dispose();
-    return h + _labelGap;
+    return h;
   }
 
   /// The height that fits the plot and its three label bands.
@@ -184,7 +200,7 @@ class WeightTrendPainter extends CustomPainter {
       means.add(i < averages.length ? averages[i] : null);
     }
     if (charted.length < 2) return;
-    final trend = drawsAverage(means);
+    final trend = drawsAverage(charted, means);
     final band = labelBand(labelStyle, textScaler);
     final hasDates = startLabel != null || endLabel != null;
     // Inset by a dot's reach so the end dots are not cut by the box.
@@ -233,18 +249,18 @@ class WeightTrendPainter extends CustomPainter {
         canvas.drawCircle(at(i), radius, quiet);
       }
     }
-    // Joined through every weigh-in, or through the averages, with a gap
-    // where a week has none.
+    // Joined through every weigh-in, or through every average: at three
+    // weigh-ins a week one missed day leaves two of them without one, and
+    // a line that stopped there was in pieces.
     final path = Path();
     var open = false;
     for (var i = 0; i < charted.length; i++) {
       final kg = trend ? means[i] : values[i];
-      if (kg != null) {
-        final p = point(i, kg);
-        if (!open) path.moveTo(p.dx, p.dy);
-        path.lineTo(p.dx, p.dy);
-      }
-      open = kg != null;
+      if (kg == null) continue;
+      final p = point(i, kg);
+      if (!open) path.moveTo(p.dx, p.dy);
+      path.lineTo(p.dx, p.dy);
+      open = true;
     }
     canvas.drawPath(
         path,

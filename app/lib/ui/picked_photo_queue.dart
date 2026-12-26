@@ -20,6 +20,7 @@ import 'dart:async' show Completer, Timer, scheduleMicrotask, unawaited;
 import 'package:flutter/foundation.dart'
     show ChangeNotifier, VoidCallback, listEquals;
 
+import '../core/coerce.dart' show isoDate;
 import '../core/contracts.dart' show IntakePhoto;
 import '../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../services/analysis_keep_alive.dart';
@@ -107,6 +108,7 @@ class PickedPhotoQueue extends ChangeNotifier {
     required this.process,
     required this.settings,
     this.announce,
+    this.announceLine,
     this.keepAlive,
     this.store,
     this._clock = DateTime.now,
@@ -140,6 +142,11 @@ class PickedPhotoQueue extends ChangeNotifier {
   /// Says an answer that no screen has taken (UiServices.announceOutcome).
   final void Function(PhotoOutcome outcome)? announce;
 
+  /// Says what several photos came to that no screen has taken, once the
+  /// line is over or has ended: one message each came for minutes, and hid
+  /// that some meals had gone to another day. Null: each is said by itself.
+  final void Function(PickedPhotoQueue line)? announceLine;
+
   /// How long the read of an original goes on before its photo can be taken
   /// out of the line ([PickedPhotoState.arriving]). An original that is on
   /// the phone is read sooner, and the second tap of a double tap does not
@@ -167,6 +174,14 @@ class PickedPhotoQueue extends ChangeNotifier {
   bool _running = false;
   int _checked = 0;
   final Map<PhotoOutcomeKind, int> _came = {};
+
+  /// The dates of the meals logged, and the answers no screen has taken that
+  /// are still to be said ([_sayUnsaid]).
+  final List<String?> _dates = [];
+  final List<PhotoOutcome> _unsaid = [];
+
+  /// No screen is there to show an answer.
+  bool _away = true;
   PhotoOutcome? _last;
   MealReveal? _lastMeal;
   PickedPhotoAnswer? _stopped;
@@ -182,6 +197,25 @@ class PickedPhotoQueue extends ChangeNotifier {
   int get current => _checked + 1;
   int get total => _checked + _line.length;
 
+  int _outside = 0;
+
+  /// A photo that is not in the line is analyzed ([outside]).
+  bool get checkingOutside => _outside > 0;
+
+  /// Runs the analysis of a photo that does not go through the line: one of
+  /// the system picker, which the grid cannot show. Today has a row for it
+  /// all the same, once its screen was left.
+  Future<T> outside<T>(Future<T> Function() run) async {
+    _outside++;
+    notifyListeners();
+    try {
+      return await run();
+    } finally {
+      _outside--;
+      notifyListeners();
+    }
+  }
+
   /// How many photos of this line have an answer, the last answer among
   /// them, and the last meal that was logged or changed.
   int get checked => _checked;
@@ -190,6 +224,13 @@ class PickedPhotoQueue extends ChangeNotifier {
   /// How many of the [checked] photos came to [kind].
   int cameTo(PhotoOutcomeKind kind) => _came[kind] ?? 0;
   MealReveal? get lastMeal => _lastMeal;
+
+  /// How many of the meals logged went to another day than today: a photo's
+  /// meal goes to the day it was taken.
+  int get savedEarlier {
+    final today = isoDate(_clock());
+    return _dates.where((date) => date != null && date != today).length;
+  }
 
   /// The photo the line ended at, and why. The photos behind it are still in
   /// line: [retry] goes on. Null while it goes on, or when it is over.
@@ -358,6 +399,8 @@ class PickedPhotoQueue extends ChangeNotifier {
   void _forget() {
     _checked = 0;
     _came.clear();
+    _dates.clear();
+    _unsaid.clear();
     _last = null;
     _lastMeal = null;
     _stopped = null;
@@ -365,14 +408,17 @@ class PickedPhotoQueue extends ChangeNotifier {
 
   /// [screen] takes the answers from now on. It returns false when its user
   /// has left: the answer is then said in the app's snackbar ([announce]).
-  void enter(bool Function(PickedPhotoAnswer answer) screen) =>
-      _screen = screen;
+  void enter(bool Function(PickedPhotoAnswer answer) screen) {
+    _screen = screen;
+    _away = false;
+  }
 
   /// [screen] is closed. A line that is going on does so; anything else was
   /// on the screen for its user, and is dropped with it.
   void leave(bool Function(PickedPhotoAnswer answer) screen) {
     if (_screen != screen) return; // another one has come since
     _screen = null;
+    _away = true;
     if (checking) return;
     _line.clear();
     _forget();
@@ -416,6 +462,9 @@ class PickedPhotoQueue extends ChangeNotifier {
           _line.remove(picked);
           _checked++;
           _came.update(answer.outcome.kind, (n) => n + 1, ifAbsent: () => 1);
+          if (answer.outcome.kind == PhotoOutcomeKind.saved) {
+            _dates.add(answer.outcome.mealDate);
+          }
           _last = answer.outcome;
           _lastMeal = revealForMeal(answer.outcome) ?? _lastMeal;
           // Logged before the app was closed, and said then.
@@ -426,6 +475,8 @@ class PickedPhotoQueue extends ChangeNotifier {
         }
         notifyListeners();
       }
+      // A screen that is there shows what the whole line came to.
+      if (_away) _sayUnsaid();
     } finally {
       // Together with the last look at the line: a photo added after it
       // starts a run of its own.
@@ -493,9 +544,30 @@ class PickedPhotoQueue extends ChangeNotifier {
   /// then. [unsent]: how many photos behind it are dropped with it.
   bool _tell(PickedPhotoAnswer answer, {int unsent = 0}) {
     if (_screen?.call(answer) ?? false) return true;
-    try {
-      announce?.call(pickedOutcomeToSay(answer.outcome, unsent: unsent));
-    } catch (_) {}
+    _away = true;
+    if (announceLine != null && !endsPhotoRun(answer.outcome)) {
+      _unsaid.add(answer.outcome); // at the end of the line
+      return false;
+    }
+    _sayUnsaid();
+    _say(answer.outcome, unsent: unsent);
     return false;
+  }
+
+  void _say(PhotoOutcome outcome, {int unsent = 0}) {
+    try {
+      announce?.call(pickedOutcomeToSay(outcome, unsent: unsent));
+    } catch (_) {}
+  }
+
+  /// A single answer in its own words, several by what the line came to.
+  void _sayUnsaid() {
+    final unsaid = [..._unsaid];
+    _unsaid.clear();
+    if (unsaid.length == 1) return _say(unsaid.single);
+    if (unsaid.isEmpty) return;
+    try {
+      announceLine?.call(this);
+    } catch (_) {}
   }
 }

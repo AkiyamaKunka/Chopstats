@@ -195,6 +195,47 @@ void main() {
     expect(_chart(tester).valueText!(81), '31.9');
   });
 
+  testWidgets('each change names its day where they count from different '
+      'ones', (tester) async {
+    List<String> row(String name) => [
+          for (final text in tester.widgetList<Text>(find.descendant(
+              of: _key('${name}Row'), matching: find.byType(Text))))
+            text.data!,
+        ];
+    final dao = _dao(const [
+      BodyMeasurements('2026-10-26', waistCm: 84, chestCm: 101, hipCm: 99),
+      BodyMeasurements('2026-12-18', waistCm: 82.5),
+      BodyMeasurements('2026-12-25', waistCm: 82, chestCm: 100, hipCm: 99),
+    ]);
+    await _pump(tester, dao);
+    expect(row('bodyWaist'), ['Waist', '82 cm', '▼ 0.5 cm', 'since Dec 18']);
+    expect(row('bodyChest'), ['Chest', '100 cm', '▼ 1.0 cm', 'since Oct 26']);
+    expect(row('bodyHip'), ['Hip', '99 cm'], reason: 'no change to date');
+    expect(_text(tester, 'bodyMeasurementsAsOf'), 'Today');
+    await _pump(tester, dao, lang: 'zh');
+    expect(row('bodyWaist').last, '较 12月18日');
+    expect(_text(tester, 'bodyMeasurementsAsOf'), '今天');
+
+    // From one day: once, under them.
+    dao.measurementsByDate.remove('2026-12-18');
+    await _pump(tester, dao);
+    expect(row('bodyWaist'), ['Waist', '82 cm', '▼ 2.0 cm']);
+    expect(_text(tester, 'bodyMeasurementsAsOf'),
+        'Today, change since Oct 26');
+
+    // Measured on different days, the rows have both.
+    dao.measurementsByDate['2026-12-25'] =
+        const BodyMeasurements('2026-12-25', waistCm: 82);
+    dao.measurementsByDate['2026-12-18'] =
+        const BodyMeasurements('2026-12-18', chestCm: 100);
+    await _pump(tester, dao);
+    expect(row('bodyWaist'),
+        ['Waist', '82 cm', 'Today', '▼ 2.0 cm', 'since Oct 26']);
+    expect(row('bodyChest'),
+        ['Chest', '100 cm', 'on Dec 18', '▼ 1.0 cm', 'since Oct 26']);
+    expect(tester.takeException(), isNull);
+  });
+
   testWidgets('a screen reader: a heading for each card, one stop for each '
       'measurement, the change in words', (tester) async {
     final handle = tester.ensureSemantics();

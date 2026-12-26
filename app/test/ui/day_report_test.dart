@@ -40,6 +40,12 @@ Meal _meal(int id, String time, String desc, num kcal,
       },
     );
 
+/// The rows beside the ring, label and number.
+List<(String, String)> _rows(WidgetTester tester) => [
+      for (final row in tester.widgetList<ArithmeticRow>(find.byType(ArithmeticRow)))
+        (row.label, row.value),
+    ];
+
 void main() {
   testWidgets('the card carries the coach-relevant facts', (tester) async {
     tester.view.physicalSize = const Size(420, 3000);
@@ -61,26 +67,21 @@ void main() {
     expect(find.text('Daily intake'), findsOneWidget);
     expect(find.text('Sun, Aug 2, 2026'), findsOneWidget,
         reason: 'the absolute date, with its year');
-    expect(find.text('940 kcal'), findsOneWidget, reason: 'day total');
+    expect(find.text('~940 kcal'), findsOneWidget,
+        reason: 'an estimate, as on the page of the day');
     expect(find.text('Soy milk and youtiao'), findsOneWidget);
     expect(find.text('Tomato egg noodles'), findsOneWidget);
     expect(find.text('8:05 AM'), findsOneWidget);
     expect(find.textContaining('Rice (~150 g)'), findsWidgets,
         reason: 'portion assumptions reach the coach');
-    expect(find.text('+88'), findsOneWidget, reason: 'burn in the math');
-    // The eaten row is a plain positive figure. It used to read "−940" —
-    // a minus subtracting from nothing once Today dropped the "= left"
-    // row (testing loop 2026-10-07).
-    final eaten = tester
-        .widget<ArithmeticRow>(find.byKey(const Key('reportEatenRow')));
-    expect(eaten.label, 'Eaten');
-    expect(eaten.value, '940');
-    expect(find.text('−940'), findsNothing);
-    expect(find.text('-940'), findsNothing);
+    expect(_rows(tester),
+        [('Protein', '40 g'), ('Carbs', '100 g'), ('Fat', '20 g')]);
+    expect(find.text('Typical day: ~2,020 kcal'), findsOneWidget);
+    expect(find.text('Active burn: ~88 kcal (Garmin)'), findsOneWidget);
     expect(find.text('Logged with Chopstats'), findsOneWidget);
   });
 
-  testWidgets('without a typical day the eaten row is the same plain figure',
+  testWidgets('without a typical day nothing is said of one',
       (tester) async {
     tester.view.physicalSize = const Size(420, 3000);
     tester.view.devicePixelRatio = 1.0;
@@ -95,11 +96,10 @@ void main() {
         ),
       ),
     ));
-    final eaten = tester
-        .widget<ArithmeticRow>(find.byKey(const Key('reportEatenRow')));
-    expect(eaten.value, '380');
-    expect(eaten.emphasized, isFalse,
-        reason: 'nothing to be the result OF without the typical context');
+    expect(_rows(tester),
+        [('Protein', '20 g'), ('Carbs', '50 g'), ('Fat', '10 g')]);
+    expect(find.textContaining('Typical'), findsNothing);
+    expect(find.textContaining('burn'), findsNothing);
   });
 
   testWidgets('an empty day still renders honestly', (tester) async {
@@ -165,7 +165,9 @@ void main() {
       ),
     ));
     expect(find.text('饮食记录'), findsOneWidget);
-    expect(find.text('380 千卡'), findsOneWidget);
+    expect(find.text('~380 千卡'), findsOneWidget);
+    expect(_rows(tester), [('蛋白质', '20 g'), ('碳水', '50 g'), ('脂肪', '10 g')]);
+    expect(find.text('平时一天 ~2,020 千卡'), findsOneWidget);
     expect(find.text('用「动筷日记」记录'), findsOneWidget);
     // Per-meal macro line uses the zh short labels, as the meal cards do.
     expect(find.text('~380 千卡 · 蛋白 20g · 碳水 50g · 脂肪 10g'), findsOneWidget);

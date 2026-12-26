@@ -32,6 +32,27 @@ void main() {
     expect(tip('Small portions'), findsOneWidget, reason: 'offered again');
   });
 
+  for (final (lang, small, large) in const [
+    ('en', 'Small portions', 'Large portions'),
+    ('zh', '饭量小', '饭量大'),
+  ]) {
+    testWidgets('$lang: with one portion size in the box the other is not '
+        'offered', (tester) async {
+      final settings = FakeSettings();
+      await pumpApp(tester, ProfileSettingsPage(settings: settings),
+          locale: Locale(lang));
+      for (final (one, other) in [(small, large), (large, small)]) {
+        await tester.enterText(field, '');
+        await tester.pumpAndSettle();
+        await tester.tap(tip(one));
+        await tester.pumpAndSettle();
+        expect(settings.dietaryProfile, one);
+        expect(tip(one), findsNothing);
+        expect(tip(other), findsNothing);
+      }
+    });
+  }
+
   for (final lang in const ['en', 'zh']) {
     testWidgets('$lang: nothing is cut on a 320-pt phone or at the largest '
         'text size', (tester) async {

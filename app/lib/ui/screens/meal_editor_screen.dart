@@ -521,6 +521,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   bool _shownNoteTyped = false;
   bool _shownNoteUndo = false;
 
+  /// A row says something of its numbers ([_ItemFields.says]).
+  bool get _anyRowSays => _itemCtrls.any((row) => row.says);
+  bool _shownSays = false;
+
   /// The note's field with its footer and Correct with AI (one block),
   /// the button itself, and Save, as laid out ([_revealNote]).
   final GlobalKey _noteBlockBox = GlobalKey();
@@ -809,7 +813,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     if (_dirty != _shownDirty ||
         _unsaved != _shownUnsaved ||
         _noteTyped != _shownNoteTyped ||
-        _noteUndoAvailable != _shownNoteUndo) {
+        _noteUndoAvailable != _shownNoteUndo ||
+        _anyRowSays != _shownSays) {
       setState(() {});
     }
   }
@@ -1451,6 +1456,11 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     _endLinkEdit();
     _write(row.portion, text);
     _portionTyped(row, text);
+    // The food's calories follow above the buttons, where a screen reader is
+    // past them.
+    if (num.tryParse(row.cal.text) case final kcal?) {
+      _announce(context.l10n.kcalAmount(formatKcal(kcal)));
+    }
   }
 
   /// The totals and every row as the form holds them.
@@ -2303,7 +2313,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
           _lookingUp ||
           _correcting),
       editFirst: dirty,
-      onSaveFirst: () => _save(stay: true),
+      // Not while a row says that its numbers are missing or another food's:
+      // stored so, it would say that no more, on a page that is still open.
+      onSaveFirst: _shownSays ? null : () => _save(stay: true),
       now: widget.now,
     );
   }
@@ -3764,6 +3776,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     final before = _formNumbers;
     final rows = List.of(_itemCtrls);
     final open = _openRows.contains(item);
+    final edit = _linkEdit;
     row.resting?.cancel();
     _takeOut(item, i, row);
     if (blank) {
@@ -3775,7 +3788,13 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     }
     _forgetRemoved();
     _removed = _RemovedFood(row,
-        at: i, open: open, before: before, rows: rows, after: _signature());
+        at: i,
+        open: open,
+        before: before,
+        rows: rows,
+        edit: edit,
+        after: _numbersShown,
+        editAfter: _linkEdit);
   }
 
   void _forgetRemoved() {
@@ -3784,14 +3803,15 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   }
 
   /// Undo of Remove: the food is back in its place, open or closed as it
-  /// was. With nothing changed since, every number of the form is what it
-  /// was too; else what was typed since stays, and the totals follow the
-  /// items with this one among them.
+  /// was. With no number changed since, every number of the form is what it
+  /// was too, and an edit under way over both taps goes on from the baseline
+  /// it had: never from a number half typed. Else what was typed into a food
+  /// since stays, and the totals follow the items with this one among them.
   void _undoRemove() {
     final gone = _removed;
     if (gone == null || _formLocked || _saving) return;
     _removed = null;
-    final same = _signature() == gone.after;
+    final same = listEquals(_numbersShown, gone.after);
     final at = min(gone.at, _itemCtrls.length);
     setState(() {
       _itemCtrls.insert(at, gone.row);
@@ -3817,11 +3837,28 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       for (final f in LinkField.values) {
         _write(_totalField(f), gone.before.totals[f]);
       }
+      final edit = gone.edit;
+      if (edit != null &&
+          identical(_linkEdit, gone.editAfter) &&
+          _linkEdit != null &&
+          listEquals(edit.rows, _itemCtrls)) {
+        _linkEdit = edit;
+        return;
+      }
     } else {
       _recomputeTotalsFromItems();
     }
     _retakeLinkEdit();
   }
+
+  /// The numbers of the form: the totals, and those of every row that has
+  /// any.
+  List<GroupTexts> get _numbersShown => [
+        _totalsTexts,
+        for (final row in _itemCtrls)
+          if (LinkField.values.any((f) => row[f].text.trim().isNotEmpty))
+            row.numbers,
+      ];
 
   /// [_removeItem] without its Undo: [row], at [i], leaves the form.
   void _takeOut(MealItemDraft item, int i, _ItemFields row) {
@@ -4143,6 +4180,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     _shownUnsaved = _unsaved;
     _shownNoteTyped = _noteTyped;
     _shownNoteUndo = _noteUndoAvailable;
+    _shownSays = _anyRowSays;
     final locked = _formLocked;
     // An answer of the Quick check is stored in milliseconds: the buttons
     // near its card do not turn grey for them.
@@ -4349,20 +4387,27 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                           _numberFocus(null, field, focused)),
               ],
             ),
-            const SizedBox(height: 16),
-            // Live composition of what's typed above.
-            unitText(context.l10n,
-                '~${context.l10n.kcalAmount(formatKcal(kcalNow))}',
-                style: theme.textTheme.titleMedium),
-            const SizedBox(height: 8),
-            // Percentages only: the grams are in the three fields right
-            // above, and the legend said them again (owner 2026-12-04).
-            MacroBreakdownBar(
-              proteinG: _num(_pro.text),
-              carbsG: _num(_carb.text),
-              fatG: _num(_fat.text),
-              gramsInLegend: false,
-            ),
+            // Not on a new meal nobody gave a number yet: a bold ~0 kcal
+            // read as a result.
+            if (_meal != null ||
+                kcalNow != 0 ||
+                [_pro, _carb, _fat].any((c) => _num(c.text) != 0)) ...[
+              const SizedBox(height: 16),
+              // Live composition of what's typed above.
+              unitText(context.l10n,
+                  '~${context.l10n.kcalAmount(formatKcal(kcalNow))}',
+                  key: const Key('editorTotalLine'),
+                  style: theme.textTheme.titleMedium),
+              const SizedBox(height: 8),
+              // Percentages only: the grams are in the three fields right
+              // above, and the legend said them again (owner 2026-12-04).
+              MacroBreakdownBar(
+                proteinG: _num(_pro.text),
+                carbsG: _num(_carb.text),
+                fatG: _num(_fat.text),
+                gramsInLegend: false,
+              ),
+            ],
             if (mainlandEdition && _hasAiNumbers) ...[
               const SizedBox(height: 8),
               Text(context.l10n.aiNumbersMainland,
@@ -5028,19 +5073,26 @@ class _ItemFields {
   /// a part of it was eaten (one "half" more would halve it again), or the
   /// restaurant's size stands for it.
   List<(double, String)> get amounts {
-    final was = item.cameAs;
+    final was = item.loggedAs;
     if (was == null || item.eaten != null || item.publishedSize.isNotEmpty) {
       return const [];
     }
     final logged = readNamePortion(was), now = readNamePortion(name.text);
-    if (logged.implied || now.implied || logged.unit != now.unit) {
+    if (logged.implied || now.implied || !sameUnit(logged, now)) {
       return const [];
     }
+    // The field reads "5.625" g as grouped thousands ([portionInGrams]).
+    final grams = portionInGrams(was);
+    double times(double by) {
+      final amount = logged.value * by;
+      return grams ? (amount * 100).round() / 100 : amount;
+    }
+
     return [
       for (final by in _times)
         (by, by == 1
             ? logged.text
-            : portionText(rewriteNamePortion(was, logged.value * by))),
+            : portionText(rewriteNamePortion(was, times(by)))),
     ];
   }
 
@@ -5077,7 +5129,9 @@ class _RemovedFood {
       required this.open,
       required this.before,
       required this.rows,
-      required this.after});
+      required this.edit,
+      required this.after,
+      required this.editAfter});
 
   final _ItemFields row;
 
@@ -5091,9 +5145,13 @@ class _RemovedFood {
   final FormNumbers before;
   final List<_ItemFields> rows;
 
-  /// The form's signature right after it: while the form still reads so,
-  /// nothing was typed since.
-  final String after;
+  /// The edit of a number under way then, and what Remove made of it.
+  final _LinkEdit? edit;
+  final _LinkEdit? editAfter;
+
+  /// The form's numbers right after it ([_MealEditorScreenState
+  /// ._numbersShown]): while it still shows them, none was typed since.
+  final List<GroupTexts> after;
 }
 
 /// One edit of a number field (design R4): the field, and what the meal
@@ -5580,53 +5638,69 @@ class _PortionTimes extends StatelessWidget {
             for (final (by, amount) in amounts)
               if (amount == row.portion.text) by
           ].firstOrNull;
-          return LayoutBuilder(builder: (context, box) {
-            // At the largest text the five do not fit beside each other:
-            // the amount is typed there.
-            if (box.maxWidth / amounts.length < _least * widest + _beside) {
-              return const SizedBox.shrink();
-            }
-            return Padding(
-              padding: const EdgeInsets.only(top: gap, bottom: gapUnder),
-              child: SegmentedButton<double>(
-                expandedInsets: EdgeInsets.zero,
-                showSelectedIcon: false,
-                style: mealCheckSegmentStyle(context.colors, text),
-                segments: [
-                  for (final (by, _) in amounts)
-                    ButtonSegment(
-                      value: by,
-                      label: Semantics(
-                        label: l.editorPortionTimes(_spoken(by)),
-                        excludeSemantics: true,
-                        child: ConstrainedBox(
-                          constraints: BoxConstraints(
-                              minHeight: AppSpace.tapHeightOf(context)),
-                          child: Center(
-                            widthFactor: 1,
-                            heightFactor: 1,
-                            child: FittedBox(
-                              fit: BoxFit.scaleDown,
-                              child: SizedBox(
-                                width: widest,
-                                child: Text(_drawn(by),
-                                    textAlign: TextAlign.center,
-                                    maxLines: 1,
-                                    softWrap: false),
-                              ),
+          Widget line(List<(double, String)> amounts) {
+            final on = amounts.any((a) => a.$1 == now);
+            return SegmentedButton<double>(
+              expandedInsets: EdgeInsets.zero,
+              showSelectedIcon: false,
+              style: mealCheckSegmentStyle(context.colors, text),
+              segments: [
+                for (final (by, _) in amounts)
+                  ButtonSegment(
+                    value: by,
+                    label: Semantics(
+                      label: l.editorPortionTimes(_spoken(by)),
+                      excludeSemantics: true,
+                      child: ConstrainedBox(
+                        constraints: BoxConstraints(
+                            minHeight: AppSpace.tapHeightOf(context)),
+                        child: Center(
+                          widthFactor: 1,
+                          heightFactor: 1,
+                          child: FittedBox(
+                            fit: BoxFit.scaleDown,
+                            child: SizedBox(
+                              width: widest,
+                              child: Text(_drawn(by),
+                                  textAlign: TextAlign.center,
+                                  maxLines: 1,
+                                  softWrap: false),
                             ),
                           ),
                         ),
                       ),
                     ),
+                  ),
+              ],
+              selected: {if (on) now!},
+              emptySelectionAllowed: !on,
+              onSelectionChanged: onPicked == null
+                  ? null
+                  : (picked) => onPicked(amounts
+                      .firstWhere((a) => a.$1 == picked.single)
+                      .$2),
+            );
+          }
+
+          return LayoutBuilder(builder: (context, box) {
+            // On one line; at the largest text on two (three on the
+            // narrowest phones), all in segments of one width.
+            final perLine = [amounts.length, 3].firstWhere(
+                (n) => box.maxWidth / n >= _least * widest + _beside,
+                orElse: () => 2);
+            return Padding(
+              padding: const EdgeInsets.only(top: gap, bottom: gapUnder),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: AppSpace.s8,
+                children: [
+                  for (var i = 0; i < amounts.length; i += perLine)
+                    FractionallySizedBox(
+                      widthFactor: min(perLine, amounts.length - i) / perLine,
+                      child: line(amounts.sublist(
+                          i, min(i + perLine, amounts.length))),
+                    ),
                 ],
-                selected: {?now},
-                emptySelectionAllowed: now == null,
-                onSelectionChanged: onPicked == null
-                    ? null
-                    : (picked) => onPicked(amounts
-                        .firstWhere((a) => a.$1 == picked.single)
-                        .$2),
               ),
             );
           });

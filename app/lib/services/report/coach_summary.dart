@@ -88,7 +88,7 @@ class CoachStrings {
 const double kPartialDayFraction = 0.5;
 
 /// Build the notification. [goalKcal] 0/null = unset; [typicalKcal] null
-/// until the median exists (≥2 prior days).
+/// until there is a typical day (≥3 prior days).
 CoachSummary buildCoachSummary({
   required num eatenKcal,
   required int mealCount,

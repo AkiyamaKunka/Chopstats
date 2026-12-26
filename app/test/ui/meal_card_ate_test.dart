@@ -61,6 +61,7 @@ void main() {
   for (final (language, share, drawn, spoken) in [
     ('en', 0.5, 'Ate ½', 'Ate half'),
     ('en', 0.25, 'Ate ¼', 'Ate a quarter'),
+    ('zh', 1 / 3, '吃了 ⅓', '吃了 三分之一'),
     ('zh', 0.5, '吃了 ½', '吃了 一半'),
   ]) {
     testWidgets('$drawn: the numbers are that part\'s, and a screen reader '

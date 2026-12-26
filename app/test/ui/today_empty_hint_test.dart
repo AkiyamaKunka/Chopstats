@@ -39,8 +39,7 @@ void main() {
       // Today stays built while the switch is turned on in Settings.
       await settings.update(watcherEnabled: true);
       await tester.pumpAndSettle();
-      expect(find.text(l.todayEmptyHintWatching), findsOneWidget);
-      expect(find.textContaining(l.settingsRowWatch), findsNothing);
+      expect(find.text(l.todayEmptyHintWatchOn), findsOneWidget);
 
       await settings.update(watcherEnabled: false);
       await tester.pumpAndSettle();
@@ -53,7 +52,7 @@ void main() {
     final l = AppLocalizationsEn();
     await tester.pumpWidget(today(FakeSettings(watcherEnabled: true), l));
     await tester.pumpAndSettle();
-    expect(find.text(l.todayEmptyHintWatching), findsOneWidget);
+    expect(find.text(l.todayEmptyHintWatchOn), findsOneWidget);
   });
 
   // The switch logs nothing without an AI service.
@@ -66,7 +65,7 @@ void main() {
     expect(find.text(l.todayEmptyHintNoAi), findsOneWidget);
     await settings.update(apiKey: 'k');
     await tester.pumpAndSettle();
-    expect(find.text(l.todayEmptyHintWatching), findsOneWidget);
+    expect(find.text(l.todayEmptyHintWatchOn), findsOneWidget);
   });
 
   testWidgets('the Play build keeps its own hint, whatever the switch says',
@@ -125,7 +124,7 @@ void main() {
       await settings.update(watcherEnabled: true);
       await tester.pumpAndSettle();
       expect(find.text(l.todayTurnOnWatch), findsNothing);
-      expect(find.text(l.todayEmptyHintWatching), findsOneWidget);
+      expect(find.text(l.todayEmptyHintWatchOn), findsOneWidget);
     });
 
     testWidgets('a meal yesterday: the totals stay, and no advice each '
@@ -179,5 +178,20 @@ void main() {
         tester.widget<NavigationBar>(find.byType(NavigationBar)).selectedIndex,
         3);
     expect(find.text(l.watcherDisclosureTitle), findsOneWidget);
+    // Not now: the switch stays in sight.
+    await tester.tap(find.text(l.cancel));
+    await tester.pumpAndSettle();
+    int tab() => tester
+        .widget<NavigationBar>(find.byType(NavigationBar))
+        .selectedIndex;
+    expect(tab(), 3);
+    await tester.tap(find.text(l.tabToday).last);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l.todayTurnOnWatch));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text(l.watcherDisclosureContinue));
+    await tester.pumpAndSettle();
+    expect(tab(), 0, reason: 'on: back where its button was');
+    expect(find.text(l.todayEmptyHintWatchOn), findsOneWidget);
   });
 }

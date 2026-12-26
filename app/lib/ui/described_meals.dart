@@ -27,6 +27,7 @@ import 'package:flutter/widgets.dart';
 import '../core/coerce.dart' show formatClock, isoDate, parseClock, safeNumber;
 import '../core/contracts.dart';
 import '../core/mainland_edition.dart';
+import '../core/meal_when.dart' show mealTimes;
 import '../core/restaurant_assist_logic.dart' show dropAssistClaims;
 import '../services/local_store.dart';
 import '../services/photo/background_time.dart' show appEngineInForeground;
@@ -108,6 +109,10 @@ class DescribedMeal {
   /// It failed for the daily limit, which is worded when it is shown.
   bool _paused = false;
 
+  /// What helps with it, while it is [DescribedState.failed].
+  DescribeHelp get help => _help;
+  DescribeHelp _help = DescribeHelp.again;
+
   /// A message says that it failed: its row, on the page but out of view,
   /// does not say it to a screen reader as well, until the user goes to it.
   bool get saidElsewhere => _saidElsewhere;
@@ -187,6 +192,7 @@ class DescribedMeal {
             'language': ?_language,
             if (_mainland) 'mainland': true,
             if (_paused) 'paused': true,
+            if (_help != DescribeHelp.again) 'help': _help.name,
           },
         },
       };
@@ -226,7 +232,9 @@ class DescribedMeal {
         .._reason = reason is String ? reason : null
         .._language = language is String ? language : null
         .._mainland = kept['mainland'] == true
-        .._paused = kept['paused'] == true;
+        .._paused = kept['paused'] == true
+        .._help =
+            DescribeHelp.values.asNameMap()[kept['help']] ?? DescribeHelp.again;
     }
     return entry;
   }
@@ -381,6 +389,15 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
   /// Sends one that failed again. Call it after the consent question only.
   void retry(DescribedMeal entry) => _restart(entry, entry._text);
 
+  /// [retry] for every one that waited for another model, key or AI service,
+  /// after the user has changed that: the daily limit of the one before, or
+  /// its refusal, held them all.
+  void retryHeld() {
+    for (final entry in entries) {
+      if (entry._paused || entry._help == DescribeHelp.settings) retry(entry);
+    }
+  }
+
   /// [retry] with other words, for the same day and time unless the page of
   /// the words has shown others.
   void replace(DescribedMeal entry, String text, {String? day, String? time}) {
@@ -423,6 +440,7 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
       .._state = DescribedState.estimating
       .._reason = null
       .._paused = false
+      .._help = DescribeHelp.again
       .._saidElsewhere = false
       .._again = false
       .._sends = 0;
@@ -630,16 +648,18 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
       }
       return null;
     }
-    _fail(entry, outcome.error, paused: outcome.quotaPaused);
+    _fail(entry, outcome.error,
+        paused: outcome.quotaPaused, help: outcome.help);
     return null;
   }
 
   Future<void> _log(
       DescribedMeal entry, List<Map<String, dynamic>> answer) async {
     final now = _clock();
+    final times = _timesOf(entry, answer.length);
     final analyses = [
-      for (final meal in answer)
-        ?describedMealToLog(meal, day: entry.day, time: entry.time, now: now),
+      for (final (i, meal) in answer.indexed)
+        ?describedMealToLog(meal, day: entry.day, time: times[i], now: now),
     ];
     if (analyses.length < answer.length) {
       // Not the ones that could be: the day would be short of a meal.
@@ -660,7 +680,7 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
         Meal meal(int i, int id) => Meal(
             id: id,
             date: entry.day,
-            time: entry.time,
+            time: times[i],
             timestamp: entry._stamp(i),
             source: MealSource.manualText, // spec §4.6 parity
             analysis: analyses[i]);
@@ -688,11 +708,26 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(_tell(entry));
   }
 
-  void _fail(DescribedMeal entry, String? reason, {bool paused = false}) {
+  /// The time of each of the [count] meals: that of [entry]; on another day,
+  /// each its own where the words name as many meals, as the page showed.
+  static List<String> _timesOf(DescribedMeal entry, int count) {
+    if (count > 1 && entry.day != isoDate(DateTime.parse(entry.at))) {
+      final named = [
+        for (final minute in mealTimes(entry.text))
+          formatClock(DateTime(2000, 1, 1, 0, minute)),
+      ];
+      if (named.length == count && named.first == entry.time) return named;
+    }
+    return List.filled(count, entry.time);
+  }
+
+  void _fail(DescribedMeal entry, String? reason,
+      {bool paused = false, DescribeHelp help = DescribeHelp.again}) {
     entry
       .._state = DescribedState.failed
       .._reason = paused ? null : reason
       .._paused = paused
+      .._help = help
       .._language = _l.localeName;
     if (!_entries.contains(entry)) return; // shown when it is put back
     // Before the row changes, as for a logged one.

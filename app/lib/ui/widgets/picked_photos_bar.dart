@@ -1,12 +1,15 @@
 /// The bar under Recent photos: how far the photos picked there are
 /// (ui/picked_photo_queue.dart), and what the last one came to.
 ///
-///  * While they are checked: a spinner, "Checking photos: 2 of 3", and the
-///    last answer under it; before the first one, that the user can go back,
-///    and with one photo in the line, that more can be tapped.
+///  * While they are checked: a spinner, "Analyzing your photos: 2
+///    of 3" as on Today, and the last answer under it; before the first one,
+///    that the user can go back, and with one photo in the line, that more can
+///    be tapped. Not at large text, where the photos need the room.
 ///  * When the line has ended early: why, and Retry. While the daily limit of
 ///    a Gemini model holds it, the lighter model stands in the place of Retry
-///    (lighter_model.dart): Retry could send nothing.
+///    (lighter_model.dart): Retry could send nothing. So does the way to the
+///    AI's settings, where only they can put it right (ai_setup.dart
+///    aiFixFor), until what was missing has been added there.
 ///  * When all of them have their answer: "3 photos checked.", what they came
 ///    to ("2 meals logged · 1 without food"; the answer itself of a single
 ///    photo), and View for the last meal that was logged.
@@ -21,6 +24,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../ai_setup.dart' show AiFix, aiFixFor, aiSetUpSince;
 import '../l10n.dart';
 import '../large_text.dart';
 import '../lighter_model.dart';
@@ -28,6 +32,7 @@ import '../meal_reveal.dart' show MealReveal;
 import '../outcome_text.dart';
 import '../photo_pipeline.dart' show PhotoOutcome, PhotoOutcomeKind;
 import '../picked_photo_queue.dart';
+import '../picked_tally.dart';
 import '../theme/tokens.dart';
 import 'small_spinner.dart';
 
@@ -36,6 +41,7 @@ class PickedPhotosBar extends StatelessWidget {
     super.key,
     required this.line,
     required this.onRetry,
+    required this.onFix,
     required this.onUseLighter,
     required this.onView,
   });
@@ -44,6 +50,9 @@ class PickedPhotosBar extends StatelessWidget {
 
   /// Goes on with the photo the line ended at.
   final VoidCallback onRetry;
+
+  /// Opens the page of this fix, then goes on as [onRetry].
+  final void Function(AiFix fix) onFix;
 
   /// Puts this model in use, then goes on as [onRetry].
   final void Function(String model) onUseLighter;
@@ -57,8 +66,13 @@ class PickedPhotosBar extends StatelessWidget {
   /// at any text size. Its text scrolls when it needs more.
   static const double mostOfHeight = 0.4;
 
+  /// Again when the settings change too: a key can be there by now.
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: line.settings.changes,
+      builder: (context, _) => _bar(context));
+
+  Widget _bar(BuildContext context) {
     final l = context.l10n;
     final colors = context.colors;
     final theme = Theme.of(context);
@@ -75,33 +89,45 @@ class PickedPhotosBar extends StatelessWidget {
         : lighterModelForPicked(line.settings, stopped.outcome);
     if (line.checking) {
       lead = const SmallSpinner(key: Key('photoAnalyzing'), size: 20);
-      status = l.todayScanChecking(line.current, line.total);
-      detail ??= line.total == 1
-          ? l.pickedPhotosMoreNote
-          : l.analyzingLeaveNote;
+      status = l.todayPickedChecking(line.current, line.total);
+      if (!isLargeText(context)) {
+        detail ??= line.total == 1
+            ? l.pickedPhotosMoreNote
+            : l.analyzingLeaveNote;
+      }
     } else if (stopped != null) {
       lead =
           Icon(Icons.warning_amber_rounded, size: 22, color: colors.warning);
-      status = lighter == null
-          ? pickedFailureText(l, stopped.outcome,
-              pausedUntil: line.settings.quotaPauseUntil)
-          : lighterModelPickedText(l, line.settings, lighter);
+      final setUpSince = aiSetUpSince(line.settings, stopped.outcome);
+      final fix = setUpSince ? null : aiFixFor(stopped.outcome);
+      status = lighter != null
+          ? lighterModelPickedText(l, line.settings, lighter)
+          : setUpSince
+              ? l.pickedNotSentYet
+              : pickedFailureText(l, stopped.outcome,
+                  pausedUntil: line.settings.quotaPauseUntil);
       detail = null;
-      button = lighter == null
+      button = lighter != null
           ? FilledButton.tonal(
-              key: const Key('pickedPhotosRetry'),
-              onPressed: onRetry,
-              child: Text(l.retry),
-            )
-          : FilledButton.tonal(
               key: const Key('pickedPhotosUseLighter'),
               onPressed: () => onUseLighter(lighter),
               child: Text(l.lighterModelUse),
-            );
+            )
+          : fix != null
+              ? FilledButton.tonal(
+                  key: const Key('pickedPhotosFix'),
+                  onPressed: () => onFix(fix),
+                  child: Text(fix == AiFix.setUp ? l.setUpAi : l.fixAction),
+                )
+              : FilledButton.tonal(
+                  key: const Key('pickedPhotosRetry'),
+                  onPressed: onRetry,
+                  child: Text(l.retry),
+                );
     } else {
       lead = Icon(Icons.check_circle_rounded, size: 22, color: colors.success);
       status = l.todayScanDone(line.checked);
-      if (line.checked > 1) detail = _tally(l, line);
+      if (line.checked > 1) detail = pickedTally(l, line);
       if (meal != null) {
         button = FilledButton.tonal(
           key: const Key('pickedPhotosView'),
@@ -187,27 +213,6 @@ class PickedPhotosBar extends StatelessWidget {
       ),
     );
   }
-
-  /// What all photos of [line] came to. The last answer alone said "No food
-  /// detected in this photo" of three photos, two of them meals.
-  static String _tally(AppLocalizations l, PickedPhotoQueue line) => [
-        for (final (count, text) in [
-          (line.cameTo(PhotoOutcomeKind.saved), l.pickedPhotosMeals),
-          (
-            line.cameTo(PhotoOutcomeKind.leftoverApplied),
-            l.pickedPhotosLeftovers
-          ),
-          (
-            line.cameTo(PhotoOutcomeKind.alreadyTracked) +
-                line.cameTo(PhotoOutcomeKind.duplicate),
-            l.pickedPhotosAlready
-          ),
-          (line.cameTo(PhotoOutcomeKind.skipped), l.pickedPhotosNoFood),
-          (line.cameTo(PhotoOutcomeKind.inFlight), l.pickedPhotosInFlight),
-          (line.cameTo(PhotoOutcomeKind.failed), l.pickedPhotosFailed),
-        ])
-          if (count > 0) text(count),
-      ].join(' · ');
 
   /// What [answer] came to, in the words of its dialog.
   static String _answer(AppLocalizations l, PhotoOutcome answer) =>

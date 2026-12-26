@@ -4,10 +4,12 @@
 // then, so nothing reached the row, and Today was an empty day without a
 // word. The row's other states are in today_scan_row_test.dart.
 import 'package:calorie_tracker/core/outcome_kind.dart';
+import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/services/photo/scan_status.dart';
 import 'package:calorie_tracker/services/photo/watcher.dart';
 import 'package:calorie_tracker/ui/app.dart';
+import 'package:calorie_tracker/ui/auto_scan_paused.dart';
 import 'package:calorie_tracker/ui/background_glue.dart' show tellPhotoAccess;
 import 'package:calorie_tracker/ui/screens/settings/profile_page.dart';
 import 'package:calorie_tracker/ui/screens/settings/provider_page.dart';
@@ -84,10 +86,10 @@ void main() {
     (
       'en',
       'Automatic logging is paused',
-      'Watch Camera Roll is waiting (the daily quota was hit). Photos are '
-          'kept; next try: '
+      "Today's limit of your AI service is used up. Your photos are kept. "
+          'Next try: '
     ),
-    ('zh', '自动记录已暂停', '监控相册正在等待（今天的额度已用完）。照片都会保留，'),
+    ('zh', '自动记录已暂停', 'AI 服务今天的额度已用完。照片都会保留。下次自动再试：'),
   ]) {
     testWidgets('$lang: the daily limit was hit before the app was opened: '
         'Today says so, and it goes by itself', (tester) async {
@@ -114,13 +116,43 @@ void main() {
     pause(AnalysisErrorKind.rejectedKey);
     await _pumpMotion(tester);
     expect(_textOf(tester, _caption),
-        startsWith('Watch Camera Roll is paused: the AI service rejected'));
+        startsWith('The AI service rejected your API key.'));
     expect(
         find.descendant(
             of: find.byKey(_provider), matching: find.text('AI Provider')),
         findsOneWidget);
     await tester.tap(find.byKey(_provider));
     expect(opened, 1);
+  });
+
+  // The title has said it is paused, and the button leads to the fix.
+  test('Today gives the reason in few words, whatever it is', () {
+    for (final (lang, longest) in const [('en', 160), ('zh', 75)]) {
+      final l = lookupAppLocalizations(Locale(lang));
+      for (final kind in const [
+        'rejectedKey', 'unsendableKey', 'regionBlocked', 'billing', //
+        'accountBlocked', 'profileTooLong', 'badModel', 'modelRefused',
+        'serverNotReady', 'quotaPaused',
+      ]) {
+        if (kind == 'quotaPaused') {
+          settings
+            ..isQuotaPaused = true
+            ..quotaPauseUntil = DateTime.now().add(const Duration(hours: 40));
+        } else {
+          settings
+            ..isQuotaPaused = false
+            ..autoScanBlockedKind = kind
+            ..autoScanBlockedUntil =
+                DateTime.now().add(const Duration(hours: 40));
+        }
+        final short = autoScanPausedShort(l, settings)!;
+        expect(short.length, lessThanOrEqualTo(longest), reason: short);
+        expect(short, contains(lang == 'zh' ? '照片都会保留' : 'photos are kept'));
+        expect(short, isNot(contains(l.settingsRowWatch)), reason: short);
+        expect(autoScanPausedText(l, settings), contains(l.settingsRowWatch),
+            reason: 'Settings keeps the full line');
+      }
+    }
   });
 
   testWidgets('photos known to wait for a refused key get the same button',

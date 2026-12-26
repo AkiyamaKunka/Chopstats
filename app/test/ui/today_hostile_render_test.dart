@@ -9,7 +9,9 @@ import 'package:intl/intl.dart';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
+import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/ui/screens/today_screen.dart';
+import 'package:calorie_tracker/ui/widgets/calorie_ring.dart';
 import 'package:calorie_tracker/ui/widgets/meal_card.dart';
 
 import 'fakes.dart';
@@ -101,7 +103,7 @@ void main() {
     expect(find.textContaining('~NaN kcal'), findsOneWidget);
   });
 
-  testWidgets('the typical day shows with >= 2 prior days of data',
+  testWidgets('the typical day shows with 3 prior days of data, not with 2',
       (tester) async {
     final dao = FakeDao();
     final now = DateTime.now();
@@ -111,7 +113,7 @@ void main() {
       'meal_description': 'Breakfast',
       'total_calories': 400,
     }));
-    // Two prior days → median available (spec §5.1); negative clamps apply.
+    // Three prior days → a typical day (spec §9.0); negative clamps apply.
     // CALENDAR days through the constructor: `now.subtract(Duration(days:
     // n))` is n x 24 elapsed hours, and at 23:xx on the day DST ends and
     // the day after it left ONE prior day (the first meal on today, or both
@@ -131,18 +133,36 @@ void main() {
       'total_calories': -500, // clamped to 0, spec §5.1
     }));
 
+    String line() {
+      final text =
+          tester.widget<Text>(find.byKey(const Key('todayTypicalLine')));
+      return text.data ?? text.textSpan!.toPlainText();
+    }
+
+    final page = GlobalKey<TodayScreenState>();
     await tester.pumpWidget(MaterialApp(
       home: Scaffold(
-        body: TodayScreen(dao: dao),
+        body: TodayScreen(key: page, dao: dao),
       ),
     ));
     await tester.pumpAndSettle();
 
+    // Two days have no middle one: 1,500 would be a day never eaten.
+    expect(line(), AppLocalizationsEn().todayTypicalLater);
+    expect(find.textContaining('1,500'), findsNothing);
+    expect(tester.widget<CalorieRing>(find.byType(CalorieRing)).typicalKcal,
+        isNull);
+
+    dao.seed(_meal(_iso(DateTime(now.year, now.month, now.day - 3)), {
+      'is_food': true,
+      'total_calories': 1500,
+    }));
+    await page.currentState!.reload();
+    await tester.pumpAndSettle();
+
     expect(tester.takeException(), isNull);
-    // median(2000, 1000) = 1500; headroom = 1500 − 400 = 1100.
-    final line = tester.widget<Text>(find.byKey(const Key('todayTypicalLine')));
-    expect(line.data ?? line.textSpan!.toPlainText(),
-        'Your typical day: ~1,500 kcal');
+    // median(2000, 1000, 1500) = 1500; headroom = 1500 − 400 = 1100.
+    expect(line(), 'Your typical day: ~1,500 kcal');
     expect(find.textContaining('headroom'), findsNothing,
         reason: 'the remaining framing is gone (owner decision '
             '2026-08-06) — the line is context only');

@@ -27,6 +27,7 @@ import '../l10n.dart';
 import '../large_text.dart';
 import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
+import '../unit_text.dart' show unitText;
 import '../widgets/grouped.dart';
 import '../widgets/headings.dart';
 import '../widgets/message_bar.dart';
@@ -1085,6 +1086,56 @@ class _PhotoTile extends StatelessWidget {
           borderRadius: BorderRadius.circular(AppRadius.m),
           child: SizedBox.square(dimension: thumbSize, child: child),
         );
+    final picture = FutureBuilder<Uint8List?>(
+      future: thumb,
+      builder: (context, snap) {
+        final bytes = snap.data;
+        if (bytes == null || bytes.isEmpty) {
+          return box(ColoredBox(
+            color: colors.fill,
+            child: Icon(Icons.photo_outlined,
+                size: 22, color: colors.secondaryLabel),
+          ));
+        }
+        return box(Image.memory(bytes, fit: BoxFit.cover));
+      },
+    );
+    final buttons = picked == null
+        ? null
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (opening)
+                const SizedBox.square(
+                    dimension: kMinInteractiveDimension,
+                    child: Center(child: SmallSpinner(size: 20)))
+              else if (onEnter != null)
+                IconButton(
+                  onPressed: onEnter,
+                  tooltip: l.covEnterYourself,
+                  icon:
+                      Icon(Icons.edit_outlined, size: 20, color: colors.accent),
+                ),
+              Icon(
+                picked
+                    ? Icons.check_circle_rounded
+                    : Icons.radio_button_unchecked_rounded,
+                size: 24,
+                color: picked ? colors.accent : colors.tertiaryLabel,
+              ),
+            ],
+          );
+    // Beside the picture and the buttons the largest sizes left the words
+    // one to a line: there they go under them.
+    final large = isLargeText(context);
+    final name = unitText(
+        l,
+        meal == null
+            ? taken
+            : mealDescription(meal.analysis, fallback: l.nlUnnamedMeal),
+        style: theme.textTheme.bodyLarge?.copyWith(color: colors.label),
+        maxLines: meal == null || large ? null : 2,
+        overflow: meal == null || large ? null : TextOverflow.ellipsis);
     return Semantics(
       container: true,
       checked: picked,
@@ -1094,61 +1145,26 @@ class _PhotoTile extends StatelessWidget {
         // Room above and under the picture, which a one-line tile gives none.
         minTileHeight: thumbSize + 2 * AppSpace.s8,
         minVerticalPadding: AppSpace.s8,
-        leading: FutureBuilder<Uint8List?>(
-          future: thumb,
-          builder: (context, snap) {
-            final bytes = snap.data;
-            if (bytes == null || bytes.isEmpty) {
-              return box(ColoredBox(
-                color: colors.fill,
-                child: Icon(Icons.photo_outlined,
-                    size: 22, color: colors.secondaryLabel),
-              ));
-            }
-            return box(Image.memory(bytes, fit: BoxFit.cover));
-          },
-        ),
-        title: Text(
-            meal == null
-                ? taken
-                : mealDescription(meal.analysis, fallback: l.nlUnnamedMeal),
-            style: theme.textTheme.bodyLarge?.copyWith(color: colors.label),
-            maxLines: meal == null || isLargeText(context) ? null : 2,
-            overflow: meal == null || isLargeText(context)
-                ? null
-                : TextOverflow.ellipsis),
+        leading: large ? null : picture,
+        title: large
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [picture, const Spacer(), ?buttons]),
+                  const SizedBox(height: AppSpace.s4),
+                  name,
+                ],
+              )
+            : name,
         subtitle: meal == null
             ? null
-            : Text(
+            : unitText(
+                l,
                 '~${l.kcalAmount(displayTotalCalories(meal.analysis))}'
                 ' · $taken',
                 style: theme.textTheme.bodySmall
                     ?.copyWith(color: colors.secondaryLabel)),
-        trailing: picked == null
-            ? null
-            : Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (opening)
-                    const SizedBox.square(
-                        dimension: kMinInteractiveDimension,
-                        child: Center(child: SmallSpinner(size: 20)))
-                  else if (onEnter != null)
-                    IconButton(
-                      onPressed: onEnter,
-                      tooltip: l.covEnterYourself,
-                      icon: Icon(Icons.edit_outlined,
-                          size: 20, color: colors.accent),
-                    ),
-                  Icon(
-                    picked
-                        ? Icons.check_circle_rounded
-                        : Icons.radio_button_unchecked_rounded,
-                    size: 24,
-                    color: picked ? colors.accent : colors.tertiaryLabel,
-                  ),
-                ],
-              ),
+        trailing: large ? null : buttons,
       ),
     );
   }

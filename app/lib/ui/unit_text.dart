@@ -33,12 +33,12 @@ const String noBreakSpace = ' ';
 const String wordJoiner = '⁠';
 
 /// A number (a digit, or '?', the unknown-kcal mark in '~? 千卡'), then a
-/// Chinese unit with or without a space, or a Latin unit the Chinese
-/// strings use ('蛋白 25 g') after a space. Longer units first ('毫克'
+/// Chinese unit or measure word ('最近 7 天', '第 1 张') with or without a
+/// space, or a Latin unit the Chinese strings use ('蛋白 25 g') after a space. Longer units first ('毫克'
 /// before '克'). A Latin unit that runs on into a word ('5 grams') is not
 /// one; a Latin unit right after the digit ('20g') never breaks anyway.
 final RegExp _numberUnit = RegExp(
-    r'([0-9?])( ?)(千卡|大卡|千克|毫克|公斤|毫升|公里|克|升)'
+    r'([0-9?])( ?)(千卡|大卡|千克|毫克|公斤|毫升|公里|分钟|克|升|天|张|餐|秒)'
     r'|([0-9?]) (kcal|kg|mg|ml|mL|km|g)(?![A-Za-z])');
 
 /// A macro's short name before its number ('蛋白 25g', '脂肪 4 g'). Not the

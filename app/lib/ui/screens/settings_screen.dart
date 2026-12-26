@@ -176,6 +176,10 @@ class SettingsScreen extends StatefulWidget {
   /// switch here answers as to a tap, with all it asks first.
   final Listenable? turnOnWatch;
 
+  /// That turned it on, with access to all photos: there is nothing more to
+  /// answer here.
+  final VoidCallback? onWatchTurnedOn;
+
   /// The user is back from the AI Provider page.
   final VoidCallback? onProviderPageClosed;
 
@@ -223,6 +227,7 @@ class SettingsScreen extends StatefulWidget {
     this.backgroundSchedule,
     this.changes,
     this.turnOnWatch,
+    this.onWatchTurnedOn,
     this.onProviderPageClosed,
     this.onFirstKeyWorks,
     this.restaurantAssist,
@@ -524,8 +529,12 @@ class _SettingsScreenState extends State<SettingsScreen>
     super.dispose();
   }
 
-  void _turnOnWatch() {
-    if (!_watcherEnabled) unawaited(_toggleWatcher(true));
+  Future<void> _turnOnWatch() async {
+    if (_watcherEnabled) return;
+    await _toggleWatcher(true);
+    if (mounted && _watcherEnabled && !_photosLimited) {
+      widget.onWatchTurnedOn?.call();
+    }
   }
 
   Future<void> _toggleWatcher(bool enable) async {
@@ -1594,7 +1603,12 @@ class _SettingsScreenState extends State<SettingsScreen>
             FilledButton.tonal(
               key: buttonKey,
               onPressed: () => onPressed(),
-              child: Text(buttonLabel ?? context.l10n.openSystemSettings),
+              // Above this, 'notifications' is wider than the button and
+              // broke inside the word.
+              child: MediaQuery.withClampedTextScaling(
+                maxScaleFactor: 2.0,
+                child: Text(buttonLabel ?? context.l10n.openSystemSettings),
+              ),
             ),
           ],
         ],

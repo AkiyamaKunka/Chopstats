@@ -1673,6 +1673,7 @@ class SqfliteMealsDao
 
         for (final row in rows) {
           try {
+            var known = false;
             if (here != null) {
               final key = _MealsHere.keyOf(row);
               if (key != null &&
@@ -1695,8 +1696,9 @@ class SqfliteMealsDao
               }
               // This one is looked up for itself, after those before it.
               await write();
+              known = key != null && key.photo && here.has(key);
             }
-            if (await _importRowExists(txn, table, row, photoless)) {
+            if (known || await _importRowExists(txn, table, row, photoless)) {
               if (table == 'meals') {
                 switch (await _takeCorrection(txn, row, photoless, here!)) {
                   case _Correction.taken:

@@ -217,7 +217,7 @@ void main() {
         '30 days',
         '90 days',
         'All',
-        'Down 2.0 kg since Sep 23',
+        '7-day average down 1.9 kg since Sep 23',
         'Weight chart from Sep 23 to Dec 21: highest 80.0 kg, lowest 78.0 kg, '
             '7-day average from 80.0 kg to 78.1 kg',
       ]);
@@ -246,15 +246,15 @@ void main() {
           'en',
           'metric',
           {
-            7: 'Down 0.1 kg since Dec 15 / '
+            7: '7-day average down 0.2 kg since Dec 15 / '
                 'Weight chart from Dec 15 to Dec 21: '
                 'highest 78.3 kg, lowest 78.0 kg, '
                 '7-day average from 78.3 kg to 78.1 kg',
-            30: 'Down 0.8 kg since Nov 22 / '
+            30: '7-day average down 0.7 kg since Nov 22 / '
                 'Weight chart from Nov 22 to Dec 21: '
                 'highest 78.8 kg, lowest 78.0 kg, '
                 '7-day average from 78.8 kg to 78.1 kg',
-            'All': 'Down 2.6 kg since Aug 24 / '
+            'All': '7-day average down 2.4 kg since Aug 26 / '
                 'Weight chart from Aug 24 to Dec 21: '
                 'highest 80.6 kg, lowest 78.0 kg, '
                 '7-day average from 80.5 kg to 78.1 kg',
@@ -264,7 +264,7 @@ void main() {
           'en',
           'imperial',
           {
-            7: 'Down 0.2 lb since Dec 15 / '
+            7: '7-day average down 0.2 lb since Dec 15 / '
                 'Weight chart from Dec 15 to Dec 21: '
                 'highest 172.6 lb, lowest 172.0 lb, '
                 '7-day average from 172.5 lb to 172.3 lb',
@@ -274,7 +274,7 @@ void main() {
           'zh',
           'metric',
           {
-            30: '比 11月22日少 0.8 kg / 11月22日到12月21日的体重走势图：'
+            30: '7 天平均比 11月22日少 0.7 kg / 11月22日到12月21日的体重走势图：'
                 '最高 78.8 kg，最低 78.0 kg，7 天平均从 78.8 kg 到 78.1 kg',
           }
         ),
@@ -397,17 +397,18 @@ void main() {
 
   group('what the chart says', () {
     testWidgets('over it stands how the weight changed in the range chosen, '
-        'between the two weigh-ins at its ends', (tester) async {
+        'between the two ends of its line', (tester) async {
       final log = {
         for (var days = 0; days < 400; days++)
           if (days != 29) days: 74.2 + days / 40 + (days % 2) / 2,
       };
       await _pump(tester, _dao(log), units: 'imperial');
       for (final (range, line) in const [
-        (7, 'Down 0.3 lb since Dec 15'),
+        (7, '7-day average down 0.4 lb since Dec 15'),
         // Nothing on the first day of the 30: it counts from the next.
-        (30, 'Down 1.5 lb since Nov 23'),
-        ('All', 'Down 23.1 lb since Nov 17, 2025'),
+        (30, '7-day average down 1.5 lb since Nov 23'),
+        // The log's third day is the first with an average.
+        ('All', '7-day average down 22.1 lb since Nov 19, 2025'),
       ]) {
         await _pick(tester, range);
         expect(_text(tester, 'bodyRangeChange'), line);
@@ -427,7 +428,8 @@ void main() {
       final dash = find.byKey(const Key('bodyAverageDash'));
       await _pump(tester, _dao(_daily(120)));
       final chart = _chart(tester);
-      expect(WeightTrendPainter.drawsAverage(chart.averages), isTrue);
+      expect(WeightTrendPainter.drawsAverage(chart.entries, chart.averages),
+          isTrue);
       expect(chart.averages, hasLength(90));
       expect(chart.averages.first, isNotNull,
           reason: 'the days before the range count too');
@@ -436,9 +438,52 @@ void main() {
       // Three weigh-ins: the week has an average, the first two days none.
       await _pump(tester, _dao(_daily(3)));
       expect(_average(tester), isNotNull);
-      expect(
-          WeightTrendPainter.drawsAverage(_chart(tester).averages), isFalse);
+      final few = _chart(tester);
+      expect(WeightTrendPainter.drawsAverage(few.entries, few.averages),
+          isFalse);
       expect(dash, findsNothing);
+    });
+
+    testWidgets('over the average it says how that changed, not the scale '
+        'on two days', (tester) async {
+      // Slowly down, and 1.2 kg too much on the scale today.
+      final log = {
+        for (var days = 0; days < 40; days++)
+          days: 78 + days / 20 + (days == 0 ? 1.2 : 0),
+      };
+      await _pump(tester, _dao(log));
+      await _pick(tester, 7);
+      expect(_text(tester, 'bodyRangeChange'),
+          '7-day average down 0.2 kg since Dec 15');
+      await _pump(tester, _dao(log), locale: const Locale('zh'));
+      await _pick(tester, 7);
+      expect(_text(tester, 'bodyRangeChange'), '7 天平均比 12月15日少 0.2 kg');
+      await _pump(tester, _dao({for (var i = 0; i < 9; i++) i: 78}));
+      expect(_text(tester, 'bodyRangeChange'),
+          '7-day average unchanged since Dec 15',
+          reason: 'the first two days have none');
+    });
+
+    testWidgets('with no average on the card, the line is named over the '
+        'chart', (tester) async {
+      final dash = find.byKey(const Key('bodyAverageDash'));
+      await _pump(tester, _dao({for (var i = 5; i < 60; i++) i: 80}));
+      expect(_average(tester), isNull);
+      expect(_text(tester, 'bodyRangeChange'), startsWith('7-day average'));
+      expect(dash, findsOneWidget);
+      final line = tester.getRect(dash);
+      final words = tester.getRect(find.byKey(const Key('bodyRangeChange')));
+      expect(line.right, lessThan(words.left));
+      expect(line.center.dy, inInclusiveRange(words.top + 4, words.top + 20),
+          reason: 'beside the first line');
+    });
+
+    testWidgets('some days after the last weigh-in there is still one '
+        'average', (tester) async {
+      await _pump(tester,
+          _dao({for (var i = 3; i < 60; i++) i: 78 + i / 5}));
+      expect(_average(tester), startsWith('78.9 kg'));
+      expect(_chart(tester).averages.last, closeTo(78.9, 0.001));
     });
 
     testWidgets('a finger on it names the day under it and the weight; the '
@@ -484,6 +529,27 @@ void main() {
               .position
               .pixels,
           greaterThan(100));
+      expect(_chart(tester).picked, isNull);
+    });
+
+    testWidgets('a finger that rests on it before it scrolls names no day',
+        (tester) async {
+      await _pump(tester, _dao(_daily(60)), size: const Size(393, 700));
+      final finger = await tester.startGesture(
+          tester.getCenter(find.byKey(const Key('weightTrendChart'))));
+      await tester.pump(const Duration(milliseconds: 150));
+      for (var i = 0; i < 10; i++) {
+        await finger.moveBy(const Offset(0, -20));
+      }
+      await finger.up();
+      await tester.pumpAndSettle();
+      expect(
+          tester
+              .state<ScrollableState>(find.byType(Scrollable).first)
+              .position
+              .pixels,
+          greaterThan(100));
+      expect(_chart(tester).picked, isNull);
     });
   });
 

@@ -1551,8 +1551,9 @@ void main() {
       await s.blockAutomaticAnalysis('rejectedKey');
       store.writes = 0;
       await s.clearAnalysisBlock();
-      expect(store.writes, 4,
-          reason: 'a set pause is removed, and its last card');
+      expect(store.writes, 5,
+          reason: 'a set pause is removed, and its last card; the look for '
+              'the photos it held back is noted');
       expect(s.isAnalysisBlocked, isFalse);
     });
 

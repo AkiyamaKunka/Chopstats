@@ -11,7 +11,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../services/analyzer/api_key_chars.dart';
 import '../../diagnostics.dart' show providersBehindVpn;
 import '../../large_text.dart';
-import '../../outcome_text.dart' show accountBlockedText, isModelNotFree;
+import '../../outcome_text.dart' show accountBlockedText, isModelNotFree, topUpFix;
 import '../../provider_names.dart';
 import '../../theme/tokens.dart';
 
@@ -53,7 +53,7 @@ KeyVerdict keyVerdict(
           ? KeyVerdict(KeyNews.wait, l.diagDailyQuotaUsed,
               detail: keepsPhotos ? l.diagFixQuota : l.diagFixQuotaPlay)
           : KeyVerdict(KeyNews.wait, l.diagOutOfCredit,
-              detail: l.diagFixTopUp, step: KeyStep.retry);
+              detail: topUpFix(l, provider), step: KeyStep.retry);
     case KeyProbeResult.rateLimited:
       // No answer at all judged no key.
       return kind == AnalysisErrorKind.network
@@ -74,6 +74,11 @@ KeyVerdict keyVerdict(
       return KeyVerdict(KeyNews.bad, joinCjkSpaces(l.errRegionBlocked(name)),
           step: KeyStep.retry);
     case KeyProbeResult.accountBlocked:
+      // Doubao: a good key, and one step left in the console.
+      if (provider == 'doubao') {
+        return KeyVerdict(KeyNews.wait, l.apiKeyModelNotActivated,
+            detail: l.apiKeyActivateDoubao, step: KeyStep.retry);
+      }
       return KeyVerdict(KeyNews.bad, accountBlockedText(l, probe.message),
           step: KeyStep.retry);
     case KeyProbeResult.unclear:

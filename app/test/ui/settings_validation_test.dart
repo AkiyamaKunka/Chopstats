@@ -1267,7 +1267,7 @@ void planTuningTests() {
     });
   });
 
-  testWidgets('Meal alerts: under Watch Camera Roll while that is on',
+  testWidgets('Notify When Logged: under Watch Camera Roll while that is on',
       (tester) async {
     _tallView(tester);
     final settings = FakeSettings(apiKey: 'k', watcherEnabled: true);
@@ -1434,7 +1434,7 @@ void planTuningTests() {
       )));
       await tester.pumpAndSettle();
       for (final (key, title, value) in const [
-        ('backgroundScanRow', 'Background scan', 'Yesterday 10:45 PM'),
+        ('backgroundScanRow', 'Background Scan', 'Yesterday 10:45 PM'),
         ('nextSummaryRow', 'Next Summary', 'Tomorrow 10:45 PM'),
       ]) {
         Finder shown(String text) => find.descendant(
@@ -1513,7 +1513,7 @@ void planTuningTests() {
     testWidgets('iOS: the Photos footer says when photos are checked, and the '
         'Background scan page explains the OS cadence and force-quit',
         (tester) async {
-      const short = 'or when iOS gives it a short turn in the background';
+      const short = 'now and then in the background; iOS decides when';
       Widget bg({
         Future<DateTime?> Function()? last,
         bool refreshOn = true,

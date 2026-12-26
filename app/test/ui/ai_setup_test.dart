@@ -13,12 +13,14 @@ import 'dart:ui' show Tristate;
 
 import 'package:calorie_tracker/core/app_channel.dart';
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/mainland_edition.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/services/analyzer/api_key_chars.dart';
 import 'package:calorie_tracker/services/assist/clients/lookup_client.dart';
 import 'package:calorie_tracker/services/photo/system_photo_picker.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
+import 'package:calorie_tracker/ui/ai_setup.dart';
 import 'package:calorie_tracker/ui/app.dart';
 import 'package:calorie_tracker/ui/background_glue.dart' show aiSendGateFor;
 import 'package:calorie_tracker/ui/di.dart' show createSettingsStore;
@@ -153,6 +155,10 @@ Future<void> _pick(WidgetTester tester, UiServices services,
 
 final _setUp = find.byKey(const Key('setUpAiButton'));
 final _manually = find.byKey(const Key('logManuallyButton'));
+final _barFix = find.byKey(const Key('pickedPhotosFix'));
+final _barRetry = find.byKey(const Key('pickedPhotosRetry'));
+String? _barText(WidgetTester tester) =>
+    tester.widget<Text>(find.byKey(const Key('pickedPhotosText'))).data;
 final _question = find.byKey(const Key('aiConsentDialog'));
 
 Future<void> _tap(WidgetTester tester, Finder what) async {
@@ -271,7 +277,45 @@ void main() {
       expect(find.text(_l(_en).aiConsentDeclined), findsOneWidget);
       expect(w.processed, hasLength(1));
       expect(w.settings.aiConsent, isEmpty);
+
+      // The key is there now: the bar no longer asks for one.
+      expect(_barText(tester), _l(_en).pickedNotSentYet);
+      expect(_barFix, findsNothing);
+      // Nor does the photo itself; both ask the question again.
+      await _tap(tester, find.byKey(const Key('recentPhoto0')));
+      expect(_setUp, findsNothing);
+      expect(_question, findsOneWidget);
+      await _tap(tester, find.byKey(const Key('aiConsentNotNow')));
+      await _tap(tester, _barRetry);
+      await _tap(tester, find.byKey(const Key('aiConsentAllow')));
+      expect(w.processed, hasLength(2));
+      expect(find.byType(MealResultSheet), findsOneWidget);
     });
+
+    for (final locale in [_en, _zh]) {
+      testWidgets('it says what setting up does, not where a key goes, and '
+          'the bar has the same button (${locale.languageCode})',
+          (tester) async {
+        final l = _l(locale);
+        final w = _World(_fresh());
+        await _pick(tester, w.services, locale: locale);
+        expect(find.text('${l.pickedNoAiYet}\n\n'
+            '${l.outcomeLogManuallyFailedHint}'), findsOneWidget);
+        await _tap(tester, find.text(l.okButton));
+        expect(_barText(tester), l.pickedNoAiYet);
+        expect(_barRetry, findsNothing);
+        expect(find.descendant(of: _barFix, matching: find.text(l.setUpAi)),
+            findsOneWidget);
+        await _tap(tester, _barFix);
+        expect(find.byType(ApiKeyProviderPage), findsOneWidget);
+        await tester.enterText(find.byKey(const Key('apiKeyField')), 'my-key');
+        await _back(tester);
+        expect(_question, findsOneWidget);
+        await _tap(tester, find.byKey(const Key('aiConsentAllow')));
+        expect(w.processed, hasLength(2));
+        expect(find.byType(MealResultSheet), findsOneWidget);
+      });
+    }
 
     testWidgets('Back with nothing added: the same dialog, and the photo can '
         'still be logged by hand', (tester) async {
@@ -457,6 +501,98 @@ void main() {
             findsOneWidget);
       });
     }
+
+    const modelMissing = 'OpenAI model "gpt-0" not found — check the '
+        'model name in Settings.';
+    PhotoOutcome refused(AnalysisErrorKind kind, {bool retryable = false}) =>
+        PhotoOutcome(PhotoOutcomeKind.failed, 'refused',
+            retryable: retryable, errorKind: kind);
+
+    for (final (outcome, retry) in [
+      (refused(AnalysisErrorKind.billing, retryable: true), true),
+      (refused(AnalysisErrorKind.regionBlocked, retryable: true), true),
+      (refused(AnalysisErrorKind.serverNotReady, retryable: true), true),
+      (refused(AnalysisErrorKind.accountBlocked), false),
+      (_failed(modelMissing, retryable: false), false),
+      (refused(AnalysisErrorKind.modelRefused), false),
+    ]) {
+      testWidgets('${outcome.errorKind.name}: Fix opens AI Provider, from the '
+          'dialog and from the bar, and the photo goes again', (tester) async {
+        final settings = FakeSettings();
+        final model = settings.model;
+        final w = _World(settings,
+            verdict: () =>
+                settings.model == model ? outcome : _outcomeNotFood);
+        await _pick(tester, w.services);
+        expect(tester.widget(_setUp), isA<FilledButton>());
+        expect(find.descendant(of: _setUp, matching: find.text('Fix')),
+            findsOneWidget);
+        expect(find.byKey(const Key('retryAnalysisButton')),
+            retry ? findsOneWidget : findsNothing);
+        await _tap(tester, _setUp);
+        expect(find.byType(ProviderSettingsPage), findsOneWidget);
+        await _back(tester);
+        expect(w.processed, hasLength(2));
+        // Nothing was changed there: the same again.
+        await _tap(tester, find.text(_l(_en).okButton));
+        expect(_barRetry, findsNothing);
+        await _tap(tester, _barFix);
+        expect(find.byType(ProviderSettingsPage), findsOneWidget);
+        settings.model = 'another';
+        await _back(tester);
+        expect(w.processed, hasLength(3));
+        expect(find.text(_l(_en).outcomeSkipped), findsOneWidget);
+      });
+    }
+
+    for (final locale in [_en, _zh]) {
+      testWidgets('no credit, the largest text on a small phone: the reason '
+          'has room over the buttons (${locale.languageCode})',
+          (tester) async {
+        final w = _World(FakeSettings(),
+            verdict: () => refused(AnalysisErrorKind.billing, retryable: true));
+        await _pick(tester, w.services,
+            locale: locale, size: const Size(320, 568), scale: 53 / 17);
+        expect(tester.takeException(), isNull);
+        for (final button in [
+          find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.text(_l(locale).okButton)),
+          _manually,
+          _setUp,
+        ]) {
+          expect(button.hitTestable(), findsOneWidget);
+        }
+        final body = tester.getSize(find.descendant(
+            of: find.byType(AlertDialog),
+            matching: find.byType(SingleChildScrollView)));
+        expect(body.height, greaterThan(100));
+      }, skip: !haveIphoneFonts);
+    }
+
+    testWidgets('no credit: it says what to do, not to tap Retry',
+        (tester) async {
+      final w = _World(FakeSettings(),
+          verdict: () => refused(AnalysisErrorKind.billing, retryable: true));
+      await _pick(tester, w.services);
+      expect(
+          find.descendant(
+              of: find.byType(AlertDialog),
+              matching: find.textContaining(_l(_en).errBillingText)),
+          findsOneWidget);
+      expect(find.textContaining('tap Retry'), findsNothing);
+      await _tap(tester, find.text(_l(_en).okButton));
+      expect(_barText(tester), _l(_en).errBillingText);
+    });
+
+    testWidgets('the mainland edition has no other service for a region: '
+        'Retry stays the way on', (tester) async {
+      debugMainlandEditionOverride = true;
+      addTearDown(() => debugMainlandEditionOverride = null);
+      final o = refused(AnalysisErrorKind.regionBlocked, retryable: true);
+      expect(aiFixFor(o), isNull);
+      expect(aiFixFor(refused(AnalysisErrorKind.billing)), AiFix.provider);
+    });
 
     testWidgets('a server address that cannot be used: Fix opens the server '
         'page', (tester) async {
