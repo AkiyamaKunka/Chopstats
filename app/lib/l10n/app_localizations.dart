@@ -4438,6 +4438,12 @@ abstract class AppLocalizations {
   /// **'…and {count} more.'**
   String covMoreNotFood(int count);
 
+  /// Photo Coverage: the last row of a long list of photos. A tap adds the next {count} photos to it.
+  ///
+  /// In en, this message translates to:
+  /// **'Show {count} more'**
+  String covShowMore(int count);
+
   /// Photo Coverage, the header over the photos that became meals.
   ///
   /// In en, this message translates to:
@@ -6686,6 +6692,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Some pictures ({months, plural, =1{1 month} other{{months} months}}) could not be read from iCloud; the rest came in.'**
   String backupRestorePartial(int months);
+
+  /// Snackbar after a restore when some months of pictures did not come in, most often offline, and the app will fetch them by itself later.
+  ///
+  /// In en, this message translates to:
+  /// **'The pictures of {months, plural, =1{1 month} other{{months} months}} have not come in from iCloud yet. Chopstats tries again the next time you open it.'**
+  String backupRestorePicturesLater(int months);
 
   /// After backupRestoreDone: rows of the backup that this version of the app cannot store.
   ///

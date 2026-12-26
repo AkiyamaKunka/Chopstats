@@ -2917,6 +2917,15 @@
       }
     }
   },
+  "covShowMore": "Show {count} more",
+  "@covShowMore": {
+    "description": "Photo Coverage: the last row of a long list of photos. A tap adds the next {count} photos to it.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "covLogged": "Logged ({count})",
   "@covLogged": {
     "description": "Photo Coverage, the header over the photos that became meals.",
@@ -4963,6 +4972,15 @@
   "backupRestorePartial": "Some pictures ({months, plural, =1{1 month} other{{months} months}}) could not be read from iCloud; the rest came in.",
   "@backupRestorePartial": {
     "description": "Snackbar after a restore when some months of pictures failed.",
+    "placeholders": {
+      "months": {
+        "type": "int"
+      }
+    }
+  },
+  "backupRestorePicturesLater": "The pictures of {months, plural, =1{1 month} other{{months} months}} have not come in from iCloud yet. Chopstats tries again the next time you open it.",
+  "@backupRestorePicturesLater": {
+    "description": "Snackbar after a restore when some months of pictures did not come in, most often offline, and the app will fetch them by itself later.",
     "placeholders": {
       "months": {
         "type": "int"
