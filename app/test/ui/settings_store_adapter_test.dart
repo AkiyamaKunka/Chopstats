@@ -234,4 +234,34 @@ void main() {
     expect(notifier.nextDailyFire, armed);
     notifier.cancelDaily();
   });
+
+  test('the calorie goal and the language: the OS card, which was worded '
+      'with the old ones, is armed again while the summary is on', () async {
+    SharedPreferences.setMockInitialValues({});
+    final settings = await AppSettings.load(
+        prefs: await SharedPreferences.getInstance(),
+        keyStore: MemoryKeyStore());
+    final notifier = ReportNotifier(
+        presenter: (_, _, _) async {}, canceller: (_) async {});
+    // What the arming reads: the new values have to be stored by then.
+    final armedWith = <(int, String)>[];
+    final store = createSettingsStore(settings,
+        notifier: notifier,
+        onReportTimeChanged: () async =>
+            armedWith.add((settings.calorieGoal, settings.appLanguage)));
+    await store.update(calorieGoal: 1800);
+    expect(armedWith, [(1800, 'system')]);
+    await store.update(appLanguage: 'zh');
+    expect(armedWith.last, (1800, 'zh'));
+    await store.update(calorieGoal: 0, appLanguage: 'en');
+    expect(armedWith, hasLength(3), reason: 'both at once: armed once');
+    expect(armedWith.last, (0, 'en'));
+
+    await store.update(units: 'imperial', dietaryProfile: 'vegetarian');
+    expect(armedWith, hasLength(3), reason: 'the card names neither');
+    await store.update(summaryEnabled: false);
+    await store.update(calorieGoal: 2000, appLanguage: 'zh');
+    expect(armedWith, hasLength(3), reason: 'the summary off: nothing armed');
+    expect(settings.calorieGoal, 2000);
+  });
 }

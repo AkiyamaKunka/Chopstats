@@ -3,6 +3,7 @@ library;
 
 import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../../core/coerce.dart' show isoDate;
@@ -14,6 +15,12 @@ import '../units.dart';
 /// weigh-in with room for one, the numbers of the highest and the lowest,
 /// and the first and last dates under the baseline (U18: the window can be
 /// a week or a year). The latest weight is the card's own big number.
+///
+/// With [averages] on most of its days the line is the 7-day average
+/// ([drawsAverage]) and each weigh-in a small, quiet dot around it: a
+/// weight moves more from one day to the next than most weeks change it,
+/// so three months of joined weigh-ins were a zigzag and three years a
+/// band. The highest, the lowest and the latest keep their full dots.
 ///
 /// Layout, top to bottom, each band one label line tall: the highest's
 /// number, the plot, the lowest's number, the dates. The bands are measured
@@ -32,6 +39,11 @@ class WeightTrendPainter extends CustomPainter {
     this.startLabel,
     this.endLabel,
     this.imperial = false,
+    this.averages = const [],
+    this.picked,
+    this.pickedLabels = const [],
+    this.pickedColor,
+    this.valueText,
   });
 
   /// Ascending by date. A date that is not a calendar day is not charted.
@@ -62,11 +74,69 @@ class WeightTrendPainter extends CustomPainter {
   /// is identical either way).
   final bool imperial;
 
+  /// The 7-day average on the day of each of [entries], in kg, null on a
+  /// day whose week holds too few weigh-ins for one. Empty: none is known.
+  final List<double?> averages;
+
+  /// The weigh-in pointed at, as its index in [entries]: a line down to the
+  /// axis, a larger dot, and one of [pickedLabels] where the highest's
+  /// number stands otherwise.
+  final int? picked;
+
+  /// What is said of [picked], the longest wording first; the first one
+  /// that fits the width is drawn.
+  final List<String> pickedLabels;
+
+  /// The colour of [picked]'s dot and words; null takes [label].
+  final Color? pickedColor;
+
+  /// Whether the chart's line is the average: on every weigh-in shown, or
+  /// on a week of them at least and on most. In a first week, and in a log
+  /// with weeks between the weigh-ins, the line joins the weigh-ins.
+  static bool drawsAverage(List<double?> averages) {
+    final known = averages.nonNulls.length;
+    return known >= 2 &&
+        (known == averages.length ||
+            (known >= 7 && known * 3 >= averages.length * 2));
+  }
+
+  /// The weigh-in nearest to [dx] on a chart [width] wide, as its index in
+  /// [entries]: of two as near, the later. Null when none is charted.
+  int? entryAt(double dx, double width) {
+    int? first, last, nearest;
+    final days = [for (final e in entries) _dayNumber(e.date)];
+    for (final day in days.nonNulls) {
+      first ??= day;
+      last = day;
+    }
+    if (first == null || last == null) return null;
+    const reach = _dotRadius + _ringWidth;
+    final along = ((dx - reach) / math.max(1.0, width - 2 * reach))
+        .clamp(0.0, 1.0);
+    final at = first + along * (last - first);
+    for (var i = 0; i < days.length; i++) {
+      final day = days[i];
+      if (day == null) continue;
+      if (nearest == null ||
+          (day - at).abs() <= (days[nearest]! - at).abs()) {
+        nearest = i;
+      }
+    }
+    return nearest;
+  }
+
+  /// How a value is written when it is no weight: the page of one
+  /// measurement draws centimetres. Null writes a weight.
+  final String Function(double value)? valueText;
+
   /// The plot's own height; label bands are added around it.
   static const double plotHeight = 104;
   static const double _labelGap = 4;
   static const double _dotRadius = 3;
   static const double _ringWidth = 1.5;
+
+  /// How strong a quiet weigh-in's dot is, of [line] over the card.
+  static const double _quiet = 0.45;
 
   /// One label band: a label line plus its gap.
   static double labelBand(TextStyle style, TextScaler scaler) {
@@ -84,8 +154,12 @@ class WeightTrendPainter extends CustomPainter {
   static double preferredHeight(TextStyle style, TextScaler scaler) =>
       plotHeight + 3 * labelBand(style, scaler);
 
-  TextPainter _text(String text) => TextPainter(
-        text: TextSpan(text: text, style: labelStyle.copyWith(color: label)),
+  TextPainter _text(String text, {Color? color, FontWeight? weight}) =>
+      TextPainter(
+        text: TextSpan(
+            text: text,
+            style: labelStyle.copyWith(
+                color: color ?? label, fontWeight: weight)),
         textDirection: textDirection,
         textScaler: textScaler,
       )..layout();
@@ -99,13 +173,18 @@ class WeightTrendPainter extends CustomPainter {
     // place in Body's list; the chart skips it, value and all.
     final charted = <WeightEntry>[];
     final days = <int>[];
-    for (final e in entries) {
+    final means = <double?>[];
+    int? pointed;
+    for (final (i, e) in entries.indexed) {
       final day = _dayNumber(e.date);
       if (day == null) continue;
+      if (i == picked) pointed = charted.length;
       charted.add(e);
       days.add(day);
+      means.add(i < averages.length ? averages[i] : null);
     }
     if (charted.length < 2) return;
+    final trend = drawsAverage(means);
     final band = labelBand(labelStyle, textScaler);
     final hasDates = startLabel != null || endLabel != null;
     // Inset by a dot's reach so the end dots are not cut by the box.
@@ -118,6 +197,14 @@ class WeightTrendPainter extends CustomPainter {
     final span = math.max(1, maxDay - minDay);
     final values = [for (final e in charted) e.kg];
     var minV = values.reduce(math.min), maxV = values.reduce(math.max);
+    // The line can lie outside the weigh-ins shown: the first averages also
+    // count days before them.
+    if (trend) {
+      for (final mean in means.nonNulls) {
+        minV = math.min(minV, mean);
+        maxV = math.max(maxV, mean);
+      }
+    }
     // Half-kilo floor on the domain: a flat week must read flat, not as
     // dramatic swings across a 0.1 kg range.
     if (maxV - minV < 1.0) {
@@ -126,27 +213,45 @@ class WeightTrendPainter extends CustomPainter {
       maxV = mid + 0.5;
     }
 
-    Offset at(int i) {
-      final x = plot.left + (days[i] - minDay) / span * plot.width;
-      final y = plot.bottom -
-          (values[i] - minV) / (maxV - minV) * plot.height;
-      return Offset(x, y);
-    }
+    Offset point(int i, double kg) => Offset(
+        plot.left + (days[i] - minDay) / span * plot.width,
+        plot.bottom - (kg - minV) / (maxV - minV) * plot.height);
+    Offset at(int i) => point(i, values[i]);
 
     // Recessive baseline.
     canvas.drawLine(Offset(0, plot.bottom), Offset(size.width, plot.bottom),
         Paint()..color = axis..strokeWidth = 1);
 
-    final path = Path()..moveTo(at(0).dx, at(0).dy);
-    for (var i = 1; i < charted.length; i++) {
-      path.lineTo(at(i).dx, at(i).dy);
+    if (trend) {
+      final perDay = plot.width / span;
+      final radius = perDay >= 6 ? 2.5 : (perDay >= 2 ? 1.75 : 1.0);
+      final quiet = Paint()
+        ..color = dotRing == null
+            ? line.withValues(alpha: _quiet)
+            : Color.alphaBlend(line.withValues(alpha: _quiet), dotRing!);
+      for (var i = 0; i < charted.length; i++) {
+        canvas.drawCircle(at(i), radius, quiet);
+      }
+    }
+    // Joined through every weigh-in, or through the averages, with a gap
+    // where a week has none.
+    final path = Path();
+    var open = false;
+    for (var i = 0; i < charted.length; i++) {
+      final kg = trend ? means[i] : values[i];
+      if (kg != null) {
+        final p = point(i, kg);
+        if (!open) path.moveTo(p.dx, p.dy);
+        path.lineTo(p.dx, p.dy);
+      }
+      open = kg != null;
     }
     canvas.drawPath(
         path,
         Paint()
           ..color = line
           ..style = PaintingStyle.stroke
-          ..strokeWidth = 2
+          ..strokeWidth = trend ? 2.5 : 2
           ..strokeJoin = StrokeJoin.round
           ..strokeCap = StrokeCap.round);
 
@@ -168,7 +273,8 @@ class WeightTrendPainter extends CustomPainter {
         (i == last || at(i + 1).dx - at(i).dx >= 2 * reach);
     final dots = [
       for (var i = 0; i <= last; i++)
-        if (i == minI || i == maxI || i == last || roomy(i)) at(i),
+        if (i == minI || i == maxI || i == last || (!trend && roomy(i)))
+          at(i),
     ];
     if (dotRing case final color?) {
       final ring = Paint()..color = color;
@@ -188,9 +294,12 @@ class WeightTrendPainter extends CustomPainter {
     // baseline, and a number just under it was struck through by the axis
     // line.
     final valueFloor = plot.bottom + band;
+    if (pointed != null) _point(canvas, size, at(pointed), band, plot.bottom);
     for (final i in {maxI, minI}) {
-      final tp =
-          _text(weightForDisplay(values[i], imperial).toStringAsFixed(1));
+      // The day pointed at is named where the highest's number stands.
+      if (pointed != null && i == maxI) continue;
+      final tp = _text(valueText?.call(values[i]) ??
+          weightForDisplay(values[i], imperial).toStringAsFixed(1));
       final p = at(i);
       final above = i == maxI;
       final x =
@@ -201,6 +310,10 @@ class WeightTrendPainter extends CustomPainter {
         y = math.max(y, plot.bottom + _labelGap);
       }
       y = y.clamp(0.0, math.max(0.0, valueFloor - tp.height)).toDouble();
+      // At the left end the average can pass where the number stands.
+      if (trend && dotRing != null) {
+        canvas.drawRect(Offset(x, y) & tp.size, Paint()..color = dotRing!);
+      }
       tp.paint(canvas, Offset(x, y));
       tp.dispose();
     }
@@ -220,6 +333,32 @@ class WeightTrendPainter extends CustomPainter {
       }
       start?.dispose();
       end?.dispose();
+    }
+  }
+
+  /// The weigh-in at [p] as pointed at: a line down to the [axis], a dot of
+  /// its own colour, and what is said of it in the [band] over the plot.
+  void _point(
+      Canvas canvas, Size size, Offset p, double band, double axisAt) {
+    final color = pickedColor ?? label;
+    canvas.drawLine(Offset(p.dx, band), Offset(p.dx, axisAt),
+        Paint()..color = label..strokeWidth = 1);
+    if (dotRing case final ring?) {
+      canvas.drawCircle(
+          p, _dotRadius + 2 * _ringWidth, Paint()..color = ring);
+    }
+    canvas.drawCircle(p, _dotRadius + _ringWidth, Paint()..color = color);
+    for (final (i, words) in pickedLabels.indexed) {
+      final tp = _text(words, color: color, weight: FontWeight.w600);
+      final fits = tp.width <= size.width;
+      if (fits || i == pickedLabels.length - 1) {
+        final x = (p.dx - tp.width / 2)
+            .clamp(0.0, math.max(0.0, size.width - tp.width))
+            .toDouble();
+        tp.paint(canvas, Offset(x, 0));
+      }
+      tp.dispose();
+      if (fits) break;
     }
   }
 
@@ -249,8 +388,13 @@ class WeightTrendPainter extends CustomPainter {
         old.textScaler != textScaler ||
         old.textDirection != textDirection ||
         old.imperial != imperial ||
+        old.valueText != valueText ||
         old.startLabel != startLabel ||
         old.endLabel != endLabel ||
+        old.picked != picked ||
+        old.pickedColor != pickedColor ||
+        !listEquals(old.pickedLabels, pickedLabels) ||
+        !listEquals(old.averages, averages) ||
         old.entries.length != entries.length) {
       return true;
     }

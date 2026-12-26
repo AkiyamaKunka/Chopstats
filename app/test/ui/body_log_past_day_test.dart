@@ -12,6 +12,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:flutter_test/flutter_test.dart';
 
+import '../support/body_sheet.dart';
 import 'fakes.dart';
 
 void main() {
@@ -84,12 +85,12 @@ void main() {
     final handle = tester.ensureSemantics();
     await pump(tester);
     await openLog(tester);
-    expect(find.text('Log body · Aug 2'), findsOneWidget);
-    expect(dateValue(tester), 'Date|Aug 2');
+    expect(bodySheet('Log weight', 'Today'), findsOneWidget);
+    expect(dateValue(tester), 'Date|Today');
     final node = tester.getSemantics(dateRow);
     expect(node.flagsCollection.isButton, isTrue);
     expect(node.label, contains('Date'));
-    expect(node.label, contains('Aug 2'));
+    expect(node.label, contains('Today'));
     expect(node.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
     // Above the fields: it is the first thing the sheet asks.
     expect(tester.getRect(dateRow).bottom,
@@ -97,12 +98,12 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('zh: the date row reads 日期 and a Chinese short date',
+  testWidgets('zh: the date row reads 日期 and 今天',
       (tester) async {
     await pump(tester, locale: const Locale('zh'));
     await openLog(tester);
-    expect(dateValue(tester), '日期|8月2日');
-    expect(find.text('记录身体 · 8月2日'), findsOneWidget);
+    expect(dateValue(tester), '日期|今天');
+    expect(bodySheet('记录体重', '今天'), findsOneWidget);
   });
 
   testWidgets('no future days: the picker ends today and starts two years '
@@ -120,8 +121,8 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
-    expect(find.text('Log body · Aug 2'), findsOneWidget);
-    expect(dateValue(tester), 'Date|Aug 2');
+    expect(bodySheet('Log weight', 'Today'), findsOneWidget);
+    expect(dateValue(tester), 'Date|Today');
   });
 
   testWidgets('an entry older than two years stays reachable and listed',
@@ -131,7 +132,7 @@ void main() {
         reason: 'the page loads every day the picker can reach');
     await tester.tap(find.byKey(const Key('bodyDay2023-05-01')));
     await tester.pumpAndSettle();
-    expect(find.text('Edit May 1, 2023'), findsOneWidget);
+    expect(bodySheet('Edit entry', 'May 1, 2023'), findsOneWidget);
     await openPicker(tester);
     final dialog = tester.widget<DatePickerDialog>(find.byType(DatePickerDialog));
     expect(dialog.firstDate, DateTime(2023, 5, 1));
@@ -147,11 +148,11 @@ void main() {
           const BodyMeasurements('2026-07-28', waistCm: 84, chestCm: 100),
         ]);
     await openLog(tester);
-    expect(find.text('Edit Aug 2'), findsOneWidget);
+    expect(bodySheet('Edit entry', 'Today'), findsOneWidget);
     expect(field(tester, 'bodyWeightField'), '81.6');
 
     await pickDay(tester, '28', monthsBack: 1);
-    expect(find.text('Edit Jul 28'), findsOneWidget);
+    expect(bodySheet('Edit entry', 'Jul 28'), findsOneWidget);
     expect(dateValue(tester), 'Date|Jul 28');
     expect(field(tester, 'bodyWeightField'), '82.4');
     expect(field(tester, 'bodyWaistField'), '84');
@@ -182,7 +183,7 @@ void main() {
         weights: {'2026-08-01': 81.9, '2026-08-02': 81.6});
     await openLog(tester);
     await pickDay(tester, '1');
-    expect(find.text('Edit Aug 1'), findsOneWidget);
+    expect(bodySheet('Edit entry', 'Yesterday'), findsOneWidget);
     await tester.tap(find.byKey(const Key('bodySheetDelete')));
     await tester.pumpAndSettle();
     expect(find.text('Delete Aug 1?'), findsOneWidget);
@@ -197,7 +198,7 @@ void main() {
     final dao = await pump(tester, weights: {'2026-08-02': 81.6});
     await openLog(tester);
     await pickDay(tester, '25', monthsBack: 1);
-    expect(find.text('Log body · Jul 25'), findsOneWidget);
+    expect(bodySheet('Log weight', 'Jul 25'), findsOneWidget);
     for (final f in const [
       'bodyWeightField',
       'bodyWaistField',
@@ -232,7 +233,7 @@ void main() {
     await tester.enterText(find.byKey(const Key('bodyWeightField')), '81.2');
     await tester.enterText(find.byKey(const Key('bodyWaistField')), '83');
     await pickDay(tester, '1');
-    expect(find.text('Log body · Aug 1'), findsOneWidget);
+    expect(bodySheet('Log weight', 'Yesterday'), findsOneWidget);
     expect(field(tester, 'bodyWeightField'), '81.2');
     expect(field(tester, 'bodyWaistField'), '83');
     await tester.tap(find.byKey(const Key('bodySheetSave')));
@@ -252,7 +253,7 @@ void main() {
     // Edit one field; the other stays as stored.
     await tester.enterText(find.byKey(const Key('bodyWeightField')), '81.0');
     await pickDay(tester, '1');
-    expect(find.text('Log body · Aug 1'), findsOneWidget);
+    expect(bodySheet('Log weight', 'Yesterday'), findsOneWidget);
     expect(field(tester, 'bodyWeightField'), '81.0', reason: 'typed');
     expect(field(tester, 'bodyWaistField'), '',
         reason: 'Aug 2\'s stored waist is not Aug 1\'s');
@@ -274,13 +275,13 @@ void main() {
         findsOneWidget);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    expect(find.text('Log body · Aug 2'), findsOneWidget);
+    expect(bodySheet('Log weight', 'Today'), findsOneWidget);
     expect(field(tester, 'bodyWeightField'), '81.2', reason: 'kept');
 
     await pickDay(tester, '1');
     await tester.tap(find.byKey(const Key('bodySheetConfirmSwitch')));
     await tester.pumpAndSettle();
-    expect(find.text('Edit Aug 1'), findsOneWidget);
+    expect(bodySheet('Edit entry', 'Yesterday'), findsOneWidget);
     expect(field(tester, 'bodyWeightField'), '80.9',
         reason: 'the day\'s own value, not the discarded one');
     expect(dao.weightsByDate.keys, ['2026-08-01'], reason: 'nothing written');
@@ -293,7 +294,7 @@ void main() {
     await openLog(tester);
     await pickDay(tester, '1');
     expect(find.byKey(const Key('bodySheetConfirmSwitch')), findsNothing);
-    expect(find.text('Edit Aug 1'), findsOneWidget);
+    expect(bodySheet('Edit entry', 'Yesterday'), findsOneWidget);
     expect(field(tester, 'bodyWeightField'), '80.9');
   });
 
@@ -305,7 +306,7 @@ void main() {
     await openPicker(tester);
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
-    expect(find.text('Log body · Aug 2'), findsOneWidget);
+    expect(bodySheet('Log weight', 'Today'), findsOneWidget);
     expect(field(tester, 'bodyWeightField'), '81.2');
   });
 
@@ -334,7 +335,7 @@ void main() {
     await pickDay(tester, '1');
     await tester.tap(find.text('Cancel')); // the switch question
     await tester.pumpAndSettle();
-    expect(find.text('Log body · Aug 2'), findsOneWidget);
+    expect(bodySheet('Log weight', 'Today'), findsOneWidget);
     expect(weightFocused(), isFalse, reason: 'switch cancelled');
     expect(tester.testTextInput.isVisible, isFalse);
   });
@@ -348,7 +349,7 @@ void main() {
     await tester.tapAt(const Offset(10, 10)); // dismiss the sheet
     await tester.pumpAndSettle();
     await openLog(tester);
-    expect(dateValue(tester), 'Date|Aug 2');
-    expect(find.text('Log body · Aug 2'), findsOneWidget);
+    expect(dateValue(tester), 'Date|Today');
+    expect(bodySheet('Log weight', 'Today'), findsOneWidget);
   });
 }

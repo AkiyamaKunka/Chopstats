@@ -774,6 +774,7 @@ class AppServices {
             onDataImported: () {
               thumbs.clear();
               signalMealsChanged();
+              signalBodyChanged();
             },
             onCatchUpReleased: () => unawaited(catchUpAfterHold()),
           )
@@ -1236,7 +1237,8 @@ class _AppSettingsStore implements SettingsStore {
   final Future<void> Function()? _recountOlderPhotos;
 
   /// Re-arm the OS-scheduled summary card when the slot moves, the summary
-  /// is switched back on or Watch Camera Roll is switched (both phones).
+  /// is switched back on, Watch Camera Roll is switched, or the calorie
+  /// goal or the language changes (both phones).
   /// Null = a host with no OS scheduler: the in-process Timer.
   final Future<void> Function()? onReportTimeChanged;
 
@@ -1527,6 +1529,16 @@ class _AppSettingsStore implements SettingsStore {
     if (dietaryProfile != null) await _s.setDietaryProfile(dietaryProfile);
     if (serverBaseUrl != null) await _s.setServerBaseUrl(serverBaseUrl);
     if (serverBackend != null) await _s.setServerBackend(serverBackend);
+    if (calorieGoal != null || appLanguage != null) {
+      // Tonight's OS card compares with the goal, and speaks the language,
+      // it was armed with. Last here: everything given is stored by then,
+      // and both at once arm it once. Settings shows the new value without
+      // waiting for the card.
+      final rearmOs = onReportTimeChanged;
+      if (_s.summaryEnabled && rearmOs != null) {
+        unawaited(rearmOs().then((_) {}, onError: (Object _) {}));
+      }
+    }
   }
 }
 

@@ -435,6 +435,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _tellMainlandNoticeWhenIdle();
     widget.services.settingsChanges?.addListener(_tellMainlandNoticeWhenIdle);
     mealsChangedSignal.addListener(_onMealsChanged);
+    bodyChangedSignal.addListener(_onBodyChanged);
     widget.services.restaurantAssist?.consentNeeded
         ?.addListener(_onConsentNeeded);
     // One-click setup: a bitewise://setup link (QR, adb, devicectl) lands
@@ -1045,6 +1046,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     _linkSub?.cancel();
     _otherEnginePoll?.cancel();
     mealsChangedSignal.removeListener(_onMealsChanged);
+    bodyChangedSignal.removeListener(_onBodyChanged);
     widget.services.restaurantAssist?.consentNeeded
         ?.removeListener(_onConsentNeeded);
     WidgetsBinding.instance.removeObserver(this);
@@ -1258,6 +1260,14 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     });
     // A post-frame callback alone waits for SOME frame; ask for one.
     WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  /// A backup brought weights and measurements. Its question is answered on
+  /// any tab: with Body on screen, the page went on saying 'No body data
+  /// yet', and its Log sheet, empty for a day that has measurements, wrote
+  /// over them.
+  void _onBodyChanged() {
+    if (mounted && _index == 2) _bodyKey.currentState?.reload();
   }
 
   /// A meal was saved somewhere in the app (watcher, catch-up, coverage

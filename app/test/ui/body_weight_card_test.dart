@@ -95,10 +95,10 @@ void main() {
         (tester) async {
       await _pump(tester, _dao(_daily(30)));
       expect(_tab(30), findsNothing);
-      expect(_drawn(tester), (30, 'Nov 22', 'Dec 21'));
+      expect(_drawn(tester), (30, 'Nov 22', 'Today'));
       await _pump(tester, _dao(_daily(31)));
       expect(_tab(30), findsOneWidget);
-      expect(_drawn(tester), (31, 'Nov 21', 'Dec 21'));
+      expect(_drawn(tester), (31, 'Nov 21', 'Today'));
     });
 
     testWidgets('it opens on 90 days, and each range draws its own weigh-ins; '
@@ -107,22 +107,22 @@ void main() {
       List<String?> rest() => [
             _text(tester, 'bodyWeightHeadline'),
             _text(tester, 'bodyWeightDate'),
-            _text(tester, 'bodyWeightSince'),
+            _text(tester, 'bodyWeightThan'),
             _average(tester),
           ];
       final before = rest();
-      expect(_drawn(tester), (90, 'Sep 23', 'Dec 21'));
+      expect(_drawn(tester), (90, 'Sep 23', 'Today'));
       for (final (range, drawn) in const [
-        (7, (7, 'Dec 15', 'Dec 21')),
-        (30, (30, 'Nov 22', 'Dec 21')),
-        ('All', (120, 'Aug 24', 'Dec 21')),
-        (90, (90, 'Sep 23', 'Dec 21')),
+        (7, (7, 'Dec 15', 'Today')),
+        (30, (30, 'Nov 22', 'Today')),
+        ('All', (120, 'Aug 24', 'Today')),
+        (90, (90, 'Sep 23', 'Today')),
       ]) {
         await _pick(tester, range);
         expect(_drawn(tester), drawn, reason: '$range');
         expect(rest(), before, reason: '$range');
         expect(find.byKey(Key('bodyDay${_ago(8)}')), findsOneWidget,
-            reason: 'the History list is not cut');
+            reason: 'the list of days is not cut');
       }
     });
 
@@ -130,15 +130,15 @@ void main() {
         (tester) async {
       await _pump(tester,
           _dao({for (var month = 0; month < 14; month++) month * 29: 80}));
-      expect(_drawn(tester), (14, 'Dec 9, 2025', 'Dec 21'));
+      expect(_drawn(tester), (14, 'Dec 9, 2025', 'Today'));
       await _pick(tester, 90);
-      expect(_drawn(tester), (4, 'Sep 25', 'Dec 21'));
+      expect(_drawn(tester), (4, 'Sep 25', 'Today'));
     });
 
     testWidgets('one old weigh-in does not flatten the new ones',
         (tester) async {
       await _pump(tester, _dao({365: 85, ..._daily(12)}));
-      expect(_drawn(tester), (12, 'Dec 10', 'Dec 21'));
+      expect(_drawn(tester), (12, 'Dec 10', 'Today'));
     });
 
     for (final (lang, none, one) in const [
@@ -156,7 +156,10 @@ void main() {
           (old, none),
           ({...old, 3: 78.0}, one),
         ]) {
-          await _pump(tester, _dao(log), locale: Locale(lang));
+          await _pump(tester, _dao(log),
+              locale: Locale(lang),
+              // The test font would break the line over the chart in two.
+              size: Size(haveIphoneFonts ? 393 : 700, 3000));
           final height =
               tester.getSize(find.byKey(const Key('bodyWeightCard'))).height;
           await _pick(tester, 7);
@@ -179,12 +182,12 @@ void main() {
       await _pick(tester, 7);
       await key.currentState!.reload();
       await tester.pumpAndSettle();
-      expect(_drawn(tester), (7, 'Dec 15', 'Dec 21'));
+      expect(_drawn(tester), (7, 'Dec 15', 'Today'));
       dao.weightsByDate.remove(_ago(30));
       await key.currentState!.reload();
       await tester.pumpAndSettle();
       expect(_tab(7), findsNothing);
-      expect(_drawn(tester), (30, 'Nov 22', 'Dec 21'));
+      expect(_drawn(tester), (30, 'Nov 22', 'Today'));
     });
 
     testWidgets('a tap that chooses another range is felt', (tester) async {
@@ -208,13 +211,15 @@ void main() {
       final handle = tester.ensureSemantics();
       await _pump(tester, _dao(_daily(120)));
       final spoken = spokenLabels(tester);
-      final card = spoken.indexWhere((s) => s.startsWith('Weight | '));
-      expect(spoken.sublist(card + 1, card + 6), [
+      final card = spoken.indexOf('Weight') + 1;
+      expect(spoken.sublist(card + 1, card + 7), [
         '7 days',
         '30 days',
         '90 days',
         'All',
-        'Weight chart from Sep 23 to Dec 21: highest 80.0 kg, lowest 78.0 kg',
+        'Down 2.0 kg since Sep 23',
+        'Weight chart from Sep 23 to Dec 21: highest 80.0 kg, lowest 78.0 kg, '
+            '7-day average from 80.0 kg to 78.1 kg',
       ]);
       bool selected(Object range) =>
           tester
@@ -241,26 +246,37 @@ void main() {
           'en',
           'metric',
           {
-            7: 'Weight chart from Dec 15 to Dec 21: '
-                'highest 78.3 kg, lowest 78.0 kg',
-            30: 'Weight chart from Nov 22 to Dec 21: '
-                'highest 78.8 kg, lowest 78.0 kg',
-            'All': 'Weight chart from Aug 24 to Dec 21: '
-                'highest 80.6 kg, lowest 78.0 kg',
+            7: 'Down 0.1 kg since Dec 15 / '
+                'Weight chart from Dec 15 to Dec 21: '
+                'highest 78.3 kg, lowest 78.0 kg, '
+                '7-day average from 78.3 kg to 78.1 kg',
+            30: 'Down 0.8 kg since Nov 22 / '
+                'Weight chart from Nov 22 to Dec 21: '
+                'highest 78.8 kg, lowest 78.0 kg, '
+                '7-day average from 78.8 kg to 78.1 kg',
+            'All': 'Down 2.6 kg since Aug 24 / '
+                'Weight chart from Aug 24 to Dec 21: '
+                'highest 80.6 kg, lowest 78.0 kg, '
+                '7-day average from 80.5 kg to 78.1 kg',
           }
         ),
         (
           'en',
           'imperial',
           {
-            7: 'Weight chart from Dec 15 to Dec 21: '
-                'highest 172.6 lb, lowest 172.0 lb',
+            7: 'Down 0.2 lb since Dec 15 / '
+                'Weight chart from Dec 15 to Dec 21: '
+                'highest 172.6 lb, lowest 172.0 lb, '
+                '7-day average from 172.5 lb to 172.3 lb',
           }
         ),
         (
           'zh',
           'metric',
-          {30: '11月22日到12月21日的体重走势图：最高 78.8 kg，最低 78.0 kg'}
+          {
+            30: '比 11月22日少 0.8 kg / 11月22日到12月21日的体重走势图：'
+                '最高 78.8 kg，最低 78.0 kg，7 天平均从 78.8 kg 到 78.1 kg',
+          }
         ),
       ]) {
         await _pump(tester, _dao(_daily(120)),
@@ -268,14 +284,14 @@ void main() {
         for (final MapEntry(key: range, value: label) in spoken.entries) {
           await _pick(tester, range);
           final stops = spokenLabels(tester);
-          expect(stops[stops.lastIndexOf(lang == 'zh' ? '全部' : 'All') + 1],
-              label);
+          final at = stops.lastIndexOf(lang == 'zh' ? '全部' : 'All') + 1;
+          expect('${stops[at]} / ${stops[at + 1]}', label);
         }
       }
       // A log without the control has the same stop, right after the card.
       await _pump(tester, _dao(const {0: 78.4, 9: 79}));
       final stops = spokenLabels(tester);
-      expect(stops[stops.indexWhere((s) => s.startsWith('Weight | ')) + 1],
+      expect(stops[stops.indexOf('Weight') + 2],
           'Weight chart from Dec 12 to Dec 21: '
           'highest 79.0 kg, lowest 78.4 kg');
       handle.dispose();
@@ -310,40 +326,40 @@ void main() {
       // Two weigh-ins say no more than the scale did.
       ({0: 78, 1: 79}, 'metric', null),
       ({0: 78, 1: 79, 7: 78, 8: 78, 9: 78}, 'metric', null),
-      ({0: 78, 3: 79, 6: 78}, 'metric', '7-day average: 78.3 kg'),
+      ({0: 78, 3: 79, 6: 78}, 'metric', '78.3 kg'),
       // The week before needs three of its own.
       (
         {0: 78, 3: 79, 6: 78, 7: 80, 13: 80, 14: 80, 15: 80},
         'metric',
-        '7-day average: 78.3 kg'
+        '78.3 kg'
       ),
       (
         {0: 78, 3: 79, 6: 78, 7: 80, 10: 80, 13: 80},
         'metric',
-        '7-day average: 78.3 kg | down 1.7 kg from the 7 days before'
+        '78.3 kg | 1.7 kg less in a week'
       ),
       (
         {0: 80, 3: 80, 6: 80, 7: 78, 10: 79, 13: 78},
         'metric',
-        '7-day average: 80.0 kg | up 1.7 kg from the 7 days before'
+        '80.0 kg | 1.7 kg more in a week'
       ),
       // Between the two averages as printed: 78.34 and 78.36 are 78.3 and
       // 78.4, and 78.26 and 78.34 are both 78.3.
       (
         {0: 78.34, 1: 78.34, 2: 78.34, 7: 78.36, 8: 78.36, 9: 78.36},
         'metric',
-        '7-day average: 78.3 kg | down 0.1 kg from the 7 days before'
+        '78.3 kg | 0.1 kg less in a week'
       ),
       (
         {0: 78.26, 1: 78.26, 2: 78.26, 7: 78.34, 8: 78.34, 9: 78.34},
         'metric',
-        '7-day average: 78.3 kg | the same as the 7 days before'
+        '78.3 kg | Same as the week before'
       ),
       // 70.1 and 70.2 kg are 154.5 and 154.8 lb.
       (
         {0: 70.2, 1: 70.2, 2: 70.2, 7: 70.1, 8: 70.1, 9: 70.1},
         'imperial',
-        '7-day average: 154.8 lb | up 0.3 lb from the 7 days before'
+        '154.8 lb | 0.3 lb more in a week'
       ),
     ];
     for (final (log, units, line) in cases) {
@@ -357,17 +373,18 @@ void main() {
       const zh = Locale('zh');
       const before = {7: 78.8, 8: 78.8, 9: 78.8};
       for (final (kg, line) in const [
-        (78.4, '最近 7 天平均 78.4 kg | 比之前 7 天少 0.4 kg'),
-        (79.0, '最近 7 天平均 79.0 kg | 比之前 7 天多 0.2 kg'),
-        (78.8, '最近 7 天平均 78.8 kg | 和之前 7 天一样'),
+        (78.4, '78.4 kg | 比之前 7 天少 0.4 kg'),
+        (79.0, '79.0 kg | 比之前 7 天多 0.2 kg'),
+        (78.8, '78.8 kg | 和之前 7 天一样'),
       ]) {
         await _pump(tester, _dao({0: kg, 1: kg, 2: kg, ...before}),
             locale: zh);
         expect(_average(tester), line);
       }
       await _pump(tester, _dao(const {0: 78.4, 1: 78.4, 2: 78.4}), locale: zh);
-      expect(_average(tester), '最近 7 天平均 78.4 kg');
-      expect(_text(tester, 'bodyWeightSince'), '较 12月20日');
+      expect(_average(tester), '78.4 kg');
+      expect(_text(tester, 'bodyWeightAverageLabel'), '7 天平均');
+      expect(_text(tester, 'bodyWeightThan'), '和昨天一样');
     });
 
     testWidgets('it is of the last 7 days up to today, not up to the last '
@@ -378,16 +395,114 @@ void main() {
     });
   });
 
+  group('what the chart says', () {
+    testWidgets('over it stands how the weight changed in the range chosen, '
+        'between the two weigh-ins at its ends', (tester) async {
+      final log = {
+        for (var days = 0; days < 400; days++)
+          if (days != 29) days: 74.2 + days / 40 + (days % 2) / 2,
+      };
+      await _pump(tester, _dao(log), units: 'imperial');
+      for (final (range, line) in const [
+        (7, 'Down 0.3 lb since Dec 15'),
+        // Nothing on the first day of the 30: it counts from the next.
+        (30, 'Down 1.5 lb since Nov 23'),
+        ('All', 'Down 23.1 lb since Nov 17, 2025'),
+      ]) {
+        await _pick(tester, range);
+        expect(_text(tester, 'bodyRangeChange'), line);
+      }
+      await _pump(tester, _dao(const {0: 80, 3: 78, 9: 79}));
+      expect(_text(tester, 'bodyRangeChange'), 'Up 1.0 kg since Dec 12');
+      await _pump(tester, _dao(const {0: 79.02, 3: 78, 9: 79}));
+      expect(_text(tester, 'bodyRangeChange'), 'No change since Dec 12',
+          reason: 'the two are printed the same');
+      await _pump(tester, _dao(const {0: 80, 9: 79}));
+      expect(find.byKey(const Key('bodyRangeChange')), findsNothing,
+          reason: 'the change is beside the weight already');
+    });
+
+    testWidgets('its line is the average once most days have one, and the '
+        "average's name then has a dash of it", (tester) async {
+      final dash = find.byKey(const Key('bodyAverageDash'));
+      await _pump(tester, _dao(_daily(120)));
+      final chart = _chart(tester);
+      expect(WeightTrendPainter.drawsAverage(chart.averages), isTrue);
+      expect(chart.averages, hasLength(90));
+      expect(chart.averages.first, isNotNull,
+          reason: 'the days before the range count too');
+      expect(chart.averages.last, closeTo(78.146, 0.001));
+      expect(dash, findsOneWidget);
+      // Three weigh-ins: the week has an average, the first two days none.
+      await _pump(tester, _dao(_daily(3)));
+      expect(_average(tester), isNotNull);
+      expect(
+          WeightTrendPainter.drawsAverage(_chart(tester).averages), isFalse);
+      expect(dash, findsNothing);
+    });
+
+    testWidgets('a finger on it names the day under it and the weight; the '
+        'same day again, or another range, puts that away', (tester) async {
+      await _pump(tester, _dao(_daily(400)));
+      final box = tester.getRect(find.byKey(const Key('weightTrendChart')));
+      final start = box.centerLeft + const Offset(6, 0);
+      List<String> said() => _chart(tester).pickedLabels;
+      expect(said(), isEmpty);
+      await tester.tapAt(start);
+      await tester.pumpAndSettle();
+      expect(said().first, 'Wednesday, Sep 23 · 80.0 kg');
+      final drag = await tester.startGesture(start);
+      await drag.moveBy(const Offset(40, 0));
+      await drag.moveTo(box.centerRight);
+      await drag.up();
+      await tester.pumpAndSettle();
+      expect(said().first, 'Today · 78.0 kg');
+      await tester.tapAt(box.centerRight - const Offset(2, 0));
+      await tester.pumpAndSettle();
+      expect(said(), isEmpty);
+
+      await tester.tapAt(start);
+      await tester.pumpAndSettle();
+      expect(said(), isNotEmpty);
+      await _pick(tester, 'All');
+      expect(said(), isEmpty);
+      // A day of another year with its year.
+      await tester.tapAt(start);
+      await tester.pumpAndSettle();
+      expect(said(), ['Nov 19, 2025 · 86.0 kg']);
+    });
+
+    testWidgets('a drag that starts on it still scrolls the page',
+        (tester) async {
+      await _pump(tester, _dao(_daily(60)), size: const Size(393, 700));
+      await tester.drag(
+          find.byKey(const Key('weightTrendChart')), const Offset(0, -200));
+      await tester.pumpAndSettle();
+      expect(
+          tester
+              .state<ScrollableState>(find.byType(Scrollable).first)
+              .position
+              .pixels,
+          greaterThan(100));
+    });
+  });
+
   testWidgets('the day the change counts from is on the card, and VoiceOver '
       'reads each number with its day, then the average', (tester) async {
     final handle = tester.ensureSemantics();
     await _pump(
         tester, _dao({0: 78.4, 1: 78.8, 5: 78.9, 8: 79, 9: 79, 10: 79}));
-    expect(_text(tester, 'bodyWeightSince'), 'since Dec 20');
     expect(
         spokenLabels(tester),
-        contains('Weight | 78.4 | kg | on Dec 21 | ▼ 0.4 kg | since Dec 20 | '
-            '7-day average: 78.7 kg | down 0.3 kg from the 7 days before'));
+        containsAllInOrder([
+          'Weight',
+          '78.4 | kg | Today | 0.4 kg less than yesterday | '
+              '78.7 kg | 7-day average | 0.3 kg less in a week',
+        ]));
+    await _pump(
+        tester, _dao({1: 78.4, 4: 78.0, 5: 78.9, 8: 79, 9: 79, 10: 79}));
+    expect(_text(tester, 'bodyWeightDate'), 'Yesterday');
+    expect(_text(tester, 'bodyWeightThan'), '0.4 kg more than on Dec 17');
     await _pump(tester, _dao({0: 78.4, 380: 86.4}));
     expect(_text(tester, 'bodyWeightSince'), 'since Dec 6, 2025');
     await _pump(tester, _dao({0: 78.4}));
@@ -492,7 +607,8 @@ void main() {
             double height(String key) =>
                 tester.getSize(find.byKey(Key(key))).height;
             for (final key in const [
-              'bodyWeightAverage',
+              'bodyWeightThan',
+              'bodyWeightAverageLabel',
               'bodyWeightAverageChange'
             ]) {
               expect(height(key), height('bodyWeightDate'),

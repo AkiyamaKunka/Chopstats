@@ -269,6 +269,108 @@
       }
     }
   },
+  "bodyYesterday": "Yesterday",
+  "@bodyYesterday": {
+    "description": "Body: yesterday, standing alone where a date would (under the latest weight, in the Log sheet's date row)."
+  },
+  "bodyThanYesterday": "{direction, select, up{{change} more than yesterday} down{{change} less than yesterday} other{Same as yesterday}}",
+  "@bodyThanYesterday": {
+    "description": "Body: a weight against the one before it, which was yesterday's: under the latest weight on the page, and under the Weight field of the Log sheet while a number is typed. A plain fact: neither direction is praised.",
+    "placeholders": {
+      "direction": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String",
+        "example": "0.5 kg"
+      }
+    }
+  },
+  "bodyThanOn": "{direction, select, up{{change} more than on {date}} down{{change} less than on {date}} other{Same as on {date}}}",
+  "@bodyThanOn": {
+    "description": "Body: as bodyThanYesterday, when the weight before is from an earlier day; {date} is a short date such as 'Oct 28'.",
+    "placeholders": {
+      "direction": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String",
+        "example": "0.5 kg"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "bodyLastYesterday": "Last: {weight} yesterday",
+  "@bodyLastYesterday": {
+    "description": "Body, Log sheet: under the empty Weight field, the last weight logged before the day being logged, when it is yesterday's.",
+    "placeholders": {
+      "weight": {
+        "type": "String",
+        "example": "78.1 kg"
+      }
+    }
+  },
+  "bodyLastOn": "Last: {weight} on {date}",
+  "@bodyLastOn": {
+    "description": "Body, Log sheet: as bodyLastYesterday, when that weight is from an earlier day; {date} is a short date such as 'Oct 28'.",
+    "placeholders": {
+      "weight": {
+        "type": "String",
+        "example": "78.1 kg"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "bodyMonthAverage": "{month} · average {average}",
+  "@bodyMonthAverage": {
+    "description": "Body: heading over one month of the list of days, with the average of the month's weights when there are three or more.",
+    "placeholders": {
+      "month": {
+        "type": "String",
+        "example": "December 2026"
+      },
+      "average": {
+        "type": "String",
+        "example": "78.4 kg"
+      }
+    }
+  },
+  "bodyMonthMean": "Average {average}",
+  "@bodyMonthMean": {
+    "description": "Body: the average of one month's weigh-ins, on the row and the page of an earlier month, before bodyMonthWeighIns: 'Average 75.2 kg · 26 weigh-ins'.",
+    "placeholders": {
+      "average": {
+        "type": "String",
+        "example": "75.2 kg"
+      }
+    }
+  },
+  "bodyMonthWeighIns": "{count, plural, =1{1 weigh-in} other{{count} weigh-ins}}",
+  "@bodyMonthWeighIns": {
+    "description": "Body: how many days of a month have a weight.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "bodyMonthMeasured": "{count, plural, =1{1 day with measurements} other{{count} days with measurements}}",
+  "@bodyMonthMeasured": {
+    "description": "Body: in place of bodyMonthMean and bodyMonthWeighIns for a month with waist, chest or hip measurements and no weight.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "bodyEarlierHeader": "Earlier",
+  "@bodyEarlierHeader": {
+    "description": "Body: over the months before the last one, a row each, which open their days."
+  },
   "bodyAsOf": "as of {date}",
   "@bodyAsOf": {
     "description": "One shared footnote under the Body measurements when every row was measured on the same day; {date} is a short localized date such as 'Oct 28'.",
@@ -278,20 +380,26 @@
       }
     }
   },
-  "bodyNoChange": "no change",
-  "bodyAverage": "7-day average: {average}",
-  "@bodyAverage": {
-    "description": "Body: on the weight card, under the latest weight. The average of the last 7 days up to today; shown with three or more weights in them.",
+  "bodyAsOfSince": "{date}, change since {since}",
+  "@bodyAsOfSince": {
+    "description": "Body: bodyAsOf when every change beside the measurements also counts from one day, {since}. Both are short dates such as 'Oct 28'.",
     "placeholders": {
-      "average": {
-        "type": "String",
-        "example": "78.4 kg"
+      "date": {
+        "type": "String"
+      },
+      "since": {
+        "type": "String"
       }
     }
   },
-  "bodyAverageChange": "{direction, select, up{up {change} from the 7 days before} down{down {change} from the 7 days before} other{the same as the 7 days before}}",
+  "bodyNoChange": "no change",
+  "bodyAverageLabel": "7-day average",
+  "@bodyAverageLabel": {
+    "description": "Body: on the weight card, under the average weight of the last 7 days up to today; shown with three or more weights in them. The dash before it is the line of the chart below."
+  },
+  "bodyAverageChange": "{direction, select, up{{change} more in a week} down{{change} less in a week} other{Same as the week before}}",
   "@bodyAverageChange": {
-    "description": "Body: right after bodyAverage or on the line under it, the change from the average of the 7 days before; shown when they have three weights too. It is a plain fact: neither direction is praised.",
+    "description": "Body: under bodyAverageLabel, the change from the average of the 7 days before; shown when they have three weights too. It is a plain fact: neither direction is praised.",
     "placeholders": {
       "direction": {
         "type": "String"
@@ -301,6 +409,10 @@
         "example": "0.4 kg"
       }
     }
+  },
+  "bodyChartStarts": "The chart starts with your second weigh-in.",
+  "@bodyChartStarts": {
+    "description": "Body: on the weight card while only one weight is logged, where the chart will stand."
   },
   "bodyRangeFew": "{count, plural, =0{No weight logged in the past {days} days.} other{Only one weight logged in the past {days} days.}}",
   "@bodyRangeFew": {
@@ -336,31 +448,124 @@
       }
     }
   },
+  "bodyChartSemanticsAverage": "Weight chart from {from} to {to}: highest {highest}, lowest {lowest}, 7-day average from {first} to {last}",
+  "@bodyChartSemanticsAverage": {
+    "description": "Body: bodyChartSemantics when the chart's line is the 7-day average: also where that line starts and ends.",
+    "placeholders": {
+      "from": {
+        "type": "String",
+        "example": "Sep 23"
+      },
+      "to": {
+        "type": "String",
+        "example": "Dec 21"
+      },
+      "highest": {
+        "type": "String",
+        "example": "80.0 kg"
+      },
+      "lowest": {
+        "type": "String",
+        "example": "78.0 kg"
+      },
+      "first": {
+        "type": "String",
+        "example": "79.6 kg"
+      },
+      "last": {
+        "type": "String",
+        "example": "78.2 kg"
+      }
+    }
+  },
   "bodyWaist": "Waist",
   "bodyChest": "Chest",
   "bodyHip": "Hip",
   "bodyWaistShort": "W",
   "bodyChestShort": "C",
   "bodyHipShort": "H",
+  "bodyChangeSpoken": "{direction, select, up{up {change}} other{down {change}}}",
+  "@bodyChangeSpoken": {
+    "description": "Body: what a screen reader says for a change drawn as '▼ 0.4 kg' or '▲ +0.4 kg': it does not read the triangle. Not shown on screen.",
+    "placeholders": {
+      "direction": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String",
+        "example": "0.4 kg"
+      }
+    }
+  },
+  "bodyRangeChange": "{direction, select, up{Up {change} since {date}} down{Down {change} since {date}} other{No change since {date}}}",
+  "@bodyRangeChange": {
+    "description": "Body: over a chart (of the weight, or of the waist, chest or hip), the change from the first value it draws to the last; date is the first one's day. A plain fact: neither direction is praised.",
+    "placeholders": {
+      "direction": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String",
+        "example": "4.2 kg"
+      },
+      "date": {
+        "type": "String",
+        "example": "Sep 23"
+      }
+    }
+  },
+  "bodyGirthFew": "{count, plural, =0{Not measured in the past {days} days.} other{Measured only once in the past {days} days.}}",
+  "@bodyGirthFew": {
+    "description": "Body, the page of one measurement (waist, chest or hip): in place of its chart when the range chosen above it (7, 30 or 90 days) holds no value, or one, which is not enough for a line. count is 0 or 1.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "bodyGirthChartSemantics": "{name} chart from {from} to {to}: largest {largest}, smallest {smallest}",
+  "@bodyGirthChartSemantics": {
+    "description": "Body, the page of one measurement: what a screen reader says for its chart, as bodyChartSemantics does for the weight. name is bodyWaist, bodyChest or bodyHip. Not shown on screen.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Waist"
+      },
+      "from": {
+        "type": "String",
+        "example": "Sep 23"
+      },
+      "to": {
+        "type": "String",
+        "example": "Dec 21"
+      },
+      "largest": {
+        "type": "String",
+        "example": "84.5 cm"
+      },
+      "smallest": {
+        "type": "String",
+        "example": "81 cm"
+      }
+    }
+  },
   "bodyEmptyTitle": "No body data yet.",
   "bodyEmptyHint": "Tap Log to record your weight or your waist, chest and hip measurements.",
-  "bodySheetLogTitle": "Log body · {date}",
+  "bodySheetLogTitle": "Log weight",
   "@bodySheetLogTitle": {
-    "placeholders": {
-      "date": {
-        "type": "String"
-      }
-    }
+    "description": "Title of the Body tab's Log sheet for a day with nothing logged; the day stands in the row under it."
   },
-  "bodySheetEditTitle": "Edit {date}",
+  "bodySheetEditTitle": "Edit entry",
   "@bodySheetEditTitle": {
-    "placeholders": {
-      "date": {
-        "type": "String"
-      }
-    }
+    "description": "Title of the Body tab's Log sheet for a day that has a weight or measurements; the day stands in the row under it."
   },
-  "bodySheetHint": "Leave anything you did not measure empty.",
+  "bodySheetMeasurements": "Measurements (optional)",
+  "@bodySheetMeasurements": {
+    "description": "Body, Log sheet: small heading over the Waist, Chest and Hip fields. Any of them may be left empty."
+  },
   "bodySheetDate": "Date",
   "@bodySheetDate": {
     "description": "Label of the row at the top of the Log body sheet that shows the day being logged; tapping it opens a date picker."
@@ -885,7 +1090,17 @@
   "connectBrowserFailed": "Could not open the browser.",
   "connectDone": "Claude connected — your server analyzes photos with your Anthropic account.",
   "profilePageTitle": "Dietary Profile",
-  "profileFooter": "Preferences and cultural context the AI reads alongside every photo — e.g. \"vegetarian\", \"Cantonese home cooking, light oil\", \"cutting, high protein\". Saves as you type.",
+  "profileFooter": "The AI reads this with every photo. Say in your own words how you cook and eat. Saves as you type.",
+  "profileTipsHeader": "Tap to add",
+  "@profileTipsHeader": {
+    "description": "Settings, Dietary Profile: over buttons (the profileTip texts) that each add their words to the text above."
+  },
+  "profileTipVegetarian": "Vegetarian",
+  "profileTipLittleOil": "Home cooking, little oil",
+  "profileTipNoSugar": "Coffee without sugar",
+  "profileTipSmall": "Small portions",
+  "profileTipLarge": "Large portions",
+  "profileTipHalal": "Halal",
   "profileHint": "Nothing yet — the AI assumes no special preferences.",
   "addSheetTitle": "Log a meal",
   "addFromPhotos": "From recent photos",

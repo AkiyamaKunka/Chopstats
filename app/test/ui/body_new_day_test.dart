@@ -23,6 +23,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/app_theme_harness.dart' show pumpApp;
+import '../support/body_sheet.dart';
 import 'fakes.dart';
 
 /// Counts Body's reads of the weigh-ins (one per reload).
@@ -135,7 +136,7 @@ void main() {
       final key = GlobalKey<BodyScreenState>();
       await pumpApp(tester, BodyScreen(key: key, dao: dao, clock: clock));
       expect(_average(tester),
-          '7-day average: 78.3 kg | down 0.7 kg from the 7 days before');
+          '78.3 kg | 0.7 kg less in a week');
       _leave(tester);
       await tester.pump(const Duration(days: 5));
       expect(dao.reads, 1, reason: 'no roll in the background');
@@ -162,12 +163,14 @@ void main() {
     await pumpApp(tester, BodyScreen(key: key, dao: dao, clock: () => now));
     await tester.tap(find.byKey(const Key('logBodyButton')));
     await tester.pumpAndSettle();
-    expect(find.text('Edit Dec 1'), findsOneWidget);
+    expect(bodySheet('Edit entry', 'Today'), findsOneWidget);
     _leave(tester);
     now = DateTime(2026, 12, 2, 7, 5);
     _comeBack(tester);
     await key.currentState!.reload(); // the shell's
     await tester.pumpAndSettle();
+    expect(bodySheet('Edit entry', 'Yesterday'), findsOneWidget,
+        reason: 'the day it logs is no longer today');
 
     await tester.tap(find.byKey(const Key('bodySheetDateRow')));
     await tester.pumpAndSettle();
@@ -181,7 +184,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('OK'));
     await tester.pumpAndSettle();
-    expect(find.text('Log body · Dec 2'), findsOneWidget);
+    expect(bodySheet('Log weight', 'Today'), findsOneWidget);
     await tester.enterText(find.byKey(const Key('bodyWeightField')), '77.5');
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('bodySheetSave')));
@@ -198,7 +201,7 @@ void main() {
       final dao = _twoWeeks();
       await pumpApp(tester, BodyScreen(dao: dao, clock: clock));
       expect(_average(tester),
-          '7-day average: 78.3 kg | down 0.7 kg from the 7 days before');
+          '78.3 kg | 0.7 kg less in a week');
       await tester.pump(const Duration(minutes: 1, seconds: 59));
       expect(dao.reads, 1, reason: 'one second before midnight');
 
@@ -208,7 +211,7 @@ void main() {
       expect(isoDate(clock()), '2026-12-22');
       expect(dao.reads, 2);
       expect(_average(tester),
-          '7-day average: 78.0 kg | down 1.1 kg from the 7 days before',
+          '78.0 kg | 1.1 kg less in a week',
           reason: 'the 80 kg of the 15th belong to the week before now');
     });
 

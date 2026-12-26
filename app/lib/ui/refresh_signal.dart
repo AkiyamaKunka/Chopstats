@@ -29,6 +29,12 @@ final ValueNotifier<int> mealsChangedSignal = ValueNotifier<int>(0);
 
 void signalMealsChanged() => mealsChangedSignal.value++;
 
+/// "Weights and measurements came in from a backup." Body shows no meals,
+/// so [mealsChangedSignal] does not reload it.
+final ValueNotifier<int> bodyChangedSignal = ValueNotifier<int>(0);
+
+void signalBodyChanged() => bodyChangedSignal.value++;
+
 /// The local_store.dart document that holds the note: `{at: <UTC time>}`,
 /// when an engine with no listeners of its own last changed the meal list.
 /// A time and nothing else. In the backup-excluded store: it means nothing

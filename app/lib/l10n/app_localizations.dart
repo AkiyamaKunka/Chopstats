@@ -414,11 +414,77 @@ abstract class AppLocalizations {
   /// **'on {date}'**
   String bodyOnDate(String date);
 
+  /// Body: yesterday, standing alone where a date would (under the latest weight, in the Log sheet's date row).
+  ///
+  /// In en, this message translates to:
+  /// **'Yesterday'**
+  String get bodyYesterday;
+
+  /// Body: a weight against the one before it, which was yesterday's: under the latest weight on the page, and under the Weight field of the Log sheet while a number is typed. A plain fact: neither direction is praised.
+  ///
+  /// In en, this message translates to:
+  /// **'{direction, select, up{{change} more than yesterday} down{{change} less than yesterday} other{Same as yesterday}}'**
+  String bodyThanYesterday(String direction, String change);
+
+  /// Body: as bodyThanYesterday, when the weight before is from an earlier day; {date} is a short date such as 'Oct 28'.
+  ///
+  /// In en, this message translates to:
+  /// **'{direction, select, up{{change} more than on {date}} down{{change} less than on {date}} other{Same as on {date}}}'**
+  String bodyThanOn(String direction, String change, String date);
+
+  /// Body, Log sheet: under the empty Weight field, the last weight logged before the day being logged, when it is yesterday's.
+  ///
+  /// In en, this message translates to:
+  /// **'Last: {weight} yesterday'**
+  String bodyLastYesterday(String weight);
+
+  /// Body, Log sheet: as bodyLastYesterday, when that weight is from an earlier day; {date} is a short date such as 'Oct 28'.
+  ///
+  /// In en, this message translates to:
+  /// **'Last: {weight} on {date}'**
+  String bodyLastOn(String weight, String date);
+
+  /// Body: heading over one month of the list of days, with the average of the month's weights when there are three or more.
+  ///
+  /// In en, this message translates to:
+  /// **'{month} · average {average}'**
+  String bodyMonthAverage(String month, String average);
+
+  /// Body: the average of one month's weigh-ins, on the row and the page of an earlier month, before bodyMonthWeighIns: 'Average 75.2 kg · 26 weigh-ins'.
+  ///
+  /// In en, this message translates to:
+  /// **'Average {average}'**
+  String bodyMonthMean(String average);
+
+  /// Body: how many days of a month have a weight.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 weigh-in} other{{count} weigh-ins}}'**
+  String bodyMonthWeighIns(int count);
+
+  /// Body: in place of bodyMonthMean and bodyMonthWeighIns for a month with waist, chest or hip measurements and no weight.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 day with measurements} other{{count} days with measurements}}'**
+  String bodyMonthMeasured(int count);
+
+  /// Body: over the months before the last one, a row each, which open their days.
+  ///
+  /// In en, this message translates to:
+  /// **'Earlier'**
+  String get bodyEarlierHeader;
+
   /// One shared footnote under the Body measurements when every row was measured on the same day; {date} is a short localized date such as 'Oct 28'.
   ///
   /// In en, this message translates to:
   /// **'as of {date}'**
   String bodyAsOf(String date);
+
+  /// Body: bodyAsOf when every change beside the measurements also counts from one day, {since}. Both are short dates such as 'Oct 28'.
+  ///
+  /// In en, this message translates to:
+  /// **'{date}, change since {since}'**
+  String bodyAsOfSince(String date, String since);
 
   /// No description provided for @bodyNoChange.
   ///
@@ -426,17 +492,23 @@ abstract class AppLocalizations {
   /// **'no change'**
   String get bodyNoChange;
 
-  /// Body: on the weight card, under the latest weight. The average of the last 7 days up to today; shown with three or more weights in them.
+  /// Body: on the weight card, under the average weight of the last 7 days up to today; shown with three or more weights in them. The dash before it is the line of the chart below.
   ///
   /// In en, this message translates to:
-  /// **'7-day average: {average}'**
-  String bodyAverage(String average);
+  /// **'7-day average'**
+  String get bodyAverageLabel;
 
-  /// Body: right after bodyAverage or on the line under it, the change from the average of the 7 days before; shown when they have three weights too. It is a plain fact: neither direction is praised.
+  /// Body: under bodyAverageLabel, the change from the average of the 7 days before; shown when they have three weights too. It is a plain fact: neither direction is praised.
   ///
   /// In en, this message translates to:
-  /// **'{direction, select, up{up {change} from the 7 days before} down{down {change} from the 7 days before} other{the same as the 7 days before}}'**
+  /// **'{direction, select, up{{change} more in a week} down{{change} less in a week} other{Same as the week before}}'**
   String bodyAverageChange(String direction, String change);
+
+  /// Body: on the weight card while only one weight is logged, where the chart will stand.
+  ///
+  /// In en, this message translates to:
+  /// **'The chart starts with your second weigh-in.'**
+  String get bodyChartStarts;
 
   /// Body: in place of the weight chart when the range chosen above it (7, 30 or 90 days) holds no weight, or one, which is not enough for a line. count is 0 or 1.
   ///
@@ -453,6 +525,19 @@ abstract class AppLocalizations {
     String to,
     String highest,
     String lowest,
+  );
+
+  /// Body: bodyChartSemantics when the chart's line is the 7-day average: also where that line starts and ends.
+  ///
+  /// In en, this message translates to:
+  /// **'Weight chart from {from} to {to}: highest {highest}, lowest {lowest}, 7-day average from {first} to {last}'**
+  String bodyChartSemanticsAverage(
+    String from,
+    String to,
+    String highest,
+    String lowest,
+    String first,
+    String last,
   );
 
   /// No description provided for @bodyWaist.
@@ -491,6 +576,36 @@ abstract class AppLocalizations {
   /// **'H'**
   String get bodyHipShort;
 
+  /// Body: what a screen reader says for a change drawn as '▼ 0.4 kg' or '▲ +0.4 kg': it does not read the triangle. Not shown on screen.
+  ///
+  /// In en, this message translates to:
+  /// **'{direction, select, up{up {change}} other{down {change}}}'**
+  String bodyChangeSpoken(String direction, String change);
+
+  /// Body: over a chart (of the weight, or of the waist, chest or hip), the change from the first value it draws to the last; date is the first one's day. A plain fact: neither direction is praised.
+  ///
+  /// In en, this message translates to:
+  /// **'{direction, select, up{Up {change} since {date}} down{Down {change} since {date}} other{No change since {date}}}'**
+  String bodyRangeChange(String direction, String change, String date);
+
+  /// Body, the page of one measurement (waist, chest or hip): in place of its chart when the range chosen above it (7, 30 or 90 days) holds no value, or one, which is not enough for a line. count is 0 or 1.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =0{Not measured in the past {days} days.} other{Measured only once in the past {days} days.}}'**
+  String bodyGirthFew(int count, int days);
+
+  /// Body, the page of one measurement: what a screen reader says for its chart, as bodyChartSemantics does for the weight. name is bodyWaist, bodyChest or bodyHip. Not shown on screen.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} chart from {from} to {to}: largest {largest}, smallest {smallest}'**
+  String bodyGirthChartSemantics(
+    String name,
+    String from,
+    String to,
+    String largest,
+    String smallest,
+  );
+
   /// No description provided for @bodyEmptyTitle.
   ///
   /// In en, this message translates to:
@@ -503,23 +618,23 @@ abstract class AppLocalizations {
   /// **'Tap Log to record your weight or your waist, chest and hip measurements.'**
   String get bodyEmptyHint;
 
-  /// No description provided for @bodySheetLogTitle.
+  /// Title of the Body tab's Log sheet for a day with nothing logged; the day stands in the row under it.
   ///
   /// In en, this message translates to:
-  /// **'Log body · {date}'**
-  String bodySheetLogTitle(String date);
+  /// **'Log weight'**
+  String get bodySheetLogTitle;
 
-  /// No description provided for @bodySheetEditTitle.
+  /// Title of the Body tab's Log sheet for a day that has a weight or measurements; the day stands in the row under it.
   ///
   /// In en, this message translates to:
-  /// **'Edit {date}'**
-  String bodySheetEditTitle(String date);
+  /// **'Edit entry'**
+  String get bodySheetEditTitle;
 
-  /// No description provided for @bodySheetHint.
+  /// Body, Log sheet: small heading over the Waist, Chest and Hip fields. Any of them may be left empty.
   ///
   /// In en, this message translates to:
-  /// **'Leave anything you did not measure empty.'**
-  String get bodySheetHint;
+  /// **'Measurements (optional)'**
+  String get bodySheetMeasurements;
 
   /// Label of the row at the top of the Log body sheet that shows the day being logged; tapping it opens a date picker.
   ///
@@ -1532,8 +1647,50 @@ abstract class AppLocalizations {
   /// No description provided for @profileFooter.
   ///
   /// In en, this message translates to:
-  /// **'Preferences and cultural context the AI reads alongside every photo — e.g. \"vegetarian\", \"Cantonese home cooking, light oil\", \"cutting, high protein\". Saves as you type.'**
+  /// **'The AI reads this with every photo. Say in your own words how you cook and eat. Saves as you type.'**
   String get profileFooter;
+
+  /// Settings, Dietary Profile: over buttons (the profileTip texts) that each add their words to the text above.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap to add'**
+  String get profileTipsHeader;
+
+  /// No description provided for @profileTipVegetarian.
+  ///
+  /// In en, this message translates to:
+  /// **'Vegetarian'**
+  String get profileTipVegetarian;
+
+  /// No description provided for @profileTipLittleOil.
+  ///
+  /// In en, this message translates to:
+  /// **'Home cooking, little oil'**
+  String get profileTipLittleOil;
+
+  /// No description provided for @profileTipNoSugar.
+  ///
+  /// In en, this message translates to:
+  /// **'Coffee without sugar'**
+  String get profileTipNoSugar;
+
+  /// No description provided for @profileTipSmall.
+  ///
+  /// In en, this message translates to:
+  /// **'Small portions'**
+  String get profileTipSmall;
+
+  /// No description provided for @profileTipLarge.
+  ///
+  /// In en, this message translates to:
+  /// **'Large portions'**
+  String get profileTipLarge;
+
+  /// No description provided for @profileTipHalal.
+  ///
+  /// In en, this message translates to:
+  /// **'Halal'**
+  String get profileTipHalal;
 
   /// No description provided for @profileHint.
   ///

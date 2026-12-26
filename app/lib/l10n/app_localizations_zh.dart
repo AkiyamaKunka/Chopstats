@@ -227,17 +227,76 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get bodyYesterday => '昨天';
+
+  @override
+  String bodyThanYesterday(String direction, String change) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': '比昨天多 $change',
+      'down': '比昨天少 $change',
+      'other': '和昨天一样',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bodyThanOn(String direction, String change, String date) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': '比 $date多 $change',
+      'down': '比 $date少 $change',
+      'other': '和 $date一样',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bodyLastYesterday(String weight) {
+    return '上次：昨天 $weight';
+  }
+
+  @override
+  String bodyLastOn(String weight, String date) {
+    return '上次：$date $weight';
+  }
+
+  @override
+  String bodyMonthAverage(String month, String average) {
+    return '$month · 平均 $average';
+  }
+
+  @override
+  String bodyMonthMean(String average) {
+    return '平均 $average';
+  }
+
+  @override
+  String bodyMonthWeighIns(int count) {
+    return '称重 $count 次';
+  }
+
+  @override
+  String bodyMonthMeasured(int count) {
+    return '$count 天有围度记录';
+  }
+
+  @override
+  String get bodyEarlierHeader => '更早';
+
+  @override
   String bodyAsOf(String date) {
     return '截至 $date';
+  }
+
+  @override
+  String bodyAsOfSince(String date, String since) {
+    return '$date测量，和 $since相比';
   }
 
   @override
   String get bodyNoChange => '无变化';
 
   @override
-  String bodyAverage(String average) {
-    return '最近 7 天平均 $average';
-  }
+  String get bodyAverageLabel => '7 天平均';
 
   @override
   String bodyAverageChange(String direction, String change) {
@@ -248,6 +307,9 @@ class AppLocalizationsZh extends AppLocalizations {
     });
     return '$_temp0';
   }
+
+  @override
+  String get bodyChartStarts => '再记一次体重，这里就会出现走势图。';
 
   @override
   String bodyRangeFew(int count, int days) {
@@ -271,6 +333,18 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String bodyChartSemanticsAverage(
+    String from,
+    String to,
+    String highest,
+    String lowest,
+    String first,
+    String last,
+  ) {
+    return '$from到$to的体重走势图：最高 $highest，最低 $lowest，7 天平均从 $first 到 $last';
+  }
+
+  @override
   String get bodyWaist => '腰围';
 
   @override
@@ -289,23 +363,60 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bodyHipShort => '臀';
 
   @override
+  String bodyChangeSpoken(String direction, String change) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': '增加 $change',
+      'other': '减少 $change',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bodyRangeChange(String direction, String change, String date) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': '比 $date多 $change',
+      'down': '比 $date少 $change',
+      'other': '和 $date一样',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bodyGirthFew(int count, int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '过去 $days 天只量过一次。',
+      zero: '过去 $days 天没有量过。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String bodyGirthChartSemantics(
+    String name,
+    String from,
+    String to,
+    String largest,
+    String smallest,
+  ) {
+    return '$from到$to的$name走势图：最大 $largest，最小 $smallest';
+  }
+
+  @override
   String get bodyEmptyTitle => '还没有身体数据。';
 
   @override
   String get bodyEmptyHint => '点击「记录」，记下体重、腰围、胸围或臀围。';
 
   @override
-  String bodySheetLogTitle(String date) {
-    return '记录身体 · $date';
-  }
+  String get bodySheetLogTitle => '记录体重';
 
   @override
-  String bodySheetEditTitle(String date) {
-    return '编辑 $date';
-  }
+  String get bodySheetEditTitle => '编辑记录';
 
   @override
-  String get bodySheetHint => '没量的项目留空即可。';
+  String get bodySheetMeasurements => '围度（没量可不填）';
 
   @override
   String get bodySheetDate => '日期';
@@ -938,8 +1049,28 @@ class AppLocalizationsZh extends AppLocalizations {
   String get profilePageTitle => '饮食偏好';
 
   @override
-  String get profileFooter =>
-      'AI 分析每张照片时都会参考的偏好和背景 — 例如「素食」、「广式家常菜，少油」、「减脂期，高蛋白」。输入即保存。';
+  String get profileFooter => 'AI 看每张照片时都会参考这里。用自己的话写平时怎么做饭、怎么吃就行。输入即保存。';
+
+  @override
+  String get profileTipsHeader => '点一下加上';
+
+  @override
+  String get profileTipVegetarian => '素食';
+
+  @override
+  String get profileTipLittleOil => '在家做饭，少油';
+
+  @override
+  String get profileTipNoSugar => '咖啡不加糖';
+
+  @override
+  String get profileTipSmall => '饭量小';
+
+  @override
+  String get profileTipLarge => '饭量大';
+
+  @override
+  String get profileTipHalal => '清真';
 
   @override
   String get profileHint => '还没有内容 — AI 将按无特殊偏好处理。';

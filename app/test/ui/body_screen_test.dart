@@ -28,6 +28,7 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart'
         inMemoryDatabasePath,
         sqfliteFfiInit;
 
+import '../support/body_sheet.dart';
 import '../support/spoken_order.dart';
 import 'fakes.dart';
 
@@ -314,23 +315,23 @@ void main() {
     }, measurements: [
       const BodyMeasurements('2026-08-02', waistCm: 84, chestCm: 100, hipCm: 98),
     ]);
-    expect(find.text('81.6 kg  ·  W\u00A084  ·  C\u00A0100  ·  H\u00A098'),
-        findsOneWidget,
-        reason: 'drawn as before');
+    expect(find.text('W\u00A084  ·  C\u00A0100  ·  H\u00A098'), findsOneWidget,
+        reason: 'what is drawn');
     expect(
         tester
             .getSemantics(find.byKey(const Key('bodyDay2026-08-02')))
             .getSemanticsData()
             .label,
-        'Aug 2\n81.6 kg  ·  Waist 84 cm  ·  Chest 100 cm  ·  Hip 98 cm');
+        'Today\nWaist 84 cm  ·  Chest 100 cm  ·  Hip 98 cm\n81.6 kg');
     handle.dispose();
   });
 
   // The number and unit were a MergeSemantics of their own inside the
   // card, and a screen reader reads a node's own label before its
   // children: "Weight, ▼ 0.8 kg, on Aug 2", and only then "81.6 kg" — the
-  // change and the date before the weight they describe (C34). One stop,
-  // in the order drawn, at every text size; the chart's comes after it.
+  // change and the date before the weight they describe (C34). The name, a
+  // heading, then one stop in the order drawn, at every text size; the
+  // chart's comes after it. The triangle is heard as a word.
   for (final scale in const [1.0, 2.0]) {
     testWidgets('VoiceOver reads the weight card in the order drawn, the '
         'weight first (C34, text ${scale}x)', (tester) async {
@@ -342,22 +343,24 @@ void main() {
         {'2026-07-28': 82.4, '2026-08-02': 81.6},
       ]) {
         await pump(tester, weights: weights);
-        final card = [
-          for (final label in spokenLabels(tester))
-            if (label.contains('Weight')) label,
-        ];
+        final labels = spokenLabels(tester);
+        final card =
+            labels.sublist(labels.indexOf('Weight'), labels.indexOf('August 2026'));
         expect(
             card,
             weights.length == 1
-                ? ['Weight | 81.6 | kg | on Aug 2']
+                ? [
+                    'Weight',
+                    '81.6 | kg | Today | '
+                        'The chart starts with your second weigh-in.',
+                  ]
                 : [
-                    'Weight | 81.6 | kg | on Aug 2 | ▼ 0.8 kg | since Jul 28',
+                    'Weight',
+                    '81.6 | kg | Today | down 0.8 kg | since Jul 28',
                     'Weight chart from Jul 28 to Aug 2: '
                         'highest 82.4 kg, lowest 81.6 kg',
                   ],
             reason: '${weights.length} weigh-in(s)');
-        expect(spokenLabels(tester), isNot(contains('81.6 | kg')),
-            reason: 'not a stop of its own after the date');
       }
       handle.dispose();
     });
@@ -374,9 +377,9 @@ void main() {
     expect(find.textContaining(RegExp(r'\d{4}-\d{2}-\d{2}')), findsNothing,
         reason: 'storage keeps ISO; the screen does not');
     expect(tester.widget<Text>(find.byKey(const Key('bodyWeightDate'))).data,
-        'on Aug 2');
-    expect(find.text('Aug 2'), findsOneWidget, reason: 'history row title');
-    expect(find.text('Jul 28'), findsOneWidget);
+        'Today');
+    expect(find.text('Today'), findsNWidgets(2), reason: 'the card, the row');
+    expect(find.text('Tuesday, Jul 28'), findsOneWidget);
     // All three girths share their date: one footnote, no per-row dates.
     expect(
         tester
@@ -388,7 +391,7 @@ void main() {
     // Today has data, so the Log button EDITS it — the title says so.
     await tester.tap(find.byKey(const Key('logBodyButton')));
     await tester.pumpAndSettle();
-    expect(find.text('Edit Aug 2'), findsOneWidget);
+    expect(bodySheet('Edit entry', 'Today'), findsOneWidget);
     await tester.tapAt(const Offset(10, 10)); // dismiss the sheet
     await tester.pumpAndSettle();
 
@@ -402,7 +405,7 @@ void main() {
     await pump(tester);
     await tester.tap(find.byKey(const Key('logBodyButton')));
     await tester.pumpAndSettle();
-    expect(find.text('Log body · Aug 2'), findsOneWidget);
+    expect(bodySheet('Log weight', 'Today'), findsOneWidget);
     expect(find.byKey(const Key('bodySheetDelete')), findsNothing,
         reason: 'nothing to delete on a new day');
   });
@@ -487,23 +490,23 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets('VoiceOver: with one weigh-in the History heading is a heading '
+  testWidgets('VoiceOver: with one weigh-in the month is a heading '
       "of its own, not the day's button (C29)", (tester) async {
     // The section sits in a list item, and the lone row merged into it:
-    // 'History, Aug 2, 81.6 kg' was one heading-button.
+    // 'August 2026, Today, 81.6 kg' would be one heading-button.
     final handle = tester.ensureSemantics();
     await pump(tester, weights: {'2026-08-02': 81.6});
     final heading = tester
-        .getSemantics(find.text('History'))
+        .getSemantics(find.text('August 2026'))
         .getSemanticsData();
-    expect(heading.label, 'History');
+    expect(heading.label, 'August 2026');
     expect(heading.flagsCollection.isHeader, isTrue);
     expect(heading.flagsCollection.isButton, isFalse);
     expect(heading.hasAction(SemanticsAction.tap), isFalse);
     final row = tester
         .getSemantics(find.byKey(const Key('bodyDay2026-08-02')))
         .getSemanticsData();
-    expect(row.label, startsWith('Aug 2'));
+    expect(row.label, startsWith('Today'));
     expect(row.flagsCollection.isHeader, isFalse);
     expect(row.flagsCollection.isButton, isTrue);
     handle.dispose();
@@ -598,9 +601,9 @@ void main() {
     return seen;
   }
 
-  testWidgets('a year of weigh-ins: one row per date, newest first, built as '
-      'they near the screen (C1), and an older day edits and deletes only '
-      'itself (P2)', (tester) async {
+  testWidgets('a year of weigh-ins: a row for each day of this month and '
+      'the last, newest first, and one for each month before them; an older '
+      'day edits and deletes only itself (P2)', (tester) async {
     final weights = <String, double>{};
     final measurements = <BodyMeasurements>[];
     final dates = <String>[];
@@ -625,7 +628,9 @@ void main() {
         reason: 'only the rows near the screen are built');
     expect(tester.widget(rows.first).key, const Key('bodyDay2026-08-02'));
     expect(tester.widget(rows.at(1)).key, const Key('bodyDay2026-08-01'));
-    expect(await allRowDates(tester), dates);
+    final recent = [for (final d in dates) if (d.compareTo('2026-07') > 0) d];
+    expect(recent, hasLength(33));
+    expect(await allRowDates(tester), recent);
 
     final row = find.byKey(const Key('bodyDay2026-07-26')); // i = 7
     await tester.ensureVisible(row);
@@ -651,7 +656,7 @@ void main() {
     expect(dao.weightsByDate, hasLength(364));
     expect(dao.measurementsByDate, hasLength(measurements.length - 1));
     expect(await allRowDates(tester),
-        [for (final d in dates) if (d != '2026-07-26') d]);
+        [for (final d in recent) if (d != '2026-07-26') d]);
   });
 
   // Review 1.7.1: the page and its sheet had no failure path. A failed
@@ -848,7 +853,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('bodyDay2026-07-30')));
       await tester.pumpAndSettle();
-      expect(find.text('Edit Jul 30'), findsOneWidget);
+      expect(bodySheet('Edit entry', 'Jul 30'), findsOneWidget);
       return dao;
     }
 
@@ -882,9 +887,9 @@ void main() {
       await pickDay(tester, '28');
       await tester.tap(find.byKey(const Key('bodySheetConfirmSwitch')));
       await tester.pumpAndSettle();
-      expect(find.text('Edit Jul 28'), findsOneWidget);
+      expect(bodySheet('Edit entry', 'Jul 28'), findsOneWidget);
       await pickDay(tester, '30');
-      expect(find.text('Edit Jul 30'), findsOneWidget);
+      expect(bodySheet('Edit entry', 'Jul 30'), findsOneWidget);
       expect(field(tester, 'bodyWeightField'), '81.6');
       expect(field(tester, 'bodyWaistField'), '84',
           reason: 'the measurements write did not go through');
@@ -896,13 +901,13 @@ void main() {
       final dao = await pumpFlaky(tester);
       await tester.tap(find.byKey(const Key('logBodyButton')));
       await tester.pumpAndSettle();
-      expect(find.text('Log body · Aug 2'), findsOneWidget);
+      expect(bodySheet('Log weight', 'Today'), findsOneWidget);
       expect(find.byKey(const Key('bodySheetDelete')), findsNothing);
       await partlySave(tester, dao);
       expect(dao.weightsByDate['2026-08-02']?.kg, 81.6);
       expect(find.byKey(const Key('bodyDay2026-08-02')), findsOneWidget,
           reason: 'the page under the sheet shows it already');
-      expect(find.text('Edit Aug 2'), findsOneWidget);
+      expect(bodySheet('Edit entry', 'Today'), findsOneWidget);
       expect(find.byKey(const Key('bodySheetDelete')), findsOneWidget);
       expect(field(tester, 'bodyWeightField'), '81.6',
           reason: 'what was typed stays');
@@ -979,7 +984,7 @@ void main() {
         await tester.pumpAndSettle();
         await partlySave(tester, dao, weight: typed);
         await pickDay(tester, '1');
-        expect(find.text('Log body · Aug 1'), findsOneWidget);
+        expect(bodySheet('Log weight', 'Yesterday'), findsOneWidget);
         expect(field(tester, 'bodyWeightField'), '',
             reason: 'Aug 2 stores the weight: it was not left unsaved');
         expect(field(tester, 'bodyWaistField'), '90');
@@ -1363,9 +1368,9 @@ void main() {
               final cardRect = tester
                   .getRect(find.byKey(const Key('bodyMeasurementsCard')));
               for (final (key, value, delta) in const [
-                ('bodyWaist', '83.5 cm', '▼ 0.5'),
-                ('bodyChest', '101.5 cm', '▲ +1.5'),
-                ('bodyHip', '97.5 cm', '▼ 0.5'),
+                ('bodyWaist', '83.5 cm', '▼ 0.5 cm'),
+                ('bodyChest', '101.5 cm', '▲ +1.5 cm'),
+                ('bodyHip', '97.5 cm', '▼ 0.5 cm'),
               ]) {
                 final valueFinder = find.byKey(Key('${key}Latest'));
                 expect(tester.widget<Text>(valueFinder).data, value);
@@ -1380,12 +1385,10 @@ void main() {
                       reason: '$key: value and delta stay inside the card');
                   expect(r.left, greaterThanOrEqualTo(cardRect.left));
                 }
-                // Only a one-line row's date may give way; the label,
-                // value and delta read in full.
+                // Every text of the row reads in full, the date too.
                 for (final p in tester.renderObjectList<RenderParagraph>(
                     find.descendant(of: row, matching: find.byType(RichText)))) {
                   final text = p.text.toPlainText();
-                  if (scale == 1.0 && text.startsWith('on ')) continue;
                   expect(p.didExceedMaxLines, isFalse,
                       reason: '"$text" must not be cut');
                   expect(
