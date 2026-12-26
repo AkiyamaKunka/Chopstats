@@ -19,15 +19,15 @@ import 'package:intl/intl.dart' show DateFormat;
 
 import '../../core/app_channel.dart' show photoLibraryInBuild;
 import '../../core/coerce.dart'
-    show formatClock, isoDate, otherDay, safeNumber;
+    show addCalendarDays, formatClock, isoDate, otherDay, safeNumber;
 import '../../core/contracts.dart';
+import '../../core/meal_when.dart';
 import '../../core/photo_marks.dart';
 import '../../core/shared_generated.dart' show SharedConstants;
 import '../../core/leftover_logic.dart' show revertedLeftover;
 import '../../core/outcome_kind.dart';
-import '../../services/analyzer/api_key_chars.dart'
-    show isApiKeyUnsendableMessage;
 import '../../services/analyzer/platform_decode.dart';
+import '../../services/app_shortcuts.dart' show AppShortcut;
 import '../../services/describe_draft.dart';
 import '../../services/photo/filename_dates.dart' show datedForPage;
 import '../../services/photo/system_photo_picker.dart';
@@ -35,6 +35,7 @@ import '../../services/report/notification_permission.dart'
     show holdNotificationAsk;
 import '../ai_consent.dart';
 import '../ai_setup.dart';
+import '../app_formats.dart';
 import '../described_meals.dart';
 import '../outcome_text.dart';
 import '../overflow_scroll_physics.dart';
@@ -42,6 +43,7 @@ import '../own_route.dart';
 import '../photo_pipeline.dart';
 import '../picked_photo_queue.dart';
 import '../l10n.dart';
+import '../lighter_model.dart';
 import '../unit_text.dart';
 import '../large_text.dart';
 import '../meal_reveal.dart' show MealReveal, revealForMeal;
@@ -51,6 +53,8 @@ import '../theme/tokens.dart';
 import '../widgets/discard_guard.dart';
 import '../widgets/grouped.dart';
 import '../widgets/headings.dart';
+import '../widgets/just_taken_photos.dart';
+import '../widgets/meal_day_choice.dart';
 import '../widgets/meal_result_sheet.dart';
 import '../widgets/message_bar.dart';
 import '../widgets/photo_access.dart';
@@ -79,6 +83,9 @@ import '../services.dart';
 /// the recent meals, whatever the day. [now] is the clock that says which
 /// day is today; null is the device's (tests inject).
 ///
+/// [shortcut] is one of the app icon's (services/app_shortcuts.dart), which
+/// names its row: that row's page opens at once, with no sheet before it.
+///
 /// Returns the ids of the meals logged from here, or cut by leftovers, in
 /// order: the page of [day] rings the last one it has. Without a photo's
 /// meal of another day, which the app goes to by itself, and without a
@@ -87,9 +94,14 @@ import '../services.dart';
 Future<List<int>> openAddFlow(BuildContext context, UiServices services,
     {String? day,
     DateTime Function()? now,
+    AppShortcut? shortcut,
     Future<void> Function()? onChanged}) async {
   final at = (now ?? DateTime.now)();
   final other = otherDay(day, at);
+  // The photo just taken that was tapped on the sheet, and the pictures of
+  // those it shows.
+  RecentAsset? justTaken;
+  final thumbs = <String, Future<Uint8List?>>{};
   // The meals logged from here, in order; a photo that was analyzed goes to
   // its meal by itself (AddPhotoScreen).
   final logged = <int>[];
@@ -99,18 +111,31 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
   // Run 7: the shared grouped sheet (title2 heading, #1C1C1E sheet with
   // #2C2C2E cells in dark mode, where the hand-passed page colour put
   // #1C1C1E cells on black) and badge roles that say what each row is:
-  // the brand for photos, grey for the plain ways in, indigo for Fix —
-  // fixing a meal is not a fault, so not red.
-  final choice = await showGroupedSheet<String>(
+  // the brand for photos, grey for the plain ways in, indigo for Leftovers
+  // and Fix — fixing a meal is not a fault, so not red.
+  final choice = shortcut?.name ?? await showGroupedSheet<String>(
     context,
-    title: other == null
-        ? context.l10n.addSheetTitle
-        : context.l10n.addSheetDayTitle(dayTitle(context, other, at)),
+    routeSettings: const RouteSettings(arguments: logSheet),
+    title: context.l10n.addSheetTitle,
+    // On a line of its own: a phone is too narrow for both on one.
+    subtitle: other == null ? null : dayTitle(context, other, at),
     // Scrolls inside the sheet since the 5th tile (leftovers, 2026-08-05):
     // on a short viewport the fixed Column overflowed instead of scrolling.
     builder: (ctx) => UsualNowRows(
       // They log now, so not in the sheet of another day.
       usual: other == null ? services.usualFoods : null,
+      photos: other != null || services.fullPhotoAccess == null
+          ? null
+          : SheetPhotos(
+              read: () => justTakenPhotos(services, at),
+              thumbnail: (id) => thumbs.putIfAbsent(
+                  id, () => services.picker.thumbnail(id)),
+              now: at,
+              onTap: (photo) {
+                justTaken = photo;
+                Navigator.of(ctx).pop('photos');
+              },
+            ),
       onLogged: (id) {
         logged.add(id);
         Navigator.of(ctx).pop('logged');
@@ -126,16 +151,6 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
                 title: ctx.l10n.addFromPhotos,
                 onTap: () => Navigator.of(ctx).pop('photos'),
               ),
-            if (services.usualFoods != null) usualFoodsRow(ctx),
-            if (other == null)
-              GroupedRow(
-                key: const Key('addLeftover'),
-                icon: Icons.restaurant_outlined,
-                iconColor: Theme.of(ctx).colorScheme.secondary,
-                title: ctx.l10n.addLeftover,
-                value: ctx.l10n.addLeftoverNote,
-                onTap: () => Navigator.of(ctx).pop('leftover'),
-              ),
             GroupedRow(
               key: const Key('addFromText'),
               icon: Icons.edit_note,
@@ -144,6 +159,7 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
               value: ctx.l10n.addDescribeNote,
               onTap: () => Navigator.of(ctx).pop('text'),
             ),
+            if (services.usualFoods != null) usualFoodsRow(ctx),
             // The zero-dependency path: the other two options need a
             // working AI key and spend a model call — with no key
             // (first run), a quota pause, or offline, the + button was
@@ -160,11 +176,20 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
         ),
         // Corrections lived in a chat bar pinned to Today until
         // 2026-07-31 — the user's verdict: one button owns ALL meal
-        // actions, adding and fixing alike.
+        // actions, adding and fixing alike. These two change a meal that is
+        // in the log already, so they stand apart from the ways to log.
         if (other == null)
           GroupedSection(
             footer: ctx.l10n.addFixFooter,
             children: [
+              GroupedRow(
+                key: const Key('addLeftover'),
+                icon: Icons.restaurant_outlined,
+                iconColor: Theme.of(ctx).colorScheme.tertiary,
+                title: ctx.l10n.addLeftover,
+                value: ctx.l10n.addLeftoverNote,
+                onTap: () => Navigator.of(ctx).pop('leftover'),
+              ),
               GroupedRow(
                 key: const Key('addFixMeal'),
                 icon: Icons.build_outlined,
@@ -182,20 +207,8 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
   // Completes once the editor opened from here has left the screen.
   Future<void>? editorGone;
   if (choice == 'photos') {
-    // Android: the system Photo Picker (Play's photo policy); null on iOS.
-    // A write that lands after Back (the undo of a wrong leftover verdict,
-    // the deduction) comes after the reload below, so it reloads again.
-    final left = Navigator.of(context).push(MaterialPageRoute<void>(
-        builder: (_) => AddPhotoScreen(
-            services: services,
-            onLogged: logged.add,
-            systemPicker: platformSystemPhotoPicker(),
-            onChangedAfterClose: onChanged,
-            day: day)));
-    // The meal is saved, and its signal sent, before the result is on
-    // screen: Android's notifications question waits for Today, where the
-    // reload below sends the signal again.
-    await holdNotificationAsk(until: left);
+    await _recentPhotos(context, services, logged,
+        day: day, onChanged: onChanged, first: justTaken);
   } else if (choice == 'leftover') {
     await Navigator.of(context).push(MaterialPageRoute<void>(
         builder: (_) => LeftoverScreen(
@@ -205,6 +218,7 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
             onChangedAfterClose: onChanged)));
   } else if (choice == 'text') {
     await Navigator.of(context).push(MaterialPageRoute<void>(
+        settings: _marked(AppShortcut.text, day),
         builder: (_) => AddTextScreen(
             line: services.describedMeals ??
                 DescribedMeals(
@@ -218,6 +232,7 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
   } else if (choice == 'usual') {
     // Logged again with saved numbers: no model, so no AI consent.
     await Navigator.of(context).push(MaterialPageRoute<void>(
+        settings: _marked(AppShortcut.usual, day),
         builder: (_) => UsualFoodsScreen(
             usual: services.usualFoods!,
             onLogged: logged.add,
@@ -239,6 +254,7 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
         builder: (_) => FixMealScreen(
             executor: services.executor,
             settings: services.settings,
+            services: services,
             inUse: services.mealInUse,
             // A fix sent and left with Back lands after the reload below.
             onChangedAfterClose: onChanged)));
@@ -248,6 +264,51 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
   await _showLogged(services, logged, editorGone, day, taken);
   await onChanged?.call();
   return logged;
+}
+
+/// Recent photos again, from Today's row for the photos picked there
+/// (widgets/picked_photos_row.dart): they are on it in their line. It ends
+/// as [openAddFlow] does.
+Future<void> openRecentPhotos(BuildContext context, UiServices services,
+    {Future<void> Function()? onChanged}) async {
+  final logged = <int>[];
+  final taken = services.mealReveals?.taken;
+  await _recentPhotos(context, services, logged, onChanged: onChanged);
+  await _showLogged(services, logged, null, null, taken);
+  await onChanged?.call();
+}
+
+/// Marks the Log button's sheet: it holds nothing to lose, so a shortcut of the
+/// app icon closes it (app.dart).
+const String logSheet = 'logSheet';
+
+/// Marks the page as the one its shortcut opens, for the shell to find it
+/// open (app.dart). The page of another day is not that one.
+RouteSettings _marked(AppShortcut page, String? day) =>
+    RouteSettings(arguments: day == null ? page : null);
+
+/// The page of the recent photos, until it is left.
+Future<void> _recentPhotos(
+    BuildContext context, UiServices services, List<int> logged,
+    {String? day,
+    Future<void> Function()? onChanged,
+    RecentAsset? first}) async {
+  // Android: the system Photo Picker (Play's photo policy); null on iOS.
+  // A write that lands after Back (the undo of a wrong leftover verdict,
+  // the deduction) comes after the caller's reload, so it reloads again.
+  final left = Navigator.of(context).push(MaterialPageRoute<void>(
+      settings: _marked(AppShortcut.photos, day),
+      builder: (_) => AddPhotoScreen(
+          services: services,
+          onLogged: logged.add,
+          systemPicker: platformSystemPhotoPicker(),
+          onChangedAfterClose: onChanged,
+          first: first,
+          day: day)));
+  // The meal is saved, and its signal sent, before the result is on
+  // screen: Android's notifications question waits for Today, where the
+  // caller's reload sends the signal again.
+  await holdNotificationAsk(until: left);
 }
 
 /// The app goes to the last of [logged] that is still in the log (Undo
@@ -321,6 +382,10 @@ class AddPhotoScreen extends StatefulWidget {
   /// counts only where the photo has no date the app believes
   /// ([datedForPage]).
   final String? day;
+
+  /// A photo tapped on the Log sheet: it is picked as soon as the page is
+  /// there, as with a tap on it here. Null: nothing is picked yet.
+  final RecentAsset? first;
   const AddPhotoScreen(
       {super.key,
       required this.services,
@@ -328,6 +393,7 @@ class AddPhotoScreen extends StatefulWidget {
       this.systemPicker,
       this.onChangedAfterClose,
       this.clock,
+      this.first,
       this.day});
 
   @override
@@ -335,12 +401,30 @@ class AddPhotoScreen extends StatefulWidget {
 }
 
 class _AddPhotoScreenState extends State<AddPhotoScreen>
-    with IgnoresOpeningTap {
+    with IgnoresOpeningTap, WidgetsBindingObserver {
   late Future<List<RecentAsset>> _assets;
 
   /// The photos on the grid, newest first: [_assets], and the older ones
   /// listed since ([_listOlder]).
-  List<RecentAsset> _photos = const [];
+  List<RecentAsset> get _photos => _shownPhotos;
+  List<RecentAsset> _shownPhotos = const [];
+
+  /// Those chosen together in the system picker stand first, however the
+  /// library is listed again.
+  set _photos(List<RecentAsset> listed) => _shownPhotos = [
+        ..._chosen,
+        for (final p in listed)
+          if (p is! ChosenPhoto) p
+      ];
+  List<ChosenPhoto> _chosen = const [];
+
+  /// Never the same twice: a line that goes on without its screen can still
+  /// have photos of an earlier one.
+  static int _chosenSoFar = 0;
+
+  /// How many photos the system picker lets the user choose at once: as many
+  /// as the share sheet of an iPhone.
+  static const int _mostChosen = 10;
 
   /// The grid begins with [_firstPhotos], and [_olderPhotos] more follow
   /// each time its end comes near, up to [_mostPhotos]: [_thumbs] keeps the
@@ -358,6 +442,9 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
   /// Listing the older photos failed during this scroll: the next one tries
   /// again.
   bool _olderFailed = false;
+
+  /// The app has been out of view, behind the Camera perhaps ([_listNew]).
+  bool _wasHidden = false;
 
   /// What the phone knows about [_photos], by library id, and how many times
   /// it was read: only the newest read is shown.
@@ -435,6 +522,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
   void initState() {
     super.initState();
     mealsChangedSignal.addListener(_readMarks);
+    WidgetsBinding.instance.addObserver(this);
     final services = widget.services;
     _line = services.pickedPhotos ??
         PickedPhotoQueue(
@@ -447,18 +535,38 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
       ..addListener(_onLine)
       ..enter(_take);
     _assets = _load();
+    final first = widget.first;
+    if (first == null) return;
+    // After the first frame, as for the system picker: the consent dialog
+    // needs this route on screen. No [_tap], which leaves alone what comes
+    // while the page opens.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) unawaited(_takeFirst(first));
+    });
   }
 
   @override
   void dispose() {
     mealsChangedSignal.removeListener(_readMarks);
+    WidgetsBinding.instance.removeObserver(this);
     _line
       ..removeListener(_onLine)
       ..leave(_take);
+    deleteWhenDone(_line, _chosen);
     super.dispose();
   }
 
   void _onLine() => setState(() {});
+
+  /// Hidden, and not only inactive, as under a question of the phone or
+  /// Control Center: no photo is taken there.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden) _wasHidden = true;
+    if (state != AppLifecycleState.resumed || !_wasHidden) return;
+    _wasHidden = false;
+    unawaited(_listNew());
+  }
 
   DateTime get _now => (widget.clock ?? DateTime.now)();
 
@@ -525,6 +633,36 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     _mayHaveOlder = photos.isNotEmpty;
     unawaited(_readMarks());
     return photos;
+  }
+
+  /// The photos that joined the library while the user was away, put before
+  /// the ones on the grid. The app has no camera of its own: whoever misses
+  /// a photo here goes and takes it. The older ones listed so far stay, and
+  /// one that has been deleted meanwhile goes.
+  Future<void> _listNew() async {
+    final limit = _listed;
+    if (limit == 0) return; // no grid: not listed yet, denied, the picker
+    final List<RecentAsset> listed;
+    try {
+      listed = await widget.services.picker.recentAssets(limit: limit);
+    } catch (e) {
+      // Those on the grid can still be picked.
+      debugPrint('New photos could not be listed: ${e.runtimeType}');
+      return;
+    }
+    if (!mounted) return;
+    final shown = {for (final p in _photos) p.id};
+    final last = listed.lastIndexWhere((p) => shown.contains(p.id));
+    // A listing that is full ends as many photos earlier as there are new
+    // ones.
+    final cut = last >= 0 && last == listed.length - 1 && last + 1 >= limit
+        ? _photos.indexWhere((p) => p.id == listed[last].id) + 1
+        : _photos.length;
+    setState(() {
+      _mayHaveOlder = _mayHaveOlder || _photos.isEmpty && listed.isNotEmpty;
+      _photos = [...listed, ..._photos.sublist(cut)];
+    });
+    unawaited(_readMarks());
   }
 
   /// Older photos, put after the ones on the grid. The library lists the
@@ -594,6 +732,19 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     }
   }
 
+  /// What the phone knows about [asset] now. Null when that is nothing, or
+  /// cannot be read.
+  Future<PhotoMark?> _markNow(RecentAsset asset) async {
+    final store = widget.services.dao;
+    if (store is! PhotoMarkStore) return null;
+    try {
+      return (await (store as PhotoMarkStore)
+          .photoMarks({asset.id: asset.createdAt}))[asset.id];
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// Says why photos are missing and where to grant the rest. Shown above
   /// the grid AND in place of "no recent photos": a limited grant with
   /// nothing selected is not an empty camera roll.
@@ -648,12 +799,31 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
         _line.remove(asset.id);
         return;
       case PickedPhotoState.stopped:
-        await _showStopped();
+        // Set up since, and only the consent is missing: not "AI isn't set
+        // up yet" once more.
+        await (aiSetUpSince(widget.services.settings, _line.stopped!.outcome)
+            ? _retry()
+            : _showStopped());
         return;
       case null:
         _alone = null;
     }
-    final mark = _markOf(asset.id);
+    await _openOrPick(asset, _markOf(asset.id));
+  }
+
+  /// The photo this screen was opened for ([AddPhotoScreen.first]). The scan
+  /// may have logged it since it was offered, so its mark is read first.
+  Future<void> _takeFirst(RecentAsset first) async {
+    if (_busy) return;
+    _answering = true;
+    final mark = await _markNow(first);
+    _answering = false;
+    if (!mounted || _popped) return;
+    await _openOrPick(first, mark);
+  }
+
+  /// A photo that is not in the line: its answer, or the line.
+  Future<void> _openOrPick(RecentAsset asset, PhotoMark? mark) async {
     final outcome = _answers[asset.id]?.outcome ??
         (mark?.kind == PhotoMarkKind.noFood
             ? const PhotoOutcome(PhotoOutcomeKind.skipped, '')
@@ -732,7 +902,10 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     setState(() => _reading = true);
     IntakePhoto? photo;
     try {
-      photo = await widget.services.picker.loadOriginal(asset);
+      photo = await (asset is ChosenPhoto
+              ? asset.read()
+              : widget.services.picker.loadOriginal(asset))
+          .timeout(PickedPhotoQueue.longestRead, onTimeout: () => null);
     } catch (_) {} // unreadable
     if (!mounted) return;
     setState(() => _reading = false);
@@ -742,12 +915,12 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
           .showSnackBar(messageBar(context.l10n.addPhotoUnreadable));
       return;
     }
-    await _logByHand(datedForPage(photo, widget.day));
+    await _logByHand(datedForPage(photo, widget.day), asset);
   }
 
   /// The form with [photo] on it, to type its meal. Once that is saved, true
   /// then, this screen is done too, unless photos are still in line.
-  Future<bool> _logByHand(IntakePhoto photo) async {
+  Future<bool> _logByHand(IntakePhoto photo, [RecentAsset? asset]) async {
     final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
       builder: (_) => MealEditorScreen(
         dao: widget.services.dao,
@@ -758,7 +931,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
       ),
     ));
     if (saved != true || !mounted) return false;
-    _line.remove(photo.assetId); // the one it ended at
+    _line.remove(asset?.id ?? photo.assetId); // the one it ended at
     if (!_hasUnsent) _closeThis();
     return true;
   }
@@ -806,13 +979,31 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
   }
 
   /// Retry on the bar.
-  Future<void> _retry() async {
+  /// [lighter]: the model to send them with, put in use first.
+  Future<void> _retry([String? lighter]) async {
     if (_busy) return;
     _askingConsent = true;
-    final allowed = await ensureAiConsent(context, widget.services.settings);
+    final settings = widget.services.settings;
+    final allowed = await ensureAiConsent(context, settings);
+    if (allowed && lighter != null && mounted) {
+      await useLighterModel(context, settings, lighter);
+    }
     _askingConsent = false;
     if (!allowed || !mounted || _analyzing) return;
     _goOn();
+  }
+
+  /// Set up AI or Fix on the bar: that page, then on as [_retry].
+  Future<void> _fix(AiFix fix) async {
+    if (_busy) return;
+    _settingUp = true;
+    try {
+      await openAiFix(context, widget.services, fix);
+    } finally {
+      _settingUp = false;
+    }
+    if (!mounted || _popped || _line.stopped == null) return;
+    await _retry();
   }
 
   /// The answer to a photo of the line, as soon as it has one. False when
@@ -848,9 +1039,36 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
       }
     } else if (alone) {
       _line.clear(); // no bar under its answer
-      unawaited(_showOutcome(outcome, photo: photo, asset: asset, alone: true));
+      unawaited(outcome.kind == PhotoOutcomeKind.duplicate ||
+              outcome.kind == PhotoOutcomeKind.alreadyTracked
+          ? _showInLog(answer)
+          : _showOutcome(outcome, photo: photo, asset: asset, alone: true));
     }
     return true;
+  }
+
+  /// A photo picked on its own that is in the log already, by the scan
+  /// perhaps, which had it at the same time: its meal, as for a tap on a
+  /// photo with that mark. The words of the answer alone are for one whose
+  /// meal is not known, or is the meal of another file.
+  Future<void> _showInLog(PickedPhotoAnswer answer) async {
+    final PickedPhotoAnswer(:asset, :outcome, :photo) = answer;
+    if (outcome.reason != otherFileReason) {
+      _answering = true;
+      final mark = await _markNow(asset);
+      final next = mark?.mealId == null || !mounted || _popped
+          ? _Next.pick
+          : await _showMealOf(asset, mark!);
+      _answering = false;
+      if (!mounted || _popped) {
+        _sayWhenGone(outcome);
+        return;
+      }
+      if (next == _Next.stay) return;
+      if (next == _Next.pickApart) return _pick(asset, apart: true);
+      // No meal to show.
+    }
+    await _showOutcome(outcome, photo: photo, asset: asset, alone: true);
   }
 
   /// Why the line ended, and what to do about it.
@@ -877,19 +1095,24 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     _picking = true;
     final SystemPick pick;
     try {
-      pick = await system.pick(max: 1, forLog: true);
+      pick = await system.pick(max: _mostChosen, forLog: true);
     } finally {
       _picking = false;
     }
     // Nothing else can have started meanwhile ([_busy]); checked again so
     // a second analysis can never run beside one.
-    if (!mounted || _busy) return;
+    if (!mounted || _busy) {
+      for (final copy in pick.copies) {
+        unawaited(copy.delete());
+      }
+      return;
+    }
     switch (pick.status) {
       case SystemPickStatus.unavailable:
         // No library request here: on the Play build it could only fail.
         // Over the grid the page note is not on screen: a snackbar says it.
         setState(() => _pickerUnavailable = true);
-        if (_pickerRow) {
+        if (_pickerRow || _photos.isNotEmpty) {
           ScaffoldMessenger.of(context)
               .showSnackBar(messageBar(context.l10n.addPickerUnavailable));
         }
@@ -902,8 +1125,20 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
       case SystemPickStatus.ok:
         break;
     }
+    final unread = pick.tooBig + pick.failed;
+    if (pick.photos.length + pick.copies.length > 0 && unread > 0) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(messageBar(context.l10n.addSomePhotosUnreadable(unread)));
+    }
+    if (pick.copies.isNotEmpty) {
+      for (final photo in _showChosen(pick.copies)) {
+        _add(photo, apart: false);
+      }
+      _alone = null;
+      return;
+    }
     if (pick.photos.isEmpty) {
-      if (pick.tooBig + pick.failed > 0) {
+      if (unread > 0) {
         ScaffoldMessenger.of(context)
             .showSnackBar(messageBar(context.l10n.addPhotoUnreadable));
       } else if (leaveOnCancel) {
@@ -912,6 +1147,32 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
       return;
     }
     await _analyze(pick.photos.first);
+  }
+
+  /// Several photos of the system picker: they stand on the grid, newest
+  /// first. Given back in the order they were chosen, in which they go into
+  /// the line, as photos tapped one after another do.
+  List<ChosenPhoto> _showChosen(List<PickedCopy> copies) {
+    // One after another: a picture is made from the whole original.
+    var before = Future<void>.value();
+    final chosen = <ChosenPhoto>[];
+    for (final copy in copies) {
+      final photo = ChosenPhoto(
+          'chosen:${_chosenSoFar++}', copy.name, copy.takenAt ?? _now,
+          read: copy.read, delete: copy.delete);
+      chosen.add(photo);
+      final picture = before.then((_) => copy.picture());
+      _thumbs[photo.id] = picture;
+      before = picture.then((_) {}, onError: (Object _) {});
+    }
+    setState(() {
+      _chosen = [
+        ...[...chosen]..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
+        ..._chosen,
+      ];
+      _photos = _photos;
+    });
+    return chosen;
   }
 
   /// Closes this screen (never the route under it: maybePop leaves a lone
@@ -952,7 +1213,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
                   Icon(Icons.photo_library_rounded, size: 48, color: muted),
                   const SizedBox(height: 12),
                   Text(
-                    context.l10n.addPickerNote,
+                    context.l10n.addPickerNoteSeveral(_mostChosen),
                     key: const Key('addPickerNote'),
                     textAlign: TextAlign.center,
                   ),
@@ -1006,7 +1267,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     // not repeat it behind the answer. A Retry hands in the same object.
     final deliberate =
         datedForPage(picked, widget.day).withCallerAnnouncing();
-    final outcome = await _process(deliberate);
+    final outcome = await _line.outside(() => _process(deliberate));
     // Popped and still mounted for the exit transition counts as gone:
     // the dialog came up over Today with buttons that did nothing once
     // the screen was disposed (h1212 race-2).
@@ -1094,6 +1355,10 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     // (B8).
     final quotaPaused =
         failed && outcome.errorKind == AnalysisErrorKind.quotaPaused;
+    // But the limit is one model's, and the lighter one has its own: with
+    // that one the photo can be sent now.
+    final settings = widget.services.settings;
+    final lighter = lighterModelForPicked(settings, outcome);
     // A transient failure RELEASED the photo, and nothing re-offers a
     // picked photo by itself (the automatic scan is off by default and
     // never looks past its window): the dialog offers the retry instead of
@@ -1115,26 +1380,25 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
                 widget.services.settings.canAnalyze));
     final l = context.l10n;
     // What only the AI's settings can put right: the key or the server is
-    // missing, was refused, or cannot be used. The way there is the main
-    // button then, and the photo waits for the user to come back.
-    final setUpLabel = notSetUp
-        ? l.setUpAi
-        : failed &&
-                (badAddress ||
-                    outcome.errorKind == AnalysisErrorKind.rejectedKey ||
-                    isApiKeyUnsendableMessage(outcome.message))
-            ? l.fixAction
-            : null;
+    // missing, was refused, or cannot be used, or the service does not answer
+    // with it (no credit, no such model). The way there is the main button
+    // then, and the photo waits for the user to come back.
+    final fix = aiFixFor(outcome);
+    final setUpLabel = fix == null
+        ? null
+        : fix == AiFix.setUp
+            ? l.setUpAi
+            : l.fixAction;
     final String body;
-    if (quotaPaused) {
+    if (lighter != null) {
+      body = lighterModelPickedText(l, settings, lighter);
+    } else if (failed) {
       body = pickedFailureText(l, outcome,
-          pausedUntil: widget.services.settings.quotaPauseUntil);
+          pausedUntil: settings.quotaPauseUntil);
     } else if (outcome.kind == PhotoOutcomeKind.saved) {
       body = outcomeSavedLine(l, outcome);
     } else {
-      // As a photo picked here: the own server's final lines name Photo
-      // Coverage for other photos, and that page may not list this one.
-      body = outcomeBody(l, pickedOutcomeToSay(outcome), deliberate: true);
+      body = outcomeBody(l, outcome);
     }
     // "If this IS food" answers a not-food verdict only. A failed photo
     // had no verdict (no key, network, rate limit…), and an in-flight one
@@ -1182,7 +1446,9 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
               onPressed: () => Navigator.of(ctx).pop('retry'),
               child: Text(l.covAnalyzeAgain),
             ),
-          if (canRetry)
+          // Not at large text, where a fourth button left the reason no room:
+          // the way back from Fix tries again as well.
+          if (canRetry && setUpLabel != null && !isLargeText(ctx))
             TextButton(
               key: const Key('retryAnalysisButton'),
               onPressed: () => Navigator.of(ctx).pop('retry'),
@@ -1194,16 +1460,36 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
               onPressed: () => Navigator.of(ctx).pop('separate'),
               child: Text(l.editorSimilarLogSeparately),
             ),
-          if (setUpLabel != null) ...[
+          if (setUpLabel != null || lighter != null) ...[
+            TextButton(
+              key: const Key('logManuallyButton'),
+              onPressed: () => Navigator.of(ctx).pop('manual'),
+              child: Text(l.logManually),
+            ),
+            if (setUpLabel != null)
+              FilledButton(
+                key: const Key('setUpAiButton'),
+                onPressed: () => Navigator.of(ctx).pop('setUp'),
+                child: Text(setUpLabel),
+              )
+            else
+              FilledButton(
+                key: const Key('useLighterModel'),
+                onPressed: () => Navigator.of(ctx).pop('lighter'),
+                child: Text(l.lighterModelUse),
+              ),
+          ] else if (canRetry) ...[
+            // Trying again can work, and sends the photos still in line too:
+            // the form is the way out, not the main one.
             TextButton(
               key: const Key('logManuallyButton'),
               onPressed: () => Navigator.of(ctx).pop('manual'),
               child: Text(l.logManually),
             ),
             FilledButton(
-              key: const Key('setUpAiButton'),
-              onPressed: () => Navigator.of(ctx).pop('setUp'),
-              child: Text(setUpLabel),
+              key: const Key('retryAnalysisButton'),
+              onPressed: () => Navigator.of(ctx).pop('retry'),
+              child: Text(l.retry),
             ),
           ] else if (canLogManually)
             FilledButton(
@@ -1225,13 +1511,20 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     if (choice == 'setUp') {
       _settingUp = true;
       try {
-        await openAiSetup(context, widget.services);
+        await openAiFix(context, widget.services, fix!);
       } finally {
         _settingUp = false;
       }
       if (!mounted || _popped) return;
     }
-    if (choice == 'retry' || choice == 'setUp' || choice == 'separate') {
+    if (choice == 'lighter') {
+      await useLighterModel(context, widget.services.settings, lighter!);
+      if (!mounted || _popped) return;
+    }
+    if (choice == 'retry' ||
+        choice == 'setUp' ||
+        choice == 'lighter' ||
+        choice == 'separate') {
       // The consent first, as for the pick itself: the recipient may have
       // been stopped or switched since (that is one reason a photo comes
       // back unsent — photo_pipeline.dart AiSendGate), and a Retry that
@@ -1295,7 +1588,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     }
     if (choice == 'manual' || choice == 'undoLeftover') {
       if (photo == null) return _readAndLogByHand(asset!);
-      if (await _logByHand(photo)) return;
+      if (await _logByHand(photo, asset)) return;
     }
     if (!alone || _hasUnsent) return;
     if (outcome.kind == PhotoOutcomeKind.saved) _closeThis();
@@ -1444,7 +1737,12 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
       appBar: AppBar(title: PageTitle(context.l10n.addPhotosTitle)),
       // Not with the overlay, which says the same about its own photo.
       bottomNavigationBar: PickedPhotosBar.isNeeded(_line) && !_analyzing
-          ? PickedPhotosBar(line: _line, onRetry: _retry, onView: _view)
+          ? PickedPhotosBar(
+              line: _line,
+              onRetry: _retry,
+              onFix: _fix,
+              onUseLighter: _retry,
+              onView: _view)
           : null,
       body: Stack(
         children: [
@@ -1478,7 +1776,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
                 );
               }
               final photos = _photos;
-              if (_pickerOnly || (_pickerRow && photos.isEmpty)) {
+              if ((_pickerOnly || _pickerRow) && photos.isEmpty) {
                 return _pickerPage(context);
               }
               if (_permissionDenied) {
@@ -1495,49 +1793,32 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
                     icon: Icons.photo_library_rounded,
                     title: context.l10n.addNoPhotos);
               }
+              // At large text the tip and the bar left the photos no room.
+              final tipLast = isLargeText(context);
               final header = <Widget>[
                 if (_limited) _limitedNote(context),
-                if (_pickerRow)
+                if (_pickerRow || _pickerOnly)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                     child: Align(
                         alignment: AlignmentDirectional.centerStart,
                         child: _pickerButton(context)),
                   ),
-                // Portion accuracy is the model's weakest link, and a scale
-                // reference in frame is the cheapest fix the USER controls.
                 Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-                  child: Row(
-                    key: const Key('scaleReferenceTip'),
-                    // Top-aligned: at large text the tip wraps to several
-                    // lines and a centred icon floated beside the middle.
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Padding(
-                        padding: const EdgeInsets.only(top: AppSpace.s2),
-                        child: Icon(Icons.straighten,
-                            size: 16,
-                            color: Theme.of(context)
-                                .colorScheme
-                                .onSurfaceVariant),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          context.l10n.addPhotosTip,
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(
-                                  color: Theme.of(context)
-                                      .colorScheme
-                                      .onSurfaceVariant),
-                        ),
-                      ),
-                    ],
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                  child: Align(
+                    alignment: AlignmentDirectional.centerStart,
+                    child: Text(
+                      context.l10n.addPhotosHint,
+                      key: const Key('addPhotosHint'),
+                      style: Theme.of(context)
+                          .textTheme
+                          .bodyMedium
+                          ?.copyWith(color: context.colors.label),
+                    ),
                   ),
                 ),
+                if (!tipLast) _tip(context),
               ];
               // One scroll for the page: with a "selected photos" grant the
               // note and the tip take a whole screen at large text, and the
@@ -1552,13 +1833,19 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
                       // The last row scrolls clear of a 3-button bar
                       // (scrollEndInset).
                       padding: EdgeInsets.fromLTRB(
-                          8, 8, 8, scrollEndInset(context, 8)),
+                          8, 8, 8, tipLast ? 0 : scrollEndInset(context, 8)),
                       sliver: SliverPhotoDays(
                         takenAt: [for (final p in photos) p.createdAt],
                         now: _now,
                         photo: _photoTile,
                       ),
                     ),
+                    if (tipLast)
+                      SliverPadding(
+                        padding: EdgeInsets.only(
+                            bottom: scrollEndInset(context, 4)),
+                        sliver: SliverToBoxAdapter(child: _tip(context)),
+                      ),
                   ],
                 ),
               );
@@ -1577,6 +1864,37 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
           if (_reading)
             ColoredBox(
                 color: context.colors.scrim, child: const LoadingState()),
+        ],
+      ),
+    );
+  }
+
+  /// Portion accuracy is the model's weakest link, and a scale reference in
+  /// frame is the cheapest fix the USER controls.
+  Widget _tip(BuildContext context) {
+    final color = Theme.of(context).colorScheme.onSurfaceVariant;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 4),
+      child: Row(
+        key: const Key('scaleReferenceTip'),
+        // Top-aligned: at large text the tip wraps to several lines and a
+        // centred icon floated beside the middle.
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.only(top: AppSpace.s2),
+            child: Icon(Icons.straighten, size: 16, color: color),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Text(
+              context.l10n.addPhotosTip,
+              style: Theme.of(context)
+                  .textTheme
+                  .bodySmall
+                  ?.copyWith(color: color),
+            ),
+          ),
         ],
       ),
     );
@@ -1623,6 +1941,9 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
             fit: StackFit.expand,
             children: [
               FutureBuilder<Uint8List?>(
+                // New photos move the others along: a tile shows no other
+                // photo's picture while its own is read.
+                key: ValueKey(photo.id),
                 future: _thumbFor(photo.id),
                 builder: (context, snap) {
                   final bytes = snap.data;
@@ -1682,6 +2003,12 @@ double _topInset(BuildContext context) =>
 /// estimate goes on behind it, and the meal comes into the day's list by
 /// itself (owner, 2026-12-22; until then the user waited here and saw the
 /// estimate before it was saved).
+///
+/// Nobody looks at the meal before it is logged, so what its words say of the
+/// day ("yesterday I had ramen for dinner", core/meal_when.dart) is shown
+/// here while they are typed, beside the day the page would log it on
+/// ([MealDayChoice]). The meal goes on the one that is chosen there, and only
+/// what the page shows is applied.
 class AddTextScreen extends StatefulWidget {
   final DescribedMeals line;
 
@@ -1706,8 +2033,8 @@ class AddTextScreen extends StatefulWidget {
   final DescribeDraft? draft;
 
   /// A description of [line] that could not be estimated, to change its words
-  /// and send it again ([editDescription]). It keeps its day and time. Null:
-  /// a new one.
+  /// and send it again ([editDescription]). It keeps its day and time, unless
+  /// the changed words name others. Null: a new one.
   final DescribedMeal? edit;
   const AddTextScreen(
       {super.key,
@@ -1758,8 +2085,22 @@ class _AddTextScreenState extends State<AddTextScreen>
   String? _wordsDay;
   String? _wordsTime;
 
+  /// When the words in the field were begun, or the day they name was typed:
+  /// "yesterday" is counted from then, also once it is past midnight, or the
+  /// next morning.
+  DateTime? _begun;
+
+  /// What the words say of when the meal was eaten.
+  MealWhen _said = const MealWhen();
+
+  /// Of the day they name and the page's own, the one the user did not want;
+  /// or [_then] or [_atOnce], the one the user chose where they name an earlier
+  /// time of the day.
+  String? _setBack;
+  static const _then = 'then', _atOnce = 'now';
+
   /// The field before its last change.
-  TextEditingValue _before = TextEditingValue.empty;
+  late TextEditingValue _before;
 
   /// Words of another day are kept, which this page does not show: they
   /// stay for that day's page and for Today's button.
@@ -1770,27 +2111,57 @@ class _AddTextScreenState extends State<AddTextScreen>
   @override
   void initState() {
     super.initState();
+    if (widget.edit case final edit?) _readEdit(edit);
+    _before = _controller.value;
     _controller.addListener(() {
-      _letGoOfDay();
+      _readWords();
       if (mounted && _typed != _shownTyped) setState(() {});
     });
     WidgetsBinding.instance.addObserver(this);
     unawaited(_putBack());
   }
 
-  /// Words that were all deleted, or typed over in one go, take their day
-  /// with them: what is typed instead is another meal.
-  void _letGoOfDay() {
+  /// The words of [edit] are those of the moment they were sent, and it has
+  /// the day the page showed then: the one they name, or its own.
+  void _readEdit(DescribedMeal edit) {
+    final at = DateTime.parse(edit.at);
+    _begun = at;
+    _said = mealWhen(edit.text, at);
+    if (_said.day != edit.day) {
+      _setBack = _said.day;
+    } else if (!_said.sure && edit.day != edit.own.day) {
+      _setBack = edit.own.day;
+    }
+    if (_said.earlier != null) {
+      final sentNow = (day: edit.day, time: edit.time) == edit.own;
+      _setBack = sentNow == !_said.earlierSure
+          ? null
+          : sentNow
+              ? _atOnce
+              : _then;
+    }
+  }
+
+  /// Reads the words again after a change. Those that were all deleted, or
+  /// typed over in one go, take their day with them: what is typed instead is
+  /// another meal.
+  void _readWords() {
     final before = _before;
     final now = _before = _controller.value;
-    if (_wordsDay == null) return;
+    if (now.text == before.text) return;
+    final day = _wordsDay;
     if (now.text.trim().isEmpty ||
-        (now.text != before.text &&
-            before.selection.isValid &&
+        (before.selection.isValid &&
             before.selection.textInside(before.text) == before.text)) {
-      _wordsDay = _wordsTime = null;
-      setState(() {}); // the line that names the day
+      _wordsDay = _wordsTime = _setBack = null;
+      _begun = null;
     }
+    var said = mealWhen(now.text, _begun ??= _now());
+    if (said.day != null && said.day != _said.day) {
+      said = mealWhen(now.text, _begun = _now());
+    }
+    if (said == _said && said.day == null && day == _wordsDay) return;
+    setState(() => _said = said); // what names the day
   }
 
   /// The words kept when the phone closed the app, unless the user has
@@ -1804,12 +2175,17 @@ class _AddTextScreenState extends State<AddTextScreen>
       return;
     }
     if (_controller.text.isNotEmpty) return;
-    _controller.value = TextEditingValue(
+    final begun = kept.begun ?? _now();
+    // No change of the user's: they are read here.
+    _controller.value = _before = TextEditingValue(
         text: kept.text,
         selection: TextSelection.collapsed(offset: kept.text.length));
     setState(() {
       _wordsDay = kept.day;
       _wordsTime = kept.time;
+      _begun = begun;
+      _said = mealWhen(kept.text, begun);
+      _setBack = kept.setBack;
     });
   }
 
@@ -1825,7 +2201,11 @@ class _AddTextScreenState extends State<AddTextScreen>
     if (_popped) return;
     final text = _controller.text;
     final edit = widget.edit;
-    if (edit != null) return widget.line.keepEdit(edit, text);
+    if (edit != null) {
+      final goes = _goes;
+      return widget.line
+          .keepEdit(edit, text, day: goes.day, time: goes.time);
+    }
     if (text.trim().isNotEmpty) {
       _othersKept = false; // these take their place
       final now = _now();
@@ -1834,7 +2214,8 @@ class _AddTextScreenState extends State<AddTextScreen>
     } else if (_othersKept) {
       return;
     }
-    unawaited(widget.draft?.keep(text, day: _wordsDay, time: _wordsTime));
+    unawaited(widget.draft?.keep(text,
+        day: _wordsDay, time: _wordsTime, begun: _begun, setBack: _setBack));
   }
 
   @override
@@ -1867,9 +2248,148 @@ class _AddTextScreenState extends State<AddTextScreen>
   /// [mounted].
   bool get _popped => !(ModalRoute.of(context)?.isActive ?? true);
 
-  /// The day the meal is logged on, when that is not today.
-  String? get _otherDay =>
-      otherDay(widget.edit?.day ?? widget.initialDate ?? _wordsDay, _now());
+  /// The day and the clock of the meal when its words name none: those of the
+  /// page, of words left in the field earlier, or now.
+  ({String day, String time}) get _own {
+    if (widget.edit case final edit?) return edit.own;
+    final now = _now();
+    return (
+      day: widget.initialDate ?? _wordsDay ?? isoDate(now),
+      time: _wordsTime ?? formatClock(now),
+    );
+  }
+
+  /// The day the words name, when it is another one than [_own]. On the page
+  /// of a past day "yesterday" may be counted from today or from that day:
+  /// the page's day stays.
+  String? get _named {
+    final day = _said.day, begun = _begun, own = _own.day;
+    if (day == null || begun == null || day == own) return null;
+    final pastDaysPage = (widget.initialDate != null || widget.edit != null) &&
+        own.compareTo(isoDate(begun)) < 0;
+    return _said.counted && pastDaysPage ? null : day;
+  }
+
+  /// The time earlier on the day the words were typed on that they name ("an
+  /// apple at 3 pm", in the evening), when it is over an hour before that; the
+  /// usual time of a meal only when it is over two: "dinner: steak" at 8:15 PM
+  /// may well be now. Told from then on, not from now: what is sent is what
+  /// the page shows.
+  ({String day, String time})? get _earlier {
+    final minute = _said.earlier, begun = _begun;
+    if (minute == null || begun == null || _named != null) return null;
+    final day = isoDate(begun);
+    // Past midnight the page's own day is the next one.
+    final ownDay = widget.edit == null &&
+        widget.initialDate == null &&
+        _wordsDay == null;
+    if (!ownDay && _own.day != day) return null;
+    if (begun.hour * 60 + begun.minute - minute <=
+        (_said.earlierClock ? 60 : 120)) {
+      return null;
+    }
+    return (day: day, time: formatClock(DateTime(2000, 1, 1, 0, minute)));
+  }
+
+  /// [_earlier], when the meal is logged at that time.
+  ({String day, String time})? get _chosenEarlier =>
+      (_said.earlierSure ? _setBack != _atOnce : _setBack == _then)
+          ? _earlier
+          : null;
+
+  /// What the meal is logged with, as the page shows it.
+  ({String day, String time}) get _goes {
+    if (_chosenEarlier case final earlier?) return earlier;
+    final goes = _goesOn(_day);
+    return (day: goes.day, time: goes.time);
+  }
+
+  /// The day the meal is logged on, as the page shows it.
+  String get _day {
+    if (_chosenEarlier case final earlier?) return earlier.day;
+    final named = _named;
+    if (named == null || named == _setBack) return _own.day;
+    // One in doubt is only offered.
+    return _said.sure || _own.day == _setBack ? named : _own.day;
+  }
+
+  /// The times of the meals in the words, when they name more than one: each of
+  /// them gets its own (described_meals.dart).
+  List<int> get _meals => mealTimes(_controller.text);
+
+  /// What the meal is logged with on [day]. For another day than today, or
+  /// than the one the words were typed on, the clock is the one they say
+  /// ("for dinner"), and the page shows it.
+  ({String day, String time, bool said}) _goesOn(String day) {
+    final begun = _begun;
+    final minute = _said.minute ?? _meals.firstOrNull;
+    return minute == null ||
+            begun == null ||
+            day == isoDate(begun) ||
+            otherDay(day, _now()) == null
+        ? (day: day, time: _own.time, said: false)
+        : (
+            day: day,
+            time: formatClock(DateTime(2000, 1, 1, 0, minute)),
+            said: true
+          );
+  }
+
+  /// [day] as the page names it, with the clock that its words give the meal;
+  /// beside a choice of days, with the one it gets on another day than today.
+  /// [at]: with that clock.
+  String _nameOf(String day, {bool inSentence = false, String? at}) {
+    final l = context.l10n;
+    final now = _now();
+    final goes = _goesOn(day);
+    final clock = at ??
+        (goes.said || _named != null && otherDay(day, now) != null
+            ? goes.time
+            : null);
+    final name = !inSentence && day == isoDate(addCalendarDays(now, -1))
+        ? l.describeYesterday(AppFormats.shortDate(context, day, now: now))
+        : dayTitle(context, day, now);
+    if (clock == null) return name;
+    final meals = at == null && goes.said ? _meals : const <int>[];
+    return l.describeDayTime(
+        name,
+        meals.isEmpty
+            ? context.clock(clock)
+            : [
+                for (final minute in meals)
+                  context.clock(formatClock(DateTime(2000, 1, 1, 0, minute))),
+              ].join(l.localeName.startsWith('zh') ? '、' : ', '));
+  }
+
+  /// "Will be logged on Thursday, Dec 24, 7:00 PM."
+  String _goesOnLine(String day, {String? at}) =>
+      context.l10n.describeOnDay(_nameOf(day, inSentence: true, at: at));
+
+  /// The earlier time the words name, and the page's own.
+  Widget _timeChoice(({String day, String time}) earlier) {
+    final own = _own, on = _chosenEarlier != null;
+    final isNow = widget.edit == null &&
+        _wordsTime == null &&
+        otherDay(own.day, _now()) == null;
+    return MealDayChoice(
+      days: [
+        (day: _then, label: _nameOf(earlier.day, at: earlier.time)),
+        (
+          day: _atOnce,
+          label: isNow
+              ? context.l10n.describeNow
+              : _nameOf(own.day, at: own.time)
+        ),
+      ],
+      selected: on ? _then : _atOnce,
+      said: on
+          ? _goesOnLine(earlier.day, at: earlier.time)
+          : isNow
+              ? context.l10n.describeOnToday
+              : _goesOnLine(own.day, at: own.time),
+      onSelected: (chosen) => setState(() => _setBack = chosen),
+    );
+  }
 
   /// Puts the words in line and closes the page: nothing is waited for here.
   Future<void> _send() async {
@@ -1895,21 +2415,62 @@ class _AddTextScreenState extends State<AddTextScreen>
       _error = null;
     });
     final edit = widget.edit;
+    final goes = _goes;
     if (edit == null) {
-      widget.line.add(text,
-          day: widget.initialDate ?? _wordsDay ?? isoDate(_now()),
-          time: _wordsTime ?? formatClock(_now()));
+      widget.line.add(text, day: goes.day, time: goes.time, own: _own);
     } else {
-      widget.line.replace(edit, text);
+      widget.line.replace(edit, text, day: goes.day, time: goes.time);
     }
     closeOwnRoute(context);
+  }
+
+  /// The day the words name and the page's own, to choose from; nothing when
+  /// they name none. Or the two times of one day.
+  Widget _dayChoice(BuildContext context) {
+    final named = _named, own = _own.day, day = _day, earlier = _earlier;
+    final choice = named == null
+        ? earlier == null
+            ? const SizedBox(width: double.infinity)
+            : Padding(
+                padding: const EdgeInsets.only(
+                    top: AppSpace.s12, bottom: AppSpace.s4),
+                child: _timeChoice(earlier),
+              )
+        : Padding(
+            padding: const EdgeInsets.only(
+                top: AppSpace.s12, bottom: AppSpace.s4),
+            child: MealDayChoice(
+              days: [
+                for (final day in [named, own])
+                  (day: day, label: _nameOf(day)),
+              ],
+              selected: day,
+              said: otherDay(day, _now()) == null
+                  ? context.l10n.describeOnToday
+                  : _goesOnLine(day),
+              onSelected: (day) => setState(() => _setBack = day != named
+                  ? named
+                  : _said.sure
+                      ? null
+                      : own),
+            ),
+          );
+    // What is under it slides instead of jumping (described_meals_rows.dart).
+    final duration = AppMotion.of(context, AppMotion.standard);
+    if (duration == Duration.zero) return choice;
+    return AnimatedSize(
+      duration: duration,
+      curve: AppMotion.curve,
+      alignment: Alignment.topCenter,
+      child: choice,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final error = _error;
-    final day = _otherDay;
+    final day = otherDay(_day, _now());
     final small = theme.textTheme.bodySmall
         ?.copyWith(color: context.colors.secondaryLabel);
     _shownTyped = _typed;
@@ -1944,6 +2505,7 @@ class _AddTextScreenState extends State<AddTextScreen>
                 hintText: context.l10n.describeHint,
               ),
             ),
+            _dayChoice(context),
             const SizedBox(height: AppSpace.s8),
             Text(
                 day == null
@@ -1951,14 +2513,10 @@ class _AddTextScreenState extends State<AddTextScreen>
                     : context.l10n.describeHelpOtherDay,
                 key: const Key('addTextHelp'),
                 style: small),
-            if (day != null) ...[
+            if (day != null && _named == null && _earlier == null) ...[
               const SizedBox(height: AppSpace.s8),
-              unitText(
-                  context.l10n,
-                  context.l10n
-                      .describeOnDay(dayTitle(context, day, _now())),
-                  key: const Key('addTextDay'),
-                  style: small),
+              unitText(context.l10n, _goesOnLine(day),
+                  key: const Key('addTextDay'), style: small),
             ],
             if (error != null) ...[
               const SizedBox(height: AppSpace.s12),

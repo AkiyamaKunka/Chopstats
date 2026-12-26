@@ -146,6 +146,53 @@ class AssistPlacesStore {
     });
   }
 
+  /// What this holds at [cell] about being no restaurant, or about
+  /// [chainKey] near it, before an answer there: [putBack] with it undoes
+  /// that answer. Never throws.
+  Future<AssistPlaceBefore> before(PlaceCell cell, {String? chainKey}) async {
+    var doc = _Doc([], [], []);
+    try {
+      doc = await _load(_clock());
+    } catch (_) {}
+    return AssistPlaceBefore._(
+      cell,
+      chainKey,
+      [
+        if (chainKey == null)
+          for (final e in doc.zones)
+            if (e['cell'] == cell.wire) e,
+      ],
+      [
+        for (final e in doc.confirmed)
+          if (e['chain_key'] == chainKey && _cellOf(e)?.isNear(cell) == true) e,
+      ],
+      [
+        for (final e in doc.blocked)
+          if (e['chain_key'] == chainKey && e['cell'] == cell.wire) e,
+      ],
+    );
+  }
+
+  /// Undoes 'Not from a restaurant' or 'Wrong restaurant': the spot is as
+  /// it was [before] the answer. Nothing once the answer is no longer here
+  /// (cleared, or the chain confirmed since).
+  Future<bool> putBack(AssistPlaceBefore before) => _mutate((doc, _) {
+    final AssistPlaceBefore(:cell, :chainKey) = before;
+    if (chainKey == null) {
+      final had = doc.zones.length;
+      doc.zones.removeWhere((e) => e['cell'] == cell.wire);
+      if (doc.zones.length < had) doc.zones.addAll(before._zones);
+      return;
+    }
+    final had = doc.blocked.length;
+    doc.blocked.removeWhere(
+      (e) => e['chain_key'] == chainKey && e['cell'] == cell.wire,
+    );
+    if (doc.blocked.length == had) return;
+    doc.blocked.addAll(before._blocked);
+    doc.confirmed.addAll(before._confirmed);
+  });
+
   /// 'Clear learned places': the document is deleted. True when it is
   /// gone. Never throws.
   Future<bool> clear() => _serial(() => _store.delete(assistPlacesDocument));
@@ -176,6 +223,26 @@ class AssistPlacesStore {
   /// version.
   Future<Map<String, Object?>> _raw() =>
       _store.read(assistPlacesDocument, version: assistPlacesVersion);
+}
+
+/// What the store held about a spot before an answer there
+/// ([AssistPlacesStore.before]); in memory only.
+final class AssistPlaceBefore {
+  const AssistPlaceBefore._(
+    this.cell,
+    this.chainKey,
+    this._zones,
+    this._confirmed,
+    this._blocked,
+  );
+
+  final PlaceCell cell;
+
+  /// The chain the answer is about; null for 'Not from a restaurant'.
+  final String? chainKey;
+  final List<Map<String, Object?>> _zones;
+  final List<Map<String, Object?>> _confirmed;
+  final List<Map<String, Object?>> _blocked;
 }
 
 PlaceCell? _cellOf(Map<String, Object?> entry) =>

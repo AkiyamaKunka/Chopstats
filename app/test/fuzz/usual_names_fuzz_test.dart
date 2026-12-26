@@ -760,23 +760,15 @@ void main() {
         if (ab) shared++;
         // A meal with any named food shares it with itself.
         expect(usualLooselyShares(a, a), _looseTokens(a).isNotEmpty);
-        // An identical Latin word of 3+ letters, or one item's tokens all
-        // in another's, is always a yes.
+        // Every food of one has a food in the other that has all of its
+        // tokens, or no others: always a yes.
         final xs = _looseTokens(a);
         final ys = _looseTokens(b);
-        final sure = xs.any(
-          (x) => ys.any(
-            (y) =>
-                x.containsAll(y) ||
-                y.containsAll(x) ||
-                x.any(
-                  (t) =>
-                      _latinToken.hasMatch(t) &&
-                      t.replaceAll(RegExp('[0-9]'), '').length >= 3 &&
-                      y.contains(t),
-                ),
-          ),
-        );
+        final sure =
+            xs.isNotEmpty &&
+            xs.every(
+              (x) => ys.any((y) => x.containsAll(y) || y.containsAll(x)),
+            );
         if (sure) expect(ab, isTrue);
         if (xs.isEmpty || ys.isEmpty) expect(ab, isFalse);
       },

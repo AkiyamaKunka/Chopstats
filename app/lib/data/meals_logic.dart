@@ -15,6 +15,7 @@ import '../core/contracts.dart';
 import '../core/meal_search.dart' show MealName;
 import '../core/restaurant_assist_logic.dart' show appliedChainNames;
 import '../core/shared_generated.dart';
+import 'db.dart' show kExportTables;
 
 export '../core/coerce.dart' show isFoodTruthy, isoDate;
 
@@ -182,9 +183,12 @@ Meal mealFromRow(Map<String, Object?> row) => Meal(
 /// Adds a meal's stored [analysis] to its [date]'s sums in [days]
 /// ([MealsDao.dayIntakes]). Food only, and each number coerced and never
 /// below zero: the calories are those `dailyCalorieTotals` (ui/format.dart)
-/// gives for the same meals, the grams those `safeMacro` charts.
+/// gives for the same meals, the grams those `safeMacro` charts. [time], the
+/// meal's clock as stored, gives its name its place in the day: where
+/// `byMealClock` puts the meal, one without a clock last.
 void addToDayIntakes(
-    Map<String, DayIntake> days, String date, Map<String, dynamic> analysis) {
+    Map<String, DayIntake> days, String date, Map<String, dynamic> analysis,
+    {String time = ''}) {
   if (!isFoodTruthy(analysis['is_food'])) return;
   num counted(String key) {
     final v = safeNumber(analysis[key]);
@@ -196,6 +200,15 @@ void addToDayIntakes(
   final carbs = counted('total_carbs_g');
   final fat = counted('total_fat_g');
   final day = days[date] ?? DayIntake(date: date);
+  var named = day.named;
+  if (storedMealName(analysis) case final name?) {
+    final clock = parseClock(time);
+    final minute =
+        clock == null ? 24 * 60 + 1 : clock.hour * 60 + clock.minute;
+    final later = named.indexWhere((meal) => meal.minute > minute);
+    named = [...named]
+      ..insert(later < 0 ? named.length : later, (minute: minute, name: name));
+  }
   days[date] = DayIntake(
     date: date,
     kcal: day.kcal + kcal,
@@ -204,12 +217,15 @@ void addToDayIntakes(
     fatG: day.fatG + fat,
     kcalWithMacros:
         day.kcalWithMacros + (protein + carbs + fat > 0 ? kcal : 0),
+    named: named,
   );
 }
 
 /// The names of a stored meal ([MealsDao.mealNames]), or null when it is not
 /// food. The chain's are there while its published numbers are, as on the
-/// meal's card.
+/// meal's card. The restaurant on a receipt or an order, and the brand on a
+/// package, are there whenever the photo named them: the AI keeps both out
+/// of the meal's own name.
 MealName? mealNameOf(
     int id, String date, String time, Map<String, dynamic> analysis) {
   if (!isFoodTruthy(analysis['is_food'])) return null;
@@ -222,7 +238,14 @@ MealName? mealNameOf(
       for (final item in safeFoodItems(analysis))
         if (item['name'] case final String name when name.trim().isNotEmpty)
           name.trim(),
-      ...appliedChainNames(analysis),
+      ...{
+        ...appliedChainNames(analysis),
+        for (final name in [
+          cleanOrderMerchant(analysis['order_merchant']),
+          for (final item in safeFoodItems(analysis)) cleanBrand(item['brand']),
+        ])
+          if (name.isNotEmpty) name,
+      },
     ],
     kcal: analysis['total_calories'],
   );
@@ -349,8 +372,12 @@ Object? exportEncodable(Object? value) {
 
 /// A parsed export: the per-table rows plus the stamp for the UI.
 class ParsedExport {
-  const ParsedExport(this.tables, this.exportedAt);
+  const ParsedExport(this.tables, this.exportedAt,
+      {this.unreadable = const {}});
   final Map<String, List<Map<String, Object?>>> tables;
+
+  /// Entries of a table that are no rows at all, by table.
+  final Map<String, int> unreadable;
   final String? exportedAt;
 }
 
@@ -386,13 +413,25 @@ ParsedExport parseExportEnvelope(String json) {
         ExportRefusal.noTables, 'That export has no tables section.');
   }
   final tables = <String, List<Map<String, Object?>>>{};
+  final unreadable = <String, int>{};
   rawTables.forEach((key, value) {
     if (key is! String || value is! List) return;
-    tables[key] = [
+    final rows = tables[key] = [
       for (final row in value)
         if (row is Map) Map<String, Object?>.from(row),
     ];
+    if (rows.length < value.length && kExportTables.contains(key)) {
+      unreadable[key] = value.length - rows.length;
+    }
   });
+  // An export writes every table, an empty one too: without one of them
+  // the file is not whole, which is not "nothing new".
+  if (!kExportTables.any(tables.containsKey) &&
+      !tables.containsKey('meal_thumbs')) {
+    throw const ExportFormatException(
+        ExportRefusal.noTables, 'That export has no tables.');
+  }
   final stamp = decoded['exported_at'];
-  return ParsedExport(tables, stamp is String ? stamp : null);
+  return ParsedExport(tables, stamp is String ? stamp : null,
+      unreadable: unreadable);
 }

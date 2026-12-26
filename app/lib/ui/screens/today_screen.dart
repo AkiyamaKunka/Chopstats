@@ -4,9 +4,9 @@
 /// 2026-07-31).
 library;
 
-import 'dart:async' show Timer, unawaited;
+import 'dart:async' show FutureOr, Timer, unawaited;
 
-import 'package:flutter/foundation.dart' show defaultTargetPlatform;
+import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
 
 import '../../core/ai_numbers.dart' show hasAiNumbers;
@@ -15,34 +15,34 @@ import '../../core/coerce.dart' show addCalendarDays;
 import '../../core/contracts.dart';
 import '../../core/mainland_edition.dart' show mainlandEdition;
 import '../../core/meal_check_logic.dart' show MealCheckRow, mealCheckForToday;
+import '../../services/backup/backup_coordinator.dart' show RestoreProgress;
 import '../../services/garmin_client.dart';
 import '../../services/meal_checks_done.dart' show MealChecksDone;
 import '../../services/photo/scan_status.dart' show PhotoScanStatus;
 import '../format.dart';
-import 'dart:io' show Directory, File;
-import 'dart:ui' as ui show Image;
-
-import 'package:path_provider/path_provider.dart';
-import 'package:share_plus/share_plus.dart';
-
 import '../ai_setup.dart' show aiSetUp;
 import '../auto_scan_paused.dart';
 import '../described_meals.dart';
 import '../in_view.dart';
 import '../l10n.dart';
+import '../lighter_model.dart';
 import '../unit_text.dart';
 import '../widgets/calorie_ring.dart';
-import '../widgets/day_report.dart';
 import '../widgets/grouped.dart' show GroupedCard, appLargeTitleBar;
 import '../widgets/macro_chart.dart' show MacroPalette;
 import '../meal_in_use.dart';
+import '../meal_moved.dart';
 import '../meal_thumbs.dart';
+import '../picked_photo_queue.dart' show PickedPhotoQueue;
 import '../refresh_signal.dart';
 import '../restaurant_assist_controls.dart';
 import '../services.dart' show SettingsStore;
+import '../share_day.dart';
 import '../../services/usual/usual_foods.dart';
 import '../widgets/described_meals_rows.dart';
 import '../widgets/list_head.dart';
+import '../widgets/picked_photos_row.dart';
+import '../widgets/restoring_row.dart';
 import '../widgets/usual_chip.dart';
 import '../widgets/usual_offer_card.dart'
     show showUsualSnack, showUsualUsedSnack;
@@ -50,7 +50,7 @@ import '../widgets/meal_card.dart';
 import '../widgets/meal_check_chip.dart';
 import '../widgets/photo_scan_row.dart';
 import '../widgets/reveal_highlight.dart';
-import '../widgets/small_spinner.dart';
+import '../widgets/swipe_to_delete_meal.dart';
 import 'meal_editor_screen.dart';
 import '../large_text.dart';
 import '../theme/tokens.dart';
@@ -111,9 +111,24 @@ class TodayScreen extends StatefulWidget {
   /// build, tests) shows none.
   final PhotoScanStatus? scanStatus;
 
+  /// How far an iCloud restore is: the row that says so while it runs
+  /// (widgets/restoring_row.dart). Null (Android, tests) shows none.
+  final ValueListenable<RestoreProgress?>? restoring;
+
   /// That row's Retry: starts the catch-up again and completes when it is
   /// over. Null shows no Retry.
   final Future<void> Function()? onRetryScan;
+
+  /// That row's way to AI Provider, while a pause that is ended there holds
+  /// the scan, and that of a described meal it has to be put right for
+  /// (completes when the user is back); and its way to full photo access,
+  /// while the app cannot see every photo. Null shows no button.
+  final FutureOr<void> Function()? onOpenAiProvider;
+
+  /// Opens the dietary profile, where one that is too long for the service
+  /// is shortened.
+  final VoidCallback? onOpenDietaryProfile;
+  final Future<void> Function()? onFixPhotoAccess;
 
   /// That row's Photo Coverage button, for photos no scan sends by itself.
   /// Null shows no button.
@@ -127,8 +142,19 @@ class TodayScreen extends StatefulWidget {
   /// shows none.
   final DescribedMeals? described;
 
+  /// Turns Watch Camera Roll on as its switch in Settings does, with what
+  /// that asks first. The button under the hint of the first days; null
+  /// (tests) shows none.
+  final VoidCallback? onTurnOnWatch;
+
   /// Goes to a meal of another day, from the row of one described for it.
   final void Function(int mealId)? onShowMeal;
+
+  /// The photos picked in Recent photos: a row under the totals while they
+  /// are analyzed (widgets/picked_photos_row.dart), whose tap is
+  /// [onShowPicked]. Null (tests) shows none.
+  final PickedPhotoQueue? picked;
+  final VoidCallback? onShowPicked;
   const TodayScreen(
       {super.key,
       required this.dao,
@@ -144,11 +170,18 @@ class TodayScreen extends StatefulWidget {
       this.onMealCheck,
       this.now,
       this.scanStatus,
+      this.restoring,
       this.onRetryScan,
+      this.onOpenAiProvider,
+      this.onOpenDietaryProfile,
+      this.onFixPhotoAccess,
       this.onShowUncheckedPhotos,
       this.similarPhotos,
       this.described,
-      this.onShowMeal});
+      this.onShowMeal,
+      this.onTurnOnWatch,
+      this.picked,
+      this.onShowPicked});
 
   @override
   State<TodayScreen> createState() => TodayScreenState();
@@ -307,6 +340,10 @@ class TodayScreenState extends State<TodayScreen>
       if (state != null && state != AppLifecycleState.resumed) return;
       reload();
     });
+  }
+
+  Future<void> _reloadIfHere() async {
+    if (mounted) await reload();
   }
 
   Future<void> reload() => _lastReload = _reload(++_reloadGen);
@@ -510,6 +547,19 @@ class TodayScreenState extends State<TodayScreen>
     if (mounted) await reload();
   }
 
+  /// Use lighter model on the row of a described meal: the photos that the
+  /// same limit holds go on too.
+  Future<void> _useLighterForDescribed(String model) async {
+    final settings = widget.settings;
+    if (settings == null) return;
+    final scan = widget.scanStatus;
+    final held = scan != null &&
+        !scan.canRetry &&
+        (scan.paused || scan.waitingCount > 0);
+    await useLighterModel(context, settings, model);
+    if (held && scan.canRetry) unawaited(_retryScan());
+  }
+
   /// The 'updated' dots; none when the assist cannot say (never fails
   /// the list).
   Future<Set<int>> _readUnseen() async {
@@ -554,6 +604,9 @@ class TodayScreenState extends State<TodayScreen>
     // shell's listener re-arms it (and refreshes History).
     signalMealsChanged();
     if (mounted) await reload();
+    if (!mounted) return;
+    await tellIfMoved(context, widget.dao, meal,
+        now: _now(), onShowMeal: widget.onShowMeal);
   }
 
   @override
@@ -584,14 +637,10 @@ class TodayScreenState extends State<TodayScreen>
             // Report-to-my-coach (user request 2026-08-02): the whole day
             // as ONE tall image, straight into the share sheet.
             if (_todayMeals.where(isFoodMeal).isNotEmpty)
-              IconButton(
-                key: const Key('shareDayButton'),
-                icon: _sharing
-                    ? const SmallSpinner(size: 18)
-                    : const Icon(Icons.ios_share),
-                tooltip: context.l10n.shareDayTooltip,
-                onPressed: _sharing ? null : _shareDay,
-              ),
+              shareDayButton(
+                  sharing: _sharing,
+                  tooltip: context.l10n.shareDayTooltip,
+                  onShare: _shareDay),
           ],
         ),
         ...slivers,
@@ -601,103 +650,23 @@ class TodayScreenState extends State<TodayScreen>
 
   bool _sharing = false;
 
-  /// Render today as one tall PNG and open the system share sheet. The
-  /// image holds the day's meal photos, names and kcal, so it is not left
-  /// in the cache (h1212 priv-2), as an export is not
-  /// (settings/data_section.dart): older ones go before it is written. On
-  /// Android, share_plus (13.3.1, Share.kt) shares a copy it makes in its
-  /// share_plus/ folder before the sheet opens (and empties that folder at
-  /// the next share), so this one goes once the sheet closes. iOS shares
-  /// the file itself, which the app it goes to may read after the sheet
-  /// closes: it stays until the next Share day. One that was never shared
-  /// (a failure, or Today closed while it was drawn) goes at once.
+  /// Today as a picture (ui/share_day.dart).
   Future<void> _shareDay() async {
     setState(() => _sharing = true);
-    final theme = Theme.of(context); // captured before any await
-    final locale = Localizations.localeOf(context);
-    File? file;
-    try {
-      // The day the list was read for, which is what the image draws: just
-      // past midnight, before the roll's reload, still the day before. Its
-      // name, subject and printed date said the new day (r3time3-1).
-      final today = _loadedDay ?? isoDate(_now());
-      final foodMeals = _todayMeals.where(isFoodMeal).toList();
-      // Read with the list, before the first await: the roll's reload can
-      // land while the photos are read, and the image then had the new
-      // day's typical day (a window holding the day drawn) and burn.
-      final typical = typicalDayKcal(_priorDayTotals);
-      final burn = _burnOfDay?.activeCalories ?? 0;
-      // Pre-decode every thumbnail so the report paints in one frame.
-      final report = <ReportMeal>[];
-      for (final meal in foodMeals) {
-        ui.Image? thumb;
-        if (meal.imageHash.isNotEmpty) {
-          thumb = await decodeThumb(await widget.dao.mealThumb(meal.id));
-        }
-        report.add(ReportMeal(meal: meal, thumb: thumb));
-      }
-      final png = await renderDayReport(
-        date: today,
-        meals: report,
-        typicalKcal: typical,
-        burnKcal: burn,
-        theme: theme,
-        locale: locale,
-      );
-      final dir = await getTemporaryDirectory();
-      _sweepDayImages(dir);
-      final written = file = File('${dir.path}/intake_$today.png');
-      await written.writeAsBytes(png, flush: true);
-      if (!mounted) {
-        _deleteQuietly(written);
-        return;
-      }
-      await SharePlus.instance.share(ShareParams(
-        files: [XFile(written.path, mimeType: 'image/png')],
-        subject: '${context.l10n.reportTitle} $today',
-      ));
-      if (defaultTargetPlatform == TargetPlatform.android) {
-        _deleteQuietly(written);
-      }
-    } catch (e) {
-      if (file != null) _deleteQuietly(file);
-      // The raw error is for the log; the snackbar says one translated
-      // sentence, as Day detail and Photo Coverage do (L4). Its text is
-      // English and technical: a read's statement and a meal's id, a
-      // file's path, the share sheet's own message.
-      debugPrint('Share day: failed: $e');
-      if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(context.l10n.shareDayFailed)));
-      }
-    } finally {
-      if (mounted) setState(() => _sharing = false);
-    }
-  }
-
-  /// The name Share day writes its image under: `intake_YYYY-MM-DD.png`.
-  static final RegExp _dayImageName =
-      RegExp(r'^intake_\d{4}-\d{2}-\d{2}\.png$');
-
-  /// Images an earlier Share day left in [dir], and share_plus's copies of
-  /// them in its share_plus/ folder there.
-  static void _sweepDayImages(Directory dir) {
-    for (final d in [dir, Directory('${dir.path}/share_plus')]) {
-      try {
-        if (!d.existsSync()) continue;
-        for (final f in d.listSync()) {
-          if (f is File && _dayImageName.hasMatch(f.path.split('/').last)) {
-            _deleteQuietly(f);
-          }
-        }
-      } catch (_) {}
-    }
-  }
-
-  static void _deleteQuietly(File file) {
-    try {
-      if (file.existsSync()) file.deleteSync();
-    } catch (_) {}
+    await shareDay(context,
+        dao: widget.dao,
+        // The day the list was read for, which is what the image draws: just
+        // past midnight, before the roll's reload, still the day before. Its
+        // name, subject and printed date said the new day (r3time3-1).
+        day: _loadedDay ?? isoDate(_now()),
+        foodMeals: _todayMeals.where(isFoodMeal).toList(),
+        failed: context.l10n.shareDayFailed,
+        // Read with the list, before the first await: the roll's reload can
+        // land while the photos are read, and the image then had the new
+        // day's typical day (a window holding the day drawn) and burn.
+        typicalKcal: typicalDayToShow(_priorDayTotals),
+        burnKcal: _burnOfDay?.activeCalories ?? 0);
+    if (mounted) setState(() => _sharing = false);
   }
 
   Widget _body(BuildContext context) {
@@ -736,6 +705,14 @@ class TodayScreenState extends State<TodayScreen>
     ]);
   }
 
+  /// No meal today, none on the 7 days before it and no burn from a watch:
+  /// the first days, or a return after a break. The totals could only say
+  /// zero then, over the one thing there is to do.
+  bool get _nothingToTotal =>
+      !_todayMeals.any(isFoodMeal) &&
+      _priorDayTotals.isEmpty &&
+      _burnOfDay == null;
+
   Widget _loadedBody(BuildContext context) {
     final foodMeals = _todayMeals.where(isFoodMeal).toList();
     return RefreshIndicator(
@@ -743,7 +720,11 @@ class TodayScreenState extends State<TodayScreen>
       child: _withTitle(context,
           eaten: foodMeals.isEmpty ? null : todayTotals(foodMeals).cal, [
         ListHead(key: _listKey, children: [
-          _totalsHeader(context, foodMeals),
+          // One child either way: the rows under it keep their state when
+          // the totals come with the first meal.
+          _nothingToTotal
+              ? const SizedBox(width: double.infinity)
+              : _totalsHeader(context, foodMeals),
           // Under the totals, so they never move when it comes and goes.
           if (widget.scanStatus case final status?)
             PhotoScanRow(
@@ -752,11 +733,46 @@ class TodayScreenState extends State<TodayScreen>
                 onShowUnchecked: widget.onShowUncheckedPhotos,
                 pausedText: switch (widget.settings) {
                   null => null,
-                  final settings => (l) => autoScanPausedText(l, settings),
-                }),
+                  final settings => (l) => autoScanPausedShort(l, settings),
+                },
+                lighterModel: switch (widget.settings) {
+                  null => null,
+                  final settings => () => lighterModelFor(settings),
+                },
+                onUseLighter: switch (widget.settings) {
+                  null => null,
+                  final settings => (model) async {
+                      await useLighterModel(context, settings, model);
+                      widget.described?.retryHeld();
+                    },
+                },
+                pausedFix: switch (widget.settings) {
+                  null => null,
+                  final settings => () {
+                      final fix = autoScanPausedFix(settings);
+                      return (
+                        fix,
+                        switch (fix) {
+                          AutoScanFix.none => null,
+                          AutoScanFix.provider => widget.onOpenAiProvider,
+                          AutoScanFix.dietaryProfile =>
+                            widget.onOpenDietaryProfile,
+                        }
+                      );
+                    },
+                },
+                onFixAccess: widget.onFixPhotoAccess),
+          if (widget.restoring case final restoring?)
+            RestoringRow(progress: restoring),
           if (widget.described case final line?)
             DescribedMealsRows(
-                line: line, onShow: _showDescribed, now: widget.now),
+                line: line,
+                onShow: _showDescribed,
+                onUseLighter: _useLighterForDescribed,
+                onOpenAiProvider: widget.onOpenAiProvider,
+                now: widget.now),
+          if (widget.picked case final line?)
+            PickedPhotosRow(line: line, onShow: widget.onShowPicked),
         ]),
         // Room under the last meal for the shell's + 记录 button.
         SliverPadding(
@@ -775,15 +791,24 @@ class TodayScreenState extends State<TodayScreen>
                     ? mealRevealLine(context.l10n, meal)
                     : null,
                 inset: MealCard.margin,
-                child: MealCard(
-                  key: ValueKey('meal${meal.id}'),
+                child: SwipeToDeleteMeal(
+                  dao: widget.dao,
                   meal: meal,
-                  onTap: () => _editMeal(meal),
-                  onFoodTap: (food) => _editMeal(meal, food: food),
-                  thumb: widget.thumbs?.thumbFor(meal),
-                  assistUnseen: _assistUnseen.contains(meal.id),
-                  usualChip: _usualChip(meal),
-                  checkChip: _checkChip(meal),
+                  margin: MealCard.margin,
+                  thumbs: widget.thumbs,
+                  inUse: widget.mealInUse,
+                  onDeleted: _reloadIfHere,
+                  builder: (actions) => MealCard(
+                    key: ValueKey('meal${meal.id}'),
+                    actions: actions,
+                    meal: meal,
+                    onTap: () => _editMeal(meal),
+                    onFoodTap: (food) => _editMeal(meal, food: food),
+                    thumb: widget.thumbs?.thumbFor(meal),
+                    assistUnseen: _assistUnseen.contains(meal.id),
+                    usualChip: _usualChip(meal),
+                    checkChip: _checkChip(meal),
+                  ),
                 ),
               ),
           ]),
@@ -798,36 +823,50 @@ class TodayScreenState extends State<TodayScreen>
   ///
   /// With no AI service set up, the photo and the description the usual hint
   /// offers lead nowhere: this one says so, with the way to set one up. The
-  /// usual one advises turning on Watch Camera Roll only while that is off.
+  /// usual one advises turning on Watch Camera Roll only while that is off,
+  /// with the button for it, and only while there are no meals of the last
+  /// days ([_nothingToTotal]): not every morning again.
   /// It follows the settings, so it is right from the moment the user is
   /// back.
   Widget _empty(BuildContext context) {
+    final first = _nothingToTotal;
     EmptyState hint({bool noAi = false, bool watching = false}) {
       final l = context.l10n;
       return EmptyState(
         key: const Key('todayEmpty'),
-        icon: Icons.restaurant_rounded,
-        title: l.todayEmptyTitle,
+        icon: first && noAi
+            ? Icons.auto_awesome_rounded
+            : Icons.restaurant_rounded,
+        title: first && noAi ? l.settingsWelcomeTitle : l.todayEmptyTitle,
         message: noAi
             ? l.todayEmptyHintNoAi
             // The Play build has no Watch Camera Roll to point to
             // (core/app_channel.dart).
             : !photoLibraryInBuild
                 ? l.todayEmptyHintPlay
-                : watching
+                : !first
                     ? l.todayEmptyHintWatching
-                    : l.todayEmptyHint,
-        actionLabel: noAi ? l.setUpAi : null,
-        onAction: noAi ? widget.onSetUpAi : null,
+                    : watching
+                        ? l.todayEmptyHintWatchOn
+                        : l.todayEmptyHint,
+        actionLabel: noAi
+            ? l.setUpAi
+            : photoLibraryInBuild && !watching && first
+                ? l.todayTurnOnWatch
+                : null,
+        onAction: noAi ? widget.onSetUpAi : widget.onTurnOnWatch,
+        mainAction: noAi,
       );
     }
 
     final settings = widget.settings, line = widget.described;
+    final picked = widget.picked;
     return ListenableBuilder(
-      listenable: Listenable.merge([settings?.changes, line]),
+      listenable: Listenable.merge([settings?.changes, line, picked]),
       builder: (_, _) {
-        // A meal of today is on its way, with a row of its own.
-        if (line != null && line.hasOn(isoDate(_now()))) {
+        // A meal is on its way, with a row of its own.
+        if (line != null && line.hasOn(isoDate(_now())) ||
+            picked != null && (picked.checking || picked.checkingOutside)) {
           return const SizedBox.shrink();
         }
         if (settings == null) return hint();
@@ -838,51 +877,35 @@ class TodayScreenState extends State<TodayScreen>
     );
   }
 
+  /// The day's totals: the calories in the ring, and beside it protein,
+  /// carbs and fat by name, at a size to read. The eaten total stands once,
+  /// in the ring: a row that said it again beside it was the result of a sum
+  /// whose "remaining" went on 2026-08-06 (this screen reports intake, it
+  /// does not run a countdown). What the ring compares the day with is one
+  /// small line under both, and so is what it needs before it can.
   Widget _totalsHeader(BuildContext context, List<Meal> foodMeals) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final colors = AppColors.of(context);
     final palette = MacroPalette.of(context);
     final l = context.l10n;
     final totals = todayTotals(foodMeals); // Σ safeNumber, spec §5.1
-    final typical = typicalDayKcal(_priorDayTotals);
+    final typical = typicalDayToShow(_priorDayTotals);
     final garmin = _burnOfDay;
     final burn = garmin?.activeCalories ?? 0;
     final footnote = theme.textTheme.bodySmall
         ?.copyWith(color: colors.secondaryLabel);
-    // MFP's transparent arithmetic — and it RECONCILES: typical + burn
-    // frame the arc, eaten IS the ring's centre number. With no
-    // typical day yet there is nothing to reconcile, and an Eaten row
-    // would only repeat the centre ('0 kcal today' / 'Eaten 0').
     final rows = [
-      if (typical != null) ...[
-        // Context only: what a normal day looks like for you, printed once.
-        // No headroom, no "above typical" (owner decision 2026-08-06): this
-        // screen reports intake, it does not run a countdown.
+      for (final (label, grams, dot) in [
+        (l.macroProtein, totals.protein, palette.protein),
+        (l.macroCarbs, totals.carbs, palette.carbs),
+        (l.macroFat, totals.fat, palette.fat),
+      ])
         ArithmeticRow(
-            label: l.rowTypical,
-            value: '~${formatKcal(typical)}',
-            dot: colors.tertiaryLabel),
-        if (burn > 0)
-          ArithmeticRow(
-              label: l.rowBurn,
-              value: '+${formatKcal(burn)}',
-              dot: scheme.tertiary),
-        // The eaten row is the EMPHASIZED one: it is what the ring's
-        // center restates. No remaining row — the owner tracks intake,
-        // not a countdown (2026-08-06).
-        ArithmeticRow(
-            key: const Key('arithmeticResultRow'),
-            label: l.rowEaten,
-            value: formatKcal(totals.cal.round()),
-            dot: colors.accent,
+            label: label,
+            value: '${formatGrams(grams)} g',
+            dot: dot,
             emphasized: true),
-      ],
     ];
-    // The ring's centre is the ONE hero number (U15): the eaten total used
-    // to be printed three times (centre, a 'N kcal' title, the Eaten row).
-    // The title line is now the meal count; the Eaten row stays as the
-    // result of the arithmetic.
     final summary = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -890,20 +913,15 @@ class TodayScreenState extends State<TodayScreen>
         Text(l.mealsToday(totals.meals),
             key: const Key('todayMealCount'),
             style: theme.textTheme.titleMedium?.copyWith(color: colors.label)),
-        if (rows.isNotEmpty) ...[
-          const SizedBox(height: AppSpace.s8),
-          ...rows,
-        ],
+        const SizedBox(height: AppSpace.s8),
+        ...rows,
       ],
     );
     final ring = CalorieRing(
         eatenKcal: totals.cal, typicalKcal: typical, burnKcal: burn);
-    // Hero layout (research: MFP arithmetic × Apple ring — see
-    // uiux_direction.md): ring answers "how am I doing", the rows beside it
-    // show the arithmetic that produced the answer, macro trio beneath. At
-    // accessibility sizes the rows beside the ring got a third of the card
-    // and broke a number per line (zh stress shot 18): the ring centres on
-    // top and the rows take the full width under it. The same wherever a
+    // At accessibility sizes the rows beside the ring got a third of the
+    // card and broke a number per line (zh stress shot 18): the ring centres
+    // on top and the rows take the full width under it. The same wherever a
     // row cannot keep its label and number on one line beside the ring:
     // on a 320-pt phone (Display Zoom) the rows got 96 pt and every label
     // read 'Ty…' / '日…' at the standard sizes (hunt 2026-12-12).
@@ -934,35 +952,34 @@ class TodayScreenState extends State<TodayScreen>
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           hero,
-          const SizedBox(height: AppSpace.s16),
-          MacroTrio(
-            proteinG: totals.protein,
-            carbsG: totals.carbs,
-            fatG: totals.fat,
-            proteinColor: palette.protein,
-            carbsColor: palette.carbs,
-            fatColor: palette.fat,
+          const SizedBox(height: AppSpace.s12),
+          unitText(
+            l,
+            typical == null
+                ? l.todayTypicalLater
+                : l.todayTypicalLine(formatKcal(typical)),
+            key: const Key('todayTypicalLine'),
+            style: footnote,
           ),
-          if (garmin != null && garmin.activeCalories <= 0) ...[
-            const SizedBox(height: AppSpace.cardGap),
-            Text(
-              l.garminIdleLine,
-              key: const Key('garminIdleLine'),
-              style: footnote,
-            ),
-          ],
-          if (garmin != null && garmin.activeCalories > 0) ...[
-            const SizedBox(height: AppSpace.cardGap),
-            unitText(
-              l,
-              _garminLine(context, totals.cal, garmin.activeCalories),
-              key: const Key('garminBurnLine'),
-              style: footnote,
-            ),
+          if (garmin != null) ...[
+            const SizedBox(height: AppSpace.s4),
+            if (garmin.activeCalories <= 0)
+              Text(
+                l.garminIdleLine,
+                key: const Key('garminIdleLine'),
+                style: footnote,
+              )
+            else
+              unitText(
+                l,
+                _garminLine(context, totals.cal, garmin.activeCalories),
+                key: const Key('garminBurnLine'),
+                style: footnote,
+              ),
           ],
           // The mainland edition says it once for the day, not per meal.
           if (mainlandEdition && foodMeals.any(hasAiNumbers)) ...[
-            const SizedBox(height: AppSpace.cardGap),
+            const SizedBox(height: AppSpace.s4),
             Text(
               l.aiNumbersMainland,
               key: const Key('aiNumbersLine'),

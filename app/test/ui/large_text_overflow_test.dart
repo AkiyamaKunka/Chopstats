@@ -306,10 +306,10 @@ void main() {
           expect(
             tester.takeException(),
             isNull,
-            reason: 'a legend entry overflowed the meal card',
+            reason: 'a legend entry overflowed the card',
           );
           final card = find.ancestor(
-            of: find.byKey(const Key('mealRow1')),
+            of: find.byKey(const Key('macroLegend')),
             matching: find.byType(GroupedCard),
           );
           final legend = find.descendant(
@@ -558,12 +558,14 @@ void main() {
             scale: 1.0,
           );
           expect(tester.takeException(), isNull);
-          // The clock stays beside the title.
+          // The calories stand beside the title, the clock under it.
+          final title = tester.getRect(find.byKey(const Key('mealRowTitle')));
+          final total = tester.getRect(find.byKey(const Key('mealTotal')));
+          expect(total.left, greaterThanOrEqualTo(title.right));
+          expect(total.top, lessThan(title.bottom));
           expect(
-            tester.getRect(find.byKey(const Key('mealRowTime'))).left,
-            greaterThanOrEqualTo(
-              tester.getRect(find.byKey(const Key('mealRowTitle'))).right,
-            ),
+            tester.getRect(find.byKey(const Key('mealRowTime'))).top,
+            greaterThanOrEqualTo(title.bottom),
           );
         });
 
@@ -604,13 +606,11 @@ void main() {
           );
         }
 
-        const valueRows = [
-          'aiProviderRow',
-          'backgroundScanRow',
+        const aiRows = ['aiProviderRow', 'dietaryProfileRow', 'restaurantRow'];
+        const summaryRows = [
           'reportTimeTile',
           'nextSummaryRow',
           'calorieGoalTile',
-          'dietaryProfileRow',
           'languageRow',
         ];
 
@@ -629,13 +629,11 @@ void main() {
               'under the title', (tester) async {
             await pumpAt(tester, lang, settingsRoot(), scale: scale);
             expect(tester.takeException(), isNull);
-            final scrollable = find.byType(Scrollable).first;
-
             // In page order: the sliver builds rows lazily and
             // scrollUntilVisible only scrolls down. The toggle row has no
             // value; its title ('Watch Camera Roll') was cut at 2.0x in en.
             final rows = <(String, Finder)>[
-              ('aiProviderRow', find.byKey(const Key('aiProviderRow'))),
+              for (final k in aiRows) (k, find.byKey(Key(k))),
               (
                 'watcherToggle',
                 find.ancestor(
@@ -643,15 +641,7 @@ void main() {
                   matching: find.byType(GroupedRow),
                 ),
               ),
-              // Design G3: the glasses switch right under it.
-              (
-                'watchGlassesToggle',
-                find.ancestor(
-                  of: find.byKey(const Key('watchGlassesToggle')),
-                  matching: find.byType(GroupedRow),
-                ),
-              ),
-              // The near-copy switch under that (2026-11-30).
+              ('backgroundScanRow', find.byKey(const Key('backgroundScanRow'))),
               (
                 'skipNearCopiesToggle',
                 find.ancestor(
@@ -659,14 +649,18 @@ void main() {
                   matching: find.byType(GroupedRow),
                 ),
               ),
-              // The Photos group's last value row, then Restaurant
-              // nutrition (design R7a), then the rest.
-              for (final k in valueRows.skip(1).take(1))
-                (k, find.byKey(Key(k))),
               (
-                'restaurantModeRow',
-                find.byKey(const Key('restaurantModeRow')),
+                'watchGlassesToggle',
+                find.ancestor(
+                  of: find.byKey(const Key('watchGlassesToggle')),
+                  matching: find.byType(GroupedRow),
+                ),
               ),
+              for (final k in summaryRows) (k, find.byKey(Key(k))),
+            ];
+            // The page behind the Restaurant nutrition row, each of its rows.
+            final restaurantRows = <(String, Finder)>[
+              ('restaurantModeRow', find.byKey(const Key('restaurantModeRow'))),
               (
                 'restaurantLocationToggle',
                 find.ancestor(
@@ -674,17 +668,11 @@ void main() {
                   matching: find.byType(GroupedRow),
                 ),
               ),
-              (
-                'restaurantPausedRow',
-                find.byKey(const Key('restaurantPausedRow')),
-              ),
-              (
-                'clearLearnedPlacesRow',
-                find.byKey(const Key('clearLearnedPlacesRow')),
-              ),
-              for (final k in valueRows.skip(2)) (k, find.byKey(Key(k))),
+              ('restaurantPausedRow', find.byKey(const Key('restaurantPausedRow'))),
+              ('clearLearnedPlacesRow', find.byKey(const Key('clearLearnedPlacesRow'))),
             ];
-            for (final (name, row) in rows) {
+            Future<void> check(String name, Finder row) async {
+              final scrollable = find.byType(Scrollable).first;
               await tester.scrollUntilVisible(row, 300, scrollable: scrollable);
               await tester.pumpAndSettle();
               expect(
@@ -693,7 +681,7 @@ void main() {
                 reason: '$name overflowed',
               );
               expectLabelsUncut(tester, row);
-              if (tester.widget<GroupedRow>(row).value == null) continue;
+              if (tester.widget<GroupedRow>(row).value == null) return;
               final title = tester.getRect(titleOf(tester, row));
               final value = tester.getRect(valueOf(tester, row));
               expect(
@@ -701,6 +689,18 @@ void main() {
                 greaterThanOrEqualTo(title.bottom - 0.5),
                 reason: '$name: the value sits under the title, not beside it',
               );
+            }
+
+            for (final (name, row) in rows) {
+              await check(name, row);
+              if (name != 'restaurantRow') continue;
+              await tester.tap(row);
+              await tester.pumpAndSettle();
+              for (final (name, row) in restaurantRows) {
+                await check(name, row);
+              }
+              tester.state<NavigatorState>(find.byType(Navigator)).pop();
+              await tester.pumpAndSettle();
             }
           });
         }
@@ -758,7 +758,7 @@ void main() {
             }
           }
           expect(
-            find.text(lang == 'zh' ? '已摄入' : 'Eaten'),
+            find.text(lang == 'zh' ? '蛋白质' : 'Protein'),
             findsOneWidget,
           );
         });
@@ -768,7 +768,7 @@ void main() {
         ) async {
           await pumpAt(tester, lang, todayWithTypical(), scale: 1.0);
           expect(tester.takeException(), isNull);
-          final row = find.byKey(const Key('arithmeticResultRow'));
+          final row = find.byType(ArithmeticRow).first;
           final w = tester.widget<ArithmeticRow>(row);
           final label = tester.getRect(
             find.descendant(of: row, matching: find.text(w.label)),
@@ -1156,7 +1156,7 @@ void main() {
           final row = find.byKey(ValueKey('usualRow:${oatmeal.key}'));
           expect(row, findsOneWidget);
           // No ASCII colon after a Chinese label (nlMacroAmount).
-          expect(find.text('1,320 ${lang == 'zh' ? '千卡' : 'kcal'} · '
+          expect(find.text('~1,320 ${lang == 'zh' ? '千卡\n' : 'kcal · '}'
               '${lang == 'zh' ? '蛋白 ' : 'P: '}10g · '
               '${lang == 'zh' ? '碳水 ' : 'C: '}155g · '
               '${lang == 'zh' ? '脂肪 ' : 'F: '}6g'), findsOneWidget);

@@ -32,9 +32,6 @@
       }
     }
   },
-  "rowTypical": "Typical",
-  "rowBurn": "Burn",
-  "rowEaten": "Eaten",
   "ringKcalToday": "kcal today",
   "ringSemantics": "{kcal} kcal eaten today",
   "@ringSemantics": {
@@ -88,11 +85,51 @@
   "@privacyCopyAction": {
     "description": "Snackbar action when the privacy policy could not be opened: copies its address to the clipboard."
   },
+  "todayTypicalLine": "Your typical day: ~{kcal} kcal",
+  "@todayTypicalLine": {
+    "description": "Today, the small line at the foot of the totals card: the median day of the last 7, which the ring compares today with. Context only: not a goal, no 'left' and no 'over'.",
+    "placeholders": {
+      "kcal": {
+        "type": "String"
+      }
+    }
+  },
+  "todayTypicalLater": "After 3 days of meals, the ring compares today with your typical day.",
+  "@todayTypicalLater": {
+    "description": "Today, in the place of todayTypicalLine while fewer than 3 of the last 7 days have meals: why the ring is empty."
+  },
+  "todayPickedChecking": "{total, plural, =1{Analyzing the photo you picked} other{Analyzing your photos: {current} of {total}}}",
+  "@todayPickedChecking": {
+    "description": "Today, the first line of the row under the totals while photos picked in Recent photos are analyzed and that screen was left. current is the one being analyzed, from 1. No full stop: todayPickedNote is the line under it. The form for one photo is also what a screen reader calls the row.",
+    "placeholders": {
+      "current": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "todayPickedNote": "The result shows here when it is ready.",
+  "@todayPickedNote": {
+    "description": "Today, the second, smaller line of the todayPickedChecking row. A tap on the row opens Recent photos."
+  },
   "todayEmptyTitle": "No meals logged yet today.",
-  "todayEmptyHint": "Tap \"Log\" below to add one from a photo, a description or by hand — or turn on \"Watch Camera Roll\" in Settings and new food photos log themselves.",
+  "todayEmptyHint": "Tap \"Log\" below to add one from a photo, a description or by hand. With \"Watch Camera Roll\" on, new food photos log themselves.",
+  "@todayEmptyHint": {
+    "description": "Today with no meal yet and none in the last 7 days, while Watch Camera Roll is off. The todayTurnOnWatch button stands under it. Uses fabLog and settingsRowWatch."
+  },
+  "todayTurnOnWatch": "Turn on Watch Camera Roll",
+  "@todayTurnOnWatch": {
+    "description": "Button under todayEmptyHint: goes to Settings and turns the settingsRowWatch switch on, which asks what it always asks first."
+  },
   "todayEmptyHintWatching": "Tap \"Log\" below to add one from a photo, a description or by hand.",
   "@todayEmptyHintWatching": {
     "description": "todayEmptyHint while Watch Camera Roll is on: without the advice to turn it on. Uses fabLog."
+  },
+  "todayEmptyHintWatchOn": "\"Watch Camera Roll\" is on: new food photos log themselves. You can also tap \"Log\" below to add a meal.",
+  "@todayEmptyHintWatchOn": {
+    "description": "todayEmptyHint once Watch Camera Roll is on, as long as there is no meal of the last 7 days: what the user turned on works from here. Uses settingsRowWatch and fabLog."
   },
   "todayEmptyHintNoAi": "Set up an AI service once, and it estimates meals from a photo or a description. Or tap \"Log\" below to enter one by hand.",
   "@todayEmptyHintNoAi": {
@@ -108,6 +145,14 @@
   "@shareDayFailed": {
     "description": "Today: snackbar when Share today as an image fails (drawing the image, saving it, or opening the share sheet); the button can be tapped again (the raw error goes to the debug log only)."
   },
+  "shareThisDayTooltip": "Share this day as an image",
+  "@shareThisDayTooltip": {
+    "description": "shareDayTooltip on the page of a day in History."
+  },
+  "shareThisDayFailed": "Couldn't share this day as an image. Try again.",
+  "@shareThisDayFailed": {
+    "description": "shareDayFailed on the page of a day in History."
+  },
   "historyAverage": "Average: ~{kcal} kcal / day",
   "@historyAverage": {
     "placeholders": {
@@ -120,6 +165,35 @@
   "@historyAverageWithoutToday": {
     "description": "History: under historyAverage at the top of the card, while today has meals that are left out of that average because the day is not over. Also on the page of this week or month."
   },
+  "historyAverageChange": "{direction, select, up{Up {change} kcal from the {days} days before.} down{Down {change} kcal from the {days} days before.} other{The same as the {days} days before.}}",
+  "@historyAverageChange": {
+    "description": "History: on the line under historyAverage, how it differs from the average of as many days before the range; shown when both have enough days with meals. It is a plain fact: neither direction is praised. The kcal are whole and never below zero.",
+    "placeholders": {
+      "direction": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String",
+        "example": "51"
+      },
+      "days": {
+        "type": "int",
+        "example": "30"
+      }
+    }
+  },
+  "historyAveragePerDay": "Average per day",
+  "@historyAveragePerDay": {
+    "description": "History: under the calories of the chart's bar that was tapped, when the bar stands for a week or a month."
+  },
+  "historyShowAverage": "Show the average",
+  "@historyShowAverage": {
+    "description": "Tooltip of the close button beside the chart's bar that was tapped in History: the average comes back in its place."
+  },
+  "historyGoToDay": "Go to a day",
+  "@historyGoToDay": {
+    "description": "Tooltip of the calendar button in History's title bar: it opens a calendar, and the day chosen there opens."
+  },
   "historyNoMeals": "no meals logged",
   "historyEmpty": "No meals logged in the past {days} days.",
   "@historyEmpty": {
@@ -129,21 +203,55 @@
       }
     }
   },
+  "historyEmptyLog": "No meals yet. Every day you log will be listed here.",
+  "@historyEmptyLog": {
+    "description": "History before the first meal was ever logged, in place of historyEmpty."
+  },
   "historyRangeAll": "All",
   "@historyRangeAll": {
     "description": "History, and Body's weight chart: the last of the four ranges above it (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays."
   },
-  "historyBarsWeekly": "Each bar is one week's daily average.",
+  "historyBarsWeekly": "Each bar is one week's daily average. Tap a bar to see that week.",
   "@historyBarsWeekly": {
-    "description": "History: under the calorie chart when a bar stands for a week: the average of that week's days with meals, without today while it is not over."
+    "description": "History: under the calorie chart when a bar stands for a week: the average of that week's days with meals, without today while it is not over. The rows below are days, so a bar is the only way to a week's page."
   },
   "historyBarsMonthly": "Each bar is one month's daily average.",
   "@historyBarsMonthly": {
-    "description": "historyBarsWeekly for a bar that stands for a month."
+    "description": "The first sentence of historyBarsWeekly, for a bar that stands for a month: each month has a row below that opens it."
   },
   "historySearch": "Search meals",
   "@historySearch": {
-    "description": "Finds logged meals by name: the title of the page, the hint in its search field, and the tooltip of the button in History's title bar that opens it."
+    "description": "Finds logged meals by name: the title of the page, and the tooltip of the button in History's title bar that opens it."
+  },
+  "historySearchHint": "Food, meal or restaurant",
+  "@historySearchHint": {
+    "description": "The hint in the search field of Search meals: what can be typed."
+  },
+  "historySearchFound": "{meals}, {days, plural, =0{the last one today} =1{the last one yesterday} other{the last one {days} days ago}}",
+  "@historySearchFound": {
+    "description": "Over the meals that Search meals found: how many, and how long ago the newest one was. meals is reportMeals ('168 meals').",
+    "placeholders": {
+      "meals": {
+        "type": "String",
+        "example": "168 meals"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "historySearchFoundOne": "{meals}, {days, plural, =0{today} =1{yesterday} other{{days} days ago}}",
+  "@historySearchFoundOne": {
+    "description": "historySearchFound for a single meal.",
+    "placeholders": {
+      "meals": {
+        "type": "String",
+        "example": "1 meal"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
   },
   "historySearchNone": "No meals match “{query}”.",
   "@historySearchNone": {
@@ -166,29 +274,137 @@
       }
     }
   },
-  "bodyAsOf": "as of {date}",
-  "@bodyAsOf": {
-    "description": "One shared footnote under the Body measurements when every row was measured on the same day; {date} is a short localized date such as 'Oct 28'.",
+  "bodyYesterday": "Yesterday",
+  "@bodyYesterday": {
+    "description": "Body: yesterday, standing alone where a date would (under the latest weight, in the Log sheet's date row)."
+  },
+  "bodyThanYesterday": "{direction, select, up{{change} more than yesterday} down{{change} less than yesterday} other{Same as yesterday}}",
+  "@bodyThanYesterday": {
+    "description": "Body: a weight against the one before it, which was yesterday's: under the latest weight on the page, and under the Weight field of the Log sheet while a number is typed. A plain fact: neither direction is praised.",
     "placeholders": {
+      "direction": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String",
+        "example": "0.5 kg"
+      }
+    }
+  },
+  "bodyThanOn": "{direction, select, up{{change} more than on {date}} down{{change} less than on {date}} other{Same as on {date}}}",
+  "@bodyThanOn": {
+    "description": "Body: as bodyThanYesterday, when the weight before is from an earlier day; {date} is a short date such as 'Oct 28'.",
+    "placeholders": {
+      "direction": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String",
+        "example": "0.5 kg"
+      },
       "date": {
         "type": "String"
       }
     }
   },
-  "bodyNoChange": "no change",
-  "bodyAverage": "7-day average: {average}",
-  "@bodyAverage": {
-    "description": "Body: on the weight card, under the latest weight. The average of the last 7 days up to today; shown with three or more weights in them.",
+  "bodyLastYesterday": "Last: {weight} yesterday",
+  "@bodyLastYesterday": {
+    "description": "Body, Log sheet: under the empty Weight field, the last weight logged before the day being logged, when it is yesterday's.",
     "placeholders": {
+      "weight": {
+        "type": "String",
+        "example": "78.1 kg"
+      }
+    }
+  },
+  "bodyLastOn": "Last: {weight} on {date}",
+  "@bodyLastOn": {
+    "description": "Body, Log sheet: as bodyLastYesterday, when that weight is from an earlier day; {date} is a short date such as 'Oct 28'.",
+    "placeholders": {
+      "weight": {
+        "type": "String",
+        "example": "78.1 kg"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "bodyMonthAverage": "{month} · average {average}",
+  "@bodyMonthAverage": {
+    "description": "Body: heading over one month of the list of days, with the average of the month's weights when there are three or more.",
+    "placeholders": {
+      "month": {
+        "type": "String",
+        "example": "December 2026"
+      },
       "average": {
         "type": "String",
         "example": "78.4 kg"
       }
     }
   },
-  "bodyAverageChange": "{direction, select, up{up {change} from the 7 days before} down{down {change} from the 7 days before} other{the same as the 7 days before}}",
+  "bodyMonthMean": "Average {average}",
+  "@bodyMonthMean": {
+    "description": "Body: the average of one month's weigh-ins, on the row and the page of an earlier month, before bodyMonthWeighIns: 'Average 75.2 kg · 26 weigh-ins'.",
+    "placeholders": {
+      "average": {
+        "type": "String",
+        "example": "75.2 kg"
+      }
+    }
+  },
+  "bodyMonthWeighIns": "{count, plural, =1{1 weigh-in} other{{count} weigh-ins}}",
+  "@bodyMonthWeighIns": {
+    "description": "Body: how many days of a month have a weight.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "bodyMonthMeasured": "{count, plural, =1{1 day with measurements} other{{count} days with measurements}}",
+  "@bodyMonthMeasured": {
+    "description": "Body: in place of bodyMonthMean and bodyMonthWeighIns for a month with waist, chest or hip measurements and no weight.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "bodyEarlierHeader": "Earlier",
+  "@bodyEarlierHeader": {
+    "description": "Body: over the months before the last one, a row each, which open their days."
+  },
+  "bodyAsOf": "as of {date}",
+  "@bodyAsOf": {
+    "description": "One shared footnote under the Body measurements when every row was measured on the same day; {date} is a short localized date such as 'Oct 28'. For today and yesterday tabToday or bodyYesterday stands alone in its place.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "bodyAsOfSince": "{date}, change since {since}",
+  "@bodyAsOfSince": {
+    "description": "Body: bodyAsOf when every change beside the measurements also counts from one day, {since}. Both are short dates such as 'Oct 28'; {date} can also be tabToday or bodyYesterday.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      },
+      "since": {
+        "type": "String"
+      }
+    }
+  },
+  "bodyNoChange": "no change",
+  "bodyAverageLabel": "7-day average",
+  "@bodyAverageLabel": {
+    "description": "Body: on the weight card, under the average weight of the last 7 days up to today; shown with three or more weights in them. The dash before it is the line of the chart below."
+  },
+  "bodyAverageChange": "{direction, select, up{{change} more in a week} down{{change} less in a week} other{Same as the week before}}",
   "@bodyAverageChange": {
-    "description": "Body: right after bodyAverage or on the line under it, the change from the average of the 7 days before; shown when they have three weights too. It is a plain fact: neither direction is praised.",
+    "description": "Body: under bodyAverageLabel, the change from the average of the 7 days before; shown when they have three weights too. It is a plain fact: neither direction is praised.",
     "placeholders": {
       "direction": {
         "type": "String"
@@ -198,6 +414,10 @@
         "example": "0.4 kg"
       }
     }
+  },
+  "bodyChartStarts": "The chart starts with your second weigh-in.",
+  "@bodyChartStarts": {
+    "description": "Body: on the weight card while only one weight is logged, where the chart will stand."
   },
   "bodyRangeFew": "{count, plural, =0{No weight logged in the past {days} days.} other{Only one weight logged in the past {days} days.}}",
   "@bodyRangeFew": {
@@ -233,31 +453,141 @@
       }
     }
   },
+  "bodyChartSemanticsAverage": "Weight chart from {from} to {to}: highest {highest}, lowest {lowest}, 7-day average from {first} to {last}",
+  "@bodyChartSemanticsAverage": {
+    "description": "Body: bodyChartSemantics when the chart's line is the 7-day average: also where that line starts and ends.",
+    "placeholders": {
+      "from": {
+        "type": "String",
+        "example": "Sep 23"
+      },
+      "to": {
+        "type": "String",
+        "example": "Dec 21"
+      },
+      "highest": {
+        "type": "String",
+        "example": "80.0 kg"
+      },
+      "lowest": {
+        "type": "String",
+        "example": "78.0 kg"
+      },
+      "first": {
+        "type": "String",
+        "example": "79.6 kg"
+      },
+      "last": {
+        "type": "String",
+        "example": "78.2 kg"
+      }
+    }
+  },
   "bodyWaist": "Waist",
   "bodyChest": "Chest",
   "bodyHip": "Hip",
   "bodyWaistShort": "W",
   "bodyChestShort": "C",
   "bodyHipShort": "H",
+  "bodyChangeSpoken": "{direction, select, up{up {change}} other{down {change}}}",
+  "@bodyChangeSpoken": {
+    "description": "Body: what a screen reader says for a change drawn as '▼ 0.4 kg' or '▲ +0.4 kg': it does not read the triangle. Not shown on screen.",
+    "placeholders": {
+      "direction": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String",
+        "example": "0.4 kg"
+      }
+    }
+  },
+  "bodyRangeChange": "{direction, select, up{Up {change} since {date}} down{Down {change} since {date}} other{No change since {date}}}",
+  "@bodyRangeChange": {
+    "description": "Body: over a chart (of the weight, or of the waist, chest or hip), the change from the first value it draws to the last; date is the first one's day. A plain fact: neither direction is praised.",
+    "placeholders": {
+      "direction": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String",
+        "example": "4.2 kg"
+      },
+      "date": {
+        "type": "String",
+        "example": "Sep 23"
+      }
+    }
+  },
+  "bodyRangeAverage": "{direction, select, up{7-day average up {change} since {date}} down{7-day average down {change} since {date}} other{7-day average unchanged since {date}}}",
+  "@bodyRangeAverage": {
+    "description": "Body: bodyRangeChange when the weight chart's line is the 7-day average (bodyAverageLabel): the change between the two ends of that line. Some days after the last weigh-in a dash of the line stands before it.",
+    "placeholders": {
+      "direction": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String",
+        "example": "4.2 kg"
+      },
+      "date": {
+        "type": "String",
+        "example": "Sep 23"
+      }
+    }
+  },
+  "bodyGirthFew": "{count, plural, =0{Not measured in the past {days} days.} other{Measured only once in the past {days} days.}}",
+  "@bodyGirthFew": {
+    "description": "Body, the page of one measurement (waist, chest or hip): in place of its chart when the range chosen above it (7, 30 or 90 days) holds no value, or one, which is not enough for a line. count is 0 or 1.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "bodyGirthChartSemantics": "{name} chart from {from} to {to}: largest {largest}, smallest {smallest}",
+  "@bodyGirthChartSemantics": {
+    "description": "Body, the page of one measurement: what a screen reader says for its chart, as bodyChartSemantics does for the weight. name is bodyWaist, bodyChest or bodyHip. Not shown on screen.",
+    "placeholders": {
+      "name": {
+        "type": "String",
+        "example": "Waist"
+      },
+      "from": {
+        "type": "String",
+        "example": "Sep 23"
+      },
+      "to": {
+        "type": "String",
+        "example": "Dec 21"
+      },
+      "largest": {
+        "type": "String",
+        "example": "84.5 cm"
+      },
+      "smallest": {
+        "type": "String",
+        "example": "81 cm"
+      }
+    }
+  },
   "bodyEmptyTitle": "No body data yet.",
   "bodyEmptyHint": "Tap Log to record your weight or your waist, chest and hip measurements.",
-  "bodySheetLogTitle": "Log body · {date}",
+  "bodySheetLogTitle": "Log weight",
   "@bodySheetLogTitle": {
-    "placeholders": {
-      "date": {
-        "type": "String"
-      }
-    }
+    "description": "Title of the Body tab's Log sheet for a day with nothing logged; the day stands in the row under it."
   },
-  "bodySheetEditTitle": "Edit {date}",
+  "bodySheetEditTitle": "Edit entry",
   "@bodySheetEditTitle": {
-    "placeholders": {
-      "date": {
-        "type": "String"
-      }
-    }
+    "description": "Title of the Body tab's Log sheet for a day that has a weight or measurements; the day stands in the row under it."
   },
-  "bodySheetHint": "Leave anything you did not measure empty.",
+  "bodySheetMeasurements": "Measurements (optional)",
+  "@bodySheetMeasurements": {
+    "description": "Body, Log sheet: small heading over the Waist, Chest and Hip fields. Any of them may be left empty."
+  },
   "bodySheetDate": "Date",
   "@bodySheetDate": {
     "description": "Label of the row at the top of the Log body sheet that shows the day being logged; tapping it opens a date picker."
@@ -324,9 +654,9 @@
   "cancel": "Cancel",
   "delete": "Delete",
   "settingsWelcomeTitle": "Set up AI to start logging",
-  "settingsWelcomeBody": "Pick a provider and paste its API key (it saves as you type), then tap Test This Provider.\nThen turn on Watch Camera Roll and new food photos log themselves.",
+  "settingsWelcomeBody": "An AI service reads your food photos. You need its API key, a kind of password from its website. For Google Gemini, a Google account is enough to start free in most countries.\nThen turn on Watch Camera Roll and new food photos log themselves.",
   "settingsSectionAi": "AI",
-  "settingsAiFooterPaused": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider on the AI Provider page.",
+  "settingsAiFooterPaused": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the model, key or provider on the AI Provider page.",
   "providerQuotaPaused": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.",
   "providerQuotaPausedUntil": "Analyses are paused until {time} — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.",
   "@providerQuotaPausedUntil": {
@@ -340,21 +670,24 @@
   "settingsAiFooter": "Photos are analyzed by the provider you pick. Its key is stored on this phone and sent only to that provider.",
   "settingsRowAiProvider": "AI Provider",
   "settingsSectionPhotos": "Photos",
-  "settingsPhotosFooter": "Watch Camera Roll logs new food photos by itself. It also checks earlier photos, as many days back as you choose here (up to 30 days for photos missed during a pause). While Watch Camera Roll is on, new photos — and, when you turn it on, the photos from the last {days, plural, =1{day} other{{days} days}} — are sent to the AI service you chose.",
-  "@settingsPhotosFooter": {
-    "description": "Photos section footer. {days} is the current lookback window: turning the watcher on sweeps it right away, so photos taken before the user agreed are sent too.",
-    "placeholders": {
-      "days": {
-        "type": "int"
-      }
-    }
-  },
   "settingsRowWatch": "Watch Camera Roll",
-  "settingsRowWatchGlasses": "Meta glasses photos",
+  "settingsRowWatchGlasses": "Meta Glasses Photos",
   "@settingsRowWatchGlasses": {
     "description": "Settings > Photos switch under Watch Camera Roll (design G3): whether the automatic scan logs photos taken with Meta glasses (recognized by file name, album or EXIF). Off: they are not offered; photos added on purpose still are. Kept short: the title shares its line with the switch, and 'Include Meta glasses photos' was cut at 390 pt (row_fit_layout_test)."
   },
-  "settingsRowSkipNearCopies": "Skip near-copy photos",
+  "settingsRowMealCards": "Notify When Logged",
+  "@settingsRowMealCards": {
+    "description": "Settings > Photos switch under Watch Camera Roll, shown while that is on: a notification for each meal logged automatically (mealCardSavedTitle). On by default. The daily summary has its own switch. Kept short: the title shares its line with the switch, and 'notifications' broke inside the word at the largest text size."
+  },
+  "mealCardsOffHint": "Notifications are off, so there are no meal alerts.",
+  "@mealCardsOffHint": {
+    "description": "Settings > Photos: red hint under Notify When Logged while that is on, the daily summary is off and the phone does not allow the app's notifications. Followed by the openSystemSettings button."
+  },
+  "mealCardsAllowHint": "To get meal alerts, allow notifications.",
+  "@mealCardsAllowHint": {
+    "description": "As mealCardsOffHint, in grey, while the app has not asked for the permission. Followed by the notificationsAllowAction button."
+  },
+  "settingsRowSkipNearCopies": "Skip Near-Copy Photos",
   "@settingsRowSkipNearCopies": {
     "description": "Settings > Photos switch under Meta glasses photos (the near-copy rule, on by default): an automatic photo that looks the same as one taken within 3 minutes of it, which already has a verdict, is not sent or logged; Edit meal shows it under that meal (editorSimilarPhotos). Off: every photo is sent as before. Photos added on purpose are never skipped. Kept short: the title shares its line with the switch, and 'Skip near-copies of a photo' was cut at 375 and 390 pt (row_fit_layout_test)."
   },
@@ -497,7 +830,7 @@
       }
     }
   },
-  "settingsRowLookback": "Backfill Lookback",
+  "settingsRowLookback": "Check Earlier Photos",
   "lookbackDays": "{count, plural, =1{1 day} other{{count} days}}",
   "@lookbackDays": {
     "placeholders": {
@@ -507,10 +840,9 @@
     }
   },
   "settingsRowCoverage": "Photo Coverage",
-  "settingsSectionReport": "Report",
-  "settingsRowDailySummary": "Daily summary",
-  "settingsRowReportTime": "Report Time",
-  "settingsRowNextSummary": "Next summary",
+  "settingsRowDailySummary": "Daily Summary",
+  "settingsRowReportTime": "Summary Time",
+  "settingsRowNextSummary": "Next Summary",
   "timeToday": "Today {time}",
   "@timeToday": {
     "placeholders": {
@@ -528,6 +860,14 @@
     }
   },
   "nextSummaryNone": "Not scheduled",
+  "nextSummaryAfterMeal": "After your next meal",
+  "@nextSummaryAfterMeal": {
+    "description": "Settings › Daily summary, the value of settingsRowNextSummary while the summary is quiet: nothing was logged for three evenings in a row, so the next one comes once a meal is logged again. Short: a row value."
+  },
+  "summaryMorningFooter": "Before noon, the summary is about the day before.",
+  "@summaryMorningFooter": {
+    "description": "Settings › Daily summary, a second footer line while the summary's time (settingsRowReportTime) is before 12:00: the summary then reports the day that ended, not the one that has just begun."
+  },
   "timeYesterday": "Yesterday {time}",
   "@timeYesterday": {
     "placeholders": {
@@ -536,7 +876,7 @@
       }
     }
   },
-  "settingsRowBackgroundScan": "Background scan",
+  "settingsRowBackgroundScan": "Background Scan",
   "backgroundScanNever": "Not run yet",
   "backgroundScanDisabled": "Off",
   "backgroundScanRestricted": "Restricted",
@@ -575,12 +915,11 @@
       }
     }
   },
-  "settingsSectionProfile": "Profile",
   "settingsRowDietaryProfile": "Dietary Profile",
   "profileSet": "Set",
   "profileNotSet": "Not set",
   "settingsSectionData": "Your Data",
-  "settingsDataFooter": "Import merges an exported file into this phone: meals already here are left alone, so importing twice never doubles your calories.",
+  "settingsDataFooter": "Import merges an exported file into this phone; importing twice never doubles your calories. Goals, dietary profile, units, API keys and other settings are not in an export.",
   "settingsRowExport": "Export Data…",
   "settingsRowImport": "Import Data…",
   "settingsRowPrivacy": "Privacy Policy",
@@ -614,8 +953,8 @@
   "settingsRowLanguage": "Language",
   "languageSystem": "System",
   "languageSheetTitle": "Language",
-  "lookbackSheetTitle": "Backfill lookback",
-  "lookbackSheetHint": "How many days catch-up scans look back. Photos missed during a pause or without a network are checked later, up to 30 days back; if more than 20 wait, Today tells you instead.",
+  "lookbackSheetTitle": "Check earlier photos",
+  "lookbackSheetHint": "How many days back Chopstats looks for food photos it has not checked yet. Photos missed during a pause or without a network are checked later, up to 30 days back; if more than 20 wait, Today tells you instead.",
   "lookbackSheetHintSends": "With more days, the photos of the added days that were not checked yet are sent to {provider} too, one AI request each.",
   "@lookbackSheetHintSends": {
     "description": "A line of its own below lookbackSheetHint, in the Backfill lookback sheet, while Watch Camera Roll is on. Setting more days scans them at once, or once automatic logging runs again when it is paused, so the text names no time. {provider} is the AI Provider row's name for it.",
@@ -666,15 +1005,15 @@
     }
   },
   "apiKeyFooterDefault": "The key saves as you type. Stored securely on this phone.",
-  "apiKeyFooterGemini": "From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this phone.",
-  "apiKeyFooterOpenai": "From platform.openai.com/api-keys. Pay as you go. Stored securely on this phone.",
-  "apiKeyFooterAnthropic": "From console.anthropic.com (API keys). Pay as you go. Stored securely on this phone.",
-  "apiKeyFooterQwen": "From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.",
-  "apiKeyFooterDoubao": "From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this phone.",
-  "apiKeyFooterGlm": "From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this phone.",
-  "apiKeyFooterDeepseek": "From platform.deepseek.com (API keys). Pay as you go. Stored securely on this phone.",
-  "apiKeyFooterXai": "From console.x.ai (API keys). Pay as you go. Stored securely on this phone.",
-  "apiKeyFooterOpenrouter": "From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this phone.",
+  "apiKeyFooterGemini": "Gemini has a free tier with a limited number of photos a day. On it, Google may use what you send to improve its AI and let people review it. Turning on billing in Google AI Studio lifts the limit and avoids this; do it before photos are logged automatically. In the European Economic Area, the UK and Switzerland, Google requires billing to be on. You must be 18 or older.",
+  "apiKeyFooterOpenai": "Pay as you go.",
+  "apiKeyFooterAnthropic": "Pay as you go.",
+  "apiKeyFooterQwen": "New accounts get ~1M free tokens per model.",
+  "apiKeyFooterDoubao": "After creating the key, activate the models you want to use there. 500k free tokens per model.",
+  "apiKeyFooterGlm": "Real-name verification is required. The default flash model is free.",
+  "apiKeyFooterDeepseek": "Pay as you go.",
+  "apiKeyFooterXai": "Pay as you go.",
+  "apiKeyFooterOpenrouter": "One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free.",
   "modelHeader": "Model",
   "modelCustomRow": "Custom — type a model name…",
   "modelCustomLabel": "Custom model name",
@@ -702,7 +1041,7 @@
       }
     }
   },
-  "modelHelperGlm": "Default: {model} (free tier). glm-4.6v is the stronger paid model.",
+  "modelHelperGlm": "Default: {model} (free tier). glm-5.3-flash is stronger and paid.",
   "modelFreeMark": "FREE",
   "@modelFreeMark": {
     "description": "Replaces {free} in the model picker's curated labels (provider_page.dart kKnownModels), e.g. \"glm-4.6v-flash — FREE, default\". English carries no Chinese text (owner decision R-F11, 2026-10-29)."
@@ -780,18 +1119,19 @@
   "connectBrowserFailed": "Could not open the browser.",
   "connectDone": "Claude connected — your server analyzes photos with your Anthropic account.",
   "profilePageTitle": "Dietary Profile",
-  "profileFooter": "Preferences and cultural context the AI reads alongside every photo — e.g. \"vegetarian\", \"Cantonese home cooking, light oil\", \"cutting, high protein\". Saves as you type.",
+  "profileFooter": "The AI reads this with every photo. Say in your own words how you cook and eat. Saves as you type.",
+  "profileTipsHeader": "Tap to add",
+  "@profileTipsHeader": {
+    "description": "Settings, Dietary Profile: over buttons (the profileTip texts) that each add their words to the text above."
+  },
+  "profileTipVegetarian": "Vegetarian",
+  "profileTipLittleOil": "Home cooking, little oil",
+  "profileTipNoSugar": "Coffee without sugar",
+  "profileTipSmall": "Small portions",
+  "profileTipLarge": "Large portions",
+  "profileTipHalal": "Halal",
   "profileHint": "Nothing yet — the AI assumes no special preferences.",
   "addSheetTitle": "Log a meal",
-  "addSheetDayTitle": "Log a meal · {date}",
-  "@addSheetDayTitle": {
-    "description": "Title of the Log sheet opened by the + of a day in History that is not today (dayAddMealTooltip): what is logged from it goes on that day. {date} is the day as its page is titled: 'Sunday, Dec 20', with the year for another year's ('Sat, Dec 20, 2025').",
-    "placeholders": {
-      "date": {
-        "type": "String"
-      }
-    }
-  },
   "addFromPhotos": "From recent photos",
   "addDescribe": "Describe a meal",
   "addDescribeNote": "any language",
@@ -799,6 +1139,14 @@
   "addManualNote": "no AI",
   "addFix": "Fix or delete a meal",
   "addFixFooter": "\"the noodles were roast duck rice\" · \"delete the coffee I just logged\"",
+  "addPhotosHint": "Tap a photo to log it. You can tap several.",
+  "@addPhotosHint": {
+    "description": "Log › From recent photos: the first line over the photos. A tap logs a photo at once, and more can be tapped while it is analyzed."
+  },
+  "addJustTaken": "Just taken · tap to log",
+  "@addJustTaken": {
+    "description": "Log sheet: the header over up to four photos of the last hours that have no meal yet. A tap on one logs it, as on the Recent photos page."
+  },
   "addPhotosTip": "Tip: chopsticks or a hand in the shot helps the AI judge portion sizes.",
   "addNoPhotos": "No recent photos found.",
   "addPhotosLimited": "Only the photos you allowed are shown — photos you take later won't appear here. Allow access to all photos in system settings.",
@@ -811,6 +1159,10 @@
   "@analyzingLeaveNote": {
     "description": "Log › From recent photos: under 'Analyzing…', on the card that covers the screen while a picked photo is analyzed (5 to 30 s), below the photo itself. Going back to the app's other screens does not stop it: the result then comes as a message at the bottom of the screen the user is on. It promises nothing about leaving the app."
   },
+  "pickedPhotosMoreNote": "Tap more photos if you like, or go back. The result is shown when it is ready.",
+  "@pickedPhotosMoreNote": {
+    "description": "Log › From recent photos: in the bar at the bottom, under todayPickedChecking, while the first photo that was tapped is analyzed. More photos can be tapped meanwhile. Otherwise as analyzingLeaveNote."
+  },
   "reportTitle": "Daily intake",
   "reportMeals": "{count, plural, =1{1 meal} other{{count} meals}}",
   "@reportMeals": {
@@ -822,6 +1174,15 @@
     }
   },
   "reportNoMeals": "No meals logged.",
+  "reportTypicalLine": "Typical day: ~{kcal} kcal",
+  "@reportTypicalLine": {
+    "description": "The shared picture of a day, the small line under its totals: the median day of the 7 before it, which the ring compares the day with. Another person reads it, so not 'your'.",
+    "placeholders": {
+      "kcal": {
+        "type": "String"
+      }
+    }
+  },
   "reportFooter": "Logged with Chopstats",
   "historyDayPattern": "EEEE, MMM d",
   "@historyDayPattern": {
@@ -868,6 +1229,18 @@
   "leftoverTitle": "Leftovers",
   "leftoverPickMeal": "Which meal are the leftovers from?",
   "leftoverPickPhoto": "Pick the photo of what's left over — the meal's calories shrink to what you ate.",
+  "leftoverShareHeader": "How much did you eat?",
+  "@leftoverShareHeader": {
+    "description": "Leftovers, once the meal is chosen: the heading over ¼, ⅓, ½ and ¾ (and mealCheckAteAll for a meal that has a share already). A tap on one cuts the meal to that share, with no photo and no AI."
+  },
+  "leftoverOrPhoto": "Or pick a photo of what's left, and the AI estimates it.",
+  "@leftoverOrPhoto": {
+    "description": "Leftovers: under the buttons of leftoverShareHeader, over the photos, in place of leftoverPickPhoto."
+  },
+  "leftoverPhotoNeedsAi": "To estimate it from a photo of what's left, set up AI first.",
+  "@leftoverPhotoNeedsAi": {
+    "description": "Leftovers: in place of leftoverOrPhoto and the photos while no AI service is set up. The setUpAi button stands under it."
+  },
   "leftoverChangeMeal": "Change",
   "leftoverNotSame": "This doesn't look like the same meal",
   "leftoverUseAnyway": "Use anyway",
@@ -931,61 +1304,45 @@
       }
     }
   },
-  "coachEmpty": "Nothing logged today. Snap your next meal and it lands here automatically.",
-  "coachEmptyYesterday": "Nothing logged yesterday. Snap your next meal and it lands here automatically.",
-  "coachUnderGoal": "{delta} kcal under your goal — that's a real cut. Discipline like this compounds. 💪",
-  "@coachUnderGoal": {
+  "coachEmptyTitle": "Today: no meals logged",
+  "@coachEmptyTitle": {
+    "description": "Daily summary card title for a day with no meals, in place of coachTitle ('0 kcal' is a number nobody ate). coachEmpty or coachEmptyPlay stands under it."
+  },
+  "coachEmptyTitleYesterday": "Yesterday: no meals logged",
+  "@coachEmptyTitleYesterday": {
+    "description": "coachEmptyTitle for a summary about the day before."
+  },
+  "coachEmpty": "If you took photos of your meals, open Chopstats to log them.",
+  "@coachEmpty": {
+    "description": "Daily summary card body for a day with no meals while Watch Camera Roll is on. The photos of that day may still be waiting (the phone ran no background scan, or the scan is paused): opening the app logs them, or says what is wrong. The title names the day."
+  },
+  "coachEmptyLast": "The next summary comes after your next meal.",
+  "@coachEmptyLast": {
+    "description": "Second line of the daily summary card on the third evening in a row with nothing logged: the last card until a meal is logged again."
+  },
+  "coachDayGoal": "Your goal: {goal} kcal a day",
+  "@coachDayGoal": {
+    "description": "First line of the daily summary: the goal to compare the title's number with. Deliberately no difference, no praise and no comment.",
     "placeholders": {
-      "delta": {
+      "goal": {
         "type": "String"
       }
     }
   },
-  "coachUnderTypical": "{delta} kcal below your usual day. Strong work — that's the kind of day that moves the needle.",
-  "@coachUnderTypical": {
+  "coachDayTypical": "Your typical day: about {typical} kcal",
+  "@coachDayTypical": {
+    "description": "coachDayGoal without a goal: the typical day (the median of the seven days before) to compare with.",
     "placeholders": {
-      "delta": {
+      "typical": {
         "type": "String"
       }
     }
   },
-  "coachPartialGoal": "{delta} kcal under your goal — any meals not logged yet? Add them in Chopstats.",
-  "@coachPartialGoal": {
-    "description": "Coach line for a day logged far below the goal: more likely missing meals than a real cut, so it invites them instead of praising a deficit.",
-    "placeholders": {
-      "delta": {
-        "type": "String"
-      }
-    }
+  "coachPartial": "Is a meal missing? Add it in Chopstats.",
+  "@coachPartial": {
+    "description": "Last line of the daily summary when less than half of the goal or of the typical day is logged. A question, not a judgment."
   },
-  "coachPartialTypical": "{delta} kcal below your usual day — any meals not logged yet? Add them in Chopstats.",
-  "@coachPartialTypical": {
-    "description": "Coach line for a day logged far below the usual day: more likely missing meals than a real cut.",
-    "placeholders": {
-      "delta": {
-        "type": "String"
-      }
-    }
-  },
-  "coachOnTarget": "Right on target. Consistency beats intensity — keep stacking days like this.",
-  "coachOnTypical": "Right around your usual day. Consistency beats intensity — keep stacking days like this.",
-  "coachOverGoal": "{delta} kcal over your goal. One day doesn't undo a week — just keep going.",
-  "@coachOverGoal": {
-    "placeholders": {
-      "delta": {
-        "type": "String"
-      }
-    }
-  },
-  "coachOverTypical": "{delta} kcal above your usual. Worth knowing, not worth worrying about — the next meal's a clean slate.",
-  "@coachOverTypical": {
-    "placeholders": {
-      "delta": {
-        "type": "String"
-      }
-    }
-  },
-  "coachNoReference": "Logged and counted. A few more days and I can tell you how this compares to your usual.",
+  "coachNoReference": "After 3 days of meals, the summary also shows your typical day.",
   "coachDetail": "{meals, plural, =1{1 meal} other{{meals} meals}} · {protein} g protein",
   "@coachDetail": {
     "placeholders": {
@@ -997,10 +1354,10 @@
       }
     }
   },
-  "settingsRowGoal": "Daily calorie goal",
+  "settingsRowGoal": "Daily Calorie Goal",
   "goalSheetTitle": "Daily calorie goal",
   "goalNotSet": "Not set",
-  "goalFooter": "The daily summary measures against this. Leave it empty and it compares against your typical day instead.",
+  "goalFooter": "A notification each day with what you ate, next to your goal, or to your typical day if you set none.",
   "goalFieldLabel": "kcal per day",
   "goalInvalid": "Enter a whole number from 1 to {max}.",
   "@goalInvalid": {
@@ -1023,6 +1380,22 @@
   "editorFatLabel": "Fat",
   "editorGramsSuffix": "g",
   "editorKcalSuffix": "kcal",
+  "editorGramsSpoken": "grams",
+  "@editorGramsSpoken": {
+    "description": "Edit meal: editorGramsSuffix as a screen reader says it, in editorFieldWithUnit."
+  },
+  "editorFieldWithUnit": "{label}, {unit}",
+  "@editorFieldWithUnit": {
+    "description": "Edit meal: what a screen reader calls a number field that has its unit drawn beside the number (never drawn itself): 'Protein, grams', 'Calories, kcal', 'Portion for Steamed rice, g'. The visible label stays first, for Voice Control.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
   "diagTitle": "Test This Provider",
   "@diagTitle": {
     "description": "The title of the page that the row testProvider opens: the same words. The notes in this file also call the page Test AI provider."
@@ -1102,6 +1475,14 @@
   "diagOutOfCredit": "The key works, but the account cannot pay right now.",
   "diagDailyQuotaUsed": "The key works, but today's quota is used up.",
   "diagFixTopUp": "Add credit, turn on billing or raise the spending limit at the provider. On a free tier, wait for the daily limit to reset.",
+  "diagFixTopUpGlm": "Add credit in the GLM console, or choose the free model glm-4.6v-flash.",
+  "@diagFixTopUpGlm": {
+    "description": "diagFixTopUp for GLM (Zhipu), which has a free model and no free amount a day."
+  },
+  "diagFixTopUpConsole": "Add credit in the provider's console, then try again.",
+  "@diagFixTopUpConsole": {
+    "description": "diagFixTopUp for services without a free amount a day (Doubao, DeepSeek)."
+  },
   "diagRateLimited": "The key works, but the provider is rate-limiting right now.",
   "diagFixWaitRateLimit": "Wait a minute and re-run; photos are kept and retried automatically meanwhile.",
   "diagKeyNotChecked": "The key could not be checked: no usable answer came from the provider.",
@@ -1133,6 +1514,7 @@
   "diagPhotoThoughtFood": "It even thought the test disc was food.",
   "diagPhotoNotFood": "Verdict \"not food\" — correct for the test image.",
   "diagPhotoTempFail": "Photo analysis failed with a temporary problem.",
+  "diagPhotoLimit": "Photo analysis failed: a limit has been reached.",
   "diagPhotoPermFail": "Photo analysis failed, and retrying will not fix it.",
   "diagFixPhotoTemp": "Usually a rate limit or a busy server — photos are kept and retried automatically.",
   "diagFixPhotoPerm": "Read the message above — it names the broken piece (model, format, or account).",
@@ -1145,7 +1527,7 @@
       }
     }
   },
-  "diagFixQuota": "Wait it out (photos are kept), or change the key or provider to resume immediately.",
+  "diagFixQuota": "Wait it out (photos are kept), or change the model, key or provider to resume immediately.",
   "diagQuotaOk": "No quota pause is active.",
   "diagBgRunsTitle": "Recent background scans",
   "@diagBgRunsTitle": {
@@ -1453,6 +1835,93 @@
     }
   },
   "addPhotosTitle": "Recent photos",
+  "pickedPhotosMeals": "{count, plural, =1{1 meal logged} other{{count} meals logged}}",
+  "@pickedPhotosMeals": {
+    "description": "Log › From recent photos, the bar under the grid once several photos have been checked, under 'N photos checked.': how many of them became a meal. The parts that apply are joined by ' · ', so none has a full stop.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pickedPhotosMealsEarlier": "{count, plural, =1{1 meal logged on an earlier day} other{{count} meals logged on earlier days}}",
+  "@pickedPhotosMealsEarlier": {
+    "description": "pickedPhotosMeals when none of the meals is on Today: a photo's meal goes to the day the photo was taken. No full stop.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pickedPhotosMealsSomeEarlier": "{earlier, plural, =1{{count} meals logged, 1 of them on an earlier day} other{{count} meals logged, {earlier} of them on earlier days}}",
+  "@pickedPhotosMealsSomeEarlier": {
+    "description": "pickedPhotosMeals when some of the meals are not on Today. No full stop.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "earlier": {
+        "type": "int"
+      }
+    }
+  },
+  "pickedPhotosSaid": "{checked} {came}",
+  "@pickedPhotosSaid": {
+    "description": "The message about several photos picked together once their page was closed. checked: todayScanDone, a full sentence. came: the line of pickedPhotosMeals.",
+    "placeholders": {
+      "checked": {
+        "type": "String"
+      },
+      "came": {
+        "type": "String"
+      }
+    }
+  },
+  "pickedPhotosLeftovers": "{count, plural, =1{1 with leftovers} other{{count} with leftovers}}",
+  "@pickedPhotosLeftovers": {
+    "description": "How many of the photos picked together showed leftovers, which changed an earlier meal. One part of the line of pickedPhotosMeals.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pickedPhotosAlready": "{count, plural, =1{1 already logged} other{{count} already logged}}",
+  "@pickedPhotosAlready": {
+    "description": "How many of the photos picked together were in the log before. One part of the line of pickedPhotosMeals.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pickedPhotosNoFood": "{count, plural, =1{1 without food} other{{count} without food}}",
+  "@pickedPhotosNoFood": {
+    "description": "How many of the photos picked together showed no food. One part of the line of pickedPhotosMeals.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pickedPhotosInFlight": "{count, plural, =1{1 still being analyzed} other{{count} still being analyzed}}",
+  "@pickedPhotosInFlight": {
+    "description": "How many of the photos picked together another run of the app was analyzing already. One part of the line of pickedPhotosMeals.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pickedPhotosFailed": "{count, plural, =1{1 not analyzed} other{{count} not analyzed}}",
+  "@pickedPhotosFailed": {
+    "description": "How many of the photos picked together could not be analyzed; their tiles say why. One part of the line of pickedPhotosMeals.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "addPhotoUnreadable": "That photo could not be read (too large or removed).",
   "addPhotosLoadFailed": "Couldn't load your photos.",
   "@addPhotosLoadFailed": {
@@ -1495,7 +1964,15 @@
   "outcomeFailed": "Analysis failed",
   "outcomeNotSetUp": "AI isn't set up yet",
   "@outcomeNotSetUp": {
-    "description": "Title of the picked-photo result dialog when no API key (or no server address/upload key) is set, instead of outcomeFailed: nothing was analyzed, so nothing failed. The body (errNoApiKey / errNoServerKey) says where to add it."
+    "description": "Title of the picked-photo result dialog when no API key (or no server address/upload key) is set, instead of outcomeFailed: nothing was analyzed, so nothing failed. The body (pickedNoAiYet / errNoServerKey) says what to do."
+  },
+  "pickedNoAiYet": "Set up an AI service once, and it estimates this photo and the ones after it.",
+  "@pickedNoAiYet": {
+    "description": "Log › From recent photos, no API key set: the text under outcomeNotSetUp, and in the bar under the photos, for a photo that was picked. The button beside it is setUpAi; once the user is back with a key, the same photo is analyzed."
+  },
+  "pickedNotSentYet": "This photo has not been sent yet.",
+  "@pickedNotSentYet": {
+    "description": "Log › From recent photos: in the bar under the photos, once an AI service has been set up for a photo that was picked before, but the user has not allowed sending photos to it. The button beside it is retry, which asks again."
   },
   "outcomeCheckServer": "Check your server address",
   "@outcomeCheckServer": {
@@ -1524,20 +2001,20 @@
   "logManually": "Log manually",
   "describeTitle": "Describe a meal",
   "describeLabel": "What did you eat?",
-  "describeHint": "e.g. \"two eggs and toast with butter\"\nor \"a bowl of beef noodle soup with an egg\"",
+  "describeHint": "e.g. \"two eggs and toast with butter\"\nor \"last night: a bowl of beef noodle soup\"",
   "describeHelp": "Any language works. The meal goes on today's list once it is estimated. You can change it there, its day too.",
   "@describeHelp": {
-    "description": "On the Describe page, for a meal of today. The words may name another day ('last night: dumplings'), which the app does not read: the meal is logged on today."
+    "description": "On the Describe page, for a meal of today."
   },
   "describeHelpOtherDay": "Any language works. The meal goes on the list once it is estimated. You can change it there.",
   "@describeHelpOtherDay": {
-    "description": "In place of describeHelp when the meal goes on another day than today; describeOnDay under it names the day."
+    "description": "In place of describeHelp when the meal goes on another day than today, which the page names above or below it (describeDayLabel, describeOnDay)."
   },
   "describeEstimating": "Estimating…",
   "describeEstimate": "Estimate and log",
   "describeOnDay": "Will be logged on {day}.",
   "@describeOnDay": {
-    "description": "On the Describe page, and on the row of a description that is still being estimated, when its meal goes on another day than today.",
+    "description": "On the Describe page, and on the row of a description that is still being estimated, when its meal goes on another day than today. A screen reader also says it when the words typed name a day (describeDayLabel); {day} can then have a time (describeDayTime).",
     "placeholders": {
       "day": {
         "type": "String"
@@ -1557,6 +2034,18 @@
   "@describedFailed": {
     "description": "Row of a description that could not be estimated, when the app has no reason to show for it."
   },
+  "describedUnreachable": "Could not reach the AI service (network or service issue). Your text is kept.",
+  "@describedUnreachable": {
+    "description": "Row of a description that did not get through to the AI. The button Retry is under it."
+  },
+  "describedServerUnreachable": "Could not reach your server. Your text is kept.",
+  "@describedServerUnreachable": {
+    "description": "describedUnreachable when the user's own server is in use."
+  },
+  "describedBusy": "The AI is busy right now. Your text is kept.",
+  "@describedBusy": {
+    "description": "Row of a description that the AI service, or the user's own server, had no time for. As describedUnreachable otherwise."
+  },
   "describedUnusable": "The AI's answer could not be used. Try again, or say it another way.",
   "describedEdit": "Edit text",
   "describedRemove": "Remove this description",
@@ -1570,7 +2059,7 @@
   },
   "describedLoggedMany": "{count} meals logged — ~{kcal} kcal",
   "@describedLoggedMany": {
-    "description": "One description that held several meals. count is 2 or more.",
+    "description": "One description that held several meals, or a scan of the phone's photos (Watch Camera Roll) that logged several. count is 2 or more.",
     "placeholders": {
       "count": {
         "type": "int"
@@ -1596,6 +2085,10 @@
     }
   },
   "notificationsOffHint": "Notifications are off — the daily summary can't be delivered.",
+  "notificationsAllowHint": "To get the daily summary, allow notifications.",
+  "@notificationsAllowHint": {
+    "description": "Settings > Daily summary: grey line instead of notificationsOffHint while the app has not asked for the notification permission (on iPhone, since it was opened: it can also be an earlier No). Followed by the notificationsAllowAction button."
+  },
   "outcomeSavedMsg": "Meal logged: {summary}",
   "@outcomeSavedMsg": {
     "placeholders": {
@@ -1693,7 +2186,15 @@
   "errBadModelOpenRouter": "OpenRouter cannot find this model — use the full slug from openrouter.ai/models (vendor/model) and pick a model that accepts images.",
   "errBilling": "The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider's console, then you can analyze this photo again.",
   "errBillingText": "The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider's console.",
-  "errQuotaPausedText": "Gemini's daily limit was reached, so requests are paused until {time}. To go on now, change the key or provider in Settings.",
+  "errBillingQwen": "Your Alibaba Cloud balance or free tokens are used up. Add credit in the Alibaba Cloud console. If Model Studio is set to stop when the free amount is used up, turn that off. Then you can analyze this photo again.",
+  "@errBillingQwen": {
+    "description": "errBilling for Qwen (Alibaba Cloud Model Studio, 百炼): its free amount is a number of tokens for each model that does not come back, and an account can be set to use that amount only."
+  },
+  "errBillingQwenText": "Your Alibaba Cloud balance or free tokens are used up. Add credit in the Alibaba Cloud console. If Model Studio is set to stop when the free amount is used up, turn that off and try again.",
+  "@errBillingQwenText": {
+    "description": "errBillingQwen for a request without a photo."
+  },
+  "errQuotaPausedText": "Gemini's daily limit was reached, so requests are paused until {time}. To go on now, change the model, key or provider in Settings.",
   "@errQuotaPausedText": {
     "description": "A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that met Gemini's daily limit and so started the pause, in place of nlErrorContactingAi. It was sent, so this must not say that nothing was sent: nlQuotaPaused says that of the requests after it. Also the row of every described meal that waits for the limit to end, sent or not. {time} names the day and the clock, such as Tomorrow 2:05 AM.",
     "placeholders": {
@@ -1721,6 +2222,24 @@
   },
   "errServerBusy": "Your server is busy with another analysis — the photo is kept and retried later.",
   "mealCardAutoTitle": "🍽️ Meal logged automatically",
+  "mealCardSavedTitle": "🍽️ Logged ~{kcal} kcal",
+  "@mealCardSavedTitle": {
+    "description": "Title of the notification for a meal logged automatically: the calories, with the meal's name and mealCardPhotoTaken under it. mealCardAutoTitle for one without calories.",
+    "placeholders": {
+      "kcal": {
+        "type": "String"
+      }
+    }
+  },
+  "mealCardPhotoTaken": "Photo taken: {time}",
+  "@mealCardPhotoTaken": {
+    "description": "Last line of the notification for a meal logged automatically, or changed by a photo of the leftovers. The phone can hold the scan for hours, so the card's own time is not the meal's. {time}: '12:41 PM', or 'Dec 24 7:12 PM' for a photo of another day.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "mealCardLeftoverTitle": "🍽️ Leftovers deducted",
   "notificationChannelName": "Daily summary",
   "@notificationChannelName": {
@@ -1770,6 +2289,26 @@
       }
     }
   },
+  "todayRestoring": "Restoring your meals from iCloud…",
+  "@todayRestoring": {
+    "description": "Today, the row under the totals while an iCloud backup is being restored, before its meals are here; also the iCloud Backup status line in Settings. todayScanKeepOpen is the line under it on Today."
+  },
+  "todayRestoringPictures": "Your meals are back. Restoring pictures: {done} of {total, plural, =1{1 month} other{{total} months}}",
+  "@todayRestoringPictures": {
+    "description": "The same row once the meals are here and their pictures still come in, one month of pictures at a time.",
+    "placeholders": {
+      "done": {
+        "type": "int"
+      },
+      "total": {
+        "type": "int"
+      }
+    }
+  },
+  "todayRestoringPicturesLabel": "Your meals are back. Restoring pictures. Keep Chopstats open.",
+  "@todayRestoringPicturesLabel": {
+    "description": "Screen-reader label of the todayRestoringPictures row, said once: without the count, which changes with every month."
+  },
   "todayScanDone": "{count, plural, =1{1 photo checked.} other{{count} photos checked.}}",
   "@todayScanDone": {
     "description": "Today, the status row for a few seconds after the automatic photo scan has finished: how many photos got a verdict (a meal, or not food). Then the row goes away. A screen reader says it once.",
@@ -1800,6 +2339,24 @@
       }
     }
   },
+  "todayScanPausedKey": "The AI service rejected your API key. Your photos are kept and are logged once a key works. Next try: {time}.",
+  "@todayScanPausedKey": {
+    "description": "On Today, under autoScanPausedTitle or todayScanWaiting, over a button to AI Provider: why Watch Camera Roll logs nothing. autoScanPausedKey is the long text Settings shows. time is like Today 9:30 PM.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "todayScanPausedLimit": "Today's limit of your AI service is used up. Your photos are kept. Next try: {time}.",
+  "@todayScanPausedLimit": {
+    "description": "On Today, under autoScanPausedTitle or todayScanWaiting: the AI service's daily limit is used up, and only time ends that. Settings says it with autoScanWaiting. time is like Tomorrow 1:14 AM.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "todayScanUnchecked": "{count, plural, =1{1 photo taken before {date} is not checked yet.} other{Up to {count} photos taken before {date} are not checked yet.}}",
   "@todayScanUnchecked": {
     "description": "Today, the status row when photos had to wait longer than the lookback window (a refused key, no network, the app not opened) and are not sent by themselves, because there are many or the user has changed the AI service since. date is a short date (Dec 16 / 12月16日): the photos from that day on are checked as usual. Up to: a few of the {count} may have been checked and were not food. The Photo Coverage button (settingsRowCoverage) follows.",
@@ -1812,12 +2369,54 @@
       }
     }
   },
+  "scanLoggedSomeEarlier": "{earlier, plural, =1{{count} meals logged, 1 of them on an earlier day.} other{{count} meals logged, {earlier} of them on earlier days.}}",
+  "@scanLoggedSomeEarlier": {
+    "description": "Message once a scan of the phone's photos (Watch Camera Roll) is over that logged several meals, not all of one day: a photo's meal goes to the day the photo was taken, so these are not all on Today. count is 2 or more; earlier is how many are of a day before today. describedLoggedMany and describedLoggedManyOnDay are for meals of one day.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "earlier": {
+        "type": "int"
+      }
+    }
+  },
+  "scanLoggedEarlier": "{count} meals logged on earlier days.",
+  "@scanLoggedEarlier": {
+    "description": "As scanLoggedSomeEarlier, when none of the meals is of today.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "historyLoadFailed": "Couldn't load your history.",
   "@historyLoadFailed": {
     "description": "History tab error state when the query fails; shown with a Retry button."
   },
-  "dayEmpty": "Nothing logged on this day yet. Tap + to add a meal.",
+  "dayNoMeals": "No meals logged",
+  "@dayNoMeals": {
+    "description": "In place of the calories of a day without meals, on a line of its own: at the top of the day's page, and in History for the chart's bar that was tapped. Not a full sentence, so no full stop."
+  },
+  "dayEmpty": "Tap + to add a meal.",
+  "@dayEmpty": {
+    "description": "On the page of a day without meals, under dayNoMeals: what to do."
+  },
   "dayAddMealTooltip": "Add a meal to this day",
+  "dayBefore": "Day before",
+  "@dayBefore": {
+    "description": "Tooltip of the left arrow beside the total on a day's page: goes to the page of the day before."
+  },
+  "dayAfter": "Day after",
+  "mealMovedToDay": "Moved to {day}.",
+  "@mealMovedToDay": {
+    "description": "Snackbar on Today and on the page of a day in History, after Edit meal saved a meal of that day with another date: the meal has left the list. {day} is the new day as its page is titled: 'Tuesday, Dec 15', with the year for another year's ('Sat, Dec 20, 2025'), or tabToday. Its button is mealViewAction.",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
   "notFoodTag": "not food",
   "correctedBadge": "Corrected",
   "@correctedBadge": {
@@ -1833,6 +2432,18 @@
   },
   "fixTitle": "Fix a meal",
   "fixIntro": "Say what to change or delete — describe the meal however you like (\"the noodles\", \"breakfast\", \"the 600 kcal one\"), in any language. To move a meal to another day or time, tap it on Today or in History and change its date or time.",
+  "fixPickHeader": "Tap a meal to change or delete it",
+  "@fixPickHeader": {
+    "description": "Fix a meal: the header over the newest meals of the last 7 days. A tap opens Edit meal."
+  },
+  "fixOlderNote": "Older meals are in History.",
+  "@fixOlderNote": {
+    "description": "Fix a meal: under the newest six meals of fixPickHeader, where the others are. History is the tab (tabHistory)."
+  },
+  "fixSayHeader": "Or write what to change, and the AI does it",
+  "@fixSayHeader": {
+    "description": "Fix a meal: the heading over the field, under the meals of fixPickHeader."
+  },
   "fixNamingTip": "This works for meals from the last 7 days. Naming the food is safest.",
   "fixLabel": "What should change?",
   "fixHint": "e.g. \"the noodles were roast duck rice\"\nor \"delete the coffee I just logged\"",
@@ -1867,6 +2478,27 @@
   "editorCaloriesLabel": "Calories",
   "editorItemsHeader": "Items",
   "editorTotalsDerivedHint": "Totals follow these items",
+  "editorFoodsApart": "These items add up to {sum}, not {total}.",
+  "@editorFoodsApart": {
+    "description": "Edit meal, above the foods, in place of editorTotalsDerivedHint, when the AI's total is far from the sum of its own foods. Both values are kcalAmount with ~ before it. editorFoodsApartUse follows.",
+    "placeholders": {
+      "sum": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "editorFoodsApartUse": "Use {sum}",
+  "@editorFoodsApartUse": {
+    "description": "Button after editorFoodsApart: puts the foods' sum in the total. Nothing is stored before Save.",
+    "placeholders": {
+      "sum": {
+        "type": "String"
+      }
+    }
+  },
   "editorAddItem": "Add item",
   "editorSimilarPhotos": "{count, plural, =1{+1 similar photo, not counted} other{+{count} similar photos, not counted}}",
   "@editorSimilarPhotos": {
@@ -1946,6 +2578,15 @@
         "type": "String"
       },
       "max": {
+        "type": "String"
+      }
+    }
+  },
+  "editorErrPortionZero": "{label} cannot be 0. If you didn't eat it, remove the item.",
+  "@editorErrPortionZero": {
+    "description": "Edit meal, on Save: 0 typed as the amount of a food. {label} is editorItemFieldPortion. The button that removes an item is editorRemoveItemNamed.",
+    "placeholders": {
+      "label": {
         "type": "String"
       }
     }
@@ -2048,7 +2689,7 @@
     }
   },
   "covPhotoUnreadable": "That photo is no longer readable.",
-  "covTitle": "Photo coverage",
+  "covTitle": "Photo Coverage",
   "covIntro": "Checks every photo of the last {days, plural, =1{day} other{{days} days}} against your log. The check itself sends nothing to the AI.",
   "@covIntro": {
     "placeholders": {
@@ -2068,6 +2709,16 @@
     }
   },
   "covLogAll": "Log all",
+  "covLogPicked": "Log {count}",
+  "@covLogPicked": {
+    "description": "Photo Coverage, the button of the never scanned photos in place of Log all (covLogAll) while the user has picked some of them.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "covMissingHelp": "Tap the photos that show a meal to log only those. Each photo is one AI request.",
   "covMoreLogAll": "…and {count} more — \"Log all\" still covers every one.",
   "@covMoreLogAll": {
     "placeholders": {
@@ -2085,7 +2736,20 @@
     }
   },
   "covAnalyzeAgain": "Analyze again",
-  "covNotFoodHelp": "The AI saw no food in these photos. If one was a meal, tap it to enter it yourself, or use \"Analyze again\" to ask the AI again.",
+  "covAnalyzePicked": "Analyze {count} again",
+  "@covAnalyzePicked": {
+    "description": "Photo Coverage, in place of Analyze again (covAnalyzeAgain) while the user has picked some of the photos judged not food.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "covEnterYourself": "Enter it yourself",
+  "@covEnterYourself": {
+    "description": "The name of the pencil button on a photo row in Photo Coverage: opens the form to type the meal in, without the AI."
+  },
+  "covNotFoodHelp": "The AI saw no food in these photos. \"Analyze again\" asks it about all of them. If one was a meal, tap that photo to ask about it alone, or its pencil to enter it yourself.",
   "covFailedEarlier": "Failed earlier ({count})",
   "@covFailedEarlier": {
     "placeholders": {
@@ -2095,7 +2759,16 @@
     }
   },
   "covRetryAll": "Retry all",
-  "covFailedHelp": "\"Retry all\" asks the AI again (the same error often comes back); tap a row to enter it yourself.",
+  "covRetryPicked": "Retry {count}",
+  "@covRetryPicked": {
+    "description": "Photo Coverage, in place of Retry all (covRetryAll) while the user has picked some of the photos that failed.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "covFailedHelp": "\"Retry all\" asks the AI again (the same error often comes back). Tap photos to retry only those, or a pencil to enter that one yourself.",
   "covMoreRetryAll": "…and {count} more — \"Retry all\" still covers every one.",
   "@covMoreRetryAll": {
     "placeholders": {
@@ -2244,13 +2917,40 @@
       }
     }
   },
-  "covUnnamedPhoto": "(unnamed photo)",
+  "covLogged": "Logged ({count})",
+  "@covLogged": {
+    "description": "Photo Coverage, the header over the photos that became meals.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "covShowLogged": "Show logged photos",
   "covDone": "{label} done ({count, plural, =1{1 photo} other{{count} photos}}).",
   "@covDone": {
     "placeholders": {
       "label": {
         "type": "String"
       },
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "covDoneNoFood": "{count, plural, =1{The AI saw no food in that photo, so nothing was logged.} other{The AI saw no food in those {count} photos, so nothing was logged.}}",
+  "@covDoneNoFood": {
+    "description": "In place of covDone when no photo of the run showed food.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "covDoneSomeNoFood": "{count, plural, =1{1 photo showed no food.} other{{count} photos showed no food.}}",
+  "@covDoneSomeNoFood": {
+    "description": "After covDone when some of the run's photos showed no food.",
+    "placeholders": {
       "count": {
         "type": "int"
       }
@@ -2408,6 +3108,50 @@
   "serverLoginChecking": "Checking…",
   "serverLoginFooter": "Signed in: nothing to connect. Not signed in: use Connect Claude below. Could not check: the server is unreachable or rejected the key.",
   "errServerFailed": "Your server could not analyze this photo this time — it is kept and retried later.",
+  "errServerSignIn": "Your server's Claude sign-in is no longer accepted. The photo is kept. Connect Claude again in Settings › AI Provider › Your own server.",
+  "@errServerSignIn": {
+    "description": "A photo the user's own server could not analyze because Anthropic refused the server's Claude sign-in (expired or revoked). It waits for Connect Claude (connectClaude) on the Your own server page (subPageTitle)."
+  },
+  "errServerSignInText": "Your server's Claude sign-in is no longer accepted. Connect Claude again in Settings › AI Provider › Your own server.",
+  "@errServerSignInText": {
+    "description": "errServerSignIn for typed words, a leftover photo and the photo row of Test AI provider, where no photo is kept."
+  },
+  "errServerPlanLimit": "Your server's Claude plan has reached its limit until {time}. The photo is kept and retried after that.",
+  "@errServerPlanLimit": {
+    "description": "A photo the user's own server could not analyze because its Claude plan's usage window is closed. {time} is dayTimeLabel, such as 'today 15:00': when it opens again.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "errServerPlanLimitText": "Your server's Claude plan has reached its limit until {time}. Try again then.",
+  "@errServerPlanLimitText": {
+    "description": "errServerPlanLimit for typed words, which are not sent again by themselves.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "errServerModelLimit": "The Claude model your server uses has reached its limit until {time}. The photo is kept and retried after that. To go on now, choose another model in Settings › AI Provider › Your own server › Model.",
+  "@errServerModelLimit": {
+    "description": "errServerPlanLimit when only the weekly limit of the chosen model is used up: another model on the same plan may answer now.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "errServerModelLimitText": "The Claude model your server uses has reached its limit until {time}. Try again then, or choose another model in Settings › AI Provider › Your own server › Model.",
+  "@errServerModelLimitText": {
+    "description": "errServerModelLimit where no photo is kept: typed words, a picked or a leftover photo, Test AI provider.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "errServerFailedFinal": "Your server could not analyze this photo: {reason}. You can retry it from Settings › Photo Coverage.",
   "@errServerFailedFinal": {
     "placeholders": {
@@ -2483,6 +3227,9 @@
   "reasonBilling": "the provider account needs credit or a higher spending limit",
   "reasonNetwork": "network or service issue",
   "reasonServerBusy": "your server is busy with another analysis",
+  "reasonServerSignIn": "your server's Claude sign-in is no longer accepted",
+  "reasonServerPlanLimit": "your server's Claude plan has reached its limit",
+  "reasonServerModelLimit": "the Claude model your server uses has reached its limit",
   "reasonServerFailed": "your server could not analyze it",
   "reasonLeftoverConflict": "the meal it belongs to changed meanwhile",
   "reasonNoApiKey": "no API key is set",
@@ -2532,6 +3279,14 @@
   "watcherOnNoKey": "Watch Camera Roll is on, but nothing is logged until AI Provider above is set up.",
   "autoScanPausedKey": "Watch Camera Roll is paused: the AI service rejected the API key. Photos are kept — changing the key in AI Provider, or a passing Test This Provider, resumes it now (next try: {time}).",
   "@autoScanPausedKey": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "autoScanPausedServerKey": "Watch Camera Roll is paused: your server did not accept the upload key. Photos are kept — changing the key in AI Provider, or a passing Test This Provider, resumes it now (next try: {time}).",
+  "@autoScanPausedServerKey": {
     "placeholders": {
       "time": {
         "type": "String"
@@ -2590,7 +3345,58 @@
       }
     }
   },
-  "autoScanPausedTitle": "Photos are not being logged automatically",
+  "autoScanNoticeKey": "The AI service rejected your API key. Change it in Settings › AI Provider. Your photos are kept.",
+  "@autoScanNoticeKey": {
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept. autoScanPausedKey is the long text in Settings, todayScanPausedKey Today's."
+  },
+  "autoScanNoticeServerKey": "Your server did not accept the upload key. Check it in Settings › AI Provider. Your photos are kept.",
+  "@autoScanNoticeServerKey": {
+    "description": "As autoScanNoticeKey, for the user's own server, which has an upload key and no API key (serverUploadKeyLabel)."
+  },
+  "autoScanNoticeKeyUnsendable": "Your saved API key has a character that can't be sent. Paste the key again in Settings › AI Provider. Your photos are kept.",
+  "@autoScanNoticeKeyUnsendable": {
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle, and Today's line for the same. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept."
+  },
+  "autoScanNoticeRegion": "{provider} is not available from this network. Once it is, run Test This Provider in Settings › AI Provider. Your photos are kept.",
+  "@autoScanNoticeRegion": {
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle, and Today's line for the same. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "autoScanNoticeBilling": "Your {provider} account is out of credit or at its limit. Add credit or raise the limit on the provider's website. Your photos are kept.",
+  "@autoScanNoticeBilling": {
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle, and Today's line for the same. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "autoScanNoticeAccount": "{provider} does not let your account use the service yet. Sign in on the provider's website to see why. Your photos are kept.",
+  "@autoScanNoticeAccount": {
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle, and Today's line for the same. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "autoScanNoticeModel": "The selected model can't be used. Choose another in Settings › AI Provider. Your photos are kept.",
+  "@autoScanNoticeModel": {
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle, and Today's line for the same. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept."
+  },
+  "autoScanNoticeServer": "Your server can't run its AI. Your photos are kept and are logged once it can again.",
+  "@autoScanNoticeServer": {
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle, and Today's line for the same. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept."
+  },
+  "autoScanNoticeProfile": "Your dietary profile is too long for your server. Shorten it in Settings › Dietary Profile. Your photos are kept.",
+  "@autoScanNoticeProfile": {
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle, and Today's line for the same. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept."
+  },
+  "autoScanPausedTitle": "Automatic logging is paused",
   "watcherLimitedAccess": "Only selected photos are shared, so new food photos won't be seen automatically. Allow access to all photos for automatic logging.",
   "watcherLimitedFooter": "Chopstats can't see all your photos, so new photos are not logged automatically.",
   "@watcherLimitedFooter": {
@@ -2598,36 +3404,148 @@
   },
   "fixAction": "Fix",
   "importDialogTitle": "Import exported data",
-  "importDialogBody": "Choose an exported file, or paste its contents. Existing meals are kept; only new ones are added.",
+  "importDialogBody": "Choose an exported file, or paste its contents. New meals are added, and meals already on this phone stay. If you corrected a meal in the file but not on this phone, your corrected numbers are used.",
   "@importDialogBody": {
     "description": "Body of the Import Data dialog, above its Choose File… button (the way for a full export with pictures, tens of MB), Import from clipboard and a field for a small paste."
   },
   "importAction": "Import",
   "importNothingNew": "Nothing new to import — everything in that file is already here.",
-  "importDone": "Imported {meals, plural, =1{1 meal} other{{meals} meals}} ({rows, plural, =1{1 row} other{{rows} rows}} total).",
-  "@importDone": {
+  "importDoneParts": "Imported {parts}.",
+  "@importDoneParts": {
+    "description": "Snackbar after an import that added something. {parts} is the list of what came in, made of importPartMeals and the other importPart texts, joined with importPartsComma and importPartsAnd.",
     "placeholders": {
-      "meals": {
-        "type": "int"
-      },
-      "rows": {
-        "type": "int"
+      "parts": {
+        "type": "String"
       }
     }
   },
-  "importDoneKept": "Imported {meals, plural, =1{1 meal} other{{meals} meals}} ({rows, plural, =1{1 row} other{{rows} rows}} total); {kept} already here.",
-  "@importDoneKept": {
+  "importPartMeals": "{count, plural, =1{1 meal} other{{count} meals}}",
+  "@importPartMeals": {
+    "description": "One part of importDoneParts.",
     "placeholders": {
-      "meals": {
-        "type": "int"
-      },
-      "rows": {
-        "type": "int"
-      },
-      "kept": {
-        "type": "int"
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
       }
     }
+  },
+  "importPartPictures": "{count, plural, =1{1 picture} other{{count} pictures}}",
+  "@importPartPictures": {
+    "description": "One part of importDoneParts: pictures of meals.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "importPartWeights": "{count, plural, =1{1 weigh-in} other{{count} weigh-ins}}",
+  "@importPartWeights": {
+    "description": "One part of importDoneParts.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "importPartMeasurements": "body measurements for {count, plural, =1{1 day} other{{count} days}}",
+  "@importPartMeasurements": {
+    "description": "One part of importDoneParts: waist, chest and hips, one set a day.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "importPartWorkouts": "{count, plural, =1{1 workout} other{{count} workouts}}",
+  "@importPartWorkouts": {
+    "description": "One part of importDoneParts.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "importPartActivities": "{count, plural, =1{1 activity} other{{count} activities}}",
+  "@importPartActivities": {
+    "description": "One part of importDoneParts: burned calories, steps or a run logged for a day.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "importPartsComma": "{first}, {next}",
+  "@importPartsComma": {
+    "description": "Joins two parts of importDoneParts that more follow.",
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "next": {
+        "type": "String"
+      }
+    }
+  },
+  "importPartsAnd": "{first} and {last}",
+  "@importPartsAnd": {
+    "description": "Joins the last part of importDoneParts to those before it.",
+    "placeholders": {
+      "first": {
+        "type": "String"
+      },
+      "last": {
+        "type": "String"
+      }
+    }
+  },
+  "importMealsKept": "{count, plural, =1{1 meal was} other{{count} meals were}} already on this phone.",
+  "@importMealsKept": {
+    "description": "After importDoneParts: meals of the file that this phone had already.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "importMealsCorrected": "{count, plural, =1{1 meal on this phone now has} other{{count} meals on this phone now have}} your corrected numbers.",
+  "@importMealsCorrected": {
+    "description": "After an import or an iCloud restore: this phone had logged the same meals again with the AI's estimate, which nobody had changed; they now have the numbers the user corrected on the other phone.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "importMealsDiffer": "{count, plural, =1{1 meal has different numbers in the file. This phone's numbers were kept.} other{{count} meals have different numbers in the file. This phone's numbers were kept.}}",
+  "@importMealsDiffer": {
+    "description": "After an import: meals the user had corrected both on this phone and in the file, to different numbers.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "importRefused": "{count, plural, =1{1 record in the file could not be read and was} other{{count} records in the file could not be read and were}} not imported. If the file is from a newer version of the app, update the app on this phone and import it again.",
+  "@importRefused": {
+    "description": "After an import: rows of the file that this version of the app cannot store.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "importRunning": "Importing… Keep Chopstats open.",
+  "@importRunning": {
+    "description": "Under Import Data… in Settings while a file is being imported."
   },
   "importFailed": "Import failed. Try again.",
   "@importFailed": {
@@ -2902,7 +3820,7 @@
   "@assistUndo": {
     "description": "The action on assistAppliedSnack: puts the AI estimate back."
   },
-  "settingsSectionRestaurant": "Restaurant nutrition",
+  "settingsSectionRestaurant": "Restaurant Nutrition",
   "@settingsSectionRestaurant": {
     "description": "Settings group header for the restaurant assist (design R7a)."
   },
@@ -2929,6 +3847,10 @@
   "restaurantModeHelper": "When your AI is unsure about a restaurant meal, or fairly sure about one that shows a chain's brand on a cup, bag or receipt, Chopstats checks whether the chain publishes nutrition for it. Only meals eaten in the US are looked up.",
   "@restaurantModeHelper": {
     "description": "Footer line under the Restaurant nutrition group."
+  },
+  "restaurantModeHelperAlways": "Chopstats checks every restaurant or takeout photo, and any other photo with a chain's brand on a cup or bag, for nutrition the chain publishes. Only meals eaten in the US are looked up.",
+  "@restaurantModeHelperAlways": {
+    "description": "In place of restaurantModeHelper while the mode is Always."
   },
   "settingsRowRestaurantLocation": "Use photo location",
   "@settingsRowRestaurantLocation": {
@@ -2966,7 +3888,7 @@
   "@restaurantRecipientOpenrouter": {
     "description": "Footer line naming who receives lookups with an OpenRouter key. A lookup is answered by the model picked in Settings (openrouter_lookup_client.dart), so OpenRouter passes it on to that model's maker, as aiConsentRelayRecipient says for photos."
   },
-  "restaurantUnsupported": "Not available with {provider} yet.",
+  "restaurantUnsupported": "Not available with {provider} yet. It works with an Anthropic or OpenRouter key, or with Claude on your own server.",
   "@restaurantUnsupported": {
     "description": "Footer line when the selected AI service has no lookup. provider is its display name.",
     "placeholders": {
@@ -3051,7 +3973,7 @@
   "@restaurantConsentMaps": {
     "description": "Consent sheet bullet (iPhone): the photo's location is checked on the phone for being in the US (the chain table is US-only) and goes only to Apple Maps."
   },
-  "restaurantConsentSent": "If a nearby restaurant, or a brand printed on a cup, bag or receipt, is a chain Chopstats knows (for example, Chipotle), the chain's name, the food names and amounts, the country code US (only meals eaten in the US are looked up) and the reply language are sent to {recipient}, which searches the web for the chain's published nutrition. While your phone's time zone is outside the US, nothing is looked up. A chain found nearby shows you were near it. The photo, its location, the city, the street and the distance are never sent.",
+  "restaurantConsentSent": "If a nearby restaurant, or a brand printed on a cup, bag or receipt, is a chain Chopstats knows (for example, Chipotle), or if you choose a chain yourself, the chain's name, the food names and amounts, the country code US (only meals eaten in the US are looked up) and the reply language are sent to {recipient}, which searches the web for the chain's published nutrition. While your phone's time zone is outside the US, nothing is looked up. A chain found nearby shows you were near it. The photo, its location, the city, the street and the distance are never sent.",
   "@restaurantConsentSent": {
     "description": "Consent sheet bullet (iPhone): exactly what leaves the phone, and to whom. recipient is one of restaurantRecipientName*.",
     "placeholders": {
@@ -3060,7 +3982,7 @@
       }
     }
   },
-  "restaurantConsentSentAndroid": "On Android, Chopstats does not read where the photo was taken: your phone's time zone and region tell whether a meal was eaten in the US. If a brand printed on a cup, bag or receipt is a chain Chopstats knows (for example, Chipotle), the chain's name, the food names and amounts, the country code US (only meals eaten in the US are looked up) and the reply language are sent to {recipient}, which searches the web for the chain's published nutrition. The photo is never sent for this.",
+  "restaurantConsentSentAndroid": "On Android, Chopstats does not read where the photo was taken: your phone's time zone and region tell whether a meal was eaten in the US. If a brand printed on a cup, bag or receipt is a chain Chopstats knows (for example, Chipotle), or if you choose a chain yourself, the chain's name, the food names and amounts, the country code US (only meals eaten in the US are looked up) and the reply language are sent to {recipient}, which searches the web for the chain's published nutrition. The photo is never sent for this.",
   "@restaurantConsentSentAndroid": {
     "description": "Consent sheet bullet (Android): what leaves the phone, and to whom.",
     "placeholders": {
@@ -3103,7 +4025,11 @@
   },
   "restaurantConsentUseLocation": "Use location",
   "@restaurantConsentUseLocation": {
-    "description": "Consent button: lookups may use the photo's location (disabled on Android and for an http server)."
+    "description": "Consent button: lookups may use the photo's location (not shown on Android, disabled for an http server)."
+  },
+  "restaurantConsentTurnOn": "Turn on",
+  "@restaurantConsentTurnOn": {
+    "description": "The consent sheet's main button on Android, where a photo's location is never read, so there is no choice between Use location and Brand only."
   },
   "restaurantConsentBrandOnlyButton": "Brand only",
   "@restaurantConsentBrandOnlyButton": {
@@ -3207,6 +4133,23 @@
   "@assistCorrect": {
     "description": "Editor button: the chain is right (remembered for the place the photo was taken)."
   },
+  "assistPickRestaurant": "Choose the restaurant",
+  "@assistPickRestaurant": {
+    "description": "Editor button on the card of a lookup that found nothing: opens the chain search, then looks the chosen chain up."
+  },
+  "assistChangeSize": "Change size",
+  "@assistChangeSize": {
+    "description": "Button under a food on the source card, title of the dialog it opens and that dialog's confirm button on numbers in use: another size the chain publishes. A noun such as portion is wrong here; it is Small, Medium, Large."
+  },
+  "assistItemEstimate": "AI estimate: {amount}",
+  "@assistItemEstimate": {
+    "description": "Under a food's published numbers on the source card: what the AI estimated for it. amount reads '~540 kcal'.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "assistUsePublished": "Use published numbers",
   "@assistUsePublished": {
     "description": "Editor button on a suggestion: replace the AI's numbers with the chain's published ones."
@@ -3239,9 +4182,18 @@
   "@assistPickerSearch": {
     "description": "Hint in the chain search field."
   },
-  "assistPickerNone": "No chain matches.",
+  "assistPickerNoneFound": "No chain was found for this meal. If it came from one, choose it.",
+  "@assistPickerNoneFound": {
+    "description": "Under the title of the chain search when it opens by itself, after a lookup that had no chain to ask about."
+  },
+  "assistPickerNone": "No chain matches. This list has {count} US chains. For another restaurant, keep the AI estimate or type the numbers.",
   "@assistPickerNone": {
-    "description": "The chain search found nothing."
+    "description": "The chain search found nothing.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "assistLookingUp": "Looking up restaurant nutrition…",
   "@assistLookingUp": {
@@ -3271,9 +4223,41 @@
   "@assistLookupFailed": {
     "description": "A manual lookup failed (network, busy, timeout)."
   },
+  "assistLookupUploadKey": "Your server did not accept the upload key. Check it in Settings.",
+  "@assistLookupUploadKey": {
+    "description": "A manual restaurant lookup on the user's own server: the upload key is missing or was refused."
+  },
+  "assistLookupSearchOff": "Web search is turned off for your Anthropic account, so nothing can be looked up. Turn it on in the Claude Console, then try again.",
+  "@assistLookupSearchOff": {
+    "description": "A manual restaurant lookup was refused because an administrator turned web search off for the account."
+  },
+  "assistLookupNoConnection": "No connection for the lookup. Check your network, then try again.",
+  "@assistLookupNoConnection": {
+    "description": "A manual restaurant lookup did not reach the service, or a Wi-Fi sign-in page answered."
+  },
   "assistNotRestaurantDone": "Got it: not from a restaurant.",
   "@assistNotRestaurantDone": {
     "description": "Snackbar after 'Not from a restaurant'."
+  },
+  "assistEstimateBack": "AI estimate used: {before} → {after} kcal",
+  "@assistEstimateBack": {
+    "description": "Snackbar with Undo after 'Use AI estimate', or 'Wrong restaurant' with no other chain chosen: the meal's calories before and after.",
+    "placeholders": {
+      "before": {
+        "type": "String"
+      },
+      "after": {
+        "type": "String"
+      }
+    }
+  },
+  "assistEstimateBackSame": "AI estimate used.",
+  "@assistEstimateBackSame": {
+    "description": "In place of assistEstimateBack when the calories are the same."
+  },
+  "assistSuggestionRemoved": "Suggestion removed. Your numbers are unchanged.",
+  "@assistSuggestionRemoved": {
+    "description": "Snackbar with Undo after 'Wrong restaurant' on a suggestion, with no other chain chosen."
   },
   "assistCorrectDone": "Thanks. Chopstats will remember {brand} here.",
   "@assistCorrectDone": {
@@ -3283,6 +4267,10 @@
         "type": "String"
       }
     }
+  },
+  "mealCheckSaveFirst": "Save now",
+  "@mealCheckSaveFirst": {
+    "description": "Edit meal, on the Quick check card beside its title while the form has unsaved changes (assistEditFirst is the line under it): saves them and stays on the page, so the answers can be tapped. Save closes the page."
   },
   "assistEditFirst": "Save your changes first to use these buttons.",
   "@assistEditFirst": {
@@ -3600,18 +4588,6 @@
   "@usualMoreHeader": {
     "description": "My usual foods: header over the rest of the list."
   },
-  "usualRowStats": "{days} of the last 90 days · last logged {day}",
-  "@usualRowStats": {
-    "description": "My usual foods row, third line: on how many of the last 90 days the meal was logged, and the last day it was (a friendly day such as 'Tuesday, Nov 4').",
-    "placeholders": {
-      "days": {
-        "type": "int"
-      },
-      "day": {
-        "type": "String"
-      }
-    }
-  },
   "usualLoggedToday": "Logged today at {time}",
   "@usualLoggedToday": {
     "description": "My usual foods row, third line, when the meal was already logged today: time is that clock time.",
@@ -3623,11 +4599,11 @@
   },
   "usualScreenHint": "Tap a food to log it now with these numbers. No photo, no AI.",
   "@usualScreenHint": {
-    "description": "My usual foods screen footer."
+    "description": "My usual foods: the line over the foods."
   },
   "usualScreenHintDay": "Tap a food to log it on {day} with these numbers, at the time you last had it. No photo, no AI.",
   "@usualScreenHintDay": {
-    "description": "My usual foods screen footer in place of usualScreenHint, when the screen was opened from the + of a day in History that is not today: a tap logs on that day. {day} is the day as its page is titled ('Sunday, Dec 20').",
+    "description": "My usual foods: the line over the foods in place of usualScreenHint, when the screen was opened from the + of a day in History that is not today: a tap logs on that day. {day} is the day as its page is titled ('Sunday, Dec 20').",
     "placeholders": {
       "day": {
         "type": "String"
@@ -3674,6 +4650,10 @@
   "usualUnhide": "Show again",
   "@usualUnhide": {
     "description": "Button on each meal in the hidden foods sheet: list it again."
+  },
+  "usualEmptyTitle": "No usual foods yet",
+  "@usualEmptyTitle": {
+    "description": "My usual foods when nothing is listed yet and nothing is hidden: the title over usualEmpty or usualEmptyDay."
   },
   "usualEmpty": "Meals since yesterday, and foods you log on at least 2 of the last 90 days, show up here. Keep logging as usual.",
   "@usualEmpty": {
@@ -3786,7 +4766,7 @@
   "@backupICloudFooterOff": {
     "description": "Footer of Settings › Your Data on iPhone while iCloud Backup is off, the iPhone has no iCloud account, iCloud Drive is not available for the app, or backups are blocked (another iPhone's backup, a file changed outside the app or unreadable) or paused (the backup gone from iCloud, a much smaller record): nothing is copied, so it says to export a file before reinstalling or changing phones."
   },
-  "backupAndroidFooter": "Android's own backup can keep your food log in your Google account, but not your API keys or server upload key: on a new phone you enter them again. On Android 9 and later that backup is end-to-end encrypted with this phone's screen lock (PIN, pattern or password); without a screen lock, or on Android 8.1 and earlier, your log is not backed up. To move to a new phone, use Export Data, then Save to Device, and import that file on the new phone. Import merges: meals already here are left alone.",
+  "backupAndroidFooter": "Android's own backup can keep your food log in your Google account, but not your API keys or server upload key: on a new phone you enter them again. On Android 9 and later that backup is end-to-end encrypted with this phone's screen lock (PIN, pattern or password); without a screen lock, or on Android 8.1 and earlier, your log is not backed up. To move to a new phone, use Export Data, then Save to Device, and import that file on the new phone. Import merges: importing twice never doubles your calories.",
   "@backupAndroidFooter": {
     "description": "Footer of Settings › Your Data on Android (there is no automatic backup file on Android). Says Android's own Auto Backup can restore the food log from the Google account but not the keys, and that Export Data › Save to Device… is how to move phones. The keys part holds together with the backup rules that keep flutter_secure_storage's preference files out of cloud backup and device transfer (res/xml/data_extraction_rules.xml and backup_rules.xml, the native lane's PR #62): on a build without them those encrypted files do travel, though another phone cannot decrypt them. The screen-lock sentence holds together with the same files' end-to-end-only rules (owner decision 5, 2026-11-20): disableIfNoEncryptionCapabilities on the cloud-backup section for Android 12 and later, requireFlags clientSideEncryption on the includes of res/xml-v28/backup_rules.xml for Android 9 to 11, and for Android 8.1 and earlier, which cannot encrypt a backup end to end, res/xml/backup_rules.xml, which includes none of the app's data (a transfer to a new phone carries none there either; from Android 9 a transfer is not affected). Keep this text and those rules in step."
   },
@@ -3989,6 +4969,20 @@
       }
     }
   },
+  "backupRestoreRefused": "{count, plural, =1{1 record in the backup could not be read.} other{{count} records in the backup could not be read.}}",
+  "@backupRestoreRefused": {
+    "description": "After backupRestoreDone: rows of the backup that this version of the app cannot store.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "backupRestoreTooNew": "This version of Chopstats cannot read most of the meals in that backup. The backup was left as it is. Update the app, then restore again.",
+  "@backupRestoreTooNew": {
+    "description": "Snackbar when a restore read a backup most of whose meals this version of the app cannot store."
+  },
   "backupRestoreFailed": "Could not read the backup from iCloud. Try again later.",
   "@backupRestoreFailed": {
     "description": "Snackbar when a restore could not read the file."
@@ -4035,13 +5029,13 @@
   },
   "backupDone": "Backed up.",
   "@backupDone": {
-    "description": "Snackbar after a backup the user started."
+    "description": "Snackbar after a backup the user started, once iCloud has it."
   },
   "backupActionFailed": "That did not work. Try again later.",
   "@backupActionFailed": {
     "description": "Snackbar when a backup action failed."
   },
-  "backupCombineDone": "Combined the two copies and backed up.",
+  "backupCombineDone": "Combined the two copies. Keep this iPhone online until the backup has uploaded.",
   "@backupCombineDone": {
     "description": "Snackbar after Combine the Two Copies."
   },
@@ -4076,15 +5070,6 @@
   "importChooseFile": "Choose File…",
   "@importChooseFile": {
     "description": "Import dialog: opens the system file picker (several files at once)."
-  },
-  "importPicturesAdded": "Added {pictures, plural, =1{1 picture} other{{pictures} pictures}}.",
-  "@importPicturesAdded": {
-    "description": "Snackbar after importing a file that held pictures only.",
-    "placeholders": {
-      "pictures": {
-        "type": "int"
-      }
-    }
   },
   "importNoMatchingMeals": "None of these pictures belong to a meal on this phone. Import the backup or export file first.",
   "@importNoMatchingMeals": {
@@ -4204,6 +5189,10 @@
       }
     }
   },
+  "exportNotIncluded": "Your goals, dietary profile, units, API keys and other settings are not in the file. Set them again on the new phone.",
+  "@exportNotIncluded": {
+    "description": "Under the title of the Android Export Data sheet (Save to Device, Share)."
+  },
   "exportSheetTitle": "Export Data",
   "@exportSheetTitle": {
     "description": "Android: title of the sheet Export Data… opens, offering Save to Device… and Share…."
@@ -4278,6 +5267,24 @@
   "@addPickerNote": {
     "description": "Android, Log › From recent photos and Leftovers, when the app has no full photo access: the line above the Choose from all photos button. The system picker needs no permission; the app gets only the photo the user picks there."
   },
+  "addPickerNoteSeveral": "Android's photo picker shows all your photos. Chopstats receives only the ones you choose, up to {count} at a time.",
+  "@addPickerNoteSeveral": {
+    "description": "Like addPickerNote, for Log › From recent photos, where several photos can be chosen at once. count is the most the picker allows (10).",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "addSomePhotosUnreadable": "{count, plural, =1{1 photo could not be read.} other{{count} photos could not be read.}}",
+  "@addSomePhotosUnreadable": {
+    "description": "Android, Log › From recent photos: some of the photos chosen together could not be read; the others are checked. count is how many could not be read.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "addPickerUnavailable": "The photo picker can't open on this phone. You can still share a photo to Chopstats from your gallery app.",
   "@addPickerUnavailable": {
     "description": "Android, Log › From recent photos and Leftovers: shown instead of the Choose from all photos button when the system photo picker could not open. Sharing a photo into the app from the gallery needs no permission and still works."
@@ -4316,7 +5323,7 @@
   },
   "notificationsAllowAction": "Allow notifications",
   "@notificationsAllowAction": {
-    "description": "Settings › Daily summary, Android 13+: the button under notificationsOffHint while the app has never asked for the notification permission. Tapping it shows Android's own permission dialog (asked once); after that the button reads openSystemSettings and opens the app's notification settings."
+    "description": "Settings › Daily summary: the button under notificationsAllowHint while the app has not asked for the notification permission (on iPhone, since it was opened). Tapping it shows the system's own permission dialog (asked once); after that the button reads openSystemSettings and opens the app's notification settings."
   },
   "notificationMealChannelName": "Logged meals",
   "@notificationMealChannelName": {
@@ -4332,7 +5339,7 @@
   },
   "coachWeekday": "{weekday, select, mon{Mon} tue{Tue} wed{Wed} thu{Thu} fri{Fri} sat{Sat} sun{Sun} other{}}",
   "@coachWeekday": {
-    "description": "Android daily summary card: the short weekday name of the day the card describes, put in coachTitleOnDay. The weekday is one of mon, tue, wed, thu, fri, sat, sun.",
+    "description": "Daily summary card: the short weekday name of the day the card describes, put in coachTitleOnDay and coachEmptyTitleOnDay. The weekday is one of mon, tue, wed, thu, fri, sat, sun.",
     "placeholders": {
       "weekday": {
         "type": "String"
@@ -4341,7 +5348,7 @@
   },
   "coachTitleOnDay": "{day}: {kcal} kcal",
   "@coachTitleOnDay": {
-    "description": "Android daily summary card title, naming the day it describes (coachWeekday) instead of 'Today' or 'Yesterday': an inexact alarm can come after midnight, and a card re-fired after a reboot can come the next morning. Same shape as coachTitle.",
+    "description": "Daily summary card title, naming the day it describes (coachWeekday) instead of 'Today' or 'Yesterday': on Android an inexact alarm can come after midnight, and a card re-fired after a reboot can come the next morning; on both phones several cards can lie unread together. Same shape as coachTitle.",
     "placeholders": {
       "day": {
         "type": "String"
@@ -4351,9 +5358,14 @@
       }
     }
   },
-  "coachEmptyOnDay": "Nothing logged that day. Snap your next meal and it lands here automatically.",
-  "@coachEmptyOnDay": {
-    "description": "Android daily summary card body for a day with nothing logged, under coachTitleOnDay; says 'that day' rather than 'today' because the card may come late. Also the text of the nights armed ahead, which are rebuilt whenever something is logged."
+  "coachEmptyTitleOnDay": "{day}: no meals logged",
+  "@coachEmptyTitleOnDay": {
+    "description": "coachEmptyTitle naming the day (coachWeekday), as coachTitleOnDay does. Also the title of the nights armed ahead, which are rebuilt whenever something is logged.",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
   },
   "diagBgRunNotFinished": "Not finished yet — still running, or stopped since; last step: {step}.",
   "@diagBgRunNotFinished": {
@@ -4388,7 +5400,7 @@
   "@todayEmptyHintPlay": {
     "description": "Google Play build: todayEmptyHint without Watch Camera Roll, which the Play version does not have. Uses fabLog."
   },
-  "settingsWelcomeBodyPlay": "Pick a provider and paste its API key (it saves as you type), then tap Test This Provider.\nThen tap \"Log\" on Today to add a meal from a photo, or share a food photo to Chopstats from your gallery app.",
+  "settingsWelcomeBodyPlay": "An AI service reads your food photos. You need its API key, a kind of password from its website. For Google Gemini, a Google account is enough to start free in most countries.\nThen tap \"Log\" on Today to add a meal from a photo, or share a food photo to Chopstats from your gallery app.",
   "@settingsWelcomeBodyPlay": {
     "description": "Google Play build: settingsWelcomeBody without Watch Camera Roll, which the Play version does not have. Uses tabToday and fabLog."
   },
@@ -4428,19 +5440,11 @@
       }
     }
   },
-  "coachEmptyPlay": "Nothing logged today. Log your next meal from a photo, a description or by hand.",
+  "coachEmptyPlay": "Log your next meal from a photo, a description or by hand.",
   "@coachEmptyPlay": {
-    "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmpty without 'it lands here automatically', which is not so then."
+    "description": "coachEmpty where nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off."
   },
-  "coachEmptyYesterdayPlay": "Nothing logged yesterday. Log your next meal from a photo, a description or by hand.",
-  "@coachEmptyYesterdayPlay": {
-    "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmptyYesterday without 'it lands here automatically'."
-  },
-  "coachEmptyOnDayPlay": "Nothing logged that day. Log your next meal from a photo, a description or by hand.",
-  "@coachEmptyOnDayPlay": {
-    "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. coachEmptyOnDay without 'it lands here automatically'."
-  },
-  "settingsAiFooterPausedPlay": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider on the AI Provider page.",
+  "settingsAiFooterPausedPlay": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). A photo added now is not analyzed: log the meal yourself, or add the photo again after the pause. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the model, key or provider on the AI Provider page.",
   "@settingsAiFooterPausedPlay": {
     "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. settingsAiFooterPaused without 'New photos are kept and retried automatically'. Then no scan or catch-up runs (and the Play version has no Photo Coverage either), so a photo picked or shared during the pause is not analyzed and nothing retries it; the add flow says so too (outcomeQuotaPausedPickMsg)."
   },
@@ -4465,7 +5469,7 @@
   "@diagFixPhotoTempPlay": {
     "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. diagFixPhotoTemp (Test This Provider, the fix line under a temporary photo failure) without 'photos are kept and retried automatically'."
   },
-  "diagFixQuotaPlay": "Wait it out and add photos again afterwards (they are not analyzed meanwhile), or change the key or provider to resume immediately.",
+  "diagFixQuotaPlay": "Wait it out and add photos again afterwards (they are not analyzed meanwhile), or change the model, key or provider to resume immediately.",
   "@diagFixQuotaPlay": {
     "description": "Used whenever nothing logs a photo on its own: the Google Play build, or Watch Camera Roll off. diagFixQuota (Test This Provider, the fix line under a quota pause) without '(photos are kept)'."
   },
@@ -4478,7 +5482,7 @@
       }
     }
   },
-  "watchGlassesAndroidNote": "On Android, the Meta glasses photos switch starts off: these photos can't be checked for food on the phone first, so each one would go to the AI service unchecked.",
+  "watchGlassesAndroidNote": "On Android, the Meta Glasses Photos switch starts off: these photos can't be checked for food on the phone first, so each one would go to the AI service unchecked.",
   "@watchGlassesAndroidNote": {
     "description": "Last line of the Settings › Photos footer, Android only (owner decision 8, 2026-11-20): why the 'Meta glasses photos' switch (settingsRowWatchGlasses) is off until the user turns it on there. An iPhone checks each glasses photo for food on the phone before sending it; Android has no such check. 'starts off' stays true after the user turns it on. Not shown in the Google Play build, which has no Photos section."
   },
@@ -4530,7 +5534,7 @@
   },
   "mealViewAction": "View",
   "@mealViewAction": {
-    "description": "The action on the snackbar that says a photo was logged (outcomeSavedMsg) or that its leftovers were deducted (outcomeLeftoverMsg): a shared photo on Android, and on both phones a photo picked in the app whose screen was closed before the answer came. Goes to that meal: any screen open over the app's tabs with nothing unsaved closes, then Today scrolls to the meal and briefly outlines it, or the meal's day opens in History when it was logged for another day. Offered only while the app can go there at once (no screen holding unsaved changes, no dialog or sheet open, nobody typing), and taken away when that stops."
+    "description": "The action on the snackbar that says a photo was logged (outcomeSavedMsg) or that its leftovers were deducted (outcomeLeftoverMsg): a shared photo on Android, and on both phones a photo picked in the app whose screen was closed before the answer came. Also on the one that says a meal's day was changed (mealMovedToDay). Goes to that meal: any screen open over the app's tabs with nothing unsaved closes, then Today scrolls to the meal and briefly outlines it, or the meal's day opens in History when it was logged for another day. Offered only while the app can go there at once (no screen holding unsaved changes, no dialog or sheet open, nobody typing), and taken away when that stops."
   },
   "shareSkippedPhotoType": "{count, plural, =1{One shared file was skipped} other{{count} shared files were skipped}}: Chopstats can't read {type} photos yet.",
   "@shareSkippedPhotoType": {
@@ -4879,10 +5883,6 @@
   "@mealNoteSavedHeader": {
     "description": "Edit meal: above the notes kept on this meal (sent with a correction and saved), oldest first, each with its date. A later correction sends them again as earlier notes, already applied."
   },
-  "mealNoteRemoveLabel": "Remove this note",
-  "@mealNoteRemoveLabel": {
-    "description": "What the button beside a note kept on a meal was called beside every note, before each was named by its note (mealNoteRemoveNamed, C33). No screen shows it now: docs/SUPPORT.md quotes it for the App Store version, and copy_consistency_test checks the page against it, until a version with mealNoteRemoveNamed is live; then the page names the button as mealNoteRemoveNamed does, and this key can go."
-  },
   "aiConsentUpdateLeadMealNote": "New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal's description, foods and numbers and its earlier notes, and only when you tap Correct with AI or Estimate again. Not now sends no note.",
   "@aiConsentUpdateLeadMealNote": {
     "description": "First paragraph (after aiConsentUpdateLead for a version-1 grant) of the aiConsentUpdateTitle dialog for a grant given before consent text version 3 (core/ai_consent.dart aiConsentMealNoteVersion): asked at the first note sent in Edit meal (ui/ai_consent.dart ensureMealNoteConsent), and in the app shell's question to a version-1 grant. Must stay true to mealNoteFooter and to aiConsentNotNow's label in both places: Not now sends no note. At launch Not now keeps the older grant (photos go on as before), so the line must not say that Not now sends nothing."
@@ -4932,6 +5932,46 @@
   "editorEstimateAgain": "Estimate again",
   "@editorEstimateAgain": {
     "description": "Edit meal, the button under editorOldNumbers: asks the AI for the numbers of the food the row now names, by the path of a note (mealNoteSend), with editorRenamedNote as the note. A screen reader hears the new name after it. Named in aiConsentUpdateLeadMealNote."
+  },
+  "editorNoNumbers": "No numbers yet: counts as 0 kcal.",
+  "@editorNoNumbers": {
+    "description": "Edit meal, under a food added by hand with a name and no number: what Save would store for it. Under it, on a stored meal, the button mealNoteSend asks the AI for its numbers. Gone once a number is typed."
+  },
+  "editorAddedNote": "{food} was added by hand and has no numbers yet. Estimate it and leave the rest as it is.",
+  "@editorAddedNote": {
+    "description": "The note the button under editorNoNumbers sends to the AI, also kept with the meal and shown on the changes card, as editorRenamedNote. {food} is the name as typed, with its portion if it has one.",
+    "placeholders": {
+      "food": {
+        "type": "String"
+      }
+    }
+  },
+  "editorItemRemoved": "Removed {item}",
+  "@editorItemRemoved": {
+    "description": "Edit meal, where a food stood that Remove (editorRemoveItemNamed) took out, with the button assistUndo beside it. {item} is its name without its portion. Not saved yet.",
+    "placeholders": {
+      "item": {
+        "type": "String"
+      }
+    }
+  },
+  "editorItemRemovedNth": "Removed item {n}",
+  "@editorItemRemovedNth": {
+    "description": "editorItemRemoved for a food with no name. {n} is the place it had, from 1.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "editorPortionTimes": "Portion, {times, select, half{half} threeQuarters{three quarters} same{as logged} oneAndHalf{one and a half times} other{double}}",
+  "@editorPortionTimes": {
+    "description": "Edit meal, an open item row: what a screen reader calls the buttons ×½ ×¾ ×1 ×1½ ×2 under the Portion field (never drawn). Each writes that multiple of the amount the food was logged with into the field.",
+    "placeholders": {
+      "times": {
+        "type": "String"
+      }
+    }
   },
   "editorRenamedNote": "{before} was actually {after}",
   "@editorRenamedNote": {
@@ -5079,7 +6119,7 @@
   },
   "mealNoteRemoveNamed": "Remove note: {start}",
   "@mealNoteRemoveNamed": {
-    "description": "Edit meal: the tooltip and screen-reader label of the button beside a note kept on this meal, naming the note by how it starts, as editorRemoveItemNamed names an item's Remove. {start} is the note as written, up to about 24 characters, cut where a word ends (Chinese between two characters), with no ellipsis; further into the note where two notes kept on the meal would start the same. It was one 'Remove this note' (mealNoteRemoveLabel) beside every note, so a screen reader or Voice Control could not tell them apart (C33). Removing is an unsaved change: Save removes it from the meal, and the meal's numbers stay as they are.",
+    "description": "Edit meal: the tooltip and screen-reader label of the button beside a note kept on this meal, naming the note by how it starts, as editorRemoveItemNamed names an item's Remove. {start} is the note as written, up to about 24 characters, cut where a word ends (Chinese between two characters), with no ellipsis; further into the note where two notes kept on the meal would start the same. It was one 'Remove this note' beside every note, so a screen reader or Voice Control could not tell them apart (C33). Removing is an unsaved change: Save removes it from the meal, and the meal's numbers stay as they are.",
     "placeholders": {
       "start": {
         "type": "String"
@@ -5286,7 +6326,7 @@
   },
   "autoScanWaiting": "Watch Camera Roll is waiting ({reason}). Photos are kept; next try: {time}.",
   "@autoScanWaiting": {
-    "description": "The Settings footer line while the automatic scan leaves its photos waiting for some minutes, after the AI service could not take a few of them in a row (a rate limit, no connection, a busy server). Also there, and on Today under todayScanWaiting, while Gemini's daily limit pauses the scan (reasonQuotaPaused). reason is one of the short reason* lines Today's row shows for the same photos; time is like Today 9:30 PM.",
+    "description": "The Settings footer line while the automatic scan leaves its photos waiting for some minutes, after the AI service could not take a few of them in a row (a rate limit, no connection, a busy server). Also there while Gemini's daily limit pauses the scan (reasonQuotaPaused; Today says that with todayScanPausedLimit). reason is one of the short reason* lines Today's row shows for the same photos; time is like Today 9:30 PM.",
     "placeholders": {
       "reason": {
         "type": "String"
@@ -5306,15 +6346,15 @@
   },
   "mealCheckAte": "I ate",
   "@mealCheckAte": {
-    "description": "Quick check: the label of the first row. Its segments are ¼, ½, ¾ (drawn as they are in both languages) and mealCheckAteAll. Read aloud before the answer: 'I ate, half' (mealCheckShareSpoken)."
+    "description": "Quick check: the label of the first row. Its segments are ¼, ⅓, ½, ¾ (drawn as they are in both languages) and mealCheckAteAll. Read aloud before the answer: 'I ate, half' (mealCheckShareSpoken)."
   },
   "mealCheckAteAll": "All",
   "@mealCheckAteAll": {
-    "description": "Quick check: the last segment of the mealCheckAte row, the whole meal. It stands in a quarter of a phone's width: one short word."
+    "description": "Quick check: the last segment of the mealCheckAte row, the whole meal. It stands in a fifth of a phone's width: one short word."
   },
-  "mealCheckShareSpoken": "{share, select, quarter{a quarter} half{half} threeQuarters{three quarters} other{all}}",
+  "mealCheckShareSpoken": "{share, select, quarter{a quarter} third{a third} half{half} threeQuarters{three quarters} other{all}}",
   "@mealCheckShareSpoken": {
-    "description": "A share of the meal in words, where a screen reader would meet the sign: ¼, ½, ¾ or mealCheckAteAll. It follows mealCheckAte ('I ate, half').",
+    "description": "A share of the meal in words, where a screen reader would meet the sign: ¼, ⅓, ½, ¾ or mealCheckAteAll. It follows mealCheckAte ('I ate, half').",
     "placeholders": {
       "share": {
         "type": "String",
@@ -5328,7 +6368,7 @@
   },
   "mealCheckOilNone": "None",
   "@mealCheckOilNone": {
-    "description": "Quick check, a segment of the mealCheckOil row: no oil or sauce went in. It stands in a quarter of a phone's width: one short word."
+    "description": "Quick check, a segment of the mealCheckOil row: no oil or sauce went in. It stands in a fifth of a phone's width: one short word."
   },
   "mealCheckOilLight": "Light",
   "@mealCheckOilLight": {
@@ -5394,8 +6434,54 @@
   },
   "mealCardAte": "Ate {share}",
   "@mealCardAte": {
-    "description": "A meal card's chip when the user said they ate a part of the meal: {share} is ¼, ½ or ¾ (read aloud with mealCheckShareSpoken). The numbers on the card are that part's. In Edit meal, the same of one food, under its portion; after a leftovers photo it follows leftoverApplied, with {share} an estimate such as ~60%.",
+    "description": "A meal card's chip when the user said they ate a part of the meal: {share} is ¼, ⅓, ½ or ¾ (read aloud with mealCheckShareSpoken). The numbers on the card are that part's. In Edit meal, the same of one food, under its portion; after a leftovers photo it follows leftoverApplied, with {share} an estimate such as ~60%.",
     "placeholders": {
+      "share": {
+        "type": "String",
+        "example": "½"
+      }
+    }
+  },
+  "foodPortionAte": "{portion}, ate {share}",
+  "@foodPortionAte": {
+    "description": "The sheet after a photo, a food's second line, when only a part of it was eaten: the amount that was served, then the part its calories are for. {share} is ¼, ⅓, ½ or ¾ as in mealCardAte (read aloud with mealCheckShareSpoken), or an estimate such as ~60% after a leftovers photo.",
+    "placeholders": {
+      "portion": {
+        "type": "String",
+        "example": "~280 g"
+      },
+      "share": {
+        "type": "String",
+        "example": "½"
+      }
+    }
+  },
+  "foodNamePortionAte": "{food} ({portion}, ate {share})",
+  "@foodNamePortionAte": {
+    "description": "foodPortionAte on one line with the food's name: the food's line on a meal card and in the picture of the day, before its calories (mealItemLine).",
+    "placeholders": {
+      "food": {
+        "type": "String",
+        "example": "Stir-fried pork"
+      },
+      "portion": {
+        "type": "String",
+        "example": "~280 g"
+      },
+      "share": {
+        "type": "String",
+        "example": "½"
+      }
+    }
+  },
+  "foodNameAte": "{food} (ate {share})",
+  "@foodNameAte": {
+    "description": "foodNamePortionAte for a food whose name states no amount.",
+    "placeholders": {
+      "food": {
+        "type": "String",
+        "example": "Side salad"
+      },
       "share": {
         "type": "String",
         "example": "½"
@@ -5469,7 +6555,7 @@
   },
   "diagFixTopUpMainland": "Add credit in the Alibaba Cloud console. If Model Studio is set to stop when the free amount is used up, turn that off and try again.",
   "@diagFixTopUpMainland": {
-    "description": "The edition for mainland China: diagFixTopUp for its one AI service, Alibaba Cloud's Model Studio (百炼), where an account can be set to use its free amount only."
+    "description": "diagFixTopUp for Qwen, in every edition: Alibaba Cloud's Model Studio (百炼), where an account can be set to use its free amount only."
   },
   "diagFixNetworkMainland": "Check your network connection, and turn on Wireless Data in iPhone Settings › Apps › Chopstats. Then try again.",
   "@diagFixNetworkMainland": {
@@ -5507,7 +6593,7 @@
   "@aiNumbersMainland": {
     "description": "The mainland edition's mark on numbers from the AI: under the totals on Today and in the day picture, under a meal's totals in the editor, and as the notice in an exported file. The Chinese has to contain AI生成 without a space."
   },
-  "settingsRowWatchGlassesMainland": "Smart glasses photos",
+  "settingsRowWatchGlassesMainland": "Smart Glasses Photos",
   "@settingsRowWatchGlassesMainland": {
     "description": "The edition for mainland China: settingsRowWatchGlasses without the maker's name, as on the first screen of a new user. The switch does what it does everywhere. As short as that one, which shares its line with the switch."
   },
@@ -5531,5 +6617,292 @@
   "diagGlassesNoneMainland": "No smart glasses photos in the past 14 days.",
   "@diagGlassesNoneMainland": {
     "description": "The edition for mainland China: diagGlassesNone without the maker's name."
+  },
+  "lighterModelOffer": "Gemini's simpler model {model} has its own daily limit, so you can go on now. Its estimates can be rougher. It stays in use until you change it back.",
+  "@lighterModelOffer": {
+    "description": "Under a text that says that Gemini's daily limit pauses the analyses (the banner on the AI Provider page, Today's row of waiting photos), over the button lighterModelUse. Google counts each model's requests on its own. {model} is a model's name, e.g. gemini-3.5-flash-lite.",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "lighterModelUse": "Use simpler model",
+  "@lighterModelUse": {
+    "description": "Button under a text that names the lighter model: the app uses it from now on, and goes on with what waits. Without the name, which breaks in the middle at the largest text sizes."
+  },
+  "lighterModelInUse": "Now using {model}. You can change it back in Settings › AI Provider › API Key.",
+  "@lighterModelInUse": {
+    "description": "Message after a tap on lighterModelUse. The names are those of settingsRowAiProvider and typeApiKey.",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsPhotosFooterOff": "Logs new food photos by itself. While it is on, new photos are sent to {provider}, food or not. Turning it on also sends the photos of the last {days, plural, =1{day} other{{days} days}}.",
+  "@settingsPhotosFooterOff": {
+    "description": "Photos section footer while Watch Camera Roll is off. {days} is the current lookback window: turning the watcher on sweeps it right away, so photos taken before the user agreed are sent too.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsPhotosFooterOnIos": "New photos are sent to {provider}, food or not. They are checked when you open Chopstats, and now and then in the background; iOS decides when.",
+  "@settingsPhotosFooterOnIos": {
+    "description": "Photos section footer while Watch Camera Roll is on, iPhone.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsPhotosFooterOnAndroid": "New photos are sent to {provider}, food or not. They are checked when you open Chopstats, and in the background when Android allows it.",
+  "@settingsPhotosFooterOnAndroid": {
+    "description": "The same on Android.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsPhotosFooterOnOpen": "New photos are sent to {provider}, food or not. They are checked when you open Chopstats.",
+  "@settingsPhotosFooterOnOpen": {
+    "description": "The same while the phone does not let the app work in the background.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsNearCopiesFooter": "Of two almost identical photos taken within 3 minutes, usually only one is sent.",
+  "@settingsNearCopiesFooter": {
+    "description": "Last line of the Settings > Photos footer while Watch Camera Roll and settingsRowSkipNearCopies are both on: what that switch does."
+  },
+  "settingsRowCoverageHint": "Find photos that were not logged",
+  "apiKeyGet": "Get your {provider} key",
+  "@apiKeyGet": {
+    "description": "The button above the key field: opens, in the browser, the page where the service makes keys.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyHowTo": "Opens {site} in your browser. Sign in, create a key, copy it, then come back and tap Paste. The key is then checked with {provider}; no meal data is sent.",
+  "@apiKeyHowTo": {
+    "placeholders": {
+      "site": {
+        "type": "String"
+      },
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyPaste": "Paste",
+  "apiKeyPasteNew": "Paste a new key",
+  "apiKeyPasteNothing": "No API key found to paste",
+  "apiKeyPasteNothingFix": "Copy the key at {site}, then tap Paste again.",
+  "@apiKeyPasteNothingFix": {
+    "placeholders": {
+      "site": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyOfOther": "This is a key for {provider}",
+  "@apiKeyOfOther": {
+    "description": "The key that was pasted belongs to another AI service than the one chosen.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyOfOtherNotSaved": "It does not work with {provider}, so it was not saved.",
+  "@apiKeyOfOtherNotSaved": {
+    "description": "Under apiKeyOfOther; {provider} is the one chosen.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyNotOfThis": "This is not a {provider} key",
+  "@apiKeyNotOfThis": {
+    "description": "Under the key field, instead of apiKeyOfOther, when the key's beginning does not tell which service it is from.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyNotOfThisFix": "Choose its service in the list on this page, then paste it again. It was not saved or sent.",
+  "apiKeyNotAllowed": "Key saved. It is checked once you allow sending to {provider}.",
+  "@apiKeyNotAllowed": {
+    "description": "Under the key field after Not now to the question whether data may go to the service, over the button apiKeyCheck, which asks again.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyCheck": "Check the key",
+  "apiKeyRestore": "Put the old key back",
+  "@apiKeyRestore": {
+    "description": "Button beside apiKeyPaste when a new key was refused that took the place of a saved one."
+  },
+  "apiKeySwitchTo": "Switch to {provider}",
+  "@apiKeySwitchTo": {
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyChecking": "Checking the key…",
+  "apiKeyWorks": "Key works",
+  "apiKeyWorksNext": "You can now log meals from a photo or a description.",
+  "apiKeyRefused": "{provider} did not accept this key",
+  "@apiKeyRefused": {
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyRefusedFix": "Copy the whole key again, or create a new one, and paste it.",
+  "apiKeySavedNotChecked": "The key is saved, but it could not be checked.",
+  "apiKeyPickModel": "Pick another model below.",
+  "apiKeyModelNotActivated": "The key works, but this model is not activated yet.",
+  "@apiKeyModelNotActivated": {
+    "description": "Under the key field: the account has to turn the model on in the console of the service (Doubao)."
+  },
+  "apiKeyActivateDoubao": "Activate it on the model activation page of the Volcengine console, then tap Retry.",
+  "@apiKeyActivateDoubao": {
+    "description": "What to do about apiKeyModelNotActivated. The button is retry."
+  },
+  "apiKeyFooterQwenMainland": "From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.",
+  "summaryOffFooter": "A notification each day with what you ate.",
+  "diagBgRunLoggedCount": "{count, plural, =1{1 photo logged} other{{count} photos logged}}",
+  "@diagBgRunLoggedCount": {
+    "description": "Settings › Photos › Background scan, a scan's own line: how many photos it logged. Followed by diagBgRunLaterCount when some are left.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diagBgRunLaterCount": "{count, plural, =1{1 left for the next scan} other{{count} left for the next scan}}",
+  "@diagBgRunLaterCount": {
+    "description": "Settings › Photos › Background scan, a scan's own line: how many photos it left for a later scan.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diagBgRunNoneLogged": "{count, plural, =1{1 photo checked, none logged} other{{count} photos checked, none logged}}",
+  "@diagBgRunNoneLogged": {
+    "description": "Settings › Photos › Background scan, a scan's own line when it checked photos, logged none and left none.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diagBgRunNoNewPhotos": "No new photos",
+  "@diagBgRunNoNewPhotos": {
+    "description": "Settings › Photos › Background scan, a scan's own line when there was no new photo to check."
+  },
+  "diagBgRunsIntroShort": "What the last scans did while the app was closed, newest first.",
+  "@diagBgRunsIntroShort": {
+    "description": "Settings › Photos › Background scan, under 'Recent background scans' (the test page shows diagBgRunsIntro, with more detail)."
+  },
+  "outcomeQuotaPausedLighterMsg": "The daily limit of {model} is used up until {time}, so this photo was not sent. The simpler model {lighter} has its own limit: use it to analyze the photo now, or log this meal yourself. Its estimates can be rougher, and it stays in use until you change it back.",
+  "@outcomeQuotaPausedLighterMsg": {
+    "description": "outcomeQuotaPausedPickMsg while the app can offer Gemini's lighter model, over the buttons lighterModelUse and logManually. {model} and {lighter} are model names (gemini-3.8-flash, gemini-3.5-flash-lite); {time} is when the pause lifts (dayTimeLabel, e.g. 'Tomorrow 12:05 AM').",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      },
+      "lighter": {
+        "type": "String"
+      }
+    }
+  },
+  "@describeHint": {
+    "description": "Two examples in the empty field. The second names another day, which the page then offers (describeDayLabel)."
+  },
+  "describeOnToday": "Goes on today's list.",
+  "@describeOnToday": {
+    "description": "Said by a screen reader when the user sets the day that the words name back to today."
+  },
+  "describeDayLabel": "Log this meal on",
+  "@describeDayLabel": {
+    "description": "On the Describe page, over two choices, once the words typed name another day (\"yesterday I had ramen\"): that day, which is chosen, and today or the day of the page."
+  },
+  "describeNow": "Now",
+  "@describeNow": {
+    "description": "Beside \"Today, 3:00 PM\" under describeDayLabel, when the words typed name an earlier time of today (\"an apple at 3 pm\"): the meal gets the present time instead."
+  },
+  "describeYesterday": "Yesterday, {date}",
+  "@describeYesterday": {
+    "description": "A choice under describeDayLabel. {date} is a short date: Dec 24.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "describeDayTime": "{day}, {time}",
+  "@describeDayTime": {
+    "description": "A day under describeDayLabel or in describeOnDay with the time the words give the meal: Yesterday, Dec 24, 7:00 PM.",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "errModelNotFree": "Google has no free requests for this model. Choose another model in Settings, or turn on billing in Google AI Studio.",
+  "@errModelNotFree": {
+    "description": "The failure line for a photo or a chat message when Gemini refuses the selected model because the free tier does not have it (the pro model): waiting does not help, nothing was used up."
+  },
+  "describedQuotaPausedLighter": "Gemini's daily limit was reached, so requests are paused until {time}. The simpler model {model} has its own limit: use it to go on now. Its estimates can be rougher, and it stays in use until you change it back.",
+  "@describedQuotaPausedLighter": {
+    "description": "errQuotaPausedText in the row of a described meal, while the app can offer Gemini's lighter model, over the buttons lighterModelUse and describedEdit. {time} as there; {model} is a model's name, e.g. gemini-3.5-flash-lite.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      },
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "editorTimeTitle": "Time",
+  "restaurantRowPaused": "Paused",
+  "restaurantRowUnavailable": "Unavailable",
+  "@restaurantRowUnavailable": {
+    "description": "Value of the Restaurant nutrition row in Settings while lookups are switched on but the AI service in use has none. The page behind the row says why. Kept short: it shares its line with the title."
+  },
+  "backupICloudFooterQuota": "Your meals are not reaching iCloud, so they may not come back after a reinstall, or on a new iPhone that does not get this iPhone's data from a backup or a transfer. Free some iCloud storage, or export a file before either and import it afterwards. API keys are never included, and the developer receives nothing.",
+  "@backupICloudFooterQuota": {
+    "description": "Footer of Settings › Your Data on iPhone while the user's iCloud storage is full: the backup is written on the phone but cannot upload (an older one may still be in iCloud), so it says to free storage, or to export a file before reinstalling or changing phones."
+  },
+  "backupDoneUploading": "Saved to iCloud Drive. Keep this iPhone online until it has uploaded.",
+  "@backupDoneUploading": {
+    "description": "Snackbar after a backup the user started was written on this iPhone; iCloud uploads it later, and only then is it safe to erase or change the phone."
   }
 }

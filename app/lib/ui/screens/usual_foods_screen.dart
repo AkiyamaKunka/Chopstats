@@ -24,7 +24,7 @@ library;
 
 import 'package:flutter/material.dart';
 
-import '../../core/coerce.dart' show isoDate, otherDay;
+import '../../core/coerce.dart' show otherDay;
 import '../../services/usual/usual_foods.dart';
 import '../format.dart' show formatGrams, formatKcal;
 import '../l10n.dart';
@@ -139,14 +139,6 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen>
   }
 
   DateTime _now() => (widget.now ?? DateTime.now)();
-
-  /// The day [m] was last logged, as it is said inside a line ('today').
-  String _lastDay(UsualMeal m) {
-    final now = _now();
-    return m.lastDate == isoDate(now)
-        ? context.l10n.tabToday.toLowerCase()
-        : context.friendlyDay(m.lastDate, now: now);
-  }
 
   /// The day a tap logs on, in the app's words; null while that is now.
   String? _dayName() {
@@ -311,6 +303,7 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen>
         if (!_hidden.contains(m.key)) m,
     ];
     final recent = list.recent;
+    final menus = around.isNotEmpty || more.isNotEmpty;
     final day = _dayName();
     final hiddenRow = _hiddenCount > 0
         ? GroupedSection(children: [
@@ -333,21 +326,17 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen>
             icon: allHidden
                 ? Icons.visibility_off_rounded
                 : Icons.history_rounded,
-            title: allHidden
-                ? l.usualAllHidden
+            title: allHidden ? l.usualAllHidden : l.usualEmptyTitle,
+            message: allHidden
+                ? null
                 : (day == null ? l.usualEmpty : l.usualEmptyDay),
           ),
           ?hiddenRow,
         ],
       );
     }
-    // The hint stands under the last section.
-    final last = [around, recent, more].lastWhere((s) => s.isNotEmpty);
     Widget rows(List<UsualMeal> meals, String? header) => GroupedSection(
           header: header,
-          footer: identical(meals, last)
-              ? (day == null ? l.usualScreenHint : l.usualScreenHintDay(day))
-              : null,
           separatorInset: AppSpace.separatorInset,
           children: [
             for (final m in meals)
@@ -358,33 +347,45 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen>
                 logged: _logged.contains(m.key),
                 // In another day's list, "Logged today" would read as if
                 // the food were on that day.
-                stats: day == null && m.loggedTodayTime != null
+                last: day == null && m.loggedTodayTime != null
                     ? l.usualLoggedToday(context.clock(m.loggedTodayTime!))
                     : identical(meals, recent)
                         ? l.timeYesterday(context.clock(m.lastTime))
-                        : l.usualRowStats(m.days90, _lastDay(m)),
+                        : null,
                 onTap: () => _log(m),
                 // The meals since yesterday leave the list by themselves.
                 onHide: identical(meals, recent) ? null : () => _hide(m),
+                menuColumn: menus,
               ),
           ],
         );
+    // First of all: a tap logs, and nothing is asked before it does. At
+    // large text it would fill the screen, so it goes under the foods.
+    final hint = Padding(
+      padding: const EdgeInsets.fromLTRB(
+          AppSpace.s32, AppSpace.s12, AppSpace.s32, 0),
+      child: Text(day == null ? l.usualScreenHint : l.usualScreenHintDay(day),
+          style: theme.textTheme.bodySmall
+              ?.copyWith(color: context.colors.secondaryLabel)),
+    );
     return ListView(
       padding: EdgeInsets.only(bottom: scrollEndInset(context)),
       children: [
+        if (!isLargeText(context)) hint,
         if (around.isNotEmpty) rows(around, l.usualNowHeader),
         if (recent.isNotEmpty) rows(recent, l.usualRecentHeader),
         if (more.isNotEmpty)
           rows(more,
               around.isEmpty && recent.isEmpty ? day : l.usualMoreHeader),
+        if (isLargeText(context)) hint,
         ?hiddenRow,
       ],
     );
   }
 }
 
-/// One meal: its title, the numbers a log writes, how often and when it
-/// was last logged; ⋯ holds Hide from this list, on a row that has
+/// One meal: its title, the numbers a log writes, and when it was logged
+/// if that was today or yesterday; ⋯ holds Hide from this list, on a row that has
 /// [onHide]. A tap logs it (no chevron: nothing opens).
 class _UsualRow extends StatelessWidget {
   const _UsualRow({
@@ -392,17 +393,22 @@ class _UsualRow extends StatelessWidget {
     required this.meal,
     required this.enabled,
     required this.logged,
-    required this.stats,
+    required this.last,
     required this.onTap,
     required this.onHide,
+    required this.menuColumn,
   });
 
   final UsualMeal meal;
   final bool enabled;
   final bool logged;
-  final String stats;
+  final String? last;
   final VoidCallback onTap;
   final VoidCallback? onHide;
+
+  /// Whether other rows of the page have a ⋯: a row without one keeps its
+  /// place free, so that every + stands in one column.
+  final bool menuColumn;
 
   @override
   Widget build(BuildContext context) {
@@ -412,24 +418,35 @@ class _UsualRow extends StatelessWidget {
     final n = meal.numbers;
     // Each macro as the chat and the meal cards print it (nlMacroAmount):
     // 'P: 10g', '蛋白 10g' (no ASCII colon after a Chinese label).
-    final numbers = '${l.kcalAmount(formatKcal(n.kcal))} · '
+    // Chinese does not fit on one line beside the + and the ⋯ of a phone,
+    // and wrapped before the last macro ('· 脂肪 21g'): the macros go under
+    // the calories.
+    final between = l.localeName.startsWith('zh') ? '\n' : ' · ';
+    final numbers = '~${l.kcalAmount(formatKcal(n.kcal))}$between'
         '${l.nlMacroAmount(l.macroProteinShort, formatGrams(n.p))} · '
         '${l.nlMacroAmount(l.macroCarbsShort, formatGrams(n.c))} · '
         '${l.nlMacroAmount(l.macroFatShort, formatGrams(n.f))}';
     // The short labels are for the eye: a screen reader hears each
     // macro's full name ('Protein 10 g'), as Today's macro trio reads.
     // Read aloud, 'P: 10g' named nothing (C31).
-    final spoken = '${l.kcalAmount(formatKcal(n.kcal))} · '
+    final spoken = '~${l.kcalAmount(formatKcal(n.kcal))} · '
         '${usualMacrosSpoken(l, n, grams: formatGrams)}';
+    // At large text the check and ⋯ go under the words, as History's day
+    // value and the Hidden foods row's Show again do: beside them they
+    // took 20 to 34 pt from a 256-pt column on a 320-pt phone, and at AX5
+    // 'Avocado', 'Spaghetti' and 'Pepperoni' broke inside the word.
+    final stacked = isLargeText(context);
     final actions = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         if (logged)
           Icon(Icons.check_circle,
               key: const Key('usualLoggedCheck'),
-              size: 20,
               color: colors.accent,
-              semanticLabel: l.usualLoggedLabel),
+              semanticLabel: l.usualLoggedLabel)
+        else
+          // As on the Log sheet: a tap on the row logs it.
+          Icon(Icons.add_circle_outline_rounded, color: colors.accent),
         if (onHide case final hide?)
           PopupMenuButton<String>(
             icon: const Icon(Icons.more_horiz),
@@ -450,14 +467,11 @@ class _UsualRow extends StatelessWidget {
                 child: Text(l.usualHide),
               ),
             ],
-          ),
+          )
+        else if (menuColumn && !stacked)
+          const SizedBox(width: kMinInteractiveDimension),
       ],
     );
-    // At large text the check and ⋯ go under the words, as History's day
-    // value and the Hidden foods row's Show again do: beside them they
-    // took 20 to 34 pt from a 256-pt column on a 320-pt phone, and at AX5
-    // 'Avocado', 'Spaghetti' and 'Pepperoni' broke inside the word.
-    final stacked = isLargeText(context);
     return GroupedRow.custom(
       onTap: onTap,
       enabled: enabled,
@@ -477,9 +491,10 @@ class _UsualRow extends StatelessWidget {
                 style: theme.textTheme.bodyMedium
                     ?.copyWith(color: colors.secondaryLabel)),
           ),
-          unitText(l, stats,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: colors.secondaryLabel)),
+          if (last case final last?)
+            unitText(l, last,
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: colors.secondaryLabel)),
           if (stacked) actions,
         ],
       ),

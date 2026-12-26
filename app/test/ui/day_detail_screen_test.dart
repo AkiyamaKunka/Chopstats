@@ -11,6 +11,9 @@
 // were held together, and the line was cut inside 千卡.
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/ui/screens/day_detail_screen.dart';
+import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
+import 'package:calorie_tracker/ui/widgets/macro_chart.dart'
+    show MacroBreakdownBar;
 import 'package:calorie_tracker/ui/unit_text.dart' show wordJoiner;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderParagraph;
@@ -170,6 +173,232 @@ void main() {
     // The sweep does reach the sizes at which the unit stands alone.
     expect(lines.values, contains(equals(['~2,170', '千卡'])));
   });
+
+  group('what a meal was made of', () {
+    testWidgets('each food with its calories, as on the day itself',
+        (tester) async {
+      for (final (lang, lines) in const [
+        ('en', ['• Braised pork ribs: ~410 kcal', '• Rice: ~230 kcal']),
+        ('zh', ['• Braised pork ribs：~410 千卡', '• Rice：~230 千卡']),
+      ]) {
+        await pumpApp(
+            tester,
+            DayDetailScreen(
+                key: UniqueKey(),
+                dao: FakeDao()
+                  ..put(foodMeal(id: 1, date: _day, items: [
+                    foodItem('Braised pork ribs', 410),
+                    foodItem('Rice', 230),
+                  ])),
+                date: _day,
+                now: () => DateTime(2026, 12, 12, 9)),
+            locale: Locale(lang));
+        for (final line in lines) {
+          expect(
+              find.descendant(
+                  of: find.byKey(const Key('mealRow1')),
+                  matching: find.byWidgetPredicate((w) =>
+                      w is Text &&
+                      (w.data ?? w.textSpan!.toPlainText()) == line)),
+              findsOneWidget,
+              reason: line);
+        }
+      }
+    });
+
+    testWidgets('a tap on the line of a food opens Edit meal at that food, one '
+        'on the rest of the card at its top', (tester) async {
+      await pumpApp(
+          tester,
+          DayDetailScreen(
+              dao: FakeDao()
+                ..put(foodMeal(id: 1, date: _day, items: [
+                  foodItem('Rice', 230),
+                  foodItem('Braised pork ribs', 410),
+                ])),
+              date: _day,
+              now: () => DateTime(2026, 12, 12, 9)));
+      Future<MealEditorScreen> open(Finder at) async {
+        await tester.tap(at);
+        await tester.pumpAndSettle();
+        final editor =
+            tester.widget<MealEditorScreen>(find.byType(MealEditorScreen));
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        return editor;
+      }
+
+      final atFood = await open(find.textContaining('• Braised pork ribs'));
+      expect(atFood.openItem, 1);
+      expect(atFood.focusOpenItem, isFalse, reason: 'as on Today');
+      expect((await open(find.byKey(const Key('mealRowTime')))).openItem,
+          isNull);
+    });
+  });
+
+  group('the arrows beside the total', () {
+    final before = find.byKey(const Key('dayBefore'));
+    final after = find.byKey(const Key('dayAfter'));
+    Finder title(String text) =>
+        find.descendant(of: find.byType(AppBar), matching: find.text(text));
+    FakeDao log() => FakeDao()
+      ..put(foodMeal(id: 1, date: '2026-12-10', items: [foodItem('Rice', 500)]))
+      ..put(foodMeal(id: 2, date: '2026-12-12', items: [foodItem('Soup', 200)]));
+
+    testWidgets('go a day back and on, no further than today; the + logs on '
+        'the day shown', (tester) async {
+      final asked = <String>[];
+      await pumpApp(
+          tester,
+          DayDetailScreen(
+              dao: log(),
+              date: '2026-12-10',
+              now: () => DateTime(2026, 12, 12, 9),
+              onAddMeal: (_, day) async {
+                asked.add(day);
+                return const [];
+              }));
+      await tester.tap(after);
+      await tester.pumpAndSettle();
+      expect(title('Friday, Dec 11'), findsOneWidget);
+      expect(find.text('No meals logged'), findsOneWidget);
+      expect(find.byKey(const Key('dayTotalKcal')), findsNothing,
+          reason: 'nothing logged is not ~0 kcal');
+      expect(find.byType(MacroBreakdownBar), findsNothing);
+      await tester.tap(find.byKey(const Key('addMealToDay')));
+      await tester.pumpAndSettle();
+      expect(asked, ['2026-12-11']);
+
+      await tester.tap(after);
+      await tester.pumpAndSettle();
+      expect(title('Today'), findsOneWidget);
+      expect(find.byKey(const Key('mealRow2')), findsOneWidget);
+      expect(tester.widget<IconButton>(after).onPressed, isNull);
+
+      // Two quick taps are two days.
+      await tester.tap(before);
+      await tester.tap(before);
+      await tester.pumpAndSettle();
+      expect(title('Thursday, Dec 10'), findsOneWidget);
+      expect(find.byKey(const Key('mealRow1')), findsOneWidget);
+    });
+
+    testWidgets('a day that cannot be read says so, and Retry reads that day',
+        (tester) async {
+      final dao = _FailingDao()
+        ..fail = false
+        ..put(foodMeal(id: 1, date: _day, items: [foodItem('Rice', 500)]));
+      await pumpApp(
+          tester,
+          DayDetailScreen(
+              dao: dao, date: '2026-12-11', now: () => DateTime(2026, 12, 12)));
+      dao.fail = true;
+      await tester.tap(before);
+      await tester.pumpAndSettle();
+      expect(title('Thursday, Dec 10'), findsOneWidget);
+      expect(find.text("Couldn't load this day's meals."), findsOneWidget);
+      dao.fail = false;
+      await tester.tap(find.byType(FilledButton));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('mealRow1')), findsOneWidget);
+    });
+
+    testWidgets('a stored date that is no date has none', (tester) async {
+      await pumpApp(tester,
+          DayDetailScreen(dao: FakeDao(), date: '2026-3-9', now: DateTime.now));
+      expect(before, findsNothing);
+      expect(after, findsNothing);
+    });
+  });
+  testWidgets('the total\'s number is whole, at any text size', (tester) async {
+    final cut = <String>[];
+    for (final lang in const ['en', 'zh']) {
+      for (final width in const [320.0, 375.0]) {
+        for (final scale in const [2.35, 2.76, 3.12]) {
+          await pumpApp(
+              tester,
+              DayDetailScreen(
+                  key: UniqueKey(),
+                  dao: FakeDao()
+                    ..put(foodMeal(
+                        id: 1, date: _day, items: [foodItem('Rice', 1834)])),
+                  date: _day,
+                  now: () => DateTime(2026, 12, 12, 9)),
+              size: Size(width, 852),
+              locale: Locale(lang),
+              scale: scale);
+          final lines = _lines(tester.renderObject(find.descendant(
+              of: find.byKey(const Key('dayTotalKcal')),
+              matching: find.byType(RichText))));
+          if (!lines.any((line) => line.contains('~1,834'))) {
+            cut.add('$lang, $width pt, ${scale}x: $lines');
+          }
+        }
+      }
+    }
+    expect(cut, isEmpty);
+  }, skip: !haveIphoneFonts);
+
+  testWidgets('a day without meals has no number, and nothing to share',
+      (tester) async {
+    final dao = FakeDao();
+    await pumpApp(
+        tester,
+        DayDetailScreen(
+            dao: dao, date: _day, now: () => DateTime(2026, 12, 12, 9)));
+    // Said once: the card says what is, the line under it what to do.
+    expect(find.text('No meals logged'), findsOneWidget);
+    expect(find.text('Tap + to add a meal.'), findsOneWidget);
+    expect(find.textContaining('~0'), findsNothing,
+        reason: 'not logged is not zero');
+    expect(find.byKey(const Key('shareDayButton')), findsNothing);
+  });
+
+  testWidgets('a double tap on the day\'s row opens no meal of it',
+      (tester) async {
+    final dao = FakeDao();
+    for (var i = 1; i <= 12; i++) {
+      dao.put(foodMeal(id: i, date: _day, items: [foodItem('Meal $i', 100)]));
+    }
+    await pumpApp(
+        tester,
+        Builder(
+            builder: (context) => Scaffold(
+                body: SizedBox.expand(
+                    child: TextButton(
+                        onPressed: () => Navigator.of(context).push(
+                            MaterialPageRoute<void>(
+                                builder: (_) => DayDetailScreen(
+                                    dao: dao,
+                                    date: _day,
+                                    now: () => DateTime(2026, 12, 12, 9)))),
+                        child: const Text('row'))))));
+    // Where a meal comes up, in any font: not between two of them.
+    await tester.tap(find.text('row'));
+    await tester.pumpAndSettle();
+    final at = tester.getCenter(find.byKey(const Key('mealRow3')));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
+    for (final gap in const [100, 200, 300]) {
+      await tester.tapAt(at);
+      await tester.pump();
+      await tester.pump(Duration(milliseconds: gap));
+      await tester.tapAt(at);
+      await tester.pumpAndSettle();
+      expect(find.byType(DayDetailScreen), findsOneWidget);
+      expect(find.byType(MealEditorScreen), findsNothing,
+          reason: '$gap ms between the taps');
+      await tester.pageBack();
+      await tester.pumpAndSettle();
+    }
+    // One look later the same tap is meant.
+    await tester.tapAt(at);
+    await tester.pumpAndSettle();
+    await tester.pump(const Duration(milliseconds: 400));
+    await tester.tapAt(at);
+    await tester.pumpAndSettle();
+    expect(find.byType(MealEditorScreen), findsOneWidget);
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   group('L4: load failure', () {
     for (final (lang, sentence) in const [

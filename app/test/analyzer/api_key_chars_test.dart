@@ -22,6 +22,8 @@ import 'package:calorie_tracker/services/analyzer/gemini_analyzer.dart';
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/diagnostics.dart';
+import 'package:calorie_tracker/ui/screens/settings/provider_page.dart'
+    show kApiKeyChoices;
 import 'package:flutter/foundation.dart' show debugPrint;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -206,22 +208,32 @@ void main() {
       expect(apiKeySendable('sk-test-\rabc'), isFalse, reason: 'CR');
     });
 
-    test('every key site is the one the Settings key field names', () {
-      final en = AppLocalizationsEn();
-      final footers = {
-        'gemini': en.apiKeyFooterGemini,
-        'openai': en.apiKeyFooterOpenai,
-        'anthropic': en.apiKeyFooterAnthropic,
-        'qwen': en.apiKeyFooterQwen,
-        'doubao': en.apiKeyFooterDoubao,
-        'glm': en.apiKeyFooterGlm,
-        'deepseek': en.apiKeyFooterDeepseek,
-        'xai': en.apiKeyFooterXai,
-        'openrouter': en.apiKeyFooterOpenrouter,
-      };
-      expect(apiKeySites.keys.toSet(), footers.keys.toSet());
-      for (final MapEntry(:key, :value) in footers.entries) {
-        expect(value, contains(apiKeySites[key]!), reason: key);
+    test('every service has one page where its key is made, at the site the '
+        'app names', () {
+      expect(apiKeyPages.keys.toList(),
+          unorderedEquals([for (final (id, _, _) in kApiKeyChoices) id]));
+      expect(apiKeySites.keys.toSet(), apiKeyPages.keys.toSet());
+      expect(apiKeyPages.values.toSet(), hasLength(apiKeyPages.length));
+      for (final MapEntry(key: id, value: page) in apiKeyPages.entries) {
+        final uri = Uri.parse(page);
+        expect(uri.scheme, 'https', reason: id);
+        expect(uri.userInfo, isEmpty, reason: id);
+        expect(uri.hasPort, isFalse, reason: id);
+        expect(uri.hasQuery, isFalse, reason: id);
+        expect(page, startsWith('https://${apiKeySites[id]!}'), reason: id);
+      }
+    });
+
+    test('no key page is one where people pay', () {
+      final pay = RegExp(
+          'bill|pay|pric|plan|credit|top-?up|charge|recharge|balance|'
+          'subscri|upgrade|checkout|purchase|buy|cart|order|wallet|cost|'
+          'expense|finance|quota|usage',
+          caseSensitive: false);
+      for (final MapEntry(key: id, value: page) in apiKeyPages.entries) {
+        expect(page, isNot(contains(pay)), reason: id);
+        expect(page.toLowerCase(), matches(RegExp('api-?_?key|/keys')),
+            reason: '$id: the page of the keys themselves');
       }
     });
   });
@@ -663,7 +675,7 @@ void main() {
         '保存的 Key 含有无法发送的字符（可能是复制时带上的不可见空格'
         '或字母），所以没有用它发送任何内容。',
       );
-      expect(r.fix, '从 open.bigmodel.cn 重新复制 Key，粘贴到设置里，然后重新测试。');
+      expect(r.fix, '从 bigmodel.cn 重新复制 Key，粘贴到设置里，然后重新测试。');
       expect(r.detail, isNull);
     });
 

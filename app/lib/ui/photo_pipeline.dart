@@ -10,6 +10,7 @@ import 'dart:async';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart' show compute, debugPrint;
+import 'package:flutter/widgets.dart' show AppLifecycleListener;
 
 import '../core/coerce.dart';
 import '../core/contracts.dart';
@@ -337,6 +338,9 @@ bool couldNotBeHad(AnalysisErrorKind kind) =>
     kind == AnalysisErrorKind.network ||
     kind == AnalysisErrorKind.serverBusy ||
     kind == AnalysisErrorKind.serverError ||
+    kind == AnalysisErrorKind.serverSignIn ||
+    kind == AnalysisErrorKind.serverPlanLimit ||
+    kind == AnalysisErrorKind.serverModelLimit ||
     kind == AnalysisErrorKind.rateLimited;
 
 /// What Today's "Checking photos" row hears of each photo's turn
@@ -605,10 +609,24 @@ class PhotoPipeline {
   /// time the automatic scan saved a photo with the app open (2026-10-08).
   final void Function(PhotoOutcome outcome)? notify;
 
+  /// Hears of a meal an AUTOMATIC photo was logged as, in place of [notify]:
+  /// the app's own engine says the meals of one scan together, once it is
+  /// over (scan_saves.dart). Null (the background run, tests): [notify].
+  final void Function(PhotoOutcome saved)? notifyScanned;
+
   /// Called after a meal row lands, so open screens can re-query. Separate
   /// from [notify] on purpose: notify also fires for failures, and only a
   /// SAVE changes what the lists should show.
   final void Function()? onMealSaved;
+
+  /// iOS, the app's own engine only (di.dart): the last thing in a photo's
+  /// [backgroundTime] when the user has left the app meanwhile and the photo
+  /// changed a meal. The daily summary iOS holds is written again with it.
+  /// The shell does so at every meal saved, but nothing waits for that: iOS
+  /// stops the app once the photo's time is handed back, and the evening's
+  /// summary then left out the dinner shared just before. Awaited, at most
+  /// [afterSaveLimit]; a throw changes nothing. Null everywhere else.
+  final Future<void> Function()? afterSave;
 
   /// Null (tests, the add flow's fallback instance) = no latch: every
   /// automatic photo reaches the analyzer.
@@ -797,18 +815,67 @@ class PhotoPipeline {
     _queued++;
     final keep = photo.deliberate ? keepAlive : null;
     final slot = keep == null
-        ? _tail.then((_) => process(photo))
+        ? _tail.then((_) => _turnOf(photo))
         : keep.guard(
             () => _tail.then((_) => keep.guard(() => process(photo))));
     slot.whenComplete(() => _queued--).ignore();
     return slot;
   }
 
+  /// How often a deliberate photo is sent at most, when leaving the app cut
+  /// its request off ([_turnOf]).
+  static const maxSends = 3;
+
+  /// [process]. On iPhone ([backgrounded]) a DELIBERATE photo whose request
+  /// failed while the user was in another app is sent again once the app is in
+  /// front: iOS stops an app about 30 s after the user has left it, so on the
+  /// return the request is past its deadline or its connection is gone.
+  /// Nothing was wrong with the photo, and nothing would offer it again: a
+  /// shared photo's copy goes with its verdict, and the line of picked photos
+  /// ends at it. Its place in the queue is kept meanwhile. So is a photo that
+  /// could not be decoded because the app was away: a retryable badPhoto. A
+  /// failure with the app in front all the time is the answer, as before.
+  Future<PhotoOutcome> _turnOf(IntakePhoto photo) async {
+    if (!photo.deliberate || backgrounded == null) return process(photo);
+    for (var sends = 1;; sends++) {
+      var away = _inBackground();
+      final states = AppLifecycleListener(onHide: () => away = true);
+      final PhotoOutcome outcome;
+      try {
+        outcome = await process(photo);
+      } finally {
+        states.dispose();
+      }
+      if (!away ||
+          sends == maxSends ||
+          _abandoned ||
+          outcome.kind != PhotoOutcomeKind.failed ||
+          !outcome.retryable ||
+          !(couldNotBeHad(outcome.errorKind) ||
+              outcome.errorKind == AnalysisErrorKind.badPhoto)) {
+        return outcome;
+      }
+      if (_inBackground()) await _inFront();
+    }
+  }
+
+  /// Completes once the app is in front again.
+  static Future<void> _inFront() async {
+    final back = Completer<void>();
+    final states = AppLifecycleListener(onResume: () {
+      if (!back.isCompleted) back.complete();
+    });
+    await back.future;
+    states.dispose();
+  }
+
   PhotoPipeline(
       {required this.dao,
       required this.analyzer,
       this.notify,
+      this.notifyScanned,
       this.onMealSaved,
+      this.afterSave,
       this.latch,
       this.previousDayContext,
       this.sendGate,
@@ -863,6 +930,10 @@ class PhotoPipeline {
   /// at 1.5 s and its Dart side at 3 s): past it the photo goes on
   /// unchecked.
   static const foodCheckLimit = Duration(seconds: 4);
+
+  /// How long [afterSave] may hold a photo's background time: iOS gives the
+  /// app about 30 s in all, and a photo queued behind this one needs its own.
+  static const afterSaveLimit = Duration(seconds: 3);
 
   /// How long a glasses photo's record ([glassesCheckLog]) may hold its
   /// verdict: a small local file write, but the background run's grant is
@@ -1410,7 +1481,11 @@ class PhotoPipeline {
       final time = backgroundTime;
       Future<PhotoOutcome> run() => time == null
           ? _process(photo)
-          : time.guard('photo', () => _process(photo));
+          : time.guard('photo', () async {
+              final outcome = await _process(photo);
+              await _afterSaveAway(outcome);
+              return outcome;
+            });
       final outcome = !photo.deliberate && _inBackground()
           ? _waitsForForeground
           : !photo.deliberate && _intakeIsHeld()
@@ -1433,6 +1508,20 @@ class PhotoPipeline {
     } finally {
       _running--;
     }
+  }
+
+  /// [afterSave], once the user has left the app and [outcome] changed a
+  /// meal. Contained: the meal is written, whatever becomes of this.
+  Future<void> _afterSaveAway(PhotoOutcome outcome) async {
+    final after = afterSave;
+    if (after == null || !_inBackground()) return;
+    if (outcome.kind != PhotoOutcomeKind.saved &&
+        outcome.kind != PhotoOutcomeKind.leftoverApplied) {
+      return;
+    }
+    try {
+      await after().timeout(afterSaveLimit);
+    } catch (_) {}
   }
 
   /// [held]: a verdict this photo ALREADY got, with the meal snapshot its
@@ -1788,6 +1877,7 @@ class PhotoPipeline {
         // (spec §3.5).
         analysis['food_items'] = safeFoodItems(analysis);
       }
+      fillMissingTotals(analysis);
 
       // How the photo was taken (design G2a): the intake's reading of its
       // own bytes, never the model's — a reply carrying a 'capture' key is
@@ -2038,10 +2128,11 @@ class PhotoPipeline {
     return failed;
   }
 
-  /// Says [outcome], [photo]'s verdict, on the snackbar ([notify]), unless
-  /// whoever handed the photo in shows it itself
-  /// ([IntakePhoto.callerAnnounces]). A shared photo's failure is flagged
-  /// here ([PhotoOutcome.shared]); its save and its deduction come flagged.
+  /// Says [outcome], [photo]'s verdict, on the snackbar ([notify], or
+  /// [notifyScanned] for a meal of the automatic scan), unless whoever
+  /// handed the photo in shows it itself ([IntakePhoto.callerAnnounces]). A
+  /// shared photo's failure is flagged here ([PhotoOutcome.shared]); its save
+  /// and its deduction come flagged.
   /// Contained: what it says is already written, and a throwing snackbar
   /// must not fall into the outer catch, which flipped a committed ledger
   /// row saved→failed and told the user the intake failed (pressure-test
@@ -2052,8 +2143,10 @@ class PhotoPipeline {
             outcome.kind == PhotoOutcomeKind.failed
         ? _failedAs(outcome, shared: true)
         : outcome;
+    final scanned =
+        !photo.deliberate && outcome.kind == PhotoOutcomeKind.saved;
     try {
-      notify?.call(say);
+      ((scanned ? notifyScanned : null) ?? notify)?.call(say);
     } catch (_) {}
   }
 

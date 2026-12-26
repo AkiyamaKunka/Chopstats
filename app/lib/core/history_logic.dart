@@ -37,6 +37,17 @@ enum HistoryRange {
             to: isoDate(addCalendarDays(now, 1)),
           ),
       };
+
+  /// [window] with as many days before it, which its average is compared with
+  /// ([HistorySummary.change]): one read for both.
+  ({String? from, String? to}) windowAndBefore(DateTime now) =>
+      switch (days) {
+        null => window(now),
+        final n => (
+            from: isoDate(addCalendarDays(now, 1 - 2 * n)),
+            to: window(now).to,
+          ),
+      };
 }
 
 /// What a bar of the chart, or a row of the list, stands for.
@@ -53,8 +64,9 @@ const int _maxMonthBars = 36;
 
 /// A bar or a row: the days from [first] to [last], both included.
 final class HistoryEntry {
-  const HistoryEntry(this.step, this.first, this.last, {this.kcal});
-  const HistoryEntry.day(String date, {this.kcal})
+  const HistoryEntry(this.step, this.first, this.last, {this.kcal})
+      : names = const [];
+  const HistoryEntry.day(String date, {this.kcal, this.names = const []})
       : step = HistoryStep.day,
         first = date,
         last = date;
@@ -69,6 +81,10 @@ final class HistoryEntry {
   /// A day's calories, or the average day of a week or month as it is
   /// printed ([AverageDay.shown]). Null without meals.
   final num? kcal;
+
+  /// What was eaten on a day, first to last: its meals that have a name.
+  /// Empty for a week or month.
+  final List<String> names;
 }
 
 /// Rows of the list that stand together, newest first.
@@ -85,9 +101,13 @@ final class HistorySection {
 /// The average of the days that have meals (spec §5.3), without today while
 /// it is going on (spec §9, History ranges).
 final class AverageDay {
-  const AverageDay._(this.kcal, this.macros, {required this.leavesOutToday});
+  const AverageDay._(this.kcal, this.macros,
+      {required this.days, required this.leavesOutToday});
 
   final num kcal;
+
+  /// How many days with meals it is the average of.
+  final int days;
 
   /// [kcal] as every screen prints it: cut, not rounded (spec §5.3).
   int get shown => kcal.truncate();
@@ -131,6 +151,7 @@ final class AverageDay {
     final known = sum((d) => d.kcalWithMacros) * 5 >= kcal * 4 &&
         macros != (protein: 0, carbs: 0, fat: 0);
     return AverageDay._(kcal / averaged.length, known ? macros : null,
+        days: averaged.length,
         leavesOutToday: earlier.isNotEmpty && ofToday.isNotEmpty);
   }
 }
@@ -141,8 +162,9 @@ final class HistoryRead {
 
   final HistoryRange range;
 
-  /// Those of the range's window, and any before it that an open page of
-  /// the range's oldest week still shows.
+  /// Those of the range's window, and as many before it
+  /// ([HistoryRange.windowAndBefore]): what its average is compared with. An
+  /// open page of the range's oldest week still shows some of them.
   final List<DayIntake> days;
 
   /// The moment that says which day is today.
@@ -154,7 +176,8 @@ final class HistoryRead {
 
 /// What one page of History draws.
 final class HistorySummary {
-  HistorySummary._(this.step, this.bars, this.sections, this.average);
+  HistorySummary._(this.step, this.bars, this.sections, this.average,
+      {this.change});
 
   /// What each of [bars] stands for.
   final HistoryStep step;
@@ -170,6 +193,12 @@ final class HistorySummary {
   /// Null when no day has meals.
   final AverageDay? average;
 
+  /// How many kcal [average] is above that of the [days] days before the
+  /// range, as the two are printed; below zero when it is under it. Null for
+  /// All and for one week or month, and when either has too few days with
+  /// meals to say something ([_comparable]).
+  final ({int days, int kcal})? change;
+
   /// The most calories a row has: the row whose bar has its full length.
   late final num topRow = [
     for (final section in sections)
@@ -182,14 +211,16 @@ final class HistorySummary {
   /// bars in each.
   factory HistorySummary.range(
       HistoryRange range, List<DayIntake> days, DateTime now) {
-    final own = _between(range.window(now).from, null, days);
+    final from = range.window(now).from;
+    final own = _between(from, null, days);
     final dated = _dated(own);
     final strays = [
       for (final d in own)
         if (!_isDay(d.date)) d,
     ];
     final strayRows = [
-      for (final d in strays) HistoryEntry.day(d.date, kcal: d.kcal),
+      for (final d in strays)
+        HistoryEntry.day(d.date, kcal: d.kcal, names: d.names),
     ]..sort(_newestFirst);
     final span = dated.isEmpty
         ? 0
@@ -204,6 +235,19 @@ final class HistorySummary {
       HistoryStep.week => _weeks(dated, now, count: (span + 6) ~/ 7),
       HistoryStep.month => _months(dated, now),
     };
+    final average = AverageDay._of(dated, isoDate(now), strays);
+    ({int days, int kcal})? change;
+    if ((range.days, from) case (final n?, final from?)) {
+      final before = AverageDay._of(
+          _dated([
+            for (final d in _between(range.windowAndBefore(now).from, from, days))
+              if (d.date != from) d,
+          ]),
+          from);
+      if (average != null && before != null && _comparable(average, before)) {
+        change = (days: n, kcal: average.shown - before.shown);
+      }
+    }
     return HistorySummary._(
       step,
       bars,
@@ -213,17 +257,39 @@ final class HistorySummary {
         if (step != HistoryStep.day && strayRows.isNotEmpty)
           HistorySection(strayRows),
       ],
-      AverageDay._of(dated, isoDate(now), strays),
+      average,
+      change: change,
     );
   }
 
+  /// Whether the average of the days [before] says something about [now]'s:
+  /// each has meals on three days (Body's rule for its weights), and on at
+  /// least half as many as the other, or a month would be compared with the
+  /// few days its log began with, or a few dinners out with a whole month.
+  static bool _comparable(AverageDay now, AverageDay before) =>
+      now.days >= 3 &&
+      before.days >= 3 &&
+      before.days * 2 >= now.days &&
+      now.days * 2 >= before.days;
+
   /// The page of one week or month, day by day: [period] is a bar or a row
   /// of the range [days] were read for.
+  ///
+  /// The log's first month begins on its first day with meals. One moved
+  /// further back, to a day of that month, while the page is open is on it.
   factory HistorySummary.period(
       HistoryEntry period, List<DayIntake> days, DateTime now) {
-    final own = _dated(_between(period.first, period.last, days));
+    final own = _dated(_between(
+        period.step == HistoryStep.month
+            ? '${_month(period.first)}-01'
+            : period.first,
+        period.last,
+        days));
+    final from = own.isNotEmpty && own.first.date.compareTo(period.first) < 0
+        ? own.first.date
+        : period.first;
     final (:bars, :later) =
-        _dayByDay(own, from: period.first, to: period.last, now: now);
+        _dayByDay(own, from: from, to: period.last, now: now);
     final rows = [...later, ...bars.reversed];
     return HistorySummary._(
       HistoryStep.day,
@@ -338,21 +404,23 @@ HistoryEntry _averaged(HistoryStep step, String from, String to,
     {required String from,
     String? to,
     required DateTime now}) {
-  final kcal = {for (final d in dated) d.date: d.kcal};
+  final byDate = {for (final d in dated) d.date: d};
   final tomorrow = isoDate(addCalendarDays(now, 1));
-  var end = kcal.containsKey(tomorrow) ? tomorrow : isoDate(now);
+  var end = byDate.containsKey(tomorrow) ? tomorrow : isoDate(now);
   if (to != null && to.compareTo(end) < 0) end = to;
   final bars = <HistoryEntry>[];
   for (var day = DateTime.parse(from);; day = addCalendarDays(day, 1)) {
     final date = isoDate(day);
     if (date.compareTo(end) > 0) break;
-    bars.add(HistoryEntry.day(date, kcal: kcal[date]));
+    bars.add(HistoryEntry.day(date,
+        kcal: byDate[date]?.kcal, names: byDate[date]?.names ?? const []));
   }
   return (
     bars: bars,
     later: [
       for (final d in dated.reversed)
-        if (d.date.compareTo(end) > 0) HistoryEntry.day(d.date, kcal: d.kcal),
+        if (d.date.compareTo(end) > 0)
+          HistoryEntry.day(d.date, kcal: d.kcal, names: d.names),
     ],
   );
 }

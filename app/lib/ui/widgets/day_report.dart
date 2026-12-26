@@ -12,8 +12,8 @@
 ///
 /// Design: the app's own grouped-Apple language on the neutral grouped
 /// background — a coach receives the same visual truth the user sees,
-/// including the transparent Typical/Burn/Eaten arithmetic and the
-/// portion-size assumptions in item names. The image is always light
+/// including the typical day the ring compares with and the portion-size
+/// assumptions in item names. The image is always light
 /// (owner decision O-1) and always carries the absolute date: it is read
 /// later, on someone else's phone, often after being saved or forwarded.
 library;
@@ -38,6 +38,7 @@ import '../theme/app_theme.dart';
 import 'calorie_ring.dart';
 import 'grouped.dart' show cellColor, kCellRadius;
 import 'macro_chart.dart' show MacroPalette;
+import 'portion_eaten.dart' show mealFoodLine;
 
 /// Logical width of the report; WeChat previews ~3:4 to very tall images
 /// fine, and 420 keeps 17pt-class text comfortably readable at 3x.
@@ -46,9 +47,8 @@ const double kReportPixelRatio = 3;
 
 /// The report's date line: the absolute, localized date with its weekday
 /// ('Fri, Oct 30, 2026' / '2026年10月30日周五'), never 'Today' (U14). The
-/// share flow always reports today, so the relative label made every
-/// image read 'Today' once saved or forwarded. A value that is not a real
-/// ISO date is shown as stored.
+/// relative label made every image read 'Today' once saved or forwarded. A
+/// value that is not a real ISO date is shown as stored.
 String reportDateLabel(String date, {String? localeName}) {
   if (!isRealIsoDate(date)) return date;
   final parsed = DateTime.tryParse(date);
@@ -85,7 +85,6 @@ class DayReportCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final scheme = theme.colorScheme;
     final colors = AppColors.of(context);
     final palette = MacroPalette.of(context);
     final l = context.l10n;
@@ -125,7 +124,7 @@ class DayReportCard extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 12),
-              unitText(l, l.kcalAmount(formatKcal(totals.cal)),
+              unitText(l, '~${l.kcalAmount(formatKcal(totals.cal))}',
                   key: const Key('reportTotal'),
                   style: AppNumerals.of(context)
                       .large
@@ -133,7 +132,7 @@ class DayReportCard extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 14),
-          // The hero: same ring + reconciling arithmetic the app shows.
+          // The hero: Today's card, with the ring and the macros by name.
           _cell(
             context,
             Padding(
@@ -155,44 +154,31 @@ class DayReportCard extends StatelessWidget {
                         children: [
                           Text(l.reportMeals(totals.meals), style: quiet),
                           const SizedBox(height: 6),
-                          if (typicalKcal != null) ...[
+                          for (final (label, grams, dot) in [
+                            (l.macroProtein, totals.protein, palette.protein),
+                            (l.macroCarbs, totals.carbs, palette.carbs),
+                            (l.macroFat, totals.fat, palette.fat),
+                          ])
                             ArithmeticRow(
-                                label: l.rowTypical,
-                                value: '~${formatKcal(typicalKcal!)}',
-                                dot: colors.tertiaryLabel),
-                            if (burn > 0)
-                              ArithmeticRow(
-                                  label: l.rowBurn,
-                                  value: '+${formatKcal(burn)}',
-                                  dot: scheme.tertiary),
-                          ],
-                          // Eaten is a plain positive figure — the one the
-                          // ring's center restates, emphasized like Today's.
-                          // It used to carry a leading "−" from when the
-                          // rows ended in "= left"; Today dropped that
-                          // result row (intake, not a countdown —
-                          // 2026-08-06) and the minus was left subtracting
-                          // from nothing, so a coach read "Eaten −1,200"
-                          // (testing loop 2026-10-07).
-                          ArithmeticRow(
-                              key: const Key('reportEatenRow'),
-                              label: l.rowEaten,
-                              value: formatKcal(totals.cal.round()),
-                              dot: colors.accent,
-                              emphasized: typicalKcal != null),
+                                label: label,
+                                value: '${formatGrams(grams)} g',
+                                dot: dot,
+                                emphasized: true),
                         ],
                       ),
                     ),
                   ]),
-                  const SizedBox(height: 12),
-                  MacroTrio(
-                    proteinG: totals.protein,
-                    carbsG: totals.carbs,
-                    fatG: totals.fat,
-                    proteinColor: palette.protein,
-                    carbsColor: palette.carbs,
-                    fatColor: palette.fat,
-                  ),
+                  // What the ring compares the day with.
+                  if (typicalKcal case final typical?) ...[
+                    const SizedBox(height: 12),
+                    unitText(l, l.reportTypicalLine(formatKcal(typical)),
+                        key: const Key('reportTypicalLine'), style: quiet),
+                    if (burn > 0) ...[
+                      const SizedBox(height: 4),
+                      unitText(l, l.garminBurnOnlyLine(formatKcal(burn)),
+                          key: const Key('reportBurnLine'), style: quiet),
+                    ],
+                  ],
                   // As under Today's totals, in the mainland edition.
                   if (mainlandEdition &&
                       foodMeals.any((m) => hasAiNumbers(m.meal))) ...[
@@ -294,11 +280,7 @@ class DayReportCard extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
                   // The meal cards' own item line (zh: a full-width colon).
-                  child: unitText(
-                    l,
-                    '• ${l.mealItemLine('${item['name'] ?? '?'}', l.kcalAmount(displayItemCalories(item['estimated_calories'])))}',
-                    style: quiet,
-                  ),
+                  child: mealFoodLine(l, a, item, style: quiet),
                 ),
             ],
           ],

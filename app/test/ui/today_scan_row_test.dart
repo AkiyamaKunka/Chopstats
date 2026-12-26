@@ -16,6 +16,7 @@
 // per photo.
 import 'dart:async';
 
+import 'package:calorie_tracker/core/coerce.dart' show addCalendarDays;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
@@ -43,8 +44,8 @@ const _text = Key('photoScanText');
 const _retry = Key('photoScanRetry');
 const _hero = Key('todayHero');
 
-Meal _meal(int id, String title, num kcal) {
-  final date = isoDate(DateTime.now());
+Meal _meal(int id, String title, num kcal, {int daysAgo = 0}) {
+  final date = isoDate(addCalendarDays(DateTime.now(), -daysAgo));
   return Meal(
     id: id,
     date: date,
@@ -67,7 +68,8 @@ Widget _today(FakeDao dao, PhotoScanStatus? status,
         {Future<void> Function()? onRetry, FakeSettings? settings}) =>
     Scaffold(
         body: TodayScreen(
-            dao: dao,
+            // With a meal yesterday: a phone without any has no totals.
+            dao: dao..seed(_meal(900, 'Rice', 500, daysAgo: 1)),
             scanStatus: status,
             onRetryScan: onRetry,
             settings: settings));
@@ -644,10 +646,10 @@ void main() {
       (
         'en',
         '3 photos are not checked yet.',
-        'Watch Camera Roll is waiting (the daily quota was hit). Photos are '
-            'kept; next try: '
+        "Today's limit of your AI service is used up. Your photos are kept. "
+            'Next try: '
       ),
-      ('zh', '还有 3 张照片没有检查。', '监控相册正在等待（今天的额度已用完）。照片都会保留，'),
+      ('zh', '还有 3 张照片没有检查。', 'AI 服务今天的额度已用完。照片都会保留。下次自动再试：'),
     ]) {
       testWidgets('$lang: the row gives the daily limit as the reason, says '
           'when it goes on, and offers no Retry until then', (tester) async {
@@ -677,17 +679,17 @@ void main() {
       });
     }
 
-    testWidgets('a refused key and an empty balance: the sentence Settings '
-        'has for it', (tester) async {
+    testWidgets('a refused key and an empty balance: the reason in short, '
+        'without the title said twice', (tester) async {
       for (final (kind, says) in const [
         (
           AnalysisErrorKind.rejectedKey,
-          'Watch Camera Roll is paused: the AI service rejected the API key.'
+          'The AI service rejected your API key. Your photos are kept and '
+              'are logged once a key works. Next try: '
         ),
         (
           AnalysisErrorKind.billing,
-          'Watch Camera Roll is paused: the Gemini account is out of credit '
-              'or at a spending limit.'
+          'Your Gemini account is out of credit or at its limit.'
         ),
       ]) {
         await pumpApp(
@@ -703,6 +705,20 @@ void main() {
         expect(caption(tester), startsWith(says), reason: kind.name);
         expect(find.byKey(_retry), findsNothing);
       }
+    });
+
+    testWidgets('the own server\'s refused key is its upload key',
+        (tester) async {
+      settings.provider = 'server';
+      await pumpApp(
+          tester,
+          _today(FakeDao(), status, onRetry: () async {}, settings: settings),
+          size: _se);
+      _waiting(status);
+      pause(AnalysisErrorKind.rejectedKey);
+      await _pumpMotion(tester);
+      expect(caption(tester),
+          startsWith('Your server did not accept the upload key.'));
     });
 
     testWidgets('at the largest text size the sentence reads whole',
@@ -856,8 +872,10 @@ void main() {
             findsOneWidget);
         var p = _paragraph(tester);
         expect(p.didExceedMaxLines, isFalse);
-        // The card's width less its padding, the spinner and the gap.
-        expect(p.size.width, lessThanOrEqualTo(_se.width - 32 - 32 - 34));
+        // The card's width less its padding: the spinner is above the line.
+        expect(p.size.width, lessThanOrEqualTo(_se.width - 32 - 32));
+        expect(tester.getRect(find.byKey(const Key('photoScanSpinner'))).bottom,
+            lessThanOrEqualTo(p.localToGlobal(Offset.zero).dy));
         final caption = tester.renderObject<RenderParagraph>(find
             .descendant(
                 of: find.byKey(const Key('photoScanCaption')),

@@ -54,7 +54,7 @@ Go to **Settings > Apps > Meta AI** (设置 > App > Meta AI):
 ### 1.4 Bitewise (needed for Parts B and C only)
 - Claude installs the build. It is a free-team build, so it **expires 7 days after install**. Ask Claude for the exact expiry time. If Bitewise says "unavailable", the build has expired. After each new install, trust the developer again in **Settings > General > VPN & Device Management** (设置 > 通用 > VPN与设备管理).
 - **Settings > Apps > Bitewise**: set **Photos: Full Access**. With Limited access, new glasses photos are invisible to Bitewise. Also turn **Background App Refresh: ON**.
-- In Bitewise **Settings > Photos** (照片): turn **Watch Camera Roll** ON (监控相册), keep **Backfill Lookback** at 7 days (补扫天数), and turn **Include Meta glasses photos** ON (包括 Meta 眼镜拍的照片). The last one is on by default in the new build.
+- In Bitewise **Settings > Photos** (照片): turn **Watch Camera Roll** ON (监控相册), keep **Check Earlier Photos** at 7 days (检查之前的照片), and turn **Include Meta glasses photos** ON (包括 Meta 眼镜拍的照片). The last one is on by default in the new build.
 - **Bitewise never asks for Location permission.** It reads a photo's location through Photos access only. If a Bitewise location prompt ever appears, that is a bug. Tap "Don't Allow" and tell Claude.
 
 ### 1.5 Where Bitewise's diagnostics are
@@ -363,7 +363,7 @@ Added 2026-11-13 for the Google Play work. Everything above is written for the i
 What the app does on Android today (from the code):
 - **Recognition:** the same string table as on iPhone (`MetaGlassesStrings`, `services/photo/glasses.dart`): a file name containing `singular_display`, or EXIF Make containing "Meta" with a Model containing "Ray-Ban", "Oakley" or "glasses". There is **no album signal** and **no "added to the library" time** on Android, so the Glasses check card shows no import lag there, and the **Late imports** card never appears.
 - **No on-phone food check:** Apple's image classifier has no Android twin, so with **Meta glasses photos** (Settings › Photos) on, every recognized glasses photo goes to your AI service, non-food ones included, up to **15 per scan** (`glassesPerScanLimit`); the rest wait for the next scan. That switch is therefore off by default on Android (owner decision 8, 2026-11-20; a value the user set is kept), and the Photos footer says why.
-- **Pickup:** while Chopstats is open, the watcher sees new photos as they arrive; otherwise a WorkManager job runs about every 30 minutes when the phone has a network (Android can delay it, more so in battery saver or the Rare and Restricted standby buckets), and opening the app catches up. A photo imported late is picked up only while its capture time is inside the look-back window (Backfill Lookback), because Android has no change history like iOS's.
+- **Pickup:** while Chopstats is open, the watcher sees new photos as they arrive; otherwise a WorkManager job runs about every 30 minutes when the phone has a network (Android can delay it, more so in battery saver or the Rare and Restricted standby buckets), and opening the app catches up. A photo imported late is picked up only while its capture time is inside the look-back window (Check Earlier Photos), because Android has no change history like iOS's.
 
 ### A-Android. Where does the Meta AI app put imports? (once, about 15 min)
 1. Install **Meta AI** from Google Play, pair the glasses, and check that auto-import is on (the menu names may differ from the iPhone list in 1.1). **To confirm:** whether import needs the app open, and which permissions Android asks Meta AI for.

@@ -71,6 +71,12 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
     return l.leftoverConflict;
   }
   if (deliberate && o.kind == PhotoOutcomeKind.failed && o.retryable) {
+    // The same two lines without "the photo is kept".
+    if (o.errorKind == AnalysisErrorKind.serverSignIn) {
+      return l.errServerSignInText;
+    }
+    final limit = serverLimitText(l, o.message);
+    if (limit != null) return limit;
     final reason = switch (o.errorKind) {
       // These lines promise nothing and name the fix.
       AnalysisErrorKind.noApiKey ||
@@ -156,7 +162,7 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
         AnalysisErrorKind.answerCutOff => l.errAnswerCutOff,
         AnalysisErrorKind.rateLimited => l.errRateLimited,
         AnalysisErrorKind.quotaPaused => l.errQuotaPaused,
-        AnalysisErrorKind.billing => l.errBilling,
+        AnalysisErrorKind.billing => billingText(l, o.message),
         AnalysisErrorKind.accountBlocked => accountBlockedText(l, o.message),
         // The own server's failed handshake is kept like any request that
         // did not get through, but it is not the network's doing.
@@ -177,6 +183,10 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
         AnalysisErrorKind.serverError => o.retryable
             ? l.errServerFailed
             : _serverFinal(l, o),
+        AnalysisErrorKind.serverSignIn => l.errServerSignIn,
+        AnalysisErrorKind.serverPlanLimit ||
+        AnalysisErrorKind.serverModelLimit =>
+          serverLimitPhotoText(l, o.message),
         AnalysisErrorKind.serverRejected => _inPhotoCoverage(o)
             ? l.errServerRejected(rejectionCode(o.message))
             : l.errServerRejectedPlay(rejectionCode(o.message)),
@@ -196,10 +206,18 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
 /// its dialog (add_flow.dart), and in the bar under Recent photos for as
 /// long as the photos behind it wait. While the analysis is paused for the
 /// day it says until when ([pausedUntil], null when that is not known).
+///
+/// A button that leads to the AI's settings stands beside it where they are
+/// the way on (ai_setup.dart aiFixFor), so a missing key and an account
+/// without credit are said without sending the user anywhere else.
 String pickedFailureText(AppLocalizations l, PhotoOutcome o,
     {required DateTime? pausedUntil}) {
+  if (o.errorKind == AnalysisErrorKind.noApiKey) return l.pickedNoAiYet;
+  if (o.errorKind == AnalysisErrorKind.billing) return l.errBillingText;
   if (o.errorKind != AnalysisErrorKind.quotaPaused) {
-    return outcomeBody(l, o, deliberate: true);
+    // As a photo picked here: the own server's final lines name Photo
+    // Coverage for other photos, and that page may not list this one.
+    return outcomeBody(l, pickedOutcomeToSay(o), deliberate: true);
   }
   return pausedUntil == null
       ? l.outcomeQuotaPausedPickMsgNoTime
@@ -212,6 +230,8 @@ String pickedFailureText(AppLocalizations l, PhotoOutcome o,
 bool promisesRetry(PhotoOutcome o) =>
     o.kind == PhotoOutcomeKind.failed &&
     o.retryable &&
+    // Its line asks for a new sign-in instead.
+    o.errorKind != AnalysisErrorKind.serverSignIn &&
     (couldNotBeHad(o.errorKind) ||
         o.errorKind == AnalysisErrorKind.quotaPaused);
 
@@ -499,6 +519,9 @@ String? retryReason(AppLocalizations l, PhotoOutcome o) {
             ? l.reasonServerNotHttps
             : l.reasonNetwork,
     AnalysisErrorKind.serverBusy => l.reasonServerBusy,
+    AnalysisErrorKind.serverSignIn => l.reasonServerSignIn,
+    AnalysisErrorKind.serverPlanLimit => l.reasonServerPlanLimit,
+    AnalysisErrorKind.serverModelLimit => l.reasonServerModelLimit,
     AnalysisErrorKind.serverError ||
     AnalysisErrorKind.serverNotReady =>
       l.reasonServerFailed,
@@ -545,6 +568,11 @@ String leftoverFailureText(AppLocalizations l, String? error) {
     AnalysisErrorKind.noServerKey ||
     AnalysisErrorKind.regionBlocked =>
       outcomeBody(l, o),
+    AnalysisErrorKind.serverSignIn => l.errServerSignInText,
+    AnalysisErrorKind.serverPlanLimit ||
+    AnalysisErrorKind.serverModelLimit
+        when serverPlanLimitUntil(o.message) != null =>
+      serverLimitText(l, o.message)!,
     AnalysisErrorKind.serverRejected =>
       l.errServerRejectedPlay(rejectionCode(o.message)),
     _ => switch (retryReason(l, o)) {
@@ -683,18 +711,47 @@ String serverNotReadyText(AppLocalizations l, String message) {
       : l.errServerNotReady(missing.gap, missing.name);
 }
 
+/// The own server's Claude plan, or the one model it uses, has reached its
+/// limit: until when, and that the photo is kept.
+String serverLimitPhotoText(AppLocalizations l, String message) {
+  final until = serverPlanLimitUntil(message);
+  if (until == null) return l.errServerFailed;
+  final time = dayTimeLabel(l, until);
+  return classifyAnalysisError(message) == AnalysisErrorKind.serverModelLimit
+      ? l.errServerModelLimit(time)
+      : l.errServerPlanLimit(time);
+}
+
+/// [serverLimitPhotoText] where no photo is kept: typed words, a picked or
+/// a leftover photo, Test AI provider. Null for any other line.
+String? serverLimitText(AppLocalizations l, String? message) {
+  final until = serverPlanLimitUntil(message);
+  if (until == null) return null;
+  final time = dayTimeLabel(l, until);
+  return classifyAnalysisError(message) == AnalysisErrorKind.serverModelLimit
+      ? l.errServerModelLimitText(time)
+      : l.errServerPlanLimitText(time);
+}
+
 /// The bad-model line, keeping the provider-specific remedy where the
 /// analyzer's 404 hint has one: Doubao needs the versioned id AND the model
 /// activated (开通管理); OpenRouter needs the full slug of a model that
-/// accepts images. "Check the model name" alone would not fix either.
+/// accepts images. "Check the model name" alone would not fix either, nor a
+/// Gemini model that exists for paid projects only.
 String badModelText(AppLocalizations l, String? message) {
   final m = message ?? '';
   if (m.startsWith('Doubao model not found')) return l.errBadModelDoubao;
   if (m.startsWith('OpenRouter model not found')) {
     return l.errBadModelOpenRouter;
   }
+  if (isModelNotFree(m)) return l.errModelNotFree;
   return l.errBadModel;
 }
+
+/// Whether [message] is the Gemini analyzer's about a model that exists, but
+/// for paid projects only.
+bool isModelNotFree(String? message) =>
+    (message ?? '').startsWith('Gemini model not found in the free tier');
 
 /// The line for a key whose account or project may not use the service
 /// ([AnalysisErrorKind.accountBlocked]): Google's project, a Doubao model
@@ -706,6 +763,26 @@ String accountBlockedText(AppLocalizations l, String? message) {
   if (m.startsWith('Qwen')) return l.errBadModelQwen;
   return l.errProjectBlocked;
 }
+
+/// The line for an account that cannot pay ([AnalysisErrorKind.billing]),
+/// [photo]: for a photo that can be analyzed again. Qwen's free amount has a
+/// switch of its own, and the analyzer's line ends in the name of the service.
+String billingText(AppLocalizations l, String? message, {bool photo = true}) {
+  if ((message ?? '').endsWith('Qwen billing.')) {
+    return photo ? l.errBillingQwen : l.errBillingQwenText;
+  }
+  return photo ? l.errBilling : l.errBillingText;
+}
+
+/// What to do about an account at [provider] that cannot pay. The free amount
+/// of the Chinese services does not come back the next day, or there is none.
+String topUpFix(AppLocalizations l, String provider) => switch (provider) {
+      'qwen' => l.diagFixTopUpMainland,
+      _ when mainlandEdition => l.diagFixTopUpMainland,
+      'glm' => l.diagFixTopUpGlm,
+      'doubao' || 'deepseek' => l.diagFixTopUpConsole,
+      _ => l.diagFixTopUp,
+    };
 
 /// Calendar days from [from]'s date to [to]'s date (1 = the next day): the
 /// core's [calendarDaysBetween], under the name run 7's callers and tests
@@ -738,6 +815,19 @@ String dayTimeLabel(AppLocalizations l, DateTime when,
   return '${_monthDay(l, when)} $hhmm';
 }
 
+/// When a photo was taken, for the card of its meal: the time, with the
+/// date when that is another day than [now]'s. No 'Today': the card can be
+/// read the next morning.
+String photoTakenLabel(AppLocalizations l, DateTime taken,
+    {required DateTime now, bool? use24h}) {
+  final hhmm = englishClock(taken.hour, taken.minute,
+      use24h: l.localeName.startsWith('zh') ||
+          (use24h ?? phoneUses24HourClock()));
+  return calendarDaysBetween(now, taken) == 0
+      ? hhmm
+      : '${_monthDay(l, taken)} $hhmm';
+}
+
 /// 'Sep 28' / '9月28日', as DateFormat.MMMd writes them. Chinese is spelled
 /// out here, and English asks for 'en_US': the background scan's isolate
 /// loads no date symbols, where intl knows that one locale and throws for
@@ -757,7 +847,10 @@ String? autoScanPausedLine(AppLocalizations l,
         required String serverBackend,
         DateTime? now}) =>
     switch (kind) {
-      'rejectedKey' => l.autoScanPausedKey(dayTimeLabel(l, until, now: now)),
+      // The own server has an upload key, not an API key.
+      'rejectedKey' => provider == 'server'
+          ? l.autoScanPausedServerKey(dayTimeLabel(l, until, now: now))
+          : l.autoScanPausedKey(dayTimeLabel(l, until, now: now)),
       // A saved key with a character no request can carry. Test This
       // Provider is not offered: it cannot pass with such a key.
       'unsendableKey' =>
@@ -788,5 +881,29 @@ String? autoScanPausedLine(AppLocalizations l,
       // The own server's AI is off, or something it needs is missing there.
       'serverNotReady' =>
         l.autoScanPausedServer(dayTimeLabel(l, until, now: now)),
+      _ => null,
+    };
+
+/// The body of the notice a background run posts when automatic logging
+/// stops: [autoScanPausedLine]'s reason in words a lock screen has room
+/// for. Null for a pause that needs none, as there.
+String? autoScanPausedNotice(AppLocalizations l,
+        {required String? kind,
+        required String provider,
+        required String serverBackend}) =>
+    switch (kind) {
+      'rejectedKey' => provider == 'server'
+          ? l.autoScanNoticeServerKey
+          : l.autoScanNoticeKey,
+      'unsendableKey' => l.autoScanNoticeKeyUnsendable,
+      'regionBlocked' => joinCjkSpaces(l.autoScanNoticeRegion(
+          providerDisplayLabel(l, provider, serverBackend))),
+      'billing' => joinCjkSpaces(l.autoScanNoticeBilling(
+          providerDisplayLabel(l, provider, serverBackend))),
+      'accountBlocked' => joinCjkSpaces(l.autoScanNoticeAccount(
+          providerDisplayLabel(l, provider, serverBackend))),
+      'profileTooLong' => l.autoScanNoticeProfile,
+      'badModel' || 'modelRefused' => l.autoScanNoticeModel,
+      'serverNotReady' => l.autoScanNoticeServer,
       _ => null,
     };

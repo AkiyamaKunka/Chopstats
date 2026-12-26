@@ -457,7 +457,10 @@ void main() {
       source.controller.add(const SharedBatch(
           ['/shared/1/a.jpg', '/shared/3/c.dng', '/shared/2/b.jpg'],
           refused: [_video]));
-      await Future<void>.delayed(const Duration(milliseconds: 60));
+      // Not a fixed wait: a busy machine can outlast it.
+      for (var i = 0; i < 1000 && got.length < 3; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
       expect(got.map((p) => p.fileName), ['a.jpg', 'b.jpg', '']);
       // MainActivity's refusals first (before any copy), then the copies'.
       expect(got.last.refused!.reasons, [_video, _type]);

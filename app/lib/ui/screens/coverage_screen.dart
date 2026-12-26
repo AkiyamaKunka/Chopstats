@@ -6,6 +6,7 @@
 /// serialized pipeline, so they queue behind — never race — the watcher.
 library;
 
+import 'dart:async' show unawaited;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -17,17 +18,21 @@ import '../../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../../services/photo/coverage.dart';
 import '../../services/photo/photo_library.dart';
 import '../app_formats.dart';
-import '../format.dart' show isoDate;
+import '../backup_sheets.dart' show joinSentences;
+import '../format.dart'
+    show displayTotalCalories, isoDate, mealDescription;
 import '../outcome_text.dart';
 import '../photo_pipeline.dart';
 import '../l10n.dart';
 import '../large_text.dart';
 import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
+import '../unit_text.dart' show unitText;
 import '../widgets/grouped.dart';
 import '../widgets/headings.dart';
 import '../widgets/message_bar.dart';
 import '../widgets/reply_note.dart';
+import '../widgets/small_spinner.dart';
 
 bool _always() => true;
 
@@ -43,7 +48,11 @@ class CoverageScreen extends StatefulWidget {
     required this.ensureConsent,
     this.library,
     this.logManually,
+    this.mealOf,
+    this.openMeal,
     this.keepAlive,
+    this.checkNow = false,
+    this.onChecked,
   });
 
   final CoverageAuditor auditor;
@@ -78,6 +87,21 @@ class CoverageScreen extends StatefulWidget {
   /// Open the manual editor for a photo the model refused or failed on for
   /// good. Null hides the action (tests / no editor context).
   final Future<bool> Function(IntakePhoto photo)? logManually;
+
+  /// A logged photo's meal as stored now; null: it is gone. Without this
+  /// the logged photos are only counted, not listed.
+  final Future<Meal?> Function(int mealId)? mealOf;
+
+  /// Opens a logged photo's meal, completing once it is closed; null: its
+  /// row opens nothing.
+  final Future<void> Function(BuildContext context, Meal meal)? openMeal;
+
+  /// Runs the check as the page opens: it was opened to see the photos
+  /// Today counts. (The check itself sends nothing to the AI.)
+  final bool checkNow;
+
+  /// A check has finished and its photos are on the page.
+  final VoidCallback? onChecked;
 
   /// Android (UiServices.analysisKeepAlive): a bulk Log/Retry is ONE
   /// analysis from its first photo to its last (owner decision 9). Each
@@ -122,9 +146,38 @@ class _CoverageScreenState extends State<CoverageScreen> {
   /// fetches in one frame.
   static const int _maxTiles = 60;
 
+  /// The photos the user has picked (asset ids), in any of the lists: the
+  /// bar at the bottom ([_pickedBar]) is for them. Run check starts without
+  /// any; the check after a run keeps those that were not part of it.
+  final Set<String> _picked = {};
+
+  /// The photo whose original is being read for the form to enter its meal
+  /// by hand, until that form closes. An original in iCloud takes its time:
+  /// a second tap meanwhile opened a second form over the first.
+  String? _opening;
+
+  /// The list of the logged photos is open.
+  bool _loggedShown = false;
+
+  /// FUTURE-cached like [_thumbCache]; read again once a meal was opened.
+  final Map<int, Future<Meal?>> _mealCache = {};
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.checkNow) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_runAudit());
+      });
+    }
+  }
+
   /// The Run check button.
   Future<void> _runCheck() {
-    setState(() => _stopNote = null);
+    setState(() {
+      _stopNote = null;
+      _picked.clear();
+    });
     return _runAudit();
   }
 
@@ -139,12 +192,14 @@ class _CoverageScreenState extends State<CoverageScreen> {
       _phase = _Phase.scanning;
       _error = null;
       _report = null;
+      _mealCache.clear();
       _progressDone = 0;
       _progressTotal = 0;
     });
     try {
       final report = await widget.auditor.audit(
         lookbackDays: _days,
+        shouldContinue: () => mounted,
         onProgress: (done, total) {
           if (!mounted) return;
           setState(() {
@@ -156,8 +211,17 @@ class _CoverageScreenState extends State<CoverageScreen> {
       if (!mounted) return;
       setState(() {
         _report = report;
+        _picked.retainAll({
+          for (final list in [
+            report.missing,
+            report.skippedNonFood,
+            report.failed,
+          ])
+            for (final item in list) item.assetId,
+        });
         _phase = _Phase.done;
       });
+      widget.onChecked?.call();
     } catch (e) {
       // The raw error is for the log; the page says one translated
       // sentence and Run check runs it again, as Day detail does (L4).
@@ -175,8 +239,10 @@ class _CoverageScreenState extends State<CoverageScreen> {
   /// Bulk actions are SLOW and spend the user's model budget: each photo is
   /// a full analysis (~20-25 s through the own-server/Claude provider), run
   /// one at a time behind the shared FIFO. Twenty photos is eight minutes.
-  /// Ask first, with the real numbers, and let them back out.
-  Future<bool> _confirmBulk(List<CoverageItem> items, String verb) async {
+  /// Ask first, with the real numbers, and let them back out. Not for [one]
+  /// photo the user has picked: its button says the same.
+  Future<bool> _confirmBulk(List<CoverageItem> items, String verb,
+      {required bool one}) async {
     // Refuse when no analysis can succeed. This is not politeness: a paused
     // or key-less run still RESERVES each photo (a deliberate re-add
     // reclaims 'skipped'), then releases it — and releasing a row that
@@ -193,6 +259,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
     // App Store 5.1.2(i): these photos go to the AI — permission first.
     if (!await widget.ensureConsent(context)) return false;
     if (!mounted) return false;
+    if (one) return true;
     final minutes = (items.length * 22 / 60).ceil();
     final ok = await showDialog<bool>(
       context: context,
@@ -233,6 +300,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
       _progressTotal = items.length;
     });
     var failures = 0;
+    var noFood = 0;
     var attempted = 0;
     var stopped = false;
     // The failure that ended the run, when one did. The canAnalyze() stop
@@ -272,8 +340,15 @@ class _CoverageScreenState extends State<CoverageScreen> {
               if (mounted) setState(() => _progressDone = attempted);
               break;
             }
+          } else if (outcome.kind == PhotoOutcomeKind.skipped &&
+              (outcome.reason == null ||
+                  outcome.reason == notFoodLocalReason)) {
+            noFood++;
           }
         }
+        // It has its answer. One that a stop let go stays picked, with
+        // those behind it: they are what is to be run again.
+        _picked.remove(item.assetId);
         // Keep going even if the user left: the confirmation promised the
         // work continues, and abandoning photos 4..21 mid-run would leave
         // their ledger rows churned for nothing. Only the UI updates need a
@@ -301,9 +376,14 @@ class _CoverageScreenState extends State<CoverageScreen> {
         : stopped
             ? l.covStopped(
                 label, attempted, items.length, items.length - attempted)
-            : failures == 0
-                ? l.covDone(label, items.length)
-                : l.covDoneFailures(label, failures, items.length);
+            : failures > 0
+                ? l.covDoneFailures(label, failures, items.length)
+                : noFood == items.length
+                    ? l.covDoneNoFood(noFood)
+                    : joinSentences(l, [
+                        l.covDone(label, items.length),
+                        if (noFood > 0) l.covDoneSomeNoFood(noFood),
+                      ]);
     if (!mounted) {
       // The user left, as the confirmation says they may, and nothing else
       // says that the run stopped. The page's name goes first: the line says
@@ -357,16 +437,183 @@ class _CoverageScreenState extends State<CoverageScreen> {
   /// user enter the meal (the add flow offers the same for both).
   Future<void> _logManually(CoverageItem item) async {
     final open = widget.logManually;
-    if (open == null) return;
-    final photo = await widget.auditor.loadForProcessing(item);
-    if (!mounted) return;
-    if (photo == null) {
-      ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(context.l10n.covPhotoUnreadable)));
-      return;
+    if (open == null || _opening != null) return;
+    setState(() => _opening = item.assetId);
+    var saved = false;
+    try {
+      final photo = await widget.auditor.loadForProcessing(item);
+      if (!mounted) return;
+      if (photo == null) {
+        ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text(context.l10n.covPhotoUnreadable)));
+        return;
+      }
+      saved = await open(photo);
+    } finally {
+      if (mounted) setState(() => _opening = null);
     }
-    final saved = await open(photo);
     if (saved && mounted) await _runAudit();
+  }
+
+  void _pick(CoverageItem item) => setState(() {
+        if (!_picked.remove(item.assetId)) _picked.add(item.assetId);
+      });
+
+  /// The button of a list, for all of [items].
+  Widget _action({
+    required Key key,
+    required List<CoverageItem> items,
+    required bool busy,
+    required String all,
+    required String verb,
+    required String label,
+  }) =>
+      FilledButton.tonal(
+        key: key,
+        onPressed: busy
+            ? null
+            : () async {
+                if (await _confirmBulk(items, verb, one: false)) {
+                  await _processAll(items, label);
+                }
+              },
+        child: Text(all),
+      );
+
+  /// While photos are picked: a button for each list's picked ones, at the
+  /// bottom of the screen, where it is in reach from any place in the list.
+  Widget? _pickedBar(CoverageReport report) {
+    final l = context.l10n;
+    final buttons = <Widget>[];
+    for (final (key, items, picked, verb, label) in [
+      (
+        const Key('logPicked'),
+        report.missing,
+        l.covLogPicked,
+        l.covVerbLog,
+        l.covProgLogging
+      ),
+      (
+        const Key('reanalyzePicked'),
+        report.skippedNonFood,
+        l.covAnalyzePicked,
+        l.covAnalyzeAgain,
+        l.covProgReanalyzing
+      ),
+      (
+        const Key('retryPicked'),
+        report.failed,
+        l.covRetryPicked,
+        l.covVerbRetry,
+        l.covProgRetrying
+      ),
+    ]) {
+      final some = [
+        for (final item in items)
+          if (_picked.contains(item.assetId)) item,
+      ];
+      if (some.isEmpty) continue;
+      if (buttons.isNotEmpty) buttons.add(const SizedBox(height: AppSpace.s8));
+      buttons.add(FilledButton(
+        key: key,
+        onPressed: _opening != null
+            ? null
+            : () async {
+                if (await _confirmBulk(some, verb, one: some.length == 1)) {
+                  await _processAll(some, label);
+                }
+              },
+        child: Text(picked(some.length), textAlign: TextAlign.center),
+      ));
+    }
+    if (buttons.isEmpty) return null;
+    final colors = context.colors;
+    return DecoratedBox(
+      key: const Key('coveragePickedBar'),
+      decoration: BoxDecoration(
+        color: colors.cell,
+        border: Border(
+            top: BorderSide(
+                color: colors.separator, width: hairlineWidth(context))),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: kGroupInset, vertical: AppSpace.s8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: buttons,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Future<Meal?> _mealFor(int id) => _mealCache.putIfAbsent(id, () async {
+        try {
+          return await widget.mealOf?.call(id);
+        } catch (_) {
+          return null; // the row still shows its photo and time
+        }
+      });
+
+  Future<void> _openMeal(Meal meal) async {
+    await widget.openMeal?.call(context, meal);
+    bool gone;
+    try {
+      gone = await widget.mealOf?.call(meal.id) == null;
+    } catch (_) {
+      gone = false; // not known: its row is read again below
+    }
+    if (!mounted) return;
+    // Deleted there: its photo is no longer one of the logged ones.
+    if (gone) return _runAudit();
+    // As it is now: corrected or moved.
+    setState(() {
+      _mealCache.remove(meal.id);
+    });
+  }
+
+  /// The photos that became meals, each with its meal: closed at first, so
+  /// the ones that need the user stay on top.
+  Widget _loggedSection(List<CoverageItem> items, {required bool busy}) {
+    final l = context.l10n;
+    if (!_loggedShown) {
+      return GroupedSection(
+        header: l.covLogged(items.length),
+        separatorInset: AppSpace.rowH,
+        children: [
+          GroupedRow(
+            key: const Key('coverageShowLogged'),
+            title: l.covShowLogged,
+            showChevron: false,
+            trailing: Icon(Icons.expand_more_rounded,
+                color: context.colors.secondaryLabel),
+            onTap: () => setState(() => _loggedShown = true),
+          ),
+        ],
+      );
+    }
+    return _tileSection(
+      title: l.covLogged(items.length),
+      items: items,
+      moreText: l.covMoreNotFood,
+      tile: (item) => FutureBuilder<Meal?>(
+        future: item.mealId == null ? null : _mealFor(item.mealId!),
+        builder: (context, snap) => _PhotoTile(
+          item: item,
+          thumb: _thumbFor(item),
+          meal: snap.data,
+          onTap: switch (snap.data) {
+            final meal? when !busy && widget.openMeal != null => () =>
+                _openMeal(meal),
+            _ => null,
+          },
+        ),
+      ),
+    );
   }
 
   Future<Uint8List?> _thumbFor(CoverageItem item) =>
@@ -387,11 +634,10 @@ class _CoverageScreenState extends State<CoverageScreen> {
   /// button is a container of its own already.
   Widget _tileSection({
     required String title,
-    required Widget action,
+    Widget? action,
     String? help,
     required List<CoverageItem> items,
-    required bool busy,
-    required bool manual,
+    required Widget Function(CoverageItem item) tile,
     String Function(int more)? moreText,
   }) {
     final theme = Theme.of(context);
@@ -421,7 +667,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
                       style: theme.textTheme.titleSmall
                           ?.copyWith(color: colors.secondaryLabel)),
                 ),
-                action,
+                ?action,
               ],
             ),
           ),
@@ -434,25 +680,17 @@ class _CoverageScreenState extends State<CoverageScreen> {
                 for (var i = 0; i < shown.length; i++) ...[
                   if (i > 0)
                     Padding(
-                      // Past the 44-pt thumbnail: 16 + 44 + 16.
-                      padding: const EdgeInsets.only(left: 76),
+                      // Past the thumbnail and the room beside it.
+                      padding: const EdgeInsets.only(
+                          left: AppSpace.rowH + _PhotoTile.thumbSize + 16),
                       child: Divider(
                           height: hairlineWidth(context),
                           thickness: hairlineWidth(context),
                           color: colors.separator),
                     ),
-                  Semantics(
-                    container: true,
-                    child: _PhotoTile(
-                      item: shown[i],
-                      thumb: _thumbFor(shown[i]),
-                      // Not while a bulk run is going: a manual save here
-                      // re-ran the audit mid-run and re-enabled Log all /
-                      // Retry all under it (B20).
-                      onTap: !manual || busy || widget.logManually == null
-                          ? null
-                          : () => _logManually(shown[i]),
-                    ),
+                  KeyedSubtree(
+                    key: ValueKey('coveragePhoto_${shown[i].assetId}'),
+                    child: tile(shown[i]),
                   ),
                 ],
               ],
@@ -481,13 +719,33 @@ class _CoverageScreenState extends State<CoverageScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = context.colors;
-    final report = _report;
-    final busy = _phase == _Phase.scanning || _phase == _Phase.acting;
+    final l = context.l10n;
+    // Only over the days it was made for: with the slider moved on, "All 4
+    // photos are accounted for" stood for days nobody had checked. Back on
+    // those days it is there again.
+    final report = _report?.windowDays == _days ? _report : null;
+    final running = _phase == _Phase.scanning || _phase == _Phase.acting;
+    final busy = running || _opening != null;
+    // A photo to pick for the bar at the bottom; with [manual], also to enter
+    // by hand. Not while a bulk run is going: a manual save re-ran the audit
+    // mid-run and re-enabled Log all / Retry all under it (B20).
+    Widget toPick(CoverageItem item, {bool manual = false}) => _PhotoTile(
+          item: item,
+          thumb: _thumbFor(item),
+          picked: _picked.contains(item.assetId),
+          onTap: busy ? null : () => _pick(item),
+          opening: _opening == item.assetId,
+          onEnter: !manual || busy || widget.logManually == null
+              ? null
+              : () => _logManually(item),
+        );
     final canIncrease = !busy && _days < _maxDays;
     final canDecrease = !busy && _days > _minDays;
     return Scaffold(
       backgroundColor: pageColor(context),
       appBar: AppBar(title: PageTitle(context.l10n.covTitle)),
+      bottomNavigationBar:
+          report == null || running ? null : _pickedBar(report),
       body: ListView(
         padding: EdgeInsets.only(bottom: scrollEndInset(context)),
         children: [
@@ -566,7 +824,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
                           ? context.l10n.working
                           : context.l10n.covRun),
                 ),
-                if (busy) ...[
+                if (running) ...[
                   const SizedBox(height: AppSpace.s12),
                   // The bar and its count are one stop of their own, read
                   // after the button as drawn: merged into the card, they
@@ -615,24 +873,18 @@ class _CoverageScreenState extends State<CoverageScreen> {
             if (report.missing.isNotEmpty)
               _tileSection(
                 title: context.l10n.covNeverScanned(report.missing.length),
-                action: FilledButton.tonal(
+                action: _action(
                   key: const Key('logAllMissing'),
-                  onPressed: busy
-                      ? null
-                      : () async {
-                          final l = context.l10n; // before the await
-                          if (await _confirmBulk(
-                              report.missing, l.covVerbLog)) {
-                            await _processAll(
-                                report.missing, l.covProgLogging);
-                          }
-                        },
-                  child: Text(context.l10n.covLogAll),
+                  items: report.missing,
+                  busy: busy,
+                  all: l.covLogAll,
+                  verb: l.covVerbLog,
+                  label: l.covProgLogging,
                 ),
+                help: l.covMissingHelp,
                 items: report.missing,
-                busy: busy,
-                manual: false,
-                moreText: context.l10n.covMoreLogAll,
+                tile: toPick,
+                moreText: l.covMoreLogAll,
               ),
             if (report.skippedNonFood.isNotEmpty)
               _tileSection(
@@ -643,24 +895,17 @@ class _CoverageScreenState extends State<CoverageScreen> {
                 // order screenshots) would never revisit these on their
                 // own. A DELIBERATE re-add reclaims skipped rows
                 // (spec §2.3) — which is exactly what this does.
-                action: FilledButton.tonal(
+                action: _action(
                   key: const Key('reanalyzeAllSkipped'),
-                  onPressed: busy
-                      ? null
-                      : () async {
-                          final l = context.l10n; // before the await
-                          if (await _confirmBulk(
-                              report.skippedNonFood, l.covAnalyzeAgain)) {
-                            await _processAll(
-                                report.skippedNonFood, l.covProgReanalyzing);
-                          }
-                        },
-                  child: Text(context.l10n.covAnalyzeAgain),
+                  items: report.skippedNonFood,
+                  busy: busy,
+                  all: l.covAnalyzeAgain,
+                  verb: l.covAnalyzeAgain,
+                  label: l.covProgReanalyzing,
                 ),
                 help: context.l10n.covNotFoodHelp,
                 items: report.skippedNonFood,
-                busy: busy,
-                manual: true,
+                tile: (item) => toPick(item, manual: true),
                 moreText: context.l10n.covMoreNotFood,
               ),
             // A ledgered 'failed' is a NON-retryable verdict (decode
@@ -671,26 +916,21 @@ class _CoverageScreenState extends State<CoverageScreen> {
             if (report.failed.isNotEmpty)
               _tileSection(
                 title: context.l10n.covFailedEarlier(report.failed.length),
-                action: FilledButton.tonal(
+                action: _action(
                   key: const Key('retryAllFailed'),
-                  onPressed: busy
-                      ? null
-                      : () async {
-                          final l = context.l10n; // before the await
-                          if (await _confirmBulk(
-                              report.failed, l.covVerbRetry)) {
-                            await _processAll(
-                                report.failed, l.covProgRetrying);
-                          }
-                        },
-                  child: Text(context.l10n.covRetryAll),
+                  items: report.failed,
+                  busy: busy,
+                  all: l.covRetryAll,
+                  verb: l.covVerbRetry,
+                  label: l.covProgRetrying,
                 ),
                 help: context.l10n.covFailedHelp,
                 items: report.failed,
-                busy: busy,
-                manual: true,
-                moreText: context.l10n.covMoreRetryAll,
+                tile: (item) => toPick(item, manual: true),
+                moreText: l.covMoreRetryAll,
               ),
+            if (report.logged.isNotEmpty && widget.mealOf != null)
+              _loggedSection(report.logged, busy: busy),
           ],
         ],
       ),
@@ -797,59 +1037,135 @@ class _SummaryCard extends StatelessWidget {
   }
 }
 
+/// One photo: what it shows, large enough to tell a plate from a
+/// screenshot, and when it was taken (nobody knows a photo by its file
+/// name). A logged one is named by its [meal].
 class _PhotoTile extends StatelessWidget {
-  const _PhotoTile({required this.item, required this.thumb, this.onTap});
+  const _PhotoTile({
+    required this.item,
+    required this.thumb,
+    this.onTap,
+    this.picked,
+    this.onEnter,
+    this.opening = false,
+    this.meal,
+  });
+
   final CoverageItem item;
   final Future<Uint8List?> thumb;
   final VoidCallback? onTap;
 
+  /// Whether the user has picked it; null: it is not one to pick.
+  final bool? picked;
+
+  /// Opens the form to enter its meal by hand; null shows no pencil.
+  final VoidCallback? onEnter;
+
+  /// The original for that form is on its way.
+  final bool opening;
+
+  final Meal? meal;
+
+  /// A one-line [ListTile] gives its leading widget no more height.
+  static const double thumbSize = 56;
+
   @override
   Widget build(BuildContext context) {
+    final l = context.l10n;
     final theme = Theme.of(context);
     final colors = context.colors;
-    return ListTile(
-      onTap: onTap,
-      trailing: onTap == null
-          ? null
-          : Icon(Icons.edit_outlined, size: 18, color: colors.accent),
-      contentPadding: const EdgeInsets.symmetric(horizontal: AppSpace.rowH),
-      leading: FutureBuilder<Uint8List?>(
-        future: thumb,
-        builder: (context, snap) {
-          final bytes = snap.data;
-          if (bytes == null || bytes.isEmpty) {
-            return Container(
-              width: 44,
-              height: 44,
-              decoration: BoxDecoration(
-                color: colors.fill,
-                borderRadius: BorderRadius.circular(AppRadius.m),
+    final picked = this.picked;
+    final meal = this.meal;
+    // In the app's short date and clock ('Jul 26 8:05 AM', '7月26日 08:05'):
+    // built by hand it was raw ISO and 24-hour even on a 12-hour English
+    // phone.
+    final taken =
+        '${AppFormats.shortDate(context, isoDate(item.createDate))} '
+        '${AppFormats.time(context, TimeOfDay.fromDateTime(item.createDate))}';
+    Widget box(Widget child) => ClipRRect(
+          borderRadius: BorderRadius.circular(AppRadius.m),
+          child: SizedBox.square(dimension: thumbSize, child: child),
+        );
+    final picture = FutureBuilder<Uint8List?>(
+      future: thumb,
+      builder: (context, snap) {
+        final bytes = snap.data;
+        if (bytes == null || bytes.isEmpty) {
+          return box(ColoredBox(
+            color: colors.fill,
+            child: Icon(Icons.photo_outlined,
+                size: 22, color: colors.secondaryLabel),
+          ));
+        }
+        return box(Image.memory(bytes, fit: BoxFit.cover));
+      },
+    );
+    final buttons = picked == null
+        ? null
+        : Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (opening)
+                const SizedBox.square(
+                    dimension: kMinInteractiveDimension,
+                    child: Center(child: SmallSpinner(size: 20)))
+              else if (onEnter != null)
+                IconButton(
+                  onPressed: onEnter,
+                  tooltip: l.covEnterYourself,
+                  icon:
+                      Icon(Icons.edit_outlined, size: 20, color: colors.accent),
+                ),
+              Icon(
+                picked
+                    ? Icons.check_circle_rounded
+                    : Icons.radio_button_unchecked_rounded,
+                size: 24,
+                color: picked ? colors.accent : colors.tertiaryLabel,
               ),
-              child: Icon(Icons.photo_outlined,
-                  size: 20, color: colors.secondaryLabel),
-            );
-          }
-          return ClipRRect(
-            borderRadius: BorderRadius.circular(AppRadius.m),
-            child: Image.memory(bytes,
-                width: 44, height: 44, fit: BoxFit.cover),
+            ],
           );
-        },
+    // Beside the picture and the buttons the largest sizes left the words
+    // one to a line: there they go under them.
+    final large = isLargeText(context);
+    final name = unitText(
+        l,
+        meal == null
+            ? taken
+            : mealDescription(meal.analysis, fallback: l.nlUnnamedMeal),
+        style: theme.textTheme.bodyLarge?.copyWith(color: colors.label),
+        maxLines: meal == null || large ? null : 2,
+        overflow: meal == null || large ? null : TextOverflow.ellipsis);
+    return Semantics(
+      container: true,
+      checked: picked,
+      child: ListTile(
+        onTap: onTap,
+        contentPadding: const EdgeInsets.symmetric(horizontal: AppSpace.rowH),
+        // Room above and under the picture, which a one-line tile gives none.
+        minTileHeight: thumbSize + 2 * AppSpace.s8,
+        minVerticalPadding: AppSpace.s8,
+        leading: large ? null : picture,
+        title: large
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(children: [picture, const Spacer(), ?buttons]),
+                  const SizedBox(height: AppSpace.s4),
+                  name,
+                ],
+              )
+            : name,
+        subtitle: meal == null
+            ? null
+            : unitText(
+                l,
+                '~${l.kcalAmount(displayTotalCalories(meal.analysis))}'
+                ' · $taken',
+                style: theme.textTheme.bodySmall
+                    ?.copyWith(color: colors.secondaryLabel)),
+        trailing: large ? null : buttons,
       ),
-      title: Text(
-          item.fileName.isEmpty ? context.l10n.covUnnamedPhoto : item.fileName,
-          style: theme.textTheme.bodyLarge?.copyWith(color: colors.label),
-          // One line normally; at the accessibility sizes a name of a
-          // dozen characters was 'demo_p…', so it wraps there instead.
-          overflow: isLargeText(context) ? null : TextOverflow.ellipsis),
-      // When it was taken, in the app's short date and clock ('Jul 26
-      // 8:05 AM', '7月26日 08:05'): built by hand it was raw ISO and
-      // 24-hour even on a 12-hour English phone.
-      subtitle: Text(
-          '${AppFormats.shortDate(context, isoDate(item.createDate))} '
-          '${AppFormats.time(context, TimeOfDay.fromDateTime(item.createDate))}',
-          style: theme.textTheme.bodySmall
-              ?.copyWith(color: colors.secondaryLabel)),
     );
   }
 }

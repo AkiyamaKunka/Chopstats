@@ -14,16 +14,13 @@ import '../support/fake_meals_dao.dart';
 final strings = CoachStrings(
   title: (k) => 'Today: $k kcal',
   titleYesterday: (k) => 'Yesterday: $k kcal',
-  empty: 'Nothing logged today.',
-  emptyYesterday: 'Nothing logged yesterday.',
-  underGoal: (d) => '$d under goal',
-  underTypical: (d) => '$d below usual',
-  partialGoal: (d) => '$d under goal, meals missing?',
-  partialTypical: (d) => '$d below usual, meals missing?',
-  onTarget: 'On target.',
-  onTypical: 'About usual.',
-  overGoal: (d) => '$d over goal',
-  overTypical: (d) => '$d above usual',
+  emptyTitle: 'Today: no meals',
+  emptyTitleYesterday: 'Yesterday: no meals',
+  empty: 'Open the app.',
+  emptyLast: 'Next one after your next meal.',
+  dayGoal: (g) => 'Your goal: $g',
+  dayTypical: (t) => 'Your usual day: $t',
+  partial: 'Missed a meal?',
   noReference: 'Logged.',
   detail: (m, p) => '$m meals · $p g protein',
 );
@@ -111,24 +108,43 @@ void main() {
       'window Today uses', () async {
     final now = DateTime(2026, 8, 6, 21, 31);
     dao.put(meal(iso(now), 1600, id: 1));
-    // Two prior days → a median exists (2,000).
+    // Three prior days → a typical day exists (2,000).
     dao.put(meal(iso(now.subtract(const Duration(days: 1))), 2000, id: 2));
     dao.put(meal(iso(now.subtract(const Duration(days: 2))), 2000, id: 3));
+    dao.put(meal(iso(now.subtract(const Duration(days: 3))), 2000, id: 4));
 
     await maybePostDailySummary(deps(now: now));
-    expect(posted.single.$2, contains('400 below usual'));
+    expect(posted.single.$2, contains('Your usual day: 2,000'));
 
     posted.clear();
     await maybePostDailySummary(deps(now: now, goal: 1200));
-    expect(posted.single.$2, contains('400 over goal'),
+    expect(posted.single.$2, contains('Your goal: 1,200'),
         reason: 'a set goal must win over the median');
     expect(posted.single.$2, isNot(contains('usual')));
+  });
+
+  test('two days before are not a typical day yet; the third leaves a '
+      'half-logged first day out', () async {
+    // Installed at lunch on the 3rd, a full day on the 4th.
+    dao.put(meal('2026-08-03', 533, id: 1));
+    dao.put(meal('2026-08-04', 1950, id: 2));
+    dao.put(meal('2026-08-05', 1900, id: 3));
+    dao.put(meal('2026-08-06', 1850, id: 4));
+    Future<CoachSummary> on(int day) => summaryForDay(
+        dao: dao,
+        day: DateTime(2026, 8, day),
+        calorieGoal: 0,
+        strings: strings);
+    final third = await on(5);
+    expect(third.reference, CoachReference.none);
+    expect(third.body, startsWith('Logged.'));
+    expect((await on(6)).body, contains('Your usual day: 1,900'));
   });
 
   test('an empty day still reports, without inventing a deficit', () async {
     final now = DateTime(2026, 8, 6, 21, 31);
     expect(await maybePostDailySummary(deps(now: now, goal: 2000)), isTrue);
-    expect(posted.single.$2, 'Nothing logged today.');
+    expect(posted.single, ('Today: no meals', 'Open the app.'));
   });
 
   test('a malformed report time posts nothing rather than guessing',
@@ -181,8 +197,8 @@ void main() {
     final tomorrowSlot = DateTime(2026, 8, 7, 23, 55);
     final s = await summaryForDay(
         dao: dao, day: tomorrowSlot, calorieGoal: 2000, strings: strings);
-    expect(s.title, 'Today: 0 kcal');
-    expect(s.body, 'Nothing logged today.');
+    expect(s.title, 'Today: no meals');
+    expect(s.body, 'Open the app.');
   });
 
   // ---------------------------------------------------------------------
@@ -231,14 +247,15 @@ void main() {
   test('a catch-up compares against the days before the day it covers',
       () async {
     final slotDay = DateTime(2026, 8, 15);
-    dao.put(meal(iso(slotDay), 1600, id: 1));
+    dao.put(meal(iso(slotDay), 1000, id: 1));
     dao.put(meal(iso(slotDay.subtract(const Duration(days: 1))), 2000, id: 2));
     dao.put(meal(iso(slotDay.subtract(const Duration(days: 2))), 2000, id: 3));
+    dao.put(meal(iso(slotDay.subtract(const Duration(days: 3))), 2000, id: 4));
     final now = DateTime(2026, 8, 16, 0, 52);
     await maybePostDailySummary(deps(now: now, reportTime: '23:34'));
-    // 1600 vs a 2000 median. If the window were anchored to the CLOCK the
-    // covered day would sit inside its own baseline and skew the median.
-    expect(posted.single.$2, contains('400 below usual'));
+    // The covered day must not sit in its own baseline: anchored to the
+    // CLOCK, the window would hold its 1,000 kcal and skew the median.
+    expect(posted.single.$2, contains('Your usual day: 2,000'));
   });
 
   test('an early-morning run with no missed slot stays silent', () async {
@@ -337,34 +354,34 @@ void main() {
   // ---------------------------------------------------------------------
   // C16/C40: a summary time after midnight. The covered day was the day
   // the slot fell on, so a 00:30 card always said 'Today: 0 kcal' and the
-  // day that had just ended was never summarised. Slots from 00:00 to
-  // 03:59 now describe the previous calendar day (the app's previous-night
-  // rule), as 'Yesterday'. Run under several zones, DST ones included:
+  // day that had just ended was never summarised. Slots before 04:00 were
+  // made to describe the previous calendar day, as 'Yesterday'; since then
+  // all slots before noon do: at 08:00 the new day has hardly begun, and
+  // the card said it had no meals, every morning. Run under several zones, DST ones included:
   //   for z in UTC America/Chicago Asia/Shanghai Pacific/Auckland; do
   //     TZ=$z flutter test test/report/daily_summary_test.dart; done
   // ---------------------------------------------------------------------
-  group('a slot before 04:00 describes the day that just ended', () {
-    test('summaryDayFor: 00:00, 00:30 and 03:59 are the day before; 04:00 '
-        'is its own day', () {
+  group('a slot before noon describes the day that just ended', () {
+    test('summaryDayFor: 00:00 to 11:59 are the day before; 12:00 is its '
+        'own day', () {
       expect(summaryDayFor(DateTime(2026, 8, 16, 0, 0)), DateTime(2026, 8, 15));
       expect(summaryDayFor(DateTime(2026, 8, 16, 0, 30)), DateTime(2026, 8, 15));
       expect(summaryDayFor(DateTime(2026, 8, 16, 3, 59)), DateTime(2026, 8, 15));
-      expect(summaryDayFor(DateTime(2026, 8, 16, 4, 0)), DateTime(2026, 8, 16));
+      expect(summaryDayFor(DateTime(2026, 8, 16, 8, 0)), DateTime(2026, 8, 15));
+      expect(summaryDayFor(DateTime(2026, 8, 16, 11, 59)), DateTime(2026, 8, 15));
+      expect(summaryDayFor(DateTime(2026, 8, 16, 12, 0)), DateTime(2026, 8, 16));
       expect(summaryDayFor(DateTime(2026, 8, 16, 21, 30)), DateTime(2026, 8, 16));
       // Across a month and a year.
       expect(summaryDayFor(DateTime(2026, 9, 1, 0, 30)), DateTime(2026, 8, 31));
       expect(summaryDayFor(DateTime(2027, 1, 1, 0, 30)), DateTime(2026, 12, 31));
     });
 
-    // Review: on the day DST starts where clocks jump at 03:00 (Europe/
-    // Athens, 2026-03-29, 03:00 → 04:00) a 03:30 slot does not exist and
-    // normalises to 04:30; the hour of the normalised time read as 'not a
-    // night slot' and the card said 'Today: 0 kcal'. The CONFIGURED hour
-    // decides. Meaningful under TZ=Europe/Athens; true everywhere.
+    // Review: a slot the DST start skips normalises to an hour later. The
+    // CONFIGURED hour decides.
     test('the configured hour decides, not the normalised one', () {
-      final normalised = DateTime(2026, 3, 29, 3, 30); // 04:30 in Athens
-      expect(iso(summaryDayFor(normalised, slotHour: 3)), '2026-03-28');
-      expect(iso(summaryDayFor(DateTime(2026, 3, 29, 4, 30), slotHour: 4)),
+      expect(iso(summaryDayFor(DateTime(2026, 3, 29, 12, 30), slotHour: 11)),
+          '2026-03-28');
+      expect(iso(summaryDayFor(DateTime(2026, 3, 29, 11, 30), slotHour: 12)),
           '2026-03-29');
     });
 
@@ -395,7 +412,7 @@ void main() {
       expect(iso(summaryDayFor(DateTime(2026, 11, 1, 0, 30))), '2026-10-31');
     });
 
-    for (final reportTime in ['00:00', '00:30', '03:59']) {
+    for (final reportTime in ['00:00', '00:30', '03:59', '08:00', '11:58']) {
       test('$reportTime: posts the day that ended, as Yesterday, and '
           'watermarks that day', () async {
         dao.put(meal('2026-08-15', 1800));
@@ -410,11 +427,11 @@ void main() {
       });
     }
 
-    test('04:00: posts today, as before', () async {
+    test('12:00: posts today', () async {
       dao.put(meal('2026-08-15', 1800));
       dao.put(meal('2026-08-16', 300, id: 2));
-      final now = DateTime(2026, 8, 16, 4, 1);
-      expect(await maybePostDailySummary(deps(now: now, reportTime: '04:00')),
+      final now = DateTime(2026, 8, 16, 12, 1);
+      expect(await maybePostDailySummary(deps(now: now, reportTime: '12:00')),
           isTrue);
       expect(posted.single.$1, 'Today: 300 kcal');
       expect(marks, ['2026-08-16']);

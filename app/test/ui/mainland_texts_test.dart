@@ -164,12 +164,12 @@ void main() {
       }
 
       expect(await said(offline: false), '❌ ${l.errRegionBlocked('Qwen')}');
-      expect(await said(offline: true), l.nlErrorContactingAi);
+      expect(await said(offline: true), l.describedUnreachable);
       debugMainlandEditionOverride = true;
       expect(await said(offline: false),
           '❌ ${l.errRegionBlockedMainland('Qwen')}');
       expect(await said(offline: true),
-          _withSwitch(l, l.nlErrorContactingAi));
+          _withSwitch(l, l.describedUnreachable));
     });
 
     testWidgets('[$lang] a description that failed before the edition does '
@@ -268,7 +268,7 @@ void main() {
             '${on ? '' : ' (check the VPN)'}.');
         final credit = failed(await run(noCredit));
         expect(credit.summary, l.diagOutOfCredit);
-        expect(credit.fix, on ? l.diagFixTopUpMainland : l.diagFixTopUp);
+        expect(credit.fix, l.diagFixTopUpMainland, reason: 'Qwen in both');
       }
     });
 

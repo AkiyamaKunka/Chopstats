@@ -27,6 +27,7 @@ import 'package:calorie_tracker/ui/widgets/described_meals_rows.dart';
 import 'package:calorie_tracker/ui/widgets/meal_card.dart';
 import 'package:calorie_tracker/ui/widgets/reveal_highlight.dart';
 import 'package:calorie_tracker/ui/widgets/small_spinner.dart';
+import 'package:calorie_tracker/ui/widgets/swipe_to_delete_meal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show DebugSemanticsDumpOrder;
 import 'package:flutter/semantics.dart' show SemanticsNode;
@@ -156,10 +157,7 @@ void main() {
   Set<int> ringed(WidgetTester tester) => {
         for (final e in find.byType(RevealHighlight).evaluate())
           if (tester.state<RevealHighlightState>(find.byWidget(e.widget)).lit)
-            int.parse(
-                ((e.widget as RevealHighlight).child.key! as ValueKey<String>)
-                    .value
-                    .substring('meal'.length)),
+            ((e.widget as RevealHighlight).child as SwipeToDeleteMeal).meal.id,
       };
 
   group('Today', () {
@@ -423,6 +421,71 @@ void main() {
               contains('Carbs'),
               contains('Fat'))));
       handle.dispose();
+    });
+
+    // Retry would be refused the same.
+    testWidgets('one the key is refused for leads to AI Provider; once that '
+        'is changed, all of them go on', (tester) async {
+      executor.nextDescribe = const DescribeOutcome(
+          error: '❌ The provider rejected the API key.',
+          help: DescribeHelp.settings);
+      var opened = 0;
+      void Function()? there;
+      line = DescribedMeals(
+          executor: executor,
+          dao: dao,
+          settings: settings,
+          clock: tester.binding.clock.now);
+      await pumpApp(
+          tester,
+          Scaffold(
+              body: TodayScreen(
+                  dao: dao,
+                  settings: settings,
+                  described: line,
+                  onOpenAiProvider: () async {
+                    opened++;
+                    there?.call();
+                  })));
+      answer().complete();
+      line
+        ..add('eggs')
+        ..add('salad');
+      await _frames(tester);
+      final fix = _key('describedFix');
+      expect(fix, findsNWidgets(2));
+      expect(tester.widget(fix.first), isA<FilledButton>());
+      expect(tester.widget(_key('describedRetry').first), isA<TextButton>());
+
+      await tester.tap(fix.first);
+      await _frames(tester);
+      expect(opened, 1);
+      expect(executor.describedTexts, ['eggs', 'salad'],
+          reason: 'nothing was changed there');
+
+      executor.nextDescribe = FakeExecutor().nextDescribe;
+      there = () => settings.apiKey = 'another-key';
+      await tester.tap(fix.first);
+      await _frames(tester);
+      expect(executor.describedTexts, ['eggs', 'salad', 'eggs', 'salad']);
+      expect(dao.meals, hasLength(2));
+      await tester.pump(DescribedMeals.loggedFor);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('where only other words help, Edit text comes first',
+        (tester) async {
+      executor.nextDescribe = const DescribeOutcome(
+          error: "🚫 I couldn't detect food in that description.",
+          help: DescribeHelp.words);
+      await pumpTheApp(tester);
+      answer().complete();
+      await describe(tester, 'a rock');
+      final edit = _key('describedEdit'), retry = _key('describedRetry');
+      expect(tester.widget(edit), isA<FilledButton>());
+      expect(tester.widget(retry), isA<TextButton>());
+      expect(tester.getTopLeft(edit).dx, lessThan(tester.getTopLeft(retry).dx));
+      expect(_key('describedFix'), findsNothing);
     });
 
     testWidgets('Retry asks before another AI gets the words', (tester) async {

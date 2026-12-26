@@ -177,9 +177,19 @@ Set<int> _lit(WidgetTester tester) => {
       for (final ring in tester.stateList<RevealHighlightState>(
           find.byType(RevealHighlight)))
         if (ring.lit)
-          int.parse((ring.widget.child.key! as ValueKey<String>)
-              .value
-              .replaceFirst('meal', '')),
+          for (final card in find
+              .descendant(
+                  of: find.byWidget(ring.widget),
+                  matching: find.byWidgetPredicate((w) => _mealOf(w) != null))
+              .evaluate())
+            _mealOf(card.widget)!,
+    };
+
+/// The id of the meal whose card [widget] is, by its key ('meal7').
+int? _mealOf(Widget widget) => switch (widget.key) {
+      ValueKey<String>(:final value) when value.startsWith('meal') =>
+        int.tryParse(value.substring(4)),
+      _ => null,
     };
 
 /// The app stands on meal [id]: its card whole on Today, between the title
@@ -343,6 +353,9 @@ void main() {
             items: [foodItem('Dinner', 600)]));
         await w.start(tester);
         await _log(tester, 'addUsual');
+        // Below the meals since yesterday, one more than in the other tests.
+        await tester.dragUntilVisible(find.text('Oatmeal'),
+            find.byType(UsualFoodsScreen), const Offset(0, -150));
         await _tap(tester, find.text('Oatmeal'));
         // As on a phone, where the database takes a frame or two.
         w.dao.readTakes = const Duration(milliseconds: 60);

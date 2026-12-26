@@ -27,6 +27,7 @@ import 'package:flutter/widgets.dart';
 import '../core/coerce.dart' show formatClock, isoDate, parseClock, safeNumber;
 import '../core/contracts.dart';
 import '../core/mainland_edition.dart';
+import '../core/meal_when.dart' show mealTimes;
 import '../core/restaurant_assist_logic.dart' show dropAssistClaims;
 import '../services/local_store.dart';
 import '../services/photo/background_time.dart' show appEngineInForeground;
@@ -34,8 +35,9 @@ import 'ai_consent.dart' show aiConsentNeeded;
 import 'coach_strings.dart' show localizationsFor;
 import 'format.dart' show displayTotalCalories, formatKcal, mealDescription;
 import 'l10n.dart' show AppLocalizations;
+import 'lighter_model.dart' show lighterModelFor;
 import 'meal_edit_logic.dart'
-    show MealDraft, isRealIsoDate, maxDescriptionChars;
+    show MealDraft, MealItemDraft, isRealIsoDate, maxDescriptionChars;
 import 'outcome_text.dart' show dayTimeLabel, savedLine, savedOnDay;
 import 'refresh_signal.dart' show signalMealsChanged;
 import 'services.dart' show SettingsStore;
@@ -55,18 +57,34 @@ enum DescribedState {
 /// One description in the line.
 class DescribedMeal {
   DescribedMeal._(this._text,
-      {required this.day, required this.time, required this.at});
+      {required this._day,
+      required this._time,
+      required this.at,
+      ({String day, String time})? own})
+      : own = own ?? (day: _day, time: _time);
 
   /// As the user typed it.
   String get text => _text;
   String _text;
 
-  /// Typed over [text] in Edit text and not sent yet ([DescribedMeals.keepEdit]).
-  String? _typed;
+  /// Typed over [text] in Edit text and not sent yet ([DescribedMeals.keepEdit]),
+  /// with the day and the clock the page showed.
+  ({String text, String day, String time})? _typed;
 
-  /// The day ('YYYY-MM-DD') and the clock its meal is logged with.
-  final String day;
-  final String time;
+  /// The day ('YYYY-MM-DD') and the clock its meal is logged with. Other
+  /// words can name another day ([DescribedMeals.replace]).
+  String get day => _day;
+  String _day;
+  String get time => _time;
+  String _time;
+
+  /// The day and the clock of the page its words were typed on. [day] and
+  /// [time] can be those the words name; other words go back to these.
+  final ({String day, String time}) own;
+
+  /// The days it had before: its meal may be in the log there already
+  /// ([_maybeLogged]).
+  final Set<String> _daysBefore = {};
 
   /// When it was submitted: the timestamp of its meal, which tells it from
   /// every other one, also after the phone has closed the app.
@@ -90,6 +108,10 @@ class DescribedMeal {
 
   /// It failed for the daily limit, which is worded when it is shown.
   bool _paused = false;
+
+  /// What helps with it, while it is [DescribedState.failed].
+  DescribeHelp get help => _help;
+  DescribeHelp _help = DescribeHelp.again;
 
   /// A message says that it failed: its row, on the page but out of view,
   /// does not say it to a screen reader as well, until the user goes to it.
@@ -143,11 +165,23 @@ class DescribedMeal {
     _pause = _shown = null;
   }
 
+  void _moveTo(String day, String time) {
+    if (day != _day) _daysBefore.add(_day);
+    _day = day;
+    _time = time;
+    _daysBefore.remove(day);
+  }
+
   Map<String, Object?> _toJson() => {
-        'text': _typed ?? _text,
-        'day': day,
-        'time': time,
+        'text': _typed?.text ?? _text,
+        'day': _typed?.day ?? day,
+        'time': _typed?.time ?? time,
         'at': at,
+        if (own != (day: _typed?.day ?? day, time: _typed?.time ?? time))
+          'own': {'day': own.day, 'time': own.time},
+        if ({..._daysBefore, day}..remove(_typed?.day ?? day)
+            case final before when before.isNotEmpty)
+          'before': [...before],
         if (_state == DescribedState.failed) 'failed': true,
         // Of the words that were sent, not of those typed since.
         if (_typed == null) ...{
@@ -158,6 +192,7 @@ class DescribedMeal {
             'language': ?_language,
             if (_mainland) 'mainland': true,
             if (_paused) 'paused': true,
+            if (_help != DescribeHelp.again) 'help': _help.name,
           },
         },
       };
@@ -177,9 +212,18 @@ class DescribedMeal {
         DateTime.tryParse(at) == null) {
       return null;
     }
-    final entry = DescribedMeal._(text, day: day, time: time, at: at)
+    final own = switch (kept['own']) {
+      {'day': final String day, 'time': final String time}
+          when isRealIsoDate(day) && parseClock(time) != null =>
+        (day: day, time: time),
+      _ => null,
+    };
+    final entry = DescribedMeal._(text, day: day, time: time, at: at, own: own)
       .._sends = sends is int ? sends : 0
       .._maybeLogged = true;
+    if (kept['before'] case final List before) {
+      entry._daysBefore.addAll(before.whereType<String>().where(isRealIsoDate));
+    }
     entry._sent = kept['sent'] == true || entry._sends > 0;
     if (kept['failed'] == true) {
       final reason = kept['reason'], language = kept['language'];
@@ -188,7 +232,9 @@ class DescribedMeal {
         .._reason = reason is String ? reason : null
         .._language = language is String ? language : null
         .._mainland = kept['mainland'] == true
-        .._paused = kept['paused'] == true;
+        .._paused = kept['paused'] == true
+        .._help =
+            DescribeHelp.values.asNameMap()[kept['help']] ?? DescribeHelp.again;
     }
     return entry;
   }
@@ -300,23 +346,34 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
       return fits ? entry._reason : null;
     }
     final until = settings.isQuotaPaused ? settings.quotaPauseUntil : null;
-    return until == null
-        ? null
-        : l.errQuotaPausedText(dayTimeLabel(l, until.toLocal(), now: now));
+    if (until == null) return null;
+    final time = dayTimeLabel(l, until.toLocal(), now: now);
+    final lighter = lighterFor(entry);
+    return lighter == null
+        ? l.errQuotaPausedText(time)
+        : l.describedQuotaPausedLighter(time, lighter);
   }
 
+  /// The model that could estimate [entry] now, while the daily limit of the
+  /// one in use holds it: its row offers that in the place of Retry.
+  String? lighterFor(DescribedMeal entry) =>
+      entry._paused ? lighterModelFor(settings) : null;
+
   /// Puts [text] in line, for a meal of [day] at [time]: without them, today
-  /// and now. Call it after the consent question only.
-  DescribedMeal add(String text, {String? day, String? time}) {
+  /// and now. [own]: the day and the clock of its page, when the words name
+  /// others. Call it after the consent question only.
+  DescribedMeal add(String text,
+      {String? day, String? time, ({String day, String time})? own}) {
     final now = _clock();
     var at = now;
     while (_entries.any((e) => e.at == at.toIso8601String())) {
       at = at.add(const Duration(seconds: 1)); // a clock that stands still
     }
     final entry = DescribedMeal._(text.trim(),
-        day: day != null && isRealIsoDate(day) ? day : isoDate(now),
-        time: time != null && parseClock(time) != null ? time : formatClock(now),
-        at: at.toIso8601String());
+        day: _dayOr(day, isoDate(now)),
+        time: _timeOr(time, formatClock(now)),
+        at: at.toIso8601String(),
+        own: own);
     _entries.add(entry);
     _changed();
     look(entry);
@@ -324,15 +381,33 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
     return entry;
   }
 
+  static String _dayOr(String? day, String other) =>
+      day != null && isRealIsoDate(day) ? day : other;
+  static String _timeOr(String? time, String other) =>
+      time != null && parseClock(time) != null ? time : other;
+
   /// Sends one that failed again. Call it after the consent question only.
   void retry(DescribedMeal entry) => _restart(entry, entry._text);
 
-  /// [retry] with other words, for the same day and time.
-  void replace(DescribedMeal entry, String text) {
+  /// [retry] for every one that waited for another model, key or AI service,
+  /// after the user has changed that: the daily limit of the one before, or
+  /// its refusal, held them all.
+  void retryHeld() {
+    for (final entry in entries) {
+      if (entry._paused || entry._help == DescribeHelp.settings) retry(entry);
+    }
+  }
+
+  /// [retry] with other words, for the same day and time unless the page of
+  /// the words has shown others.
+  void replace(DescribedMeal entry, String text, {String? day, String? time}) {
     if (text.trim() != entry._text) {
       entry
         .._answer = null
         .._sent = false;
+    }
+    if (entry._state == DescribedState.failed) {
+      entry._moveTo(_dayOr(day, entry.day), _timeOr(time, entry.time));
     }
     _restart(entry, text.trim());
     look(entry);
@@ -341,13 +416,17 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
   /// Keeps [words], typed over those of [entry] and not sent yet, for the
   /// next start of the app, while the user is in another one: the phone may
   /// close this one there. Null once that is over. The line itself goes on
-  /// with the words it has.
-  void keepEdit(DescribedMeal entry, String? words) {
+  /// with the words it has. [day] and [time] are those the page showed.
+  void keepEdit(DescribedMeal entry, String? words, {String? day, String? time}) {
     final typed = words == null ||
             words.trim().isEmpty ||
             words.trim() == entry._text
         ? null
-        : words;
+        : (
+            text: words,
+            day: _dayOr(day, entry.day),
+            time: _timeOr(time, entry.time),
+          );
     if (typed == entry._typed) return;
     entry._typed = typed;
     if (_entries.contains(entry)) unawaited(_write());
@@ -361,6 +440,7 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
       .._state = DescribedState.estimating
       .._reason = null
       .._paused = false
+      .._help = DescribeHelp.again
       .._saidElsewhere = false
       .._again = false
       .._sends = 0;
@@ -568,16 +648,18 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
       }
       return null;
     }
-    _fail(entry, outcome.error, paused: outcome.quotaPaused);
+    _fail(entry, outcome.error,
+        paused: outcome.quotaPaused, help: outcome.help);
     return null;
   }
 
   Future<void> _log(
       DescribedMeal entry, List<Map<String, dynamic>> answer) async {
     final now = _clock();
+    final times = _timesOf(entry, answer.length);
     final analyses = [
-      for (final meal in answer)
-        ?describedMealToLog(meal, day: entry.day, time: entry.time, now: now),
+      for (final (i, meal) in answer.indexed)
+        ?describedMealToLog(meal, day: entry.day, time: times[i], now: now),
     ];
     if (analyses.length < answer.length) {
       // Not the ones that could be: the day would be short of a meal.
@@ -598,7 +680,7 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
         Meal meal(int i, int id) => Meal(
             id: id,
             date: entry.day,
-            time: entry.time,
+            time: times[i],
             timestamp: entry._stamp(i),
             source: MealSource.manualText, // spec §4.6 parity
             analysis: analyses[i]);
@@ -626,11 +708,26 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(_tell(entry));
   }
 
-  void _fail(DescribedMeal entry, String? reason, {bool paused = false}) {
+  /// The time of each of the [count] meals: that of [entry]; on another day,
+  /// each its own where the words name as many meals, as the page showed.
+  static List<String> _timesOf(DescribedMeal entry, int count) {
+    if (count > 1 && entry.day != isoDate(DateTime.parse(entry.at))) {
+      final named = [
+        for (final minute in mealTimes(entry.text))
+          formatClock(DateTime(2000, 1, 1, 0, minute)),
+      ];
+      if (named.length == count && named.first == entry.time) return named;
+    }
+    return List.filled(count, entry.time);
+  }
+
+  void _fail(DescribedMeal entry, String? reason,
+      {bool paused = false, DescribeHelp help = DescribeHelp.again}) {
     entry
       .._state = DescribedState.failed
       .._reason = paused ? null : reason
       .._paused = paused
+      .._help = help
       .._language = _l.localeName;
     if (!_entries.contains(entry)) return; // shown when it is put back
     // Before the row changes, as for a logged one.
@@ -725,10 +822,12 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
     }
   }
 
-  /// The described meals of [entry]'s day that are in the log, by timestamp.
+  /// The described meals of [entry]'s day, and of those it had before, that
+  /// are in the log, by timestamp.
   Future<Map<String, Meal>> _loggedOf(DescribedMeal entry) async => {
-        for (final meal in await dao.mealsBetween(entry.day, entry.day))
-          if (meal.source == MealSource.manualText) meal.timestamp: meal,
+        for (final day in {entry.day, ...entry._daysBefore})
+          for (final meal in await dao.mealsBetween(day, day))
+            if (meal.source == MealSource.manualText) meal.timestamp: meal,
       };
 }
 
@@ -756,13 +855,26 @@ Map<String, dynamic>? describedMealToLog(Map<String, dynamic> answer,
       analysis: said));
   // A total that is missing, or 0 over foods that have some, is their sum.
   final sums = draft.itemTotals();
-  String total(String given, num sum) =>
-      (num.tryParse(given.trim()) ?? 0) == 0 && sum > 0 ? '$sum' : given;
+  // The sum of only some of the foods is too low, and nobody would know.
+  if ((num.tryParse(draft.calories.trim()) ?? 0) == 0 &&
+      sums.calories > 0 &&
+      draft.items.any((item) => item.calories.trim().isEmpty)) {
+    return null;
+  }
+  // Nor would they for the other numbers: such a total stays as it was given,
+  // and one that was not given is left out, as a photo's (fillMissingTotals).
+  String total(String given, num sum, [String Function(MealItemDraft)? of]) =>
+      (num.tryParse(given.trim()) ?? 0) == 0 &&
+              sum > 0 &&
+              (of == null ||
+                  draft.items.every((item) => of(item).trim().isNotEmpty))
+          ? '$sum'
+          : given;
   draft
     ..calories = total(draft.calories, sums.calories)
-    ..protein = total(draft.protein, sums.protein)
-    ..carbs = total(draft.carbs, sums.carbs)
-    ..fat = total(draft.fat, sums.fat);
+    ..protein = total(draft.protein, sums.protein, (item) => item.protein)
+    ..carbs = total(draft.carbs, sums.carbs, (item) => item.carbs)
+    ..fat = total(draft.fat, sums.fat, (item) => item.fat);
   if (draft.calories.trim().isEmpty &&
       !draft.items.any((item) => item.calories.trim().isNotEmpty)) {
     return null;
@@ -772,7 +884,16 @@ Map<String, dynamic>? describedMealToLog(Map<String, dynamic> answer,
     name = name.skipLast(1);
   }
   draft.description = name.string;
-  return draft.validate().isEmpty ? draft.toAnalysis(now: now) : null;
+  if (draft.validate().isNotEmpty) return null;
+  final analysis = draft.toAnalysis(now: now);
+  for (final (key, given, sum) in [
+    ('total_protein_g', draft.protein, sums.protein),
+    ('total_carbs_g', draft.carbs, sums.carbs),
+    ('total_fat_g', draft.fat, sums.fat),
+  ]) {
+    if (given.trim().isEmpty && sum > 0) analysis.remove(key);
+  }
+  return analysis;
 }
 
 /// What is said of [entry] once it is logged, with its day when that is not

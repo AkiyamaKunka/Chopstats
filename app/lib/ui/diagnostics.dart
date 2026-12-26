@@ -41,7 +41,13 @@ import '../services/server_http_client.dart'
 import 'assist_view.dart' show assistProviderLabel;
 import 'format.dart' show formatKcal;
 import 'outcome_text.dart'
-    show accountBlockedText, isBadServerAddress, serverNotReadyText;
+    show
+        accountBlockedText,
+        isBadServerAddress,
+        isModelNotFree,
+        serverLimitText,
+        serverNotReadyText,
+        topUpFix;
 import 'provider_names.dart';
 import 'services.dart';
 
@@ -58,7 +64,7 @@ class DiagResult {
 }
 
 /// Providers whose endpoints sit outside the mainland-China firewall.
-const Set<String> _vpnNeeded = {'gemini', 'openai', 'anthropic', 'xai'};
+const Set<String> providersBehindVpn = {'gemini', 'openai', 'anthropic', 'xai'};
 
 const Map<String, String> _probeUrls = {
   'gemini': 'https://generativelanguage.googleapis.com/',
@@ -230,7 +236,7 @@ class ProviderDiagnostics {
                 ? l.diagFixServerCertificate
                 : notHttps
                     ? l.diagFixServerNotHttps
-                    : _vpnNeeded.contains(provider)
+                    : providersBehindVpn.contains(provider)
                         ? l.diagFixVpn
                         : isServer
                             ? l.diagFixServerUnreachable
@@ -271,9 +277,7 @@ class ProviderDiagnostics {
             : DiagResult(
                 l.diagStageAuth, DiagStatus.warn, l.diagOutOfCredit,
                 detail: probe.message,
-                fix: mainlandEdition
-                    ? l.diagFixTopUpMainland
-                    : l.diagFixTopUp);
+                fix: topUpFix(l, provider));
       case KeyProbeResult.rateLimited:
         // The own server's check reached no verdict on the key (the proxy
         // in front of a stopped server answered 502, no answer in time, a
@@ -313,7 +317,9 @@ class ProviderDiagnostics {
         // The key is fine; the text and photo stages would fail on the
         // same model id, so stop here with the one fix that helps.
         yield DiagResult(l.diagStageAuth, DiagStatus.fail,
-            l.diagModelNotFound(settings.model),
+            isModelNotFree(probe.message)
+                ? l.errModelNotFree
+                : l.diagModelNotFound(settings.model),
             detail: probe.message, fix: l.diagFixPickModel);
         return;
       case KeyProbeResult.regionBlocked:
@@ -403,6 +409,17 @@ class ProviderDiagnostics {
           l.diagStagePhoto, DiagStatus.fail, l.diagPhotoTempFail,
           detail: l.diagQuotaPaused,
           fix: keepsPhotos ? l.diagFixQuota : l.diagFixQuotaPlay);
+    } else if (classifyAnalysisError(photo.error) ==
+        AnalysisErrorKind.serverSignIn) {
+      // Nothing passes by itself here: the fix is Connect Claude.
+      yield DiagResult(
+          l.diagStagePhoto, DiagStatus.fail, l.diagPhotoPermFail,
+          detail: photo.error, fix: l.errServerSignInText);
+    } else if (serverLimitText(l, photo.error) case final limit?) {
+      // Not photo.error: its time is written for the app to read.
+      yield DiagResult(
+          l.diagStagePhoto, DiagStatus.fail, l.diagPhotoLimit,
+          fix: limit);
     } else {
       yield DiagResult(
           l.diagStagePhoto,

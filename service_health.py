@@ -117,6 +117,17 @@ def apply_report_health(data: dict, ok: bool, target_date: str, *, source: str,
         extra={"last_report_path": report_path} if report_path else None)
 
 
+def apply_report_skipped(data: dict, target_date: str, *, source: str) -> dict:
+    """Mutate `data` for a night with nothing to report. It counts as done,
+    unless the last report could not be delivered: nothing was sent, so
+    nothing shows that the next one would arrive, and the failure stays."""
+    record = data.setdefault("daily_report", {})
+    record["last_skipped_date"] = target_date
+    if record.get("last_ok") is False:
+        return data
+    return apply_report_health(data, True, target_date, source=source)
+
+
 def apply_activity_health(data: dict, ok: bool, target_date: str, *, source: str,
                           error_summary: str = "") -> dict:
     """Mutate `data` in place with an activity-sync attempt record.

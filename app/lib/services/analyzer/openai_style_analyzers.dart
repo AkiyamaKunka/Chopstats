@@ -70,7 +70,9 @@ class OpenAiAnalyzer extends _HttpVisionAnalyzer {
 /// - [extraBody] for provider extension fields — Doubao and GLM vision
 ///   models THINK by default; `thinking: {type: disabled}` cuts the cost
 ///   and latency of a fixed-schema extraction task (researched 2026-07-29).
-///   Qwen's models do too; its switch is `enable_thinking: false`.
+///   Qwen's models do too; its switch is `enable_thinking: false`. A GLM
+///   model without the switch thinks as little as it can
+///   ([_glmAlwaysThinks]).
 class OpenAiCompatAnalyzer extends _HttpVisionAnalyzer {
   OpenAiCompatAnalyzer(
     super.settings, {
@@ -130,6 +132,9 @@ class OpenAiCompatAnalyzer extends _HttpVisionAnalyzer {
     // and sending {type: disabled} to one is a hard 400 on every call.
     final extras = Map<String, Object?>.of(extraBody);
     if (model.contains('thinking')) extras.remove('thinking');
+    if (_glmAlwaysThinks(model) && extras.remove('thinking') != null) {
+      extras['reasoning_effort'] = 'low';
+    }
     if (!_qwenThinkingCanBeOff(model)) extras.remove('enable_thinking');
     return http.Request('POST', endpoint)
       ..headers.addAll(extraHeaders)
@@ -223,7 +228,7 @@ class AnthropicAnalyzer extends _HttpVisionAnalyzer {
       }
     }
     _requireWholeAnswer(text, body['stop_reason']);
-    if (text != null) return text;
+    if (text != null) return _requireText(text);
     throw const FormatException('no text block in reply');
   }
 }
@@ -267,6 +272,14 @@ bool _qwenThinkingCanBeOff(String model) =>
       'qwen3.8-2.4t-a95b',
     }.contains(model);
 
+/// Whether the GLM model named [model] always thinks. Zhipu's current photo
+/// models do (GLM-5.3-Flash and GLM-5.4), and `thinking: {type: disabled}`
+/// is a 400 there (docs.bigmodel.cn/cn/guide/capabilities/thinking). They
+/// take `reasoning_effort` instead, `low` at the least. A later model is
+/// taken to do the same.
+bool _glmAlwaysThinks(String model) =>
+    RegExp(r'^glm-(5\.[3-9]|[6-9])').hasMatch(model);
+
 OpenAiCompatAnalyzer createDoubaoAnalyzer(AppSettings settings,
         {http.Client? client}) =>
     OpenAiCompatAnalyzer(settings,
@@ -305,7 +318,7 @@ OpenAiCompatAnalyzer createGlmAnalyzer(AppSettings settings,
           'thinking': {'type': 'disabled'}
         },
         notFoundHint: 'GLM model not found — check the model name in '
-            'Settings (glm-4.6v family; older glm-4v IDs are retired).',
+            'Settings (for example glm-4.6v-flash).',
         client: client);
 
 /// The providers added 2026-09-30, as [OpenAiCompatAnalyzer]

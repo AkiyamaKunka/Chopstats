@@ -74,6 +74,19 @@ class ScanWait {
         namedUntil = null,
         asked = true;
 
+  /// Nothing refused: the open app looks for photos at [at], under the AI
+  /// settings [revision].
+  const ScanWait.lookAt(DateTime at, {required this.revision})
+      : kind = AnalysisErrorKind.none,
+        over = false,
+        rounds = 0,
+        row = const <String>[],
+        tries = const <String, int>{},
+        refusedAt = null,
+        nextAt = at,
+        namedUntil = null,
+        asked = false;
+
   static const firstStep = Duration(minutes: 1);
   static const longest = Duration(minutes: 30);
   static const _steps = [
@@ -239,7 +252,7 @@ class ScanWait {
   /// resting (it was a photo of the user's own), in [firstStep] when this
   /// round let some go.
   ScanWait answered(DateTime now) {
-    ScanWait lookAt(DateTime at) => ScanWait._(revision: revision, nextAt: at);
+    ScanWait lookAt(DateTime at) => ScanWait.lookAt(at, revision: revision);
     if (holds(now)) return lookAt(now);
     if (row.isNotEmpty && nextAt != null) return lookAt(now.add(firstStep));
     // That look is still to come: this is the next photo of the same round.
@@ -270,10 +283,13 @@ class ScanWait {
   /// The AI settings were edited at [now] and are [revision] from here on:
   /// what was refused under the old ones says nothing about them. A look
   /// that was planned is made [firstStep] after the last edit; not at once,
-  /// as a key is saved while it is typed.
-  ScanWait edited(DateTime now, {required int revision}) => nextAt == null
-      ? none
-      : ScanWait._(revision: revision, nextAt: now.add(firstStep));
+  /// as a key is saved while it is typed. The same when the edit lifted a
+  /// pause ([liftedPause]): the photos that came meanwhile are waiting.
+  ScanWait edited(DateTime now,
+          {required int revision, bool liftedPause = false}) =>
+      nextAt == null && !liftedPause
+          ? none
+          : ScanWait.lookAt(now.add(firstStep), revision: revision);
 
   /// The [_maxTries] photos refused last.
   static Map<String, int> _newest(Map<String, int> tries) =>

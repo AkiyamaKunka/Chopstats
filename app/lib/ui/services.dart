@@ -14,6 +14,7 @@ import '../core/contracts.dart';
 import '../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../core/server_transport.dart' show serverKeyForOtherHost;
 import '../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
+import '../services/app_shortcuts.dart' show AppShortcuts;
 import '../services/backup/backup_coordinator.dart';
 import '../services/backup/file_pick_channel.dart' show LatePick;
 import '../services/backup/save_file_channel.dart' show SaveFileStatus;
@@ -139,6 +140,10 @@ abstract class SettingsStore {
 
   /// Skip near-copy photos (AppSettings.skipNearCopies; default on).
   bool get skipNearCopies;
+
+  /// A notification for each meal logged automatically
+  /// (AppSettings.mealCards; default on).
+  bool get mealCards;
   String get dietaryProfile; // spec §1.3 photo-prompt appendix
 
   /// Base URL of the user's own server (AiProvider.server); '' when unset.
@@ -260,6 +265,7 @@ abstract class SettingsStore {
     bool? watcherDisclosureSeen,
     bool? watchGlasses,
     bool? skipNearCopies,
+    bool? mealCards,
     String? dietaryProfile,
     String? serverBaseUrl,
     String? serverBackend,
@@ -310,10 +316,25 @@ class OwedNotice {
 
 /// One camera-roll entry, bytes NOT read.
 class RecentAsset {
-  const RecentAsset(this.id, this.fileName, this.createdAt);
+  const RecentAsset(this.id, this.fileName, this.createdAt,
+      {this.isScreenshot = false});
   final String id;
   final String fileName;
   final DateTime createdAt;
+
+  /// The library marks it as a screenshot; false where it cannot say.
+  final bool isScreenshot;
+}
+
+/// One of several photos chosen in Android's system picker. It is none of the
+/// library's, so it brings its own way to be read, and a copy of its own that
+/// is [delete]d once the photo is done with.
+class ChosenPhoto extends RecentAsset {
+  const ChosenPhoto(super.id, super.fileName, super.createdAt,
+      {required this.read, required this.delete});
+
+  final Future<IntakePhoto?> Function() read;
+  final Future<void> Function() delete;
 }
 
 /// [read] for the first call only: every later call answers null without
@@ -430,6 +451,12 @@ class UiServices {
   /// Library access for coverage thumbnails; null in tests.
   final PhotoLibrary? photoLibrary;
 
+  /// Whether the app may see every photo of the library, asked without a
+  /// prompt (null: the phone cannot say). Only then does the Log sheet show
+  /// the photos just taken. Null in a build that reads no library, and in
+  /// most tests.
+  final Future<bool?> Function()? fullPhotoAccess;
+
   /// Server-provider Claude OAuth re-connect; null hides the button.
   final Future<({String? url, String? error})> Function()? startClaudeAuth;
   final Future<String?> Function(String code)? completeClaudeAuth;
@@ -455,6 +482,14 @@ class UiServices {
   /// The slot the daily summary is currently armed for (null: nothing
   /// armed) — the Settings "next summary" row. Null probe hides the row.
   final Future<DateTime?> Function()? nextSummaryAt;
+
+  /// Whether nothing is armed because nothing was logged for some days
+  /// (os_summary.dart): the row then says the next summary comes after the
+  /// next meal.
+  final bool Function()? summaryWaitsForMeal;
+
+  /// Told when the summary was armed again: the row asks again.
+  final Listenable? summaryArms;
 
   /// When the OS last launched the background photo scan (null: never).
   final Future<DateTime?> Function()? lastBackgroundScan;
@@ -567,6 +602,12 @@ class UiServices {
   /// over itself (meal_reveal.dart). Null in most tests.
   final MealReveals? mealReveals;
 
+  /// The app icon's shortcuts (services/app_shortcuts.dart): the shell opens
+  /// the one that was picked, as the Log button would, only over itself.
+  /// Goes with [mealReveals], whose conditions it waits for. Null in most
+  /// tests.
+  final AppShortcuts? appShortcuts;
+
   /// What the automatic photo scan is doing now, for Today's "Checking
   /// photos" row (services/photo/scan_status.dart), and that row's Retry:
   /// the catch-up again, for photos a scan let go unchecked. Null in the
@@ -613,6 +654,7 @@ class UiServices {
     this.sharedPhotosPending,
     this.analysisKeepAlive,
     this.photoLibrary,
+    this.fullPhotoAccess,
     this.startClaudeAuth,
     this.completeClaudeAuth,
     this.serverLoginState,
@@ -624,6 +666,8 @@ class UiServices {
     this.refreshDailyNotification,
     this.notificationsEnabled,
     this.nextSummaryAt,
+    this.summaryWaitsForMeal,
+    this.summaryArms,
     this.lastBackgroundScan,
     this.backgroundRefreshEnabled,
     this.backgroundScanStuck,
@@ -642,6 +686,7 @@ class UiServices {
     this.latePick,
     this.describeDraft,
     this.mealReveals,
+    this.appShortcuts,
     this.photoScanStatus,
     this.retryPhotoScan,
     this.hashPhoto = _md5OffTheUiIsolate,

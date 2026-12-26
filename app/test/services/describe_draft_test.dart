@@ -49,14 +49,37 @@ void main() {
   });
 
   test('the day and the clock they are for come back with them; words kept '
-      'without, as by an earlier version, have none', () async {
+      'without, as by an earlier version, are of when they were kept', () async {
     await draft()
         .keep('half a roast duck', day: '2026-12-20', time: '11:04 PM');
-    expect(await draft().words(),
-        (text: 'half a roast duck', day: '2026-12-20', time: '11:04 PM'));
+    expect(await draft().words(), (
+      text: 'half a roast duck',
+      day: '2026-12-20',
+      time: '11:04 PM',
+      begun: now.toLocal(),
+      setBack: null,
+    ));
     expect(await draft().read(), 'half a roast duck');
     await draft().keep('eggs');
-    expect(await draft().words(), (text: 'eggs', day: null, time: null));
+    expect(await draft().words(),
+        (
+      text: 'eggs',
+      day: null,
+      time: null,
+      begun: now.toLocal(),
+      setBack: null,
+    ));
+    // What a day in the words is counted from, and one that is not wanted.
+    final begun = DateTime(2026, 12, 21, 18, 30, 12, 345);
+    await draft()
+        .keep('yesterday: eggs', begun: begun, setBack: '2026-12-20');
+    expect(await draft().words(), (
+      text: 'yesterday: eggs',
+      day: null,
+      time: null,
+      begun: begun,
+      setBack: '2026-12-20',
+    ));
     await draft().delete();
     expect(await draft().words(), isNull);
   });

@@ -63,6 +63,7 @@ import '../assist/clients/lookup_clients.dart';
 import '../assist/clients/lookup_contract_adapter.dart' show LookupRequest;
 import '../assist/clients/lookup_cost.dart' show LookupBudget;
 import '../assist/clients/server_lookup_client.dart';
+import '../connect_limit.dart';
 import '../http_reply.dart';
 import '../settings/app_settings.dart';
 import 'api_key_chars.dart';
@@ -98,7 +99,7 @@ abstract class _HttpVisionAnalyzer
     http.Client? client,
     Future<void> Function(Duration)? sleep,
     Future<Uint8List?> Function(Uint8List)? normalizer,
-  })  : client = client ?? http.Client(),
+  })  : client = client ?? connectLimitedClient(),
         _sleep = sleep ?? ((d) => Future<void>.delayed(d)),
         _normalize = normalizer ?? _computeNormalize;
 
@@ -315,6 +316,9 @@ abstract class _HttpVisionAnalyzer
       final body = jsonEncode({'error': e.error});
       if (_capUsedUp(e.status, body)) throw _answerCutOff;
       _throwHttpFailure(e.status, body);
+    } on _EmptyAnswer {
+      throw const _ProviderException('the answer is empty',
+          transient: false, emptyAnswer: true);
     } on _NoWholeAnswer catch (e) {
       if (!e.declined) throw _answerCutOff;
       throw _ProviderException(
@@ -533,12 +537,29 @@ abstract class _HttpVisionAnalyzer
       return AnalysisOutcome(
           error: sendNotAllowedMessage, retryable: true, wall: sw.elapsed);
     }
+    var emptyOnce = false;
     for (var attempt = 1;; attempt++) {
       String text;
       try {
         text = await _post(
             prompt: prompt, jpegBytes: sendBytes, recentMeals: recent);
       } on _ProviderException catch (e) {
+        // An empty answer gets one more try: the next one most often has the
+        // meal. In JSON mode DeepSeek puts spaces in the place of an answer
+        // that is no JSON, and says to ask again
+        // (api-docs.deepseek.com/guides/json_mode). Empty again it is final,
+        // as each one can be billed, and reads as any answer that cannot be
+        // used. Not sent again without the consent: the photo is kept.
+        if (e.emptyAnswer) {
+          if (emptyOnce || attempt >= maxAttempts) {
+            return photoOutcomeFromReply('', sw);
+          }
+          emptyOnce = true;
+          await _sleep(const Duration(seconds: 1));
+          if (await consent.stillGiven()) continue;
+          return AnalysisOutcome(
+              error: sendNotAllowedMessage, retryable: true, wall: sw.elapsed);
+        }
         if (attempt < maxAttempts &&
             e.transient &&
             e.retryInPlace &&
@@ -590,6 +611,8 @@ abstract class _HttpVisionAnalyzer
             continue;
           }
         }
+        // It answered, with nothing in it: no word about the connection.
+        if (e.emptyAnswer) return textIntentOutcomeFromReply('');
         return TextIntentOutcome(null, error: e.userMessage);
       }
     }
@@ -623,11 +646,20 @@ abstract class _HttpVisionAnalyzer
     if (stillWanted?.call() == false || !await consent.stillGiven()) {
       return const LeftoverOutcome(null);
     }
+    var emptyOnce = false;
     for (var attempt = 1;; attempt++) {
       try {
-        return LeftoverOutcome(leftoverFromReply(
-            await _post(prompt: prompt, jpegBytes: sendBytes)));
+        final text = await _post(prompt: prompt, jpegBytes: sendBytes);
+        return LeftoverOutcome(leftoverFromReply(text));
       } on _ProviderException catch (e) {
+        // One more try for an empty answer, as for a photo of a meal.
+        if (e.emptyAnswer && !emptyOnce) {
+          emptyOnce = true;
+          await _sleep(const Duration(seconds: 1));
+          if (stillWanted?.call() != false && await consent.stillGiven()) {
+            continue;
+          }
+        }
         if (attempt < maxAttempts &&
             e.transient &&
             e.retryInPlace &&
@@ -641,7 +673,7 @@ abstract class _HttpVisionAnalyzer
           }
         }
         // An answer without any text is an answer that cannot be used.
-        if (e.message == 'unexpected response shape') {
+        if (e.message == 'unexpected response shape' || e.emptyAnswer) {
           return const LeftoverOutcome(null);
         }
         return LeftoverOutcome(null, error: e.userMessage);
@@ -750,6 +782,7 @@ class _ProviderException implements Exception {
       this.serverBusy = false,
       this.retryAfter,
       this.keyUnsendable = false,
+      this.emptyAnswer = false,
       this.reply});
   final String message;
   final bool transient;
@@ -763,6 +796,9 @@ class _ProviderException implements Exception {
   /// (api_key_chars.dart): nothing was sent. Only probeKey reads it, to
   /// keep the line that says so.
   final bool keyUnsendable;
+
+  /// See [_EmptyAnswer].
+  final bool emptyAnswer;
 
   /// The provider answered, but about the MODEL id (not found, retired,
   /// not activated) — never about the key. Permanent like any other
@@ -859,6 +895,14 @@ String _chatReplyText(Map<String, dynamic> body) {
   final refusal = message['refusal'];
   _requireWholeAnswer(text, choice['finish_reason'],
       declined: refusal is String && refusal.trim().isNotEmpty);
+  return _requireText(text);
+}
+
+/// [text], unless there is nothing in it: then [_EmptyAnswer].
+String _requireText(Object? text) {
+  if (text == null || text is String && text.trim().isEmpty) {
+    throw const _EmptyAnswer();
+  }
   return text as String;
 }
 
@@ -904,6 +948,13 @@ class _NoWholeAnswer implements Exception {
   final bool declined;
 }
 
+/// A 200 whose message holds no text, or only blanks, and gives no reason.
+/// Not a reply without the message itself ('unexpected response shape'):
+/// that one is of another version of the service.
+class _EmptyAnswer implements Exception {
+  const _EmptyAnswer();
+}
+
 /// A failure the provider reported inside an HTTP 200, with the HTTP
 /// status its error object names. _post classifies it as that status, as
 /// the OpenRouter lookup client does (classifyHttpFailureFromErrorObject).
@@ -931,7 +982,7 @@ class _ErrorInReply implements Exception {
 /// between two tries of one call.
 class _MainlandLock extends http.BaseClient {
   _MainlandLock(this._settings, http.Client? client)
-      : _client = client ?? http.Client();
+      : _client = client ?? connectLimitedClient();
 
   final AppSettings _settings;
   final http.Client _client;

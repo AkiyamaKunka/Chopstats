@@ -43,6 +43,18 @@ enum AnalysisErrorKind {
   badPhoto,
   serverBusy,
   serverError,
+
+  /// The own server's Claude sign-in is no longer accepted: every request
+  /// fails until Claude is connected again.
+  serverSignIn,
+
+  /// The own server's Claude plan has reached its limit, and the server says
+  /// when it answers again ([serverPlanLimitUntil]).
+  serverPlanLimit,
+
+  /// The same for the weekly limit of the one Claude model that the server
+  /// was asked to use: another model on that plan may answer at once.
+  serverModelLimit,
   serverRejected,
 
   /// The own server refused the user's dietary profile as longer than it
@@ -85,6 +97,18 @@ AnalysisErrorKind classifyAnalysisError(String? error) {
   // another model, not a top-up.
   if (e.contains('cannot use the selected model')) {
     return AnalysisErrorKind.modelRefused;
+  }
+  // Its line for a plan that has reached its limit, with the time. Before
+  // the pauses and limits below, which the CLI's own words can name.
+  if (e.contains('claude plan has reached its limit until ')) {
+    return AnalysisErrorKind.serverPlanLimit;
+  }
+  if (e.contains('claude model has reached its limit until ')) {
+    return AnalysisErrorKind.serverModelLimit;
+  }
+  // claude_analyzer.py _unanswered's reason, passed on as it is.
+  if (e.contains("the server's claude sign-in was refused")) {
+    return AnalysisErrorKind.serverSignIn;
   }
   // ServerAnalyzer's line for a server that cannot run its AI at all.
   if (e.contains('cannot run its ai')) return AnalysisErrorKind.serverNotReady;
@@ -135,7 +159,10 @@ AnalysisErrorKind classifyAnalysisError(String? error) {
       e.contains('model not found')) {
     return AnalysisErrorKind.badModel;
   }
-  if (e.contains("couldn't understand") || e.contains('unusable analysis')) {
+  if (e.contains("couldn't understand") ||
+      e.contains('unusable analysis') ||
+      // JSON, but not the answer's: said in English, whatever the language.
+      e.contains('unexpected response shape')) {
     return AnalysisErrorKind.badResponse;
   }
   if (e.contains('decode failed') || e.contains('could not process this photo')) {
@@ -147,6 +174,15 @@ AnalysisErrorKind classifyAnalysisError(String? error) {
   }
   if (e.contains('cannot analyze right now')) return AnalysisErrorKind.serverError;
   return AnalysisErrorKind.unknown;
+}
+
+/// When the own server's Claude plan answers again, out of ServerAnalyzer's
+/// [AnalysisErrorKind.serverPlanLimit] or
+/// [AnalysisErrorKind.serverModelLimit] line; null for any other line.
+DateTime? serverPlanLimitUntil(String? error) {
+  final at = RegExp(r'has reached its limit until (\S+Z),').firstMatch(
+      error ?? '');
+  return at == null ? null : DateTime.tryParse(at.group(1)!)?.toLocal();
 }
 
 /// Whether [error] says that the provider does not have the chosen model (a

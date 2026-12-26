@@ -524,12 +524,16 @@ MealCorrectionReply _readPatch(Map json, MealCorrectionInput sent) {
     }
   }
 
-  if (changed.isEmpty &&
-      added.isEmpty &&
-      removed.isEmpty &&
-      totals == null &&
-      newDescription == null) {
-    return MealNoChange(reason);
+  if (changed.isEmpty && added.isEmpty && removed.isEmpty && totals == null) {
+    // Not "nothing to change": the answer gives numbers, but as no patch (the
+    // whole meal back, or new totals over its foods).
+    final wholeMeal = const ['food_items', 'items', 'total_calories', 'analysis']
+        .any((key) => json[key] != null);
+    if (wholeMeal ||
+        newDescription == null && n > 0 && json['totals'] != null) {
+      return const MealReplyUnusable();
+    }
+    if (newDescription == null) return MealNoChange(reason);
   }
   return MealCorrected(MealCorrectionProposal(
     description: newDescription,

@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The shortcuts of the app icon (touch and hold it, Android 7.1 and later;
+     MainActivity's meta-data in AndroidManifest.xml): Log a photo, Describe a
+     meal and My usual foods. Each one's shortcutId is an AppShortcut of
+     lib/services/app_shortcuts.dart, which opens it as its row in the Log
+     button's sheet. They start ShortcutActivity, never MainActivity:
+     Android starts a shortcut of this file by finishing the activities of
+     the task it goes to, whatever is typed in them. The iPhone's are in
+     ios/Runner/Info.plist. -->
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="photos"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_photos"
+        android:shortcutShortLabel="@string/shortcut_photos">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="dev.calorietracker.calorie_tracker"
+            android:targetClass="dev.calorietracker.calorie_tracker.ShortcutActivity">
+            <extra
+                android:name="shortcut"
+                android:value="photos" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="text"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_text"
+        android:shortcutShortLabel="@string/shortcut_text">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="dev.calorietracker.calorie_tracker"
+            android:targetClass="dev.calorietracker.calorie_tracker.ShortcutActivity">
+            <extra
+                android:name="shortcut"
+                android:value="text" />
+        </intent>
+    </shortcut>
+    <shortcut
+        android:shortcutId="usual"
+        android:enabled="true"
+        android:icon="@drawable/ic_shortcut_usual"
+        android:shortcutShortLabel="@string/shortcut_usual">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetPackage="dev.calorietracker.calorie_tracker"
+            android:targetClass="dev.calorietracker.calorie_tracker.ShortcutActivity">
+            <extra
+                android:name="shortcut"
+                android:value="usual" />
+        </intent>
+    </shortcut>
+</shortcuts>

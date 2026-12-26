@@ -67,6 +67,56 @@ Future<void> promptIfRestaurantRecipientChanged(
       kind: RestaurantConsentKind.recipientChanged);
 }
 
+/// The mode in a row's value: Off / When unsure / Always.
+String restaurantModeLabel(AppLocalizations l, String mode) => switch (mode) {
+      'auto' => l.restaurantModeAuto,
+      'always' => l.restaurantModeAlways,
+      _ => l.restaurantModeOff,
+    };
+
+/// Whether a mode is on but nothing is looked up until the user agrees to
+/// the recipient a lookup would reach now.
+bool restaurantAssistPaused(AppLocalizations l, SettingsStore settings,
+    RestaurantAssistControls controls) {
+  if (settings.restaurantAssist == 'off') return false;
+  final support = restaurantLookupSupport(controls);
+  return support.supported &&
+      restaurantRecipientCopy(l, support.recipient) != null &&
+      !restaurantConsentCovers(settings, support);
+}
+
+/// Whether a mode is on but the service in use has no lookups: the mode
+/// stays saved for the next service, and nothing is looked up.
+bool restaurantAssistUnavailable(AppLocalizations l, SettingsStore settings,
+    RestaurantAssistControls controls) {
+  if (settings.restaurantAssist == 'off') return false;
+  final support = restaurantLookupSupport(controls);
+  return !support.supported ||
+      restaurantRecipientCopy(l, support.recipient) == null;
+}
+
+/// The page behind Settings › Restaurant nutrition.
+class RestaurantAssistPage extends StatelessWidget {
+  const RestaurantAssistPage(
+      {super.key, required this.settings, required this.controls});
+
+  final SettingsStore settings;
+  final RestaurantAssistControls controls;
+
+  @override
+  Widget build(BuildContext context) => GroupedPage(
+        title: context.l10n.settingsSectionRestaurant,
+        children: [
+          // The provider can change under it (a mode of the own server).
+          ListenableBuilder(
+            listenable: settings.changes,
+            builder: (context, _) =>
+                RestaurantAssistSection(settings: settings, controls: controls),
+          ),
+        ],
+      );
+}
+
 class RestaurantAssistSection extends StatefulWidget {
   const RestaurantAssistSection({
     super.key,
@@ -82,7 +132,8 @@ class RestaurantAssistSection extends StatefulWidget {
       RestaurantAssistSectionState();
 }
 
-class RestaurantAssistSectionState extends State<RestaurantAssistSection> {
+class RestaurantAssistSectionState extends State<RestaurantAssistSection>
+    with WidgetsBindingObserver {
   AssistServerState _server = AssistServerState.unknown;
 
   /// What the hint was asked for: the server address and a hash of the
@@ -104,7 +155,24 @@ class RestaurantAssistSectionState extends State<RestaurantAssistSection> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _maybeAskServer();
+  }
+
+  /// Back in the app while the group says that the server is too old, or has
+  /// lookups turned off: the user may have been away to change just that, so
+  /// the server is asked again. The line stays until it answers.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state != AppLifecycleState.resumed) return;
+    if (_server != AssistServerState.outdated &&
+        _server != AssistServerState.disabled) {
+      return;
+    }
+    final said = _server;
+    _serverAskedFor = null;
+    _maybeAskServer();
+    if (_serverAskedFor != null) _server = said;
   }
 
   @override
@@ -115,6 +183,7 @@ class RestaurantAssistSectionState extends State<RestaurantAssistSection> {
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _serverAskLater?.cancel();
     super.dispose();
   }
@@ -173,63 +242,27 @@ class RestaurantAssistSectionState extends State<RestaurantAssistSection> {
 
   LookupSupport _support() => restaurantLookupSupport(_c);
 
-  String _modeLabel(AppLocalizations l, String mode) => switch (mode) {
-        'auto' => l.restaurantModeAuto,
-        'always' => l.restaurantModeAlways,
-        _ => l.restaurantModeOff,
-      };
-
   Future<void> _pickMode() async {
     final current = _s.restaurantAssist;
-    final picked = await showModalBottomSheet<String>(
-      context: context,
-      showDragHandle: true,
-      // Scrolls, and may grow past 9/16 of the screen up to the status
-      // bar: at the largest text sizes, on a 320-375 pt phone and in
-      // landscape the last rows were below the screen and out of reach.
-      useSafeArea: true,
-      isScrollControlled: true,
-      backgroundColor: groupedBackground(Theme.of(context).colorScheme),
-      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      builder: (ctx) => SafeArea(
-        top: false,
-        child: SingleChildScrollView(
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 4),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: Text(ctx.l10n.restaurantModeSheetTitle,
-                      style: Theme.of(ctx)
-                          .textTheme
-                          .titleLarge
-                          ?.copyWith(fontWeight: FontWeight.w600)),
-                ),
-              ),
-              GroupedSection(
-                separatorInset: 16,
-                children: [
-                  for (final mode in const ['off', 'auto', 'always'])
-                    GroupedRow(
-                      key: Key('restaurantMode-$mode'),
-                      title: _modeLabel(ctx.l10n, mode),
-                      selected: current == mode,
-                      showChevron: false,
-                      trailing: current == mode
-                          ? Icon(Icons.check,
-                              size: 20,
-                              color: Theme.of(ctx).colorScheme.primary)
-                          : const SizedBox(width: 20),
-                      onTap: () => Navigator.pop(ctx, mode),
-                    ),
-                ],
-              ),
-              const SizedBox(height: 16),
-            ],
-          ),
-        ),
+    final picked = await showGroupedSheet<String>(
+      context,
+      title: context.l10n.restaurantModeSheetTitle,
+      builder: (ctx) => GroupedSection(
+        separatorInset: 16,
+        children: [
+          for (final mode in const ['off', 'auto', 'always'])
+            GroupedRow(
+              key: Key('restaurantMode-$mode'),
+              title: restaurantModeLabel(ctx.l10n, mode),
+              selected: current == mode,
+              showChevron: false,
+              trailing: current == mode
+                  ? Icon(Icons.check,
+                      size: 20, color: Theme.of(ctx).colorScheme.primary)
+                  : const SizedBox(width: 20),
+              onTap: () => Navigator.pop(ctx, mode),
+            ),
+        ],
       ),
     );
     if (picked == null || picked == current || !mounted) return;
@@ -376,7 +409,11 @@ class RestaurantAssistSectionState extends State<RestaurantAssistSection> {
         ? restaurantRecipientCopy(l, support.recipient)
         : null;
     final ownServer = _s.provider == 'server';
-    final lines = <String>[l.restaurantModeHelper];
+    final lines = <String>[
+      _s.restaurantAssist == 'always'
+          ? l.restaurantModeHelperAlways
+          : l.restaurantModeHelper,
+    ];
     if (paused) lines.add(l.restaurantPausedHint);
     if (copy == null) {
       lines.add(support.reason == LookupUnsupportedReason.noServerAddress
@@ -447,7 +484,6 @@ class RestaurantAssistSectionState extends State<RestaurantAssistSection> {
     final locationUsable = _c.locationSupported && support.locationAllowed;
     final modeTappable = available || on;
     return GroupedSection(
-      header: l.settingsSectionRestaurant,
       footer: _footer(l, support, on: on, paused: paused).join('\n'),
       children: [
         GroupedRow(
@@ -455,7 +491,7 @@ class RestaurantAssistSectionState extends State<RestaurantAssistSection> {
           icon: Icons.restaurant_outlined,
           iconColor: theme.colorScheme.primary,
           title: l.settingsRowRestaurantMode,
-          value: _modeLabel(l, mode),
+          value: restaurantModeLabel(l, mode),
           enabled: modeTappable,
           onTap: modeTappable ? _pickMode : null,
           showChevron: modeTappable,

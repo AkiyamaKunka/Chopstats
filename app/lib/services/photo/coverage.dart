@@ -231,20 +231,28 @@ class CoverageAuditor {
   /// Sequential sweep: one photo's bytes resident at a time (the same
   /// backpressure lesson as the intake path — a parallel map would hold the
   /// whole window's originals in memory).
+  ///
+  /// [shouldContinue] is asked before each photo: a no ends the sweep there,
+  /// with a report of the photos up to it only. The page passes "still on
+  /// the screen": left behind, it went on reading every original, and
+  /// fetching from iCloud those that are not on the phone.
   Future<CoverageReport> audit({
     required int lookbackDays,
     void Function(int done, int total)? onProgress,
+    bool Function()? shouldContinue,
   }) async {
     photoHashes?.reload(); // the background run may have read photos since
     try {
-      return await _audit(lookbackDays, onProgress);
+      return await _audit(lookbackDays, onProgress, shouldContinue);
     } finally {
       await photoHashes?.save();
     }
   }
 
-  Future<CoverageReport> _audit(int lookbackDays,
-      void Function(int done, int total)? onProgress) async {
+  Future<CoverageReport> _audit(
+      int lookbackDays,
+      void Function(int done, int total)? onProgress,
+      bool Function()? shouldContinue) async {
     final days = clampLookbackDays(lookbackDays);
     final cutoff = lookbackCutoff(_clock(), days);
     final assets =
@@ -292,6 +300,7 @@ class CoverageAuditor {
     final sharedAround = <String, Future<bool>>{};
 
     for (final asset in assets) {
+      if (!(shouldContinue?.call() ?? true)) break;
       onProgress?.call(done++, assets.length);
       var (hash, row) = await _settled(asset) ?? (null, null);
       Uint8List? bytes; // of a photo that is read

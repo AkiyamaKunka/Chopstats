@@ -13,12 +13,16 @@
 /// design tokens (theme/tokens.dart).
 library;
 
+import 'dart:math' show min;
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../l10n.dart';
 import '../large_text.dart';
+import '../own_route.dart' show IgnoresOpeningTap, OpeningTapShield;
 import '../unit_text.dart';
 import '../theme/tokens.dart';
 import 'headings.dart';
@@ -56,9 +60,14 @@ class GroupedCard extends StatelessWidget {
     this.onTap,
     this.margin = const EdgeInsets.fromLTRB(kGroupInset, 12, kGroupInset, 0),
     this.padding = EdgeInsets.zero,
+    this.actions,
   });
   final Widget child;
   final VoidCallback? onTap;
+
+  /// More that a card with [onTap] can do, by name, in the actions menu of a
+  /// screen reader: on the node that says the card.
+  final Map<CustomSemanticsAction, VoidCallback>? actions;
   final EdgeInsetsGeometry margin;
 
   /// Inside the cell, around [child] (cards use 16; MealCard keeps 12).
@@ -88,7 +97,11 @@ class GroupedCard extends StatelessWidget {
     // A bare InkWell only adds a tap action: VoiceOver read a tappable
     // card (a Today meal) as static text, never 'button' (A11).
     if (tap != null) {
-      card = Semantics(button: true, container: true, child: card);
+      card = Semantics(
+          button: true,
+          container: true,
+          customSemanticsActions: actions,
+          child: card);
     }
     return Padding(padding: margin, child: card);
   }
@@ -194,8 +207,10 @@ Widget _separator(BuildContext context, double inset) {
   final hairline = hairlineWidth(context);
   return Padding(
     // Separator inset aligns with the label, past the
-    // icon badge (16 + 29 + 12).
-    padding: EdgeInsets.only(left: inset),
+    // icon badge (16 + 29 + 12); at the accessibility text sizes the rows
+    // have no badge.
+    padding: EdgeInsets.only(
+        left: isLargeText(context) ? min(inset, AppSpace.separatorInset) : inset),
     child: Divider(
         height: hairline,
         thickness: hairline,
@@ -494,6 +509,12 @@ class GroupedRow extends StatelessWidget {
     // so the root Settings read '后…  系统已关闭' and 'AI…  Claud…'
     // (2026-10-10, test/ui/large_text_overflow_test.dart).
     final stacked = isLargeText(context);
+    // There the row's own words get its whole width: the badge, the chevron
+    // and a switch beside them left a strip in which names broke inside
+    // their words ('Watc|h', 'Backgr|ound') on a 320 to 375 pt phone. The
+    // switch goes under the name, at the side it always is.
+    final bare = stacked && custom == null;
+    final switchBelow = bare && trailing is Switch;
 
     final Widget body;
     if (custom != null) {
@@ -531,6 +552,8 @@ class GroupedRow extends StatelessWidget {
                 // Two lines may hold it here: the number keeps its unit.
                 child: unitText(context.l10n, value!, style: valueStyle),
               ),
+            if (switchBelow)
+              Align(alignment: AlignmentDirectional.centerEnd, child: trailing),
           ],
         );
       } else {
@@ -584,7 +607,7 @@ class GroupedRow extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.rowH),
             child: Row(
               children: [
-                if (icon != null) ...[
+                if (icon != null && !bare) ...[
                   RowBadge(icon: icon!, color: iconColor ?? theme.colorScheme.primary),
                   const SizedBox(width: AppSpace.badgeGap),
                 ],
@@ -600,7 +623,7 @@ class GroupedRow extends StatelessWidget {
                     child: body,
                   ),
                 ),
-                if (trailing != null) ...[
+                if (trailing != null && !switchBelow) ...[
                   const SizedBox(width: 8),
                   trailing!,
                 ],
@@ -608,7 +631,7 @@ class GroupedRow extends StatelessWidget {
                   const SizedBox(width: 8),
                   Icon(Icons.check_rounded, size: 20, color: colors.accent),
                 ],
-                if (chevron) ...[
+                if (chevron && !bare) ...[
                   const SizedBox(width: 6),
                   ExcludeSemantics(
                     child: Icon(Icons.chevron_right_rounded,
@@ -863,7 +886,8 @@ class _BarTitle extends StatelessWidget {
 /// A modal sheet in the grouped style: the theme's handle and sheet
 /// colour, a title2 heading, and [builder]'s content on in-sheet cells
 /// (#FFFFFF light / #2C2C2E dark, so a dark sheet's rows stay visible).
-/// Scrolls when taller than the screen; lifts above the keyboard.
+/// Scrolls when taller than the screen; lifts above the keyboard. Takes no
+/// tap before it has stood for a moment ([_GroupedSheetRoute]).
 Future<T?> showGroupedSheet<T>(
   BuildContext context, {
   String? title,
@@ -871,21 +895,78 @@ Future<T?> showGroupedSheet<T>(
   required WidgetBuilder builder,
   bool isScrollControlled = true,
   RouteSettings? routeSettings,
-}) =>
-    showModalBottomSheet<T>(
-      context: context,
-      isScrollControlled: isScrollControlled,
-      useSafeArea: true,
-      routeSettings: routeSettings,
-      // What a tap on the area around the sheet does, for a screen reader:
-      // without it Material reads out its own name for that area, "Scrim".
-      barrierLabel: MaterialLocalizations.of(context).modalBarrierDismissLabel,
-      builder: (context) => GroupedSheet(
-        title: title,
-        subtitle: subtitle,
-        children: [Builder(builder: builder)],
-      ),
-    );
+}) {
+  final navigator = Navigator.of(context);
+  final words = MaterialLocalizations.of(context);
+  // As showModalBottomSheet builds its route.
+  return navigator.push(_GroupedSheetRoute<T>(
+    builder: (context) => GroupedSheet(
+      title: title,
+      subtitle: subtitle,
+      children: [Builder(builder: builder)],
+    ),
+    capturedThemes:
+        InheritedTheme.capture(from: context, to: navigator.context),
+    isScrollControlled: isScrollControlled,
+    // What a tap on the area around the sheet does, for a screen reader:
+    // without it Material reads out its own name for that area, "Scrim".
+    barrierLabel: words.modalBarrierDismissLabel,
+    barrierOnTapHint: words.scrimOnTapHint(words.bottomSheetLabel),
+    modalBarrierColor: Theme.of(context).bottomSheetTheme.modalBarrierColor,
+    useSafeArea: true,
+    settings: routeSettings,
+  ));
+}
+
+/// The route of a grouped sheet. A double tap on the button that opens it
+/// (Log on Today, say) lands its second tap on whatever row has come up
+/// under the finger, or on the dimmed area, and nobody has seen either yet:
+/// a page nobody picked opened, or the sheet closed again and the button
+/// seemed to do nothing. Until the sheet has stood for
+/// [IgnoresOpeningTap.atLeast], a touch that begins anywhere on it or
+/// around it does nothing.
+class _GroupedSheetRoute<T> extends ModalBottomSheetRoute<T> {
+  _GroupedSheetRoute({
+    required super.builder,
+    super.capturedThemes,
+    required super.isScrollControlled,
+    super.barrierLabel,
+    super.barrierOnTapHint,
+    super.modalBarrierColor,
+    super.useSafeArea,
+    super.settings,
+  });
+
+  /// Runs from the moment the sheet is asked for. A ticker and no timer: it
+  /// counts the frames' own time, so a phone too busy to draw the sheet does
+  /// not use the wait up before the sheet can be seen.
+  late final AnimationController _opening = AnimationController(
+    vsync: navigator!,
+    duration: IgnoresOpeningTap.atLeast,
+    // Not a motion: as long with animations turned off.
+    animationBehavior: AnimationBehavior.preserve,
+  );
+
+  @override
+  TickerFuture didPush() {
+    _opening.forward();
+    return super.didPush();
+  }
+
+  @override
+  void dispose() {
+    _opening.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget buildPage(BuildContext context, Animation<double> animation,
+          Animation<double> secondaryAnimation) =>
+      OpeningTapShield(
+        opening: () => _opening.isAnimating,
+        child: super.buildPage(context, animation, secondaryAnimation),
+      );
+}
 
 /// A sheet's drag handle that closes the sheet through
 /// Navigator.maybePop, so a PopScope inside it (DiscardChangesGuard) asks
@@ -960,16 +1041,31 @@ class GroupedSheet extends StatelessWidget {
   const GroupedSheet({
     super.key,
     this.title,
+    this.headOnOneLine = false,
     this.subtitle,
     this.dragHandle = false,
     this.footer,
     required this.children,
   });
   final String? title;
+
+  /// [title] and [subtitle] are drawn smaller where one does not fit one
+  /// line: short ones over something that must be in view under them.
+  final bool headOnOneLine;
   final String? subtitle;
   final bool dragHandle;
   final Widget? footer;
   final List<Widget> children;
+
+  Widget _head(BuildContext context, String words, TextStyle? style) {
+    final text = unitText(context.l10n, words, style: style);
+    return headOnOneLine
+        ? FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: text)
+        : text;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -995,15 +1091,17 @@ class GroupedSheet extends StatelessWidget {
               child: Semantics(
                 header: true,
                 headingLevel: pageHeadingLevel,
-                child: unitText(context.l10n, title!,
-                    style: type.title2.copyWith(color: colors.label)),
+                child: _head(context, title!,
+                    type.title2.copyWith(color: colors.label)),
               ),
             ),
           if (subtitle != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-              child: unitText(context.l10n, subtitle!,
-                  style: theme.textTheme.bodyMedium
+              child: _head(
+                  context,
+                  subtitle!,
+                  theme.textTheme.bodyMedium
                       ?.copyWith(color: colors.secondaryLabel)),
             ),
           Theme(

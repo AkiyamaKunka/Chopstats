@@ -7,7 +7,8 @@
 /// full-width letters and digits as plain ones, "&" as "and", no apostrophes,
 /// and one space for whatever else stands between two words. A Chinese
 /// character is a word of its own, so 牛肉 is found inside 红烧牛肉面. The items
-/// of a list are on a line each, so 鸡蛋 is not found in 炸鸡、蛋挞.
+/// of a list are on a line each, so 鸡蛋 is not found in 炸鸡、蛋挞. An English
+/// plural and its singular find each other ([_Word]).
 library;
 
 import 'chain_match.dart' show chainTokens;
@@ -40,7 +41,7 @@ final class MealName {
 
   /// What else it is found by: the names of its foods, then its restaurant
   /// chain's (English and Chinese) while that chain's published numbers are
-  /// in use.
+  /// in use, then the restaurant and the brands its photo named.
   final List<String> otherNames;
 
   /// Its calories as they are stored: a number, or the text a model or an
@@ -70,10 +71,10 @@ final class MealQuery {
   MealQuery(String typed)
       : _words = [
           for (final word in typed.split(_between))
-            if (_says.hasMatch(word)) _folded(word),
+            if (_says.hasMatch(word)) _Word(_folded(word)),
         ];
 
-  final List<String> _words;
+  final List<_Word> _words;
 
   /// Spaces, and what stands between the items of a list.
   static final RegExp _between = RegExp('[\\s$_listMarks]+');
@@ -83,27 +84,70 @@ final class MealQuery {
 
   /// Whether each word is in one of the names of [meal], alone or as a part
   /// of a longer word.
-  bool matches(MealName meal) => _words.every(meal._comparable.contains);
+  bool matches(MealName meal) =>
+      _words.every((word) => word.isIn(meal._comparable));
 
   /// Whether each word can be read in one of [names]: what a row shows of a
   /// meal's.
-  bool isIn(Iterable<String> names) => _words.every(_lines(names).contains);
+  bool isIn(Iterable<String> names) {
+    final lines = _lines(names);
+    return _words.every((word) => word.isIn(lines));
+  }
 
   /// Why [meal] matches, where its title does not say it: the other names
   /// that hold the words the title lacks, each word by the first that does.
   /// Of a title that is cut, [shown] is the part that can be seen.
   List<String> why(MealName meal, {String? shown}) {
     final title = _folded(shown ?? meal.title);
-    final lacking = _words.where((word) => !title.contains(word)).toList();
+    final lacking = _words.where((word) => !word.isIn(title)).toList();
     final names = <String>[];
     for (final name in meal.otherNames) {
       if (lacking.isEmpty) break;
       final folded = _folded(name);
       final before = lacking.length;
-      lacking.removeWhere(folded.contains);
+      lacking.removeWhere((word) => word.isIn(folded));
       if (lacking.length < before) names.add(name);
     }
     return names;
+  }
+}
+
+/// One word typed, as it is compared. People type "eggs" and the meal is
+/// called "Fried egg", or "strawberry" and it is "Strawberries": an English
+/// word is found in its other number too, there only where a word ends with
+/// it, so "eggs" does not find "Eggplant", nor "peas" "Peanut butter". A short
+/// one is a whole word there: "nuts" finds no donut, "apples" no pineapple.
+final class _Word {
+  _Word(this._text) : _otherNumber = _otherNumberOf(_text);
+
+  final String _text;
+  final RegExp? _otherNumber;
+
+  bool isIn(String names) =>
+      names.contains(_text) || (_otherNumber?.hasMatch(names) ?? false);
+
+  /// Four letters or more: a plural in one s ("swiss" is none), and a
+  /// singular whose plural changes its end ("cherry", not "turkey").
+  static final RegExp _plural = RegExp(r'^[a-z]{2,}[a-rt-z]s$');
+
+  /// The longest singular that is found only as a word of its own.
+  static const int _short = 5;
+  static final RegExp _endsInY = RegExp(r'^[a-z]{2,}[b-df-hj-np-tv-z]y$');
+
+  static RegExp? _otherNumberOf(String word) {
+    String less(int letters) => word.substring(0, word.length - letters);
+    String whole(String form) =>
+        form.length <= _short ? '(?<![a-z])$form' : form;
+    final forms = [
+      if (_plural.hasMatch(word)) ...[
+        whole(less(1)),
+        if (word.length > 4 && word.endsWith('es')) whole(less(2)),
+        // "berries" finds a strawberry. Not "fries": it would find every stir-fry.
+        if (word.length > 5 && word.endsWith('ies')) '${less(3)}y',
+      ],
+      if (_endsInY.hasMatch(word)) '${less(1)}ies',
+    ];
+    return forms.isEmpty ? null : RegExp('(?:${forms.join('|')})(?![a-z])');
   }
 }
 

@@ -24,7 +24,8 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart' show FontLoader;
 import 'package:flutter_test/flutter_test.dart';
 
-import '../support/app_theme_harness.dart' show cjkFontPath;
+import '../support/app_theme_harness.dart'
+    show cjkFontPath, haveIphoneFonts, loadIphoneFonts, pumpApp;
 
 const _roboto = 'RobotoTest';
 
@@ -304,6 +305,51 @@ void main() {
           1.0);
     });
   });
+
+  // The iPhone's font is wider than Android's: 'September 2026' lost its
+  // year at 375 and 390 pt from about 1.5x, and at 320 pt at every size.
+  group("the month is whole in the iPhone's font", () {
+    setUpAll(loadIphoneFonts);
+    for (final (lang, month) in const [
+      ('en', 'September 2026'),
+      ('zh', '2026年9月'),
+    ]) {
+      for (final width in const [320.0, 375.0, 390.0, 402.0]) {
+        testWidgets('$lang at $width pt', (tester) async {
+          for (final scale in const [1.0, 1.35, 53 / 17]) {
+            await pumpApp(
+                tester,
+                Scaffold(
+                  body: Builder(
+                    builder: (context) => TextButton(
+                      onPressed: () => showAppDatePicker(
+                        context: context,
+                        initialDate: DateTime(2026, 9, 13),
+                        firstDate: DateTime(2020),
+                        lastDate: DateTime(2026, 12, 25),
+                      ),
+                      child: const Text('open'),
+                    ),
+                  ),
+                ),
+                size: Size(width, 760),
+                scale: scale,
+                locale: Locale(lang));
+            await tester.tap(find.text('open'));
+            await tester.pumpAndSettle();
+            _expectMonthWhole(tester, month);
+            final style = _firstParagraph(
+                    find.text(month).evaluate().first.renderObject!)
+                .text
+                .style!;
+            expect(style.fontSize, greaterThanOrEqualTo(13));
+            if (width == 402) expect(style.fontSize, 15);
+            await tester.pumpWidget(const SizedBox());
+          }
+        });
+      }
+    }
+  }, skip: !haveIphoneFonts);
 
   // Android QA Q8: the header gives the selected date one line and cuts
   // it with an ellipsis. In Chinese at 320 dp and font size 2.0 the weekday

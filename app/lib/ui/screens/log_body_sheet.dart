@@ -1,9 +1,12 @@
 /// The Body tab's log sheet: logs or edits one day's weight and girth
 /// measurements (waist / chest / hip). Split out of body_screen.dart.
 ///
-/// Shown inside a GroupedSheet, which draws the title ('Log body ·
-/// Oct 30' / 'Edit Oct 30'), scrolls, and lifts the content above the
-/// keyboard — this widget adds none of that itself.
+/// Shown inside a GroupedSheet, which draws the title ('Log weight' /
+/// 'Edit entry'), scrolls, and lifts the content above the keyboard — this
+/// widget adds none of that itself.
+///
+/// Weight, which most people log every day, has the width of the sheet and
+/// a large number; the girths, taken now and then, stand under it.
 ///
 /// The date row at the top does not change the date here (U18): it hands
 /// what the user typed to [LogBodySheet.onChangeDate], and the Body screen
@@ -13,7 +16,10 @@
 /// another day.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsService;
 
 import '../../core/contracts.dart';
 import '../../core/shared_generated.dart';
@@ -21,6 +27,7 @@ import '../l10n.dart';
 import '../large_text.dart';
 import '../meal_edit_logic.dart' show normalizeTypedNumber;
 import '../theme/tokens.dart';
+import '../unit_text.dart' show drawnUnits, unitText;
 import '../units.dart';
 import '../widgets/discard_guard.dart';
 import '../widgets/grouped.dart' show GroupedCard, GroupedRow, cellColor;
@@ -61,11 +68,13 @@ class LogBodySheet extends StatefulWidget {
     this.imperial = false,
     this.onDelete,
     this.draft,
+    this.weightNote,
     this.dateLabel,
     this.onChangeDate,
     this.onWrote,
     this.onPartlySaved,
     this.startTyping = false,
+    this.justOpened = false,
   });
   final MealsDao dao;
   final String date;
@@ -80,11 +89,19 @@ class LogBodySheet extends StatefulWidget {
   /// sizes, where the number pad covers the hint and Save.
   final bool startTyping;
 
+  /// The sheet has only just come up: a tap beside it is the second of the
+  /// double tap that opened it, and does not close it.
+  final bool justOpened;
+
   /// Typed values carried over from another day: a non-null field starts
   /// with this text instead of the stored value.
   final BodySheetDraft? draft;
 
-  /// [date] for display ('Oct 30'), shown in the date row.
+  /// The line under the Weight field: given the weight in it (kg), or null
+  /// while there is none, what is said of it. Null draws no line.
+  final String? Function(double? kg)? weightNote;
+
+  /// [date] for display ('Today', 'Oct 30'), shown in the date row.
   final String? dateLabel;
 
   /// The date row's tap, with what the user typed. Null (or no
@@ -168,6 +185,44 @@ class _LogBodySheetState extends State<LogBodySheet> {
     for (final c in [_weight, _waist, _chest, _hip]) {
       c.addListener(_watchTyped);
     }
+    _weightSeen = _weight.text;
+    _weight.addListener(_tellNote);
+  }
+
+  /// The Weight field's text as last seen: its listener also hears the
+  /// cursor move.
+  late String _weightSeen;
+
+  /// Runs from the last digit typed until [_sayNote].
+  Timer? _noteTimer;
+
+  /// Whether the weight's note is a live region now: how TalkBack, which
+  /// takes no announcements, is told it.
+  final ValueNotifier<bool> _noteLive = ValueNotifier(false);
+
+  /// A screen reader stays on the field while a weight is typed, so it is
+  /// told the note under it: a second after the last digit, not at each.
+  void _tellNote() {
+    if (_weight.text == _weightSeen) return;
+    _weightSeen = _weight.text;
+    _noteTimer?.cancel();
+    _noteLive.value = false;
+    _noteTimer = Timer(const Duration(seconds: 1), _sayNote);
+  }
+
+  void _sayNote() {
+    // Saving, or the sheet has gone or stands under a question.
+    if (!mounted || _busy) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    final kg = _parseWeight().$1;
+    final note = kg == null ? null : widget.weightNote?.call(kg);
+    if (note == null) return;
+    if (MediaQuery.maybeSupportsAnnounceOf(context) ?? false) {
+      unawaited(SemanticsService.sendAnnouncement(
+          View.of(context), note, Directionality.of(context)));
+    } else {
+      _noteLive.value = true;
+    }
   }
 
   /// Whether the last build held back for typed values: a field edit that
@@ -205,6 +260,8 @@ class _LogBodySheetState extends State<LogBodySheet> {
 
   @override
   void dispose() {
+    _noteTimer?.cancel();
+    _noteLive.dispose();
     _weight.dispose();
     _waist.dispose();
     _chest.dispose();
@@ -260,13 +317,20 @@ class _LogBodySheetState extends State<LogBodySheet> {
     return (v.clamp(min, max).toDouble(), null);
   }
 
+  /// The Weight field as [_parse] reads it.
+  (double?, String?) _parseWeight() => _parse(
+      _weight,
+      context.l10n.bodyFieldWeight,
+      SharedConstants.weightMinKg.toDouble(),
+      SharedConstants.weightMaxKg.toDouble(),
+      weightFromInput,
+      weightForDisplay,
+      widget.existingWeight);
+
   Future<void> _save() async {
     final l = context.l10n;
     final weightText = _weight.text.trim();
-    final (kg, e1) = _parse(_weight, l.bodyFieldWeight,
-        SharedConstants.weightMinKg.toDouble(),
-        SharedConstants.weightMaxKg.toDouble(),
-        weightFromInput, weightForDisplay, widget.existingWeight);
+    final (kg, e1) = _parseWeight();
     final (waist, e2) = _parse(_waist, l.bodyWaist, kGirthMinCm,
         kGirthMaxCm, girthFromInput, girthForDisplay,
         widget.existing?.waistCm);
@@ -373,27 +437,92 @@ class _LogBodySheetState extends State<LogBodySheet> {
   /// stays in view, with as much of the rest as fits.
   static const double _downToSave = 300;
 
+  /// The typed weight's size.
+  static const double _weightSize = 28;
+
   /// [below] is what stays in view under the line being typed
   /// (TextField.scrollPadding; 20 is the framework's own).
   Widget _field(
           TextEditingController controller, String key, String label,
           String unit,
           {bool autofocus = false,
-          double below = 20}) =>
+          double below = 20,
+          TextStyle? style,
+          Widget? note}) =>
       TextField(
         key: Key(key),
         controller: controller,
         autofocus: autofocus,
+        style: style,
         scrollPadding: EdgeInsets.fromLTRB(20, 20, 20, below),
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         decoration: InputDecoration(
           labelText: label,
           suffixText: unit,
+          helper: note,
           // In-sheet cell colour: the theme's page-cell fill is the dark
           // sheet's own colour, so a field there showed no fill at all.
           fillColor: cellColor(context),
         ),
       );
+
+  TextStyle? _noteStyle(BuildContext context) => Theme.of(context)
+      .textTheme
+      .bodySmall
+      ?.copyWith(color: context.colors.secondaryLabel);
+
+  /// [LogBodySheet.weightNote], as the number is typed. Null at a first
+  /// weigh-in, which has nothing to be compared with.
+  Widget? _note(BuildContext context) {
+    final note = widget.weightNote;
+    if (note == null || note(null) == null) return null;
+    return ListenableBuilder(
+      listenable: Listenable.merge([_weight, _noteLive]),
+      builder: (context, _) => Semantics(
+        container: true,
+        liveRegion: _noteLive.value,
+        child: unitText(context.l10n, note(_parseWeight().$1) ?? '',
+            key: const Key('bodySheetWeightNote'),
+            style: _noteStyle(context)),
+      ),
+    );
+  }
+
+  /// What stays in view under the typed weight at accessibility sizes, in a
+  /// field [width] wide: its note, which the number pad covered.
+  double _downToNote(BuildContext context, double width) {
+    final note = widget.weightNote?.call(_parseWeight().$1);
+    if (note == null) return 20;
+    // The theme's padding inside the field (14 pt at either side, 12 under
+    // the number), the framework's 4 over the note, and 12 to the pad.
+    return textHeight(
+            context, drawnUnits(context.l10n, note), _noteStyle(context),
+            width: width - 28) +
+        12 +
+        4 +
+        12;
+  }
+
+  /// How many of the girth fields stand beside each other in [width]: all
+  /// three where each shows its name, and a number with its unit, in full;
+  /// else two; one at accessibility sizes, where a half-width field cut its
+  /// label to 'We…' and hid the typed number behind its unit (A7).
+  int _girthsPerRow(BuildContext context, double width) {
+    if (isLargeText(context)) return 1;
+    final l = context.l10n;
+    final style = Theme.of(context).textTheme.bodyLarge;
+    double wide(String text) => textWidth(context, text, style);
+    // The theme's 14 pt inside the field at either side, and a little
+    // between the number and its unit.
+    final needed = 28 +
+        [
+          for (final name in [l.bodyWaist, l.bodyChest, l.bodyHip]) wide(name),
+          wide('888.8') +
+              AppSpace.s4 +
+              wide(girthUnitLabel(widget.imperial)),
+        ].reduce((a, b) => a > b ? a : b);
+    return (width - 2 * AppSpace.s12) / 3 >= needed ? 3 : 2;
+  }
 
   /// [fields] [perRow] to a row with 12-pt gaps both ways.
   static Widget _grid(List<Widget> fields, int perRow) => Column(
@@ -425,12 +554,26 @@ class _LogBodySheetState extends State<LogBodySheet> {
     final l = context.l10n;
     final girthUnit = girthUnitLabel(widget.imperial);
     final large = isLargeText(context);
-    final fields = [
-      // At accessibility sizes the fields stand one under the other, and
-      // Save is too far down to show with the first of them.
-      _field(_weight, 'bodyWeightField', l.bodyFieldWeight,
-          weightUnitLabel(widget.imperial),
-          autofocus: _startTyping, below: large ? 20 : _downToSave),
+    // At accessibility sizes the fields stand one under the other, and Save
+    // is too far down to show with the first of them. The number is no
+    // larger there: it is large already, and has to fit beside its unit.
+    final note = _note(context);
+    Widget weight({required bool plain, double below = _downToSave}) => _field(
+        _weight, 'bodyWeightField', l.bodyFieldWeight,
+        weightUnitLabel(widget.imperial),
+        autofocus: _startTyping,
+        below: below,
+        style: plain
+            ? null
+            : context.nums.value.copyWith(
+                fontSize: _weightSize, height: 1.2, color: colors.label),
+        note: plain && !large ? null : note);
+    final hint = Text(
+      l.bodySheetMeasurements,
+      style:
+          theme.textTheme.bodySmall?.copyWith(color: colors.secondaryLabel),
+    );
+    final girths = [
       _field(_waist, 'bodyWaistField', l.bodyWaist, girthUnit),
       _field(_chest, 'bodyChestField', l.bodyChest, girthUnit),
       _field(_hip, 'bodyHipField', l.bodyHip, girthUnit),
@@ -444,7 +587,7 @@ class _LogBodySheetState extends State<LogBodySheet> {
     // directly); see body_screen.dart.
     return DiscardChangesGuard(
       dirty: _shownTyped,
-      busy: _busy,
+      busy: _busy || widget.justOpened,
       child: Padding(
         padding: const EdgeInsets.fromLTRB(
             AppSpace.gutter, 0, AppSpace.gutter, AppSpace.s8),
@@ -468,16 +611,41 @@ class _LogBodySheetState extends State<LogBodySheet> {
               ),
               const SizedBox(height: AppSpace.s12),
             ],
-            Text(
-              l.bodySheetHint,
-              style: theme.textTheme.bodySmall
-                  ?.copyWith(color: colors.secondaryLabel),
-            ),
-            const SizedBox(height: AppSpace.s16),
-            // Two fields a row; ONE at accessibility sizes, where a half-width
-            // field cut its label to 'We…' and hid the typed weight behind
-            // its unit (A7).
-            _grid(fields, large ? 1 : 2),
+            LayoutBuilder(builder: (context, constraints) {
+              final perRow = _girthsPerRow(context, constraints.maxWidth);
+              // Three rows of fields and the number pad leave Save no room
+              // on a short phone: all four in two rows there, with the note
+              // over them, where the hint was.
+              if (perRow == 2 && MediaQuery.sizeOf(context).height < 700) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    note ?? hint,
+                    const SizedBox(height: AppSpace.s16),
+                    _grid([weight(plain: true), ...girths], 2),
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (large)
+                    // Its note has more lines or fewer as it is typed.
+                    ValueListenableBuilder(
+                      valueListenable: _weight,
+                      builder: (context, _, _) => weight(
+                          plain: true,
+                          below: _downToNote(context, constraints.maxWidth)),
+                    )
+                  else
+                    weight(plain: false),
+                  const SizedBox(height: AppSpace.s16),
+                  hint,
+                  const SizedBox(height: AppSpace.s8),
+                  _grid(girths, perRow),
+                ],
+              );
+            }),
             if (_error != null) ...[
               const SizedBox(height: AppSpace.s12),
               Semantics(

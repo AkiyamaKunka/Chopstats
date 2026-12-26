@@ -6,6 +6,7 @@ library;
 
 import 'dart:io';
 
+import 'package:calorie_tracker/ui/app.dart';
 import 'package:calorie_tracker/ui/widgets/grouped.dart';
 import 'package:calorie_tracker/ui/widgets/headings.dart';
 import 'package:calorie_tracker/ui/widgets/states.dart';
@@ -14,6 +15,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/app_theme_harness.dart';
 import '../support/spoken_order.dart';
+import 'fakes.dart';
 
 void main() {
   group('in the code', () {
@@ -92,6 +94,19 @@ void main() {
         'Today': pageHeadingLevel,
         'No meals logged yet today.': sectionHeadingLevel,
       });
+      handle.dispose();
+    });
+
+    testWidgets('Today without a meal: the hint is no part of the heading',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await pumpApp(tester, HomeShell(services: makeServices()));
+      expect(headings(tester).keys, contains('No meals logged yet today.'));
+      final spoken = [
+        for (final node in spokenNodes(tester)) node.getSemanticsData().label
+      ];
+      expect(spoken[spoken.indexOf('No meals logged yet today.') + 1],
+          isNotEmpty);
       handle.dispose();
     });
 

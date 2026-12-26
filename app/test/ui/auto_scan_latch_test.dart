@@ -413,7 +413,7 @@ void main() {
       await pauseEnds();
       expect(await run(), BackgroundStop.done);
       expect(dao.meals, hasLength(1));
-      expect(cards.last, l.mealCardAutoTitle);
+      expect(cards.last, l.mealCardSavedTitle('420'));
       broke = true;
       intake.batch = [photo(2)];
       expect(await run(), BackgroundStop.paused);
@@ -453,7 +453,7 @@ void main() {
       expect(until.difference(DateTime.now()).inMinutes,
           inInclusiveRange(115, 120));
 
-      // The Settings footer and the background card name it.
+      // The Settings footer names it.
       final zh = autoScanPausedLine(AppLocalizationsZh(),
           kind: s.analysisBlockedKind,
           until: until,
@@ -963,10 +963,7 @@ void main() {
           reason: 'photos 2 and 3 were let go without an upload');
       expect(dao.ledger, isEmpty, reason: 'kept for the scan after the fix');
       final l = localizationsFor(s.appLanguage);
-      final until = s.analysisBlockedUntil!;
-      expect(cards, [
-        (l.autoScanPausedTitle, l.autoScanPausedProfile(dayTimeLabel(l, until)))
-      ]);
+      expect(cards, [(l.autoScanPausedTitle, l.autoScanNoticeProfile)]);
 
       expect(await run(), BackgroundStop.paused);
       expect(intake.scans, 1, reason: 'guarded out before reading a photo');

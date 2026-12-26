@@ -111,7 +111,7 @@ void main() {
       reason: 'mid-run the tiles show no edit affordance',
     );
 
-    await tester.tap(find.text('S3.jpg'), warnIfMissed: false);
+    await tester.tap(find.byKey(const ValueKey('coveragePhoto_s3')), warnIfMissed: false);
     await tester.pump();
     await tester.pump();
     expect(manualCalls, 0);
@@ -193,14 +193,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('confirmBulkAction')));
       await tester.pumpAndSettle();
-      final note = tester
-          .widget<Text>(
-            find.descendant(
-              of: find.byKey(const Key('coverageStopped')),
-              matching: find.byType(Text),
-            ),
-          )
-          .data!;
+      final line = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const Key('coverageStopped')),
+          matching: find.byType(Text),
+        ),
+      );
+      // In Chinese a span that keeps '3 张' on one line (unit_text.dart).
+      final note = line.data ?? line.textSpan!.toPlainText();
       expect(note, startsWith(l.covStoppedLast(l.covProgLogging, 1, 1, '')));
       if (lang == 'en') {
         expect(note, contains('rejected the API key'));
@@ -298,10 +298,13 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: key);
         }
-        // File names wrap at AX5 instead of 'IMG_00…'.
+        // Day and time wrap at AX5 instead of 'Jul 2…'.
         // Bottom (failed) to top (never scanned).
-        for (final name in const ['IMG_0003.jpg', 'IMG_0001.jpg']) {
-          final text = find.text(name);
+        for (final name in const ['f3', 'm1']) {
+          final text = find.descendant(
+            of: find.byKey(ValueKey('coveragePhoto_$name')),
+            matching: find.byType(Text),
+          );
           await tester.scrollUntilVisible(
             text,
             -200,

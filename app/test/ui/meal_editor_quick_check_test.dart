@@ -1,5 +1,5 @@
-/// Quick check on Edit meal: the card stands above the description of a
-/// stored photo meal, one tap stores the answer at once, and the form then
+/// Quick check on Edit meal: the card stands under the foods of a stored
+/// photo meal, one tap stores the answer at once, and the form then
 /// shows the meal as it is stored. What the card itself does is
 /// meal_check_panel_test.dart's.
 library;
@@ -14,10 +14,11 @@ import 'package:calorie_tracker/services/usual/usual_foods.dart';
 import 'package:calorie_tracker/ui/refresh_signal.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/app_theme_harness.dart';
+import '../support/editor_rows.dart';
+import '../support/spoken_order.dart';
 import 'fakes.dart';
 import 'quick_check_fixtures.dart';
 
@@ -39,7 +40,8 @@ Future<void> _open(
   FakeDao dao, {
   Meal? meal,
   UsualFoods? usual,
-  Size size = const Size(390, 844),
+  // Tall: the card is on screen with everything above it.
+  Size size = const Size(390, 1400),
   Locale locale = const Locale('en'),
   double scale = 1,
 }) async {
@@ -119,13 +121,16 @@ void main() {
   setUpAll(loadIphoneFonts);
 
   group('the card', () {
-    testWidgets('stands between the usual-numbers card and the description',
+    testWidgets('stands under the foods, as wide as the usual-numbers card '
+        'and the fields',
         (tester) async {
       final dao = _withUsualRice();
       await _open(tester, dao, usual: await makeUsualFoods(dao, clock: _clock));
       final card = tester.getRect(_card);
-      expect(card.top - tester.getRect(_key('usualOfferCard')).bottom, 16);
-      expect(tester.getRect(_key('editorDescription')).top - card.bottom,
+      expect(card.top - tester.getRect(_key('addItemRow')).bottom, 8);
+      expect(
+          tester.getRect(_key('editorDescription')).top -
+              tester.getRect(_key('usualOfferCard')).bottom,
           greaterThanOrEqualTo(8));
       // As wide as the other card and the fields.
       expect(card.left, tester.getRect(_key('usualOfferCard')).left);
@@ -162,8 +167,8 @@ void main() {
     });
 
     for (final locale in [const Locale('en'), const Locale('zh')]) {
-      testWidgets('fits a 320 pt phone at the largest text size, clear of the '
-          'description\'s label (${locale.languageCode})', (tester) async {
+      testWidgets('fits a 320 pt phone at the largest text size '
+          '(${locale.languageCode})', (tester) async {
         final dao = FakeDao()
           ..seed(checkMeal(date: _day, items: [porkItem, riceItem, teaItem]));
         await _open(tester, dao,
@@ -172,19 +177,33 @@ void main() {
         final card = tester.getRect(_card);
         expect(card.left, greaterThanOrEqualTo(0));
         expect(card.right, lessThanOrEqualTo(320));
-        final label = tester
-            .renderObjectList<RenderParagraph>(find.descendant(
-                of: _key('editorDescription'),
-                matching: find.text(lookupAppLocalizations(locale)
-                    .editorDescriptionLabel)))
-            .first;
-        expect(
-            MatrixUtils.transformRect(label.getTransformTo(null),
-                    Offset.zero & label.size)
-                .top,
-            greaterThanOrEqualTo(card.bottom));
+        expect(card.top,
+            greaterThanOrEqualTo(tester.getRect(_key('addItemRow')).bottom));
       }, skip: !haveIphoneFonts);
     }
+  });
+
+  testWidgets('the page opens with the foods on screen', (tester) async {
+    await _open(tester, FakeDao()..seed(checkMeal(date: _day)),
+        size: const Size(390, 844));
+    final save = tester.getRect(_key('saveMealButton')).top;
+    for (final key in ['itemName0', 'itemName1', 'addItemRow']) {
+      expect(tester.getRect(_key(key)).bottom, lessThan(save), reason: key);
+    }
+  }, skip: !haveIphoneFonts);
+
+  testWidgets('an answer leaves an open food open: the card does not move '
+      'from under the finger', (tester) async {
+    final dao = FakeDao()..seed(checkMeal(date: _day));
+    await _open(tester, dao);
+    await tester.tap(_key('itemToggle1'));
+    await tester.pumpAndSettle();
+    final before = tester.getRect(_answer(_en.mealCheckOilLight));
+    await _tap(tester, _en.mealCheckOilLight);
+    expect(dao.byId(7).analysis['total_calories'], 592);
+    expect(_key('removeItem1'), findsOneWidget);
+    expect(_key('removeItem0'), findsNothing);
+    expect(tester.getRect(_answer(_en.mealCheckOilLight)), before);
   });
 
   group('an answer', () {
@@ -269,7 +288,10 @@ void main() {
     testWidgets('takes the usual-numbers card away, an offer for the AI\'s own '
         'numbers, and the card goes on where it was', (tester) async {
       final dao = _withUsualRice();
-      await _open(tester, dao, usual: await makeUsualFoods(dao, clock: _clock));
+      // Taller: two cards stand above the answers, high ones in the test font.
+      await _open(tester, dao,
+          usual: await makeUsualFoods(dao, clock: _clock),
+          size: const Size(390, 2000));
       final gate = _hold(dao);
       await tester.tap(_answer('½'));
       await tester.pump();
@@ -320,6 +342,43 @@ void main() {
       expect(_key('mealCheckEditFirst'), findsNothing);
       await _tap(tester, '½');
       expect(dao.byId(7).analysis['total_calories'], 350);
+    });
+
+    testWidgets('Save now saves the changes and stays: the answers can be '
+        'tapped, and nothing is left to save', (tester) async {
+      final dao = FakeDao()..seed(checkMeal(date: _day));
+      await _open(tester, dao);
+      expect(_key('mealCheckSaveFirst'), findsNothing);
+      await tester.tap(_key('itemToggle1'));
+      await tester.pumpAndSettle();
+      await tester.enterText(_key('itemPortion1'), '90');
+      await tester.pumpAndSettle();
+      final told = mealsChangedSignal.value;
+      await tester.tap(_key('mealCheckSaveFirst'));
+      await tester.pumpAndSettle();
+      expect(find.byType(MealEditorScreen), findsOneWidget);
+      expect(dao.byId(7).analysis['total_calories'], 585);
+      expect(mealsChangedSignal.value, greaterThan(told));
+      expect(_key('mealCheckEditFirst'), findsNothing);
+      expect(_key('mealCheckSaveFirst'), findsNothing);
+      expect(_key('removeItem1'), findsOneWidget, reason: 'open, as it was');
+      await _tap(tester, '½');
+      expect(dao.byId(7).analysis['total_calories'], closeTo(293, 1));
+      await _back(tester);
+      expect(find.byType(MealEditorScreen), findsNothing);
+    });
+
+    testWidgets('Save now with a number that is none: said, nothing written',
+        (tester) async {
+      final dao = FakeDao()..seed(checkMeal(date: _day));
+      await _open(tester, dao);
+      await tester.enterText(_key('itemCal0'), 'x');
+      await tester.pumpAndSettle();
+      await tester.tap(_key('mealCheckSaveFirst'));
+      await tester.pumpAndSettle();
+      expect(_key('editorErrors'), findsOneWidget);
+      expect(dao.fieldUpdates, isEmpty);
+      expect(dao.byId(7).analysis['total_calories'], 700);
     });
 
     testWidgets('while an answer is being stored nothing can be typed, and no '
@@ -524,5 +583,45 @@ void main() {
       expect(dao.byId(7).analysis['total_calories'], 230);
       expect(_field(tester, 'editorCalories'), '230');
     });
+  });
+
+  testWidgets('an answer leaves the foods that are open open, with their new '
+      'numbers', (tester) async {
+    final dao = FakeDao()..seed(checkMeal(date: _day));
+    await _open(tester, dao, size: const Size(390, 2400));
+    await openItemRow(tester, 0);
+    for (final (answer, kcal) in [('½', '235'), ('Light', '181')]) {
+      await _tap(tester, answer);
+      expect(_field(tester, 'itemCal0'), kcal);
+      expect(itemRowIsOpen(tester, 0), isTrue, reason: answer);
+      expect(itemRowIsOpen(tester, 1), isFalse, reason: answer);
+    }
+    expect(_field(tester, 'itemPortion0'), '280');
+  });
+
+  testWidgets('a screen reader finds Totals and Items as headings, a field '
+      'with its unit in its name, and "Ate half" after Portion',
+      (tester) async {
+    final dao = FakeDao()..seed(checkMeal(date: _day));
+    await _open(tester, dao, size: const Size(390, 2400));
+    await _tap(tester, '½');
+    await openItemRow(tester, 0);
+    for (final title in ['Totals', 'Items']) {
+      expect(tester.getSemantics(find.text(title)),
+          isSemantics(label: title, isHeader: true));
+    }
+    final said = spokenLabels(tester);
+    for (final whole in ['kcal', 'g']) {
+      expect(said, isNot(contains(whole)), reason: 'a stop on a bare unit');
+    }
+    int at(String label) {
+      final i = said.indexWhere((s) => s.startsWith(label));
+      expect(i, isNonNegative, reason: '$label in $said');
+      return i;
+    }
+
+    at('Calories, kcal');
+    at('Protein, grams');
+    expect(at('Ate half'), at('Portion for Stir-fried pork (~280 g), g') + 1);
   });
 }

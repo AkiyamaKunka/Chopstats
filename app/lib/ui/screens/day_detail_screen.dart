@@ -1,30 +1,37 @@
 /// One day of history: totals with a macro breakdown, every meal on the day
-/// (tap to edit, long-press-free — editing is an explicit screen), and a FAB
+/// (tap to edit, long-press-free — editing is an explicit screen), a FAB
 /// with the ways to log a meal on THIS date
-/// ([DayDetailScreen.onAddMeal]).
+/// ([DayDetailScreen.onAddMeal]), and the day as a picture to share
+/// (ui/share_day.dart).
 library;
 
-import 'dart:async' show Timer;
+import 'dart:async' show Timer, unawaited;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart'
+    show CustomSemanticsAction, SemanticsService;
+import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../core/ai_numbers.dart' show hasAiNumbers;
-import '../../core/coerce.dart' show addCalendarDays;
+import '../../core/coerce.dart' show addCalendarDays, isoDate;
 import '../../core/contracts.dart';
 import '../../core/mainland_edition.dart';
 import '../described_meals.dart';
 import '../format.dart';
 import '../in_view.dart';
 import '../l10n.dart';
-import '../unit_text.dart';
 import '../large_text.dart';
+import '../unit_text.dart';
 import '../meal_edit_logic.dart' show isRealIsoDate;
 import '../meal_in_use.dart';
+import '../meal_moved.dart';
 import '../meal_thumbs.dart';
+import '../own_route.dart' show IgnoresOpeningTap;
 import '../refresh_signal.dart';
 import '../restaurant_assist_controls.dart';
 import '../services.dart' show SettingsStore;
+import '../share_day.dart';
 import '../widgets/day_report.dart' show reportDateLabel;
 import '../widgets/described_meals_rows.dart';
 import '../widgets/list_head.dart';
@@ -34,8 +41,11 @@ import '../widgets/meal_thumb.dart';
 import 'meal_editor_screen.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart' show GroupedCard;
+import '../widgets/meal_card.dart' show MealFoodLine;
 import '../widgets/meal_parts.dart';
+import '../widgets/portion_eaten.dart' show mealFoodLines;
 import '../widgets/reveal_highlight.dart';
+import '../widgets/swipe_to_delete_meal.dart';
 import '../widgets/states.dart';
 import '../similar_photos.dart' show SimilarPhotos;
 
@@ -69,6 +79,7 @@ class DayDetailScreen extends StatefulWidget {
     this.revealMealId,
     this.similarPhotos,
     this.onAddMeal,
+    this.onShowMeal,
     this.described,
   });
 
@@ -104,6 +115,10 @@ class DayDetailScreen extends StatefulWidget {
   /// on it.
   final AddMealToDay? onAddMeal;
 
+  /// Goes to a meal of another day: one that was given another date here.
+  /// Null: its new day is only said.
+  final void Function(int mealId)? onShowMeal;
+
   /// The meals described in words that are no meals yet: those of this day
   /// have a row each under its total (widgets/described_meals_rows.dart).
   /// Null shows none.
@@ -114,7 +129,18 @@ class DayDetailScreen extends StatefulWidget {
 }
 
 class _DayDetailScreenState extends State<DayDetailScreen>
-    with RevealsCards<DayDetailScreen>, WidgetsBindingObserver {
+    with
+        RevealsCards<DayDetailScreen>,
+        WidgetsBindingObserver,
+        IgnoresOpeningTap<DayDetailScreen> {
+  /// The day shown: the one the page was opened for, until the arrows beside
+  /// the total go to another ([_go]).
+  late String _date = widget.date;
+
+  /// The day read next, shown once it is read: the title, the total and the
+  /// meals change together.
+  late String _next = widget.date;
+
   bool _loading = true;
   String? _error;
   List<Meal> _meals = const [];
@@ -179,7 +205,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
 
   /// To the rows of the described meals, at the top, for one of this day.
   void _showTop() {
-    if (widget.described?.looked?.day == widget.date) {
+    if (widget.described?.looked?.day == _date) {
       scrollToTop(revealAnchor);
     }
   }
@@ -202,10 +228,10 @@ class _DayDetailScreenState extends State<DayDetailScreen>
 
   Future<void> _read(int gen) async {
     try {
+      final day = _next;
       // Ordered by the meal's own clock: the DAO sorts by ingestion
       // timestamp, which puts a hand-added or re-dated meal last.
-      final meals =
-          byMealClock(await widget.dao.mealsBetween(widget.date, widget.date));
+      final meals = byMealClock(await widget.dao.mealsBetween(day, day));
       if (!mounted) return;
       if (gen != _loadGen) {
         await _lastLoad;
@@ -213,6 +239,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
       }
       keepCardKeys(meals.map((m) => m.id));
       setState(() {
+        _date = day;
         _meals = meals;
         _loading = false;
         _error = null;
@@ -229,33 +256,105 @@ class _DayDetailScreenState extends State<DayDetailScreen>
         return;
       }
       setState(() {
+        _date = _next;
         _loading = false;
         _error = context.l10n.dayLoadFailed;
       });
     }
   }
 
+  /// [days] on from the day shown, or from the one on its way after a quick
+  /// second tap. A screen reader stays on the arrow, so it is told the day.
+  Future<void> _go(int days) async {
+    if (opening || (days > 0 && _next.compareTo(isoDate(_now)) >= 0)) return;
+    HapticFeedback.selectionClick();
+    final day = isoDate(addCalendarDays(DateTime.parse(_next), days));
+    _next = day;
+    await _load();
+    if (!mounted || _date != day || _next != day) return;
+    if (!(MediaQuery.maybeSupportsAnnounceOf(context) ?? false)) {
+      // Android: the title says itself as it changes (a live region).
+      return;
+    }
+    unawaited(SemanticsService.sendAnnouncement(View.of(context),
+        dayTitle(context, day, _now), Directionality.of(context)));
+  }
+
+  /// To the day before and the day after, beside the total. None for a stored
+  /// date that is no date; no day after today.
+  Widget? _arrows(BuildContext context) {
+    if (!isRealIsoDate(_date)) return null;
+    final l = context.l10n;
+    final last = _next.compareTo(isoDate(_now)) >= 0;
+    return Row(mainAxisSize: MainAxisSize.min, children: [
+      IconButton(
+        key: const Key('dayBefore'),
+        icon: const Icon(Icons.chevron_left_rounded),
+        tooltip: l.dayBefore,
+        onPressed: () => _go(-1),
+      ),
+      IconButton(
+        key: const Key('dayAfter'),
+        icon: const Icon(Icons.chevron_right_rounded),
+        tooltip: l.dayAfter,
+        onPressed: last ? null : () => _go(1),
+      ),
+    ]);
+  }
+
+  /// The total and the number of meals, with [_arrows] on the right. A day
+  /// without meals says so: nothing logged is not "~0 kcal". On a narrow
+  /// phone and at large text the total has its line to itself, or the arrows
+  /// push its unit under it.
+  Widget _head(BuildContext context, {required num kcal, required int meals}) {
+    final l = context.l10n;
+    final quiet = Theme.of(context)
+        .textTheme
+        .bodyMedium
+        ?.copyWith(color: AppColors.of(context).secondaryLabel);
+    final none = _meals.isEmpty;
+    final count = Text(none ? l.dayNoMeals : l.reportMeals(meals),
+        key: const Key('dayMealCount'), style: quiet);
+    final apart =
+        isLargeText(context) || MediaQuery.sizeOf(context).width < 360;
+    Widget withArrows(Widget left) =>
+        Row(children: [Expanded(child: left), ?_arrows(context)]);
+    if (none) return withArrows(count);
+    final total = _total(context, kcal);
+    Widget column(List<Widget> children) => Column(
+        crossAxisAlignment: CrossAxisAlignment.start, children: children);
+    return apart
+        ? column([total, withArrows(count)])
+        : withArrows(column([total, count]));
+  }
+
   /// The + of the page. Back from it, the meal it added is ringed: the
   /// last one that is on the page, when it added several. Not one that the
   /// automatic scan logged on this day meanwhile.
   Future<void> _add() async {
+    if (opening) return;
     final onAddMeal = widget.onAddMeal;
     // An import can bring a day that is no date, which no meal can be
     // logged on: the editor asks for a real one.
-    if (onAddMeal == null || !isRealIsoDate(widget.date)) return _openEditor();
-    final added = await onAddMeal(context, widget.date);
+    if (onAddMeal == null || !isRealIsoDate(_date)) return _openEditor();
+    final added = await onAddMeal(context, _date);
     if (!mounted) return;
     await _load();
     final here = {for (final m in _meals) m.id};
     _ring(added.where(here.contains).lastOrNull);
   }
 
-  Future<void> _openEditor({Meal? meal}) async {
+  /// Edit meal, of a new meal without [meal]. A tap on the line of one food
+  /// opens it at that food ([food]: its place in the meal), as on Today.
+  Future<void> _openEditor({Meal? meal, int? food}) async {
+    // The second tap of a double tap on the day's row, in History: it lands
+    // on whatever meal has come up under the finger.
+    if (opening) return;
     final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
       builder: (_) => MealEditorScreen(
         dao: widget.dao,
         meal: meal,
-        initialDate: widget.date,
+        initialDate: _date,
         now: widget.now,
         inUse: widget.mealInUse,
         assist: widget.restaurantAssist,
@@ -264,6 +363,8 @@ class _DayDetailScreenState extends State<DayDetailScreen>
         mealsChanged: mealsChangedSignal,
         similarPhotos: widget.similarPhotos,
         thumbs: widget.thumbs,
+        openItem: food,
+        focusOpenItem: false,
       ),
     ));
     // The form of a new meal, closed without a save, changed nothing.
@@ -278,12 +379,38 @@ class _DayDetailScreenState extends State<DayDetailScreen>
     // collected while the user stays on this page.
     signalMealsChanged();
     if (mounted) await _load();
+    if (!mounted || meal == null) return;
+    await tellIfMoved(context, widget.dao, meal,
+        now: _now, onShowMeal: widget.onShowMeal);
+  }
+
+  bool _sharing = false;
+
+  /// This day as a picture, as Today shares itself, with the typical day of
+  /// the 7 days before it. No burn: only today's is ever fetched.
+  Future<void> _shareDay() async {
+    setState(() => _sharing = true);
+    final first = DateTime.parse(_date);
+    await shareDay(context,
+        dao: widget.dao,
+        day: _date,
+        foodMeals: _meals.where(isFoodMeal).toList(),
+        failed: context.l10n.shareThisDayFailed,
+        typicalKcal: widget.dao
+            .dayIntakes(
+                from: isoDate(addCalendarDays(first, -7)),
+                to: isoDate(addCalendarDays(first, -1)))
+            .then((days) =>
+                typicalDayToShow({for (final d in days) d.date: d.kcal})));
+    if (mounted) setState(() => _sharing = false);
   }
 
   /// The day's total. In type this big, large text can leave a line no room
   /// for the number and its unit: the unit then goes under the number, as in
   /// History's rows (kcalValue). Held together, as [unitText] draws them in
-  /// Chinese, they were cut inside the unit ('~2,170 千' / '卡').
+  /// Chinese, they were cut inside the unit ('~2,170 千' / '卡'). At twice
+  /// its size it grows no more, as Body's weight: past that the number
+  /// itself was cut ('~1,83' / '4 kcal') on the narrower phones.
   Widget _total(BuildContext context, num kcal) {
     final l = context.l10n;
     final said = '~${l.kcalAmount(formatKcal(kcal))}';
@@ -292,6 +419,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
             text: drawnUnits(l, said).replaceAll(noBreakSpace, ' '),
             semanticsLabel: said),
         key: const Key('dayTotalKcal'),
+        textScaler: MediaQuery.textScalerOf(context).clamp(maxScaleFactor: 2.0),
         style: AppNumerals.of(context)
             .large
             .copyWith(color: AppColors.of(context).label));
@@ -303,7 +431,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
     final line = widget.described;
     return ListenableBuilder(
       listenable: Listenable.merge([line]),
-      builder: (context, _) => line != null && line.hasOn(widget.date)
+      builder: (context, _) => line != null && line.hasOn(_date)
           ? const SizedBox.shrink()
           : EmptyState(
               key: const Key('dayEmpty'),
@@ -324,7 +452,21 @@ class _DayDetailScreenState extends State<DayDetailScreen>
       onPopInvokedWithResult: (didPop, _) {},
       child: Scaffold(
         appBar: AppBar(
-          title: PageTitle(dayTitle(context, widget.date, _now)),
+          title: PageTitle(dayTitle(context, _date, _now),
+              // Beside the button too, at 320 pt and large text.
+              onOneLine: true,
+              live: _date != widget.date &&
+                  !(MediaQuery.maybeSupportsAnnounceOf(context) ?? false)),
+          actions: [
+            // An import can bring a day that is no date.
+            if (_error == null &&
+                isRealIsoDate(_date) &&
+                _meals.any(isFoodMeal))
+              shareDayButton(
+                  sharing: _sharing,
+                  tooltip: context.l10n.shareThisDayTooltip,
+                  onShare: _shareDay),
+          ],
         ),
         body: _loading
             ? const Center(child: CircularProgressIndicator())
@@ -362,18 +504,16 @@ class _DayDetailScreenState extends State<DayDetailScreen>
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
-                                  _total(context, totals.cal),
-                                  Text(context.l10n.reportMeals(totals.meals),
-                                      style: theme.textTheme.bodyMedium
-                                          ?.copyWith(
-                                              color: AppColors.of(context)
-                                                  .secondaryLabel)),
-                                  const SizedBox(height: AppSpace.s12),
-                                  MacroBreakdownBar(
-                                    proteinG: totals.protein,
-                                    carbsG: totals.carbs,
-                                    fatG: totals.fat,
-                                  ),
+                                  _head(context,
+                                      kcal: totals.cal, meals: totals.meals),
+                                  if (_meals.isNotEmpty) ...[
+                                    const SizedBox(height: AppSpace.s12),
+                                    MacroBreakdownBar(
+                                      proteinG: totals.protein,
+                                      carbsG: totals.carbs,
+                                      fatG: totals.fat,
+                                    ),
+                                  ],
                                   // As under Today's totals, in the mainland
                                   // edition.
                                   if (mainlandEdition &&
@@ -394,7 +534,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
                             if (widget.described case final line?)
                               DescribedMealsRows(
                                 line: line,
-                                day: widget.date,
+                                day: _date,
                                 margin:
                                     const EdgeInsets.only(top: AppSpace.s8),
                                 now: widget.now,
@@ -433,11 +573,24 @@ class _DayDetailScreenState extends State<DayDetailScreen>
                                     ? mealRevealLine(context.l10n, m)
                                     : null,
                                 inset: _MealRow.margin,
-                                child: _MealRow(
-                                  key: ValueKey('meal${m.id}'),
+                                child: SwipeToDeleteMeal(
+                                  dao: widget.dao,
                                   meal: m,
-                                  thumb: widget.thumbs?.thumbFor(m),
-                                  onTap: () => _openEditor(meal: m),
+                                  margin: _MealRow.margin,
+                                  thumbs: widget.thumbs,
+                                  inUse: widget.mealInUse,
+                                  onDeleted: () async {
+                                    if (mounted) await _load();
+                                  },
+                                  builder: (actions) => _MealRow(
+                                    key: ValueKey('meal${m.id}'),
+                                    meal: m,
+                                    thumb: widget.thumbs?.thumbFor(m),
+                                    actions: actions,
+                                    onTap: () => _openEditor(meal: m),
+                                    onFoodTap: (food) =>
+                                        _openEditor(meal: m, food: food),
+                                  ),
                                 ),
                               ),
                           ]),
@@ -461,11 +614,22 @@ class _DayDetailScreenState extends State<DayDetailScreen>
 
 class _MealRow extends StatelessWidget {
   const _MealRow(
-      {super.key, required this.meal, required this.onTap, this.thumb});
+      {super.key,
+      required this.meal,
+      required this.onTap,
+      required this.onFoodTap,
+      this.thumb,
+      this.actions});
 
   final Meal meal;
   final VoidCallback onTap;
+
+  /// [MealCard.onFoodTap].
+  final void Function(int food) onFoodTap;
   final Future<Uint8List?>? thumb;
+
+  /// [GroupedCard.actions].
+  final Map<CustomSemanticsAction, VoidCallback>? actions;
 
   /// Above the row's cell (a reveal's ring follows the cell).
   static const EdgeInsets margin = EdgeInsets.only(top: AppSpace.cardGap);
@@ -476,14 +640,17 @@ class _MealRow extends StatelessWidget {
     final colors = AppColors.of(context);
     final a = meal.analysis;
     final food = isFoodMeal(meal);
-    // At large text the clock beside the title took a fixed slice of the
-    // row and squeezed a Chinese title to ~2 glyphs a line; it moves under
-    // the title so the title gets the whole width next to the thumbnail.
-    final clockBelow = isLargeText(context);
+    final title = mealDescription(a, fallback: context.l10n.nlUnnamedMeal);
+    // What was in it, as its card on Today said on the day itself.
+    final lines = food
+        ? mealFoodLines(context.l10n, a, title,
+            style: theme.textTheme.bodySmall)
+        : const <Text>[];
     // A GroupedCard, like Today's meal cards: its press highlight clips to
     // the 18-pt corners (the old InkWell's radius-12 ink ran past them)
     // and VoiceOver announces the row as a button (A11).
     return GroupedCard(
+      actions: actions,
       margin: margin,
       padding: const EdgeInsets.all(AppSpace.cardPadding),
       onTap: onTap,
@@ -498,41 +665,35 @@ class _MealRow extends StatelessWidget {
             leading: thumb != null && meal.imageHash.isNotEmpty
                 ? MealThumbView(thumb: thumb, isPhotoMeal: true)
                 : null,
-            title: mealDescription(a, fallback: context.l10n.nlUnnamedMeal),
+            title: title,
             titleKey: const Key('mealRowTitle'),
+            total: mealTotalText(context.l10n, a),
             time: context.clock(meal.time),
             timeKey: const Key('mealRowTime'),
             maxTitleLines: 2,
-            stacked: clockBelow,
+            marker: meal.corrected ? const CorrectedMark() : null,
+            chips: (withTotal) => food
+                ? MealNumberChips(a, showTotal: withTotal, showEaten: true)
+                : Wrap(
+                    spacing: AppSpace.s8,
+                    runSpacing: AppSpace.s4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      if (withTotal)
+                        MealChip(
+                            label: mealTotalText(context.l10n, a),
+                            emphasized: true),
+                      Text(context.l10n.notFoodTag,
+                          style: theme.textTheme.bodySmall
+                              ?.copyWith(color: colors.secondaryLabel)),
+                    ],
+                  ),
             showChevron: true,
           ),
-          const SizedBox(height: AppSpace.s8),
-          Wrap(
-            spacing: AppSpace.s8,
-            runSpacing: AppSpace.s4,
-            crossAxisAlignment: WrapCrossAlignment.center,
-            children: [
-              MealChip(
-                  label:
-                      '~${context.l10n.kcalAmount(displayTotalCalories(a))}',
-                  emphasized: true),
-              if (meal.corrected) const CorrectedMark(),
-              if (!food)
-                Text(context.l10n.notFoodTag,
-                    style: theme.textTheme.bodySmall
-                        ?.copyWith(color: colors.secondaryLabel)),
-            ],
-          ),
-          if (food) ...[
-            const SizedBox(height: AppSpace.s12),
-            MacroBreakdownBar(
-              proteinG: safeMacro(a, 'total_protein_g'),
-              carbsG: safeMacro(a, 'total_carbs_g'),
-              fatG: safeMacro(a, 'total_fat_g'),
-              // Thinner than the day total's bar above (the 10-pt default),
-              // so the header keeps the heavier weight.
-              height: 8,
-            ),
+          if (lines.isNotEmpty) ...[
+            const SizedBox(height: AppSpace.s8),
+            for (final (i, line) in lines.indexed)
+              MealFoodLine(onTap: () => onFoodTap(i), child: line),
           ],
         ],
       ),

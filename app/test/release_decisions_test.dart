@@ -217,7 +217,7 @@ bool _githubTagMatches(String pattern, String tag) {
 /// "Effective date:" line must say the same. Whoever merges a branch that
 /// changes the policy sets both to the merge date (docs/RELEASING.md § 6.8);
 /// this pin can only check that they agree, not that the date is new.
-const kPolicyEffectiveDate = '2026-12-25';
+const kPolicyEffectiveDate = '2026-12-26';
 
 /// x.y.z against x.y.z, number by number (1.10.0 is above 1.9.0).
 int _compareVersions(String a, String b) {
@@ -1268,7 +1268,9 @@ void main() {
       final enText = listing('en-US', 'full_description');
       final zhText = listing('zh-CN', 'full_description');
       expect(enText, contains(en.addUsual));
-      expect(enText, contains(en.settingsSectionRestaurant));
+      // Inside a sentence, without the row's capitals.
+      expect(enText.toLowerCase(),
+          contains(en.settingsSectionRestaurant.toLowerCase()));
       expect(zhText, contains(zh.addUsual));
       expect(zhText, contains('「${zh.settingsSectionRestaurant}」'));
     });

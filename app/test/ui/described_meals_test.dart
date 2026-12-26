@@ -11,6 +11,7 @@ import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/local_store.dart';
 import 'package:calorie_tracker/ui/described_meals.dart';
+import 'package:calorie_tracker/ui/lighter_model.dart';
 import 'package:calorie_tracker/ui/refresh_signal.dart';
 import 'package:flutter/widgets.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -257,6 +258,24 @@ void main() {
   });
 
   group('a request that fails', () {
+    testWidgets('of another day, named meal by meal: each at its usual time',
+        (tester) async {
+      const words = 'yesterday: eggs for breakfast, a burger for lunch';
+      ai.answers[words] = [
+        _meal('Eggs', 200, [('Burger', 600)]),
+        // More meals than the words name: the time they were sent with.
+        _meal('Eggs', 200, [('Burger', 600), ('Coke', 90)]),
+      ];
+      final line = open();
+      line.add(words, day: '2026-12-21', time: '08:00 AM');
+      await tester.pumpAndSettle();
+      expect([for (final meal in dao.saved) (meal.date, meal.time)],
+          [('2026-12-21', '08:00 AM'), ('2026-12-21', '12:30 PM')]);
+      line.add(words, day: '2026-12-21', time: '08:00 AM');
+      await tester.pumpAndSettle();
+      expect({for (final meal in dao.saved.skip(2)) meal.time}, {'08:00 AM'});
+    });
+
     testWidgets('for the network goes out again by itself, twice',
         (tester) async {
       ai.answers['eggs'] = [_offline, _offline, _meal('Eggs', 200)];
@@ -339,14 +358,17 @@ void main() {
       await tester.pump();
       expect(ai.describedTexts, hasLength(1));
       expect(reason(last.entries.single),
-          _en.errQuotaPausedText('Tomorrow 2:05 AM'));
+          _en.describedQuotaPausedLighter(
+              'Tomorrow 2:05 AM', lighterGeminiModel));
       expect(reason(last.entries.single, _zh),
-          _zh.errQuotaPausedText('明天 02:05'),
+          _zh.describedQuotaPausedLighter('明天 02:05', lighterGeminiModel),
           reason: 'in any language');
 
       now = DateTime(2026, 12, 23, 0, 30);
       final entry = (await start(tester)).entries.single;
       expect(entry.state, DescribedState.failed);
+      settings.model = lighterGeminiModel; // its own limit: nothing to offer
+      settings.isQuotaPaused = true;
       expect(reason(entry), _en.errQuotaPausedText('Today 2:05 AM'));
       settings.isQuotaPaused = false; // it is over, or there is a new key
       expect(reason(entry), isNull, reason: 'nothing holds it any more');
@@ -357,6 +379,38 @@ void main() {
       settings.isQuotaPaused = true;
       expect(reason(entry), _noFood.error);
       expect(store.line.single['paused'], isNull);
+    });
+
+    testWidgets('for the daily limit, or the key: they all go on together '
+        'once that is put right', (tester) async {
+      const badKey = DescribeOutcome(
+          error: '❌ The provider rejected the API key.',
+          help: DescribeHelp.settings);
+      settings
+        ..isQuotaPaused = true
+        ..quotaPauseUntil = DateTime(2026, 12, 23, 2, 5);
+      ai.answers
+        ..['eggs'] = [_dayLimit]
+        ..['salad'] = [badKey]
+        ..['a rock'] = [_noFood];
+      open()
+        ..add('eggs')
+        ..add('salad')
+        ..add('a rock');
+      await drawn(tester);
+      // Also after a restart.
+      final line = await start(tester);
+      expect([for (final e in line.entries) e.help],
+          [DescribeHelp.again, DescribeHelp.settings, DescribeHelp.again]);
+      expect(ai.describedTexts, ['eggs', 'salad', 'a rock']);
+
+      ai.describedTexts.clear();
+      settings.isQuotaPaused = false;
+      line.retryHeld();
+      await drawn(tester);
+      expect(ai.describedTexts, ['eggs', 'salad']);
+      expect(line.entries.single.text, 'a rock');
+      expect(dao.meals, hasLength(2));
     });
 
     testWidgets('after a minute of nothing is not sent again by itself: the '
@@ -467,6 +521,27 @@ void main() {
       expect(dao.meals.single.date, '2026-12-20');
       expect(dao.meals.single.time, '08:30 AM');
     });
+
+    testWidgets('other words, for another day than before', (tester) async {
+      ai.answers['a rock'] = [_noFood];
+      ai.answers['yesterday: a stone'] = [_noFood];
+      final line = open();
+      final entry = line.add('a rock');
+      await tester.pump();
+      line.replace(entry, 'yesterday: a stone',
+          day: '2026-12-21', time: '08:00 AM');
+      await tester.pump();
+      expect(entry.state, DescribedState.failed);
+      expect((entry.day, entry.time), ('2026-12-21', '08:00 AM'));
+      expect(line.hasOn('2026-12-21'), isTrue);
+      expect(line.hasOn('2026-12-22'), isFalse);
+      // Nothing that is no day or no clock is taken for one.
+      line.replace(entry, 'yesterday: a stone cake',
+          day: '2026-13-40', time: 'noonish');
+      await tester.pump();
+      expect((dao.meals.single.date, dao.meals.single.time),
+          ('2026-12-21', '08:00 AM'));
+    });
   });
 
   group('no answer of the AI is logged that cannot be right', () {
@@ -509,11 +584,13 @@ void main() {
             'estimated_calories': 200,
             'protein_g': 4,
             'carbs_g': 45,
+            'fat_g': 0,
           },
           {
             'name': 'Egg',
             'estimated_calories': 80,
             'protein_g': 6,
+            'carbs_g': 0,
             'fat_g': 5.5,
           },
         ],
@@ -522,6 +599,57 @@ void main() {
       expect(meal['total_protein_g'], 10);
       expect(meal['total_carbs_g'], 45);
       expect(meal['total_fat_g'], 5.5);
+    });
+
+    test('but never the sum of only some of them', () {
+      for (final (total, soup) in [
+        (null, null),
+        (0, null),
+        ('500-600', '300-400'),
+      ]) {
+        final foods = [
+          {'name': 'Rice', 'estimated_calories': 200},
+          {'name': 'Beef soup', 'estimated_calories': soup},
+        ];
+        expect(
+            logged({
+              'meal_description': 'Rice and soup',
+              'total_calories': total,
+              'food_items': foods,
+            }),
+            isNull,
+            reason: '$total, soup $soup');
+        // A total of its own is the meal's, whatever its foods lack.
+        expect(
+            logged({
+              'meal_description': 'Rice and soup',
+              'total_calories': 550,
+              'food_items': foods,
+            })!['total_calories'],
+            550);
+      }
+    });
+
+    test('a macro that only some of them have is not the meal\'s', () {
+      final meal = logged({
+        'meal_description': 'Chicken and rice',
+        'total_calories': 650,
+        'total_fat_g': 12,
+        'food_items': [
+          {'name': 'Chicken', 'estimated_calories': 400},
+          {
+            'name': 'Rice',
+            'estimated_calories': 250,
+            'protein_g': 4,
+            'carbs_g': 44,
+            'fat_g': 1,
+          },
+        ],
+      })!;
+      expect(meal['total_calories'], 650);
+      expect(meal, isNot(contains('total_protein_g')));
+      expect(meal, isNot(contains('total_carbs_g')));
+      expect(meal['total_fat_g'], 12, reason: 'given');
     });
 
     test('and so is a total of 0 over foods that have some', () {
@@ -638,6 +766,31 @@ void main() {
       await tester.pump();
       expect(ai.describedTexts, hasLength(1));
       expect(entry.meals.single.id, dao.meals.single.id);
+    });
+
+    testWidgets('and was all the same, and the day is changed: not logged '
+        'twice either, also after a new start', (tester) async {
+      dao
+        ..fails = StateError('disk')
+        ..afterWriting = true;
+      final line = open();
+      final entry = line.add('eggs');
+      await tester.pump();
+      expect(entry.state, DescribedState.failed);
+      expect(dao.meals, hasLength(1));
+      dao.unreadable = true;
+      line.replace(entry, 'yesterday: eggs', day: '2026-12-21');
+      await drawn(tester);
+      expect(entry.state, DescribedState.failed);
+      expect(store.line.single['before'], ['2026-12-22']);
+      dao
+        ..fails = null
+        ..unreadable = false;
+      final next = await start(tester);
+      if (next.entries.isNotEmpty) next.retry(next.entries.single);
+      await drawn(tester);
+      expect(next.entries, isEmpty);
+      expect(dao.meals, hasLength(1));
     });
 
     testWidgets('writes several meals together: none of them, then each once',
@@ -836,6 +989,21 @@ void main() {
       expect(dao.meals, hasLength(2));
     });
 
+    testWidgets('and back: for the day and the time it had', (tester) async {
+      ai.held['last night: eggs'] = Completer();
+      final line = open();
+      final entry = line.add('last night: eggs',
+          day: '2026-12-21', time: '07:00 PM');
+      await tester.pump();
+      line
+        ..remove(entry)
+        ..putBack(entry);
+      ai.held['last night: eggs']!.complete();
+      await tester.pump();
+      expect((dao.meals.single.date, dao.meals.single.time),
+          ('2026-12-21', '07:00 PM'));
+    });
+
     testWidgets('while it waits to go out again: it does not', (tester) async {
       ai.answers['eggs'] = [_offline];
       final line = open();
@@ -1012,6 +1180,15 @@ void main() {
         expect(line.entries.single.text, 'a rock');
         expect(reason(line.entries.single), _noFood.error);
       }
+      // With the day the page showed for them.
+      first.keepEdit(entry, 'yesterday: a rock cake',
+          day: '2026-12-21', time: '08:00 AM');
+      await tester.pump();
+      expect(entry.day, '2026-12-22', reason: 'not sent yet');
+      line = await start(tester);
+      expect((line.entries.single.day, line.entries.single.time),
+          ('2026-12-21', '08:00 AM'));
+
       ai.nextDescribe = _meal('Rock cake', 240);
       first
         ..keepEdit(entry, 'a rock cake')

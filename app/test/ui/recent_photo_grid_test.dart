@@ -41,6 +41,17 @@ class _Roll extends FakePicker {
   }
 }
 
+/// The picture of the photo [slow] waits for [pending].
+class _SlowThumb extends _Roll {
+  _SlowThumb(this.slow, this.pending);
+  final String slow;
+  final Completer<Uint8List?> pending;
+
+  @override
+  Future<Uint8List?> thumbnail(String assetId) =>
+      assetId == slow ? pending.future : super.thumbnail(assetId);
+}
+
 class _Log extends FakeDao implements PhotoMarkStore {
   final asked = <int>[];
 
@@ -173,6 +184,51 @@ void main() {
               services: makeServices(
                   picker: _Roll()..photos = [_photo('a0', DateTime.now())])));
       expect(find.text('Today'), findsOneWidget);
+    });
+
+    // Android lists a photo by the day it joined the phone.
+    testWidgets('a photo of another year between two of today: Today is there '
+        'once, and the photo keeps its place and its date', (tester) async {
+      final handle = tester.ensureSemantics();
+      final now = DateTime(2026, 12, 25, 21);
+      await pumpApp(
+          tester,
+          AddPhotoScreen(
+              services: makeServices(
+                  picker: _Roll()
+                    ..photos = [
+                      _photo('dinner', DateTime(2026, 12, 25, 19)),
+                      _photo('sent', DateTime(2025, 7, 4, 12)),
+                      _photo('lunch', DateTime(2026, 12, 25, 12)),
+                      _photo('eve', DateTime(2026, 12, 24, 19)),
+                    ]),
+              clock: () => now));
+      expect(_day('2025-07-04'), findsNothing);
+      expect(find.text('Today'), findsOneWidget);
+      expect(_day('2026-12-24'), findsOneWidget);
+      expect(tester.getRect(_tile(1)).top, tester.getRect(_tile(0)).top);
+      expect(tester.getRect(_tile(2)).top, tester.getRect(_tile(0)).top);
+      expect(spokenLabels(tester),
+          contains('Photo 2 of 4, Fri, Jul 4, 2025 12:00 PM'));
+      handle.dispose();
+    });
+
+    testWidgets('photos copied from another phone, a folder at a time: each '
+        'stands under its own day', (tester) async {
+      await pumpApp(
+          tester,
+          AddPhotoScreen(
+              services: makeServices(
+                  picker: _Roll()
+                    ..photos = [
+                      for (var folder = 0; folder < 2; folder++)
+                        for (var i = 0; i < 8; i++)
+                          _photo('o$folder-$i', DateTime(2026, 3, 20 - i, 12)),
+                    ]),
+              clock: () => DateTime(2026, 12, 25, 21)));
+      for (var i = 0; i < 4; i++) {
+        expect(_day('2026-03-${20 - i}'), findsOneWidget, reason: '$i');
+      }
     });
 
     testWidgets('no picture is read for a day that is far below',
@@ -347,6 +403,118 @@ void main() {
       await tester.tap(_tile(0));
       await tester.pumpAndSettle();
       expect(picker.loadedOriginals, isEmpty, reason: 'the no-food dialog');
+    });
+
+    group('the app has no camera: the user goes and takes the photo', () {
+      Future<void> away(WidgetTester tester,
+          {FutureOr<void> Function()? meanwhile}) async {
+        for (final state in const [
+          AppLifecycleState.inactive,
+          AppLifecycleState.hidden,
+          AppLifecycleState.paused,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await meanwhile?.call();
+        for (final state in const [
+          AppLifecycleState.hidden,
+          AppLifecycleState.inactive,
+          AppLifecycleState.resumed,
+        ]) {
+          tester.binding.handleAppLifecycleStateChanged(state);
+        }
+        await tester.pumpAndSettle();
+      }
+
+      IntakePhoto taken() =>
+          _photo('new', now.add(const Duration(minutes: 5)));
+
+      testWidgets('back in the app it is the first one, and can be picked',
+          (tester) async {
+        final (picker, dao) = await open(tester, 4);
+        expect(_total(tester), 4);
+        await away(tester,
+            meanwhile: () => picker.photos = [taken(), ...picker.photos]);
+        expect(_total(tester), 5);
+        expect(dao.ids.first, 'new', reason: 'it has its mark as the others');
+        expect(find.byType(CircularProgressIndicator), findsNothing);
+      });
+
+      testWidgets('the first photo of an empty library too', (tester) async {
+        final (picker, _) = await open(tester, 0);
+        expect(_tile(0), findsNothing);
+        await away(tester, meanwhile: () => picker.photos = [taken()]);
+        expect(_tile(0), findsOneWidget);
+      });
+
+      testWidgets('the older photos listed so far stay, and the place of the '
+          'scroll when nothing is new', (tester) async {
+        final (picker, dao) = await open(tester, 200);
+        await _toEnd(tester);
+        expect(_total(tester), 90);
+        final at = _position(tester).pixels;
+        await away(tester);
+        expect(picker.limits, [30, 90, 90]);
+        expect(_total(tester), 90);
+        expect(_position(tester).pixels, at);
+
+        // The listing is as long as before: the last one is not in it.
+        await away(tester,
+            meanwhile: () => picker.photos = [taken(), ...picker.photos]);
+        expect(_total(tester), 91);
+        expect(dao.ids, ['new', for (var i = 0; i < 90; i++) 'a$i']);
+        await _toEnd(tester);
+        expect(dao.ids.length, 150);
+        expect(dao.ids.toSet().length, 150, reason: 'none stands there twice');
+      });
+
+      testWidgets('a photo deleted meanwhile is gone', (tester) async {
+        final (picker, dao) = await open(tester, 5);
+        await away(tester,
+            meanwhile: () => picker.photos = [
+                  for (final p in picker.photos)
+                    if (p.assetId != 'a4' && p.assetId != 'a1') p,
+                ]);
+        expect(dao.ids, ['a0', 'a2', 'a3']);
+      });
+
+      testWidgets('a library that cannot be read then: the photos stay, and '
+          'nothing is said', (tester) async {
+        final (picker, _) = await open(tester, 5);
+        await away(tester, meanwhile: () => picker.breaks = true);
+        expect(_total(tester), 5);
+        expect(find.byType(SnackBar), findsNothing);
+        expect(tester.takeException(), isNull);
+      });
+
+      testWidgets('Control Center or a question of the phone is no way out: '
+          'nothing is listed again', (tester) async {
+        final (picker, _) = await open(tester, 5);
+        tester.binding
+            .handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+        tester.binding
+            .handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+        await tester.pumpAndSettle();
+        expect(picker.limits, [30]);
+      });
+
+      testWidgets('no tile shows the picture of the photo that stood there',
+          (tester) async {
+        final hold = Completer<Uint8List?>();
+        final picker = _SlowThumb('new', hold)..photos = _hourly(4, now);
+        await pumpApp(
+            tester, AddPhotoScreen(services: makeServices(picker: picker)));
+        await away(tester,
+            meanwhile: () => picker.photos = [taken(), ...picker.photos]);
+        expect(find.descendant(of: _tile(0), matching: find.byType(Image)),
+            findsNothing);
+        expect(find.descendant(of: _tile(1), matching: find.byType(Image)),
+            findsOneWidget);
+        hold.complete(Uint8List.fromList(List.filled(16, 3)));
+        await tester.pumpAndSettle();
+        expect(find.descendant(of: _tile(0), matching: find.byType(Image)),
+            findsOneWidget);
+      });
     });
 
     testWidgets('one of them is picked as any other', (tester) async {

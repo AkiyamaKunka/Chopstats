@@ -36,15 +36,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get rowTypical => '日常';
-
-  @override
-  String get rowBurn => '消耗';
-
-  @override
-  String get rowEaten => '已摄入';
-
-  @override
   String get ringKcalToday => '千卡';
 
   @override
@@ -75,14 +66,42 @@ class AppLocalizationsZh extends AppLocalizations {
   String get privacyCopyAction => '复制';
 
   @override
+  String todayTypicalLine(String kcal) {
+    return '你平时一天 ~$kcal 千卡';
+  }
+
+  @override
+  String get todayTypicalLater => '记录 3 天后，圆环会显示今天和平时的对比。';
+
+  @override
+  String todayPickedChecking(int current, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '正在分析照片：第 $current 张，共 $total 张',
+      one: '正在分析你选的照片',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get todayPickedNote => '分析好后会在这里显示结果。';
+
+  @override
   String get todayEmptyTitle => '今天还没有记录。';
 
   @override
   String get todayEmptyHint =>
-      '点击下方「记录」，用照片、文字或手动输入添加一餐；也可以在设置里打开「监控相册」，新的食物照片会自动记录。';
+      '点击下方「记录」，用照片、文字或手动输入添加一餐。打开「监控相册」后，新拍的食物照片会自动记录。';
+
+  @override
+  String get todayTurnOnWatch => '打开「监控相册」';
 
   @override
   String get todayEmptyHintWatching => '点击下方「记录」，用照片、文字或手动输入添加一餐。';
+
+  @override
+  String get todayEmptyHintWatchOn => '「监控相册」已打开，新拍的食物照片会自动记录。也可以点击下方「记录」添加一餐。';
 
   @override
   String get todayEmptyHintNoAi => '先设置一次 AI 服务，就能用照片或文字估算一餐。也可以点击下方「记录」手动输入。';
@@ -100,12 +119,37 @@ class AppLocalizationsZh extends AppLocalizations {
   String get shareDayFailed => '没能把今天分享为图片，请再试一次。';
 
   @override
+  String get shareThisDayTooltip => '把这一天分享为图片';
+
+  @override
+  String get shareThisDayFailed => '没能把这一天分享为图片，请再试一次。';
+
+  @override
   String historyAverage(String kcal) {
     return '平均：约 $kcal 千卡 / 天';
   }
 
   @override
   String get historyAverageWithoutToday => '暂不含今天。';
+
+  @override
+  String historyAverageChange(String direction, String change, int days) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': '比之前 $days 天多 $change 千卡。',
+      'down': '比之前 $days 天少 $change 千卡。',
+      'other': '和之前 $days 天一样。',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get historyAveragePerDay => '日均';
+
+  @override
+  String get historyShowAverage => '显示平均值';
+
+  @override
+  String get historyGoToDay => '跳到某一天';
 
   @override
   String get historyNoMeals => '无记录';
@@ -116,16 +160,46 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get historyEmptyLog => '还没有记录。记录过的每一天都会列在这里。';
+
+  @override
   String get historyRangeAll => '全部';
 
   @override
-  String get historyBarsWeekly => '每根柱子代表一周的日均值。';
+  String get historyBarsWeekly => '每根柱子代表一周的日均值，点一下可以看那一周。';
 
   @override
   String get historyBarsMonthly => '每根柱子代表一个月的日均值。';
 
   @override
   String get historySearch => '搜索餐食';
+
+  @override
+  String get historySearchHint => '菜名、食材或餐厅';
+
+  @override
+  String historySearchFound(String meals, int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '最近一次是 $days 天前',
+      one: '最近一次是昨天',
+      zero: '最近一次是今天',
+    );
+    return '$meals，$_temp0';
+  }
+
+  @override
+  String historySearchFoundOne(String meals, int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '$days 天前',
+      one: '昨天',
+      zero: '今天',
+    );
+    return '$meals，$_temp0';
+  }
 
   @override
   String historySearchNone(String query) {
@@ -150,17 +224,76 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get bodyYesterday => '昨天';
+
+  @override
+  String bodyThanYesterday(String direction, String change) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': '比昨天多 $change',
+      'down': '比昨天少 $change',
+      'other': '和昨天一样',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bodyThanOn(String direction, String change, String date) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': '比 $date多 $change',
+      'down': '比 $date少 $change',
+      'other': '和 $date一样',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bodyLastYesterday(String weight) {
+    return '上次：昨天 $weight';
+  }
+
+  @override
+  String bodyLastOn(String weight, String date) {
+    return '上次：$date $weight';
+  }
+
+  @override
+  String bodyMonthAverage(String month, String average) {
+    return '$month · 平均 $average';
+  }
+
+  @override
+  String bodyMonthMean(String average) {
+    return '平均 $average';
+  }
+
+  @override
+  String bodyMonthWeighIns(int count) {
+    return '称重 $count 次';
+  }
+
+  @override
+  String bodyMonthMeasured(int count) {
+    return '$count 天有围度记录';
+  }
+
+  @override
+  String get bodyEarlierHeader => '更早';
+
+  @override
   String bodyAsOf(String date) {
     return '截至 $date';
+  }
+
+  @override
+  String bodyAsOfSince(String date, String since) {
+    return '$date测量，和 $since相比';
   }
 
   @override
   String get bodyNoChange => '无变化';
 
   @override
-  String bodyAverage(String average) {
-    return '最近 7 天平均 $average';
-  }
+  String get bodyAverageLabel => '7 天平均';
 
   @override
   String bodyAverageChange(String direction, String change) {
@@ -171,6 +304,9 @@ class AppLocalizationsZh extends AppLocalizations {
     });
     return '$_temp0';
   }
+
+  @override
+  String get bodyChartStarts => '再记一次体重，这里就会出现走势图。';
 
   @override
   String bodyRangeFew(int count, int days) {
@@ -194,6 +330,18 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String bodyChartSemanticsAverage(
+    String from,
+    String to,
+    String highest,
+    String lowest,
+    String first,
+    String last,
+  ) {
+    return '$from到$to的体重走势图：最高 $highest，最低 $lowest，7 天平均从 $first 到 $last';
+  }
+
+  @override
   String get bodyWaist => '腰围';
 
   @override
@@ -212,23 +360,70 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bodyHipShort => '臀';
 
   @override
+  String bodyChangeSpoken(String direction, String change) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': '增加 $change',
+      'other': '减少 $change',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bodyRangeChange(String direction, String change, String date) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': '比 $date多 $change',
+      'down': '比 $date少 $change',
+      'other': '和 $date一样',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bodyRangeAverage(String direction, String change, String date) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': '7 天平均比 $date多 $change',
+      'down': '7 天平均比 $date少 $change',
+      'other': '7 天平均和 $date一样',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String bodyGirthFew(int count, int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '过去 $days 天只量过一次。',
+      zero: '过去 $days 天没有量过。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String bodyGirthChartSemantics(
+    String name,
+    String from,
+    String to,
+    String largest,
+    String smallest,
+  ) {
+    return '$from到$to的$name走势图：最大 $largest，最小 $smallest';
+  }
+
+  @override
   String get bodyEmptyTitle => '还没有身体数据。';
 
   @override
   String get bodyEmptyHint => '点击「记录」，记下体重、腰围、胸围或臀围。';
 
   @override
-  String bodySheetLogTitle(String date) {
-    return '记录身体 · $date';
-  }
+  String get bodySheetLogTitle => '记录体重';
 
   @override
-  String bodySheetEditTitle(String date) {
-    return '编辑 $date';
-  }
+  String get bodySheetEditTitle => '编辑记录';
 
   @override
-  String get bodySheetHint => '没量的项目留空即可。';
+  String get bodySheetMeasurements => '围度（没量可不填）';
 
   @override
   String get bodySheetDate => '日期';
@@ -296,14 +491,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsWelcomeBody =>
-      '选择一家 AI 服务并粘贴它的 API Key（输入即保存），然后点「测试当前服务」。\n之后打开「监控相册」，新的食物照片会自动记录。\n中国大陆用户请选择 DeepSeek 深度求索、Qwen 通义千问、Doubao 豆包或 GLM 智谱（GLM 默认模型免费）——Gemini、OpenAI、Claude、Grok 需要 VPN。';
+      '食物照片由 AI 服务识别。动筷日记用 API Key（类似密码）连接它：在该服务的网站上获取，粘贴进来后马上就能看到 Key 是否有效。\n之后打开「监控相册」，新的食物照片会自动记录。\n中国大陆用户请选择 DeepSeek 深度求索、Qwen 通义千问、Doubao 豆包或 GLM 智谱（GLM 默认模型免费）——Gemini、OpenAI、Claude、Grok 需要 VPN。';
 
   @override
   String get settingsSectionAi => 'AI';
 
   @override
   String get settingsAiFooterPaused =>
-      '分析已暂停 — 已达 Gemini 当日上限（免费额度每天只能处理有限的请求）。新照片会保留并自动重试。想立即恢复：在 Google AI Studio 开通付费后运行「测试当前服务」，或在 AI 服务页更换 Key 或服务。';
+      '分析已暂停 — 已达 Gemini 当日上限（免费额度每天只能处理有限的请求）。新照片会保留并自动重试。想立即恢复：在 Google AI Studio 开通付费后运行「测试当前服务」，或在 AI 服务页更换模型、Key 或服务。';
 
   @override
   String get providerQuotaPaused =>
@@ -324,15 +519,19 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsSectionPhotos => '照片';
 
   @override
-  String settingsPhotosFooter(int days) {
-    return '监控相册会自动记录新的食物照片，也会检查之前几天的照片，检查几天可以在这里选择（暂停期间漏掉的照片最多往回 30 天）。开启监控相册时，之后的新照片，以及最近 $days 天内的照片，都会发送给你选择的 AI 服务。';
-  }
-
-  @override
   String get settingsRowWatch => '监控相册';
 
   @override
   String get settingsRowWatchGlasses => '包括 Meta 眼镜拍的照片';
+
+  @override
+  String get settingsRowMealCards => '自动记录后通知';
+
+  @override
+  String get mealCardsOffHint => '通知已关闭，自动记录后不会通知你。';
+
+  @override
+  String get mealCardsAllowHint => '允许通知后，自动记录了餐食才会通知你。';
 
   @override
   String get settingsRowSkipNearCopies => '跳过几乎相同的照片';
@@ -360,7 +559,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String aiConsentBody(String recipient) {
-    return '动筷日记用 AI 服务估算热量。你允许后，动筷日记会把以下内容发送给 $recipient：\n• 你记录的每张照片，连同你的饮食档案和当天其他已记录餐食的简短摘要（凌晨 4 点前拍的照片还包括前一天的餐食）\n• 剩菜照片，连同它对应的那一餐\n• 你为描述一餐输入的文字\n• 你为修正餐食输入的文字，连同最近 7 天的餐食\n• 你在「编辑这一餐」里为修正一餐写的说明，连同这一餐的描述、食物、数值和之前的说明（说明会随这一餐保存）\n\n动筷日记没有自己的服务器，开发者收不到其中任何内容。AI 公司按它自己的隐私政策和条款处理收到的内容。你允许之前不会发送任何内容，也可以随时在设置里停止。';
+    return '动筷日记用 AI 服务估算热量。你允许后，动筷日记会把以下内容发送给 $recipient：\n• 你记录的每张照片，连同你的饮食偏好和当天其他已记录餐食的简短摘要（凌晨 4 点前拍的照片还包括前一天的餐食）\n• 剩菜照片，连同它对应的那一餐\n• 你为描述一餐输入的文字\n• 你为修正餐食输入的文字，连同最近 7 天的餐食\n• 你在「编辑这一餐」里为修正一餐写的说明，连同这一餐的描述、食物、数值和之前的说明（说明会随这一餐保存）\n\n动筷日记没有自己的服务器，开发者收不到其中任何内容。AI 公司按它自己的隐私政策和条款处理收到的内容。你允许之前不会发送任何内容，也可以随时在设置里停止。';
   }
 
   @override
@@ -454,7 +653,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get settingsRowLookback => '补扫天数';
+  String get settingsRowLookback => '检查之前的照片';
 
   @override
   String lookbackDays(int count) {
@@ -463,9 +662,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsRowCoverage => '照片覆盖检查';
-
-  @override
-  String get settingsSectionReport => '报告';
 
   @override
   String get settingsRowDailySummary => '每日总结';
@@ -488,6 +684,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get nextSummaryNone => '未安排';
+
+  @override
+  String get nextSummaryAfterMeal => '下次记录后';
+
+  @override
+  String get summaryMorningFooter => '时间设在中午 12 点之前时，总结的是前一天。';
 
   @override
   String timeYesterday(String time) {
@@ -531,9 +733,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get settingsSectionProfile => '个人资料';
-
-  @override
   String get settingsRowDietaryProfile => '饮食偏好';
 
   @override
@@ -546,7 +745,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsSectionData => '你的数据';
 
   @override
-  String get settingsDataFooter => '导入会把导出的文件合并进这台手机：已有的餐不会被改动，导入两次也不会让热量翻倍。';
+  String get settingsDataFooter =>
+      '导入会把导出的文件合并进这台手机，导入两次也不会让热量翻倍。导出的文件不包含目标、饮食偏好、单位、API Key 和其他设置。';
 
   @override
   String get settingsRowExport => '导出数据…';
@@ -586,11 +786,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get languageSheetTitle => '语言';
 
   @override
-  String get lookbackSheetTitle => '补扫天数';
+  String get lookbackSheetTitle => '检查之前的照片';
 
   @override
   String get lookbackSheetHint =>
-      '补扫时往回检查多少天的照片。因为暂停或没有网络而漏掉的照片，之后会补上，最多往回 30 天；如果超过 20 张，会改为在「今天」提示你。';
+      '往回几天查找还没检查过的食物照片。因为暂停或没有网络而漏掉的照片，之后会补上，最多往回 30 天；如果超过 20 张，会改为在「今天」提示你。';
 
   @override
   String lookbackSheetHintSends(String provider) {
@@ -665,38 +865,33 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get apiKeyFooterGemini =>
-      '从 aistudio.google.com/apikey 获取（Google AI Studio）。有免费额度，中国大陆需 VPN。免费额度每天只能处理有限的照片，而且 Google 可能用你发送的内容改进其 AI，并可能由人工查看；在 AI Studio 开通付费可解除限制并避免这些 —— 自动记录照片前值得开通。安全存储在本机。';
+      'Gemini 有免费额度，每天只能处理有限的照片，中国大陆需 VPN。使用免费额度时，Google 可能用你发送的内容改进其 AI，并可能由人工查看。在 Google AI Studio 开通付费可解除限制并避免这些，建议在自动记录照片之前开通。在欧洲经济区、英国和瑞士，Google 要求必须开通付费。使用者须年满 18 岁。';
 
   @override
-  String get apiKeyFooterOpenai =>
-      '从 platform.openai.com/api-keys 获取。按量付费。安全存储在本机。';
+  String get apiKeyFooterOpenai => '按量付费。';
 
   @override
-  String get apiKeyFooterAnthropic =>
-      '从 console.anthropic.com 获取（API keys）。按量付费。安全存储在本机。';
+  String get apiKeyFooterAnthropic => '按量付费。';
 
   @override
-  String get apiKeyFooterQwen =>
-      '从 bailian.console.aliyun.com（阿里云百炼 → API-KEY）获取。新账户每个模型约有 100 万免费 tokens。安全存储在本机。';
+  String get apiKeyFooterQwen => '新账户每个模型约有 100 万免费 tokens。';
 
   @override
   String get apiKeyFooterDoubao =>
-      '从 console.volcengine.com/ark 获取（API Key + 开通管理里激活模型）。每个模型 50 万免费 tokens。安全存储在本机。';
+      '创建 Key 后，还要在那里的「开通管理」中激活要用的模型。每个模型 50 万免费 tokens。';
 
   @override
-  String get apiKeyFooterGlm =>
-      '从 open.bigmodel.cn 获取（需实名认证）。默认 flash 模型免费。安全存储在本机。';
+  String get apiKeyFooterGlm => '需实名认证。默认 flash 模型免费。';
 
   @override
-  String get apiKeyFooterDeepseek =>
-      '从 platform.deepseek.com 获取（API keys）。按量付费，中国大陆可直连。安全存储在本机。';
+  String get apiKeyFooterDeepseek => '按量付费，中国大陆可直连。';
 
   @override
-  String get apiKeyFooterXai => '从 console.x.ai 获取（API keys）。按量付费。安全存储在本机。';
+  String get apiKeyFooterXai => '按量付费。';
 
   @override
   String get apiKeyFooterOpenrouter =>
-      '从 openrouter.ai/keys 获取。一个 Key 可用 GPT、Claude、Gemini、Grok、DeepSeek 等多家模型，部分模型免费。安全存储在本机。';
+      '一个 Key 可用 GPT、Claude、Gemini、Grok、DeepSeek 等多家模型，部分模型免费。';
 
   @override
   String get modelHeader => '模型';
@@ -724,7 +919,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String modelHelperGlm(String model) {
-    return '默认：$model（免费档）。glm-4.6v 是更强的付费模型。';
+    return '默认：$model（免费档）。glm-5.3-flash 更强，按量付费。';
   }
 
   @override
@@ -864,19 +1059,34 @@ class AppLocalizationsZh extends AppLocalizations {
   String get profilePageTitle => '饮食偏好';
 
   @override
-  String get profileFooter =>
-      'AI 分析每张照片时都会参考的偏好和背景 — 例如「素食」、「广式家常菜，少油」、「减脂期，高蛋白」。输入即保存。';
+  String get profileFooter => 'AI 看每张照片时都会参考这里。用自己的话写平时怎么做饭、怎么吃就行。输入即保存。';
+
+  @override
+  String get profileTipsHeader => '点一下加上';
+
+  @override
+  String get profileTipVegetarian => '素食';
+
+  @override
+  String get profileTipLittleOil => '在家做饭，少油';
+
+  @override
+  String get profileTipNoSugar => '咖啡不加糖';
+
+  @override
+  String get profileTipSmall => '饭量小';
+
+  @override
+  String get profileTipLarge => '饭量大';
+
+  @override
+  String get profileTipHalal => '清真';
 
   @override
   String get profileHint => '还没有内容 — AI 将按无特殊偏好处理。';
 
   @override
   String get addSheetTitle => '记录一餐';
-
-  @override
-  String addSheetDayTitle(String date) {
-    return '记录一餐 · $date';
-  }
 
   @override
   String get addFromPhotos => '从最近照片选择';
@@ -900,6 +1110,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get addFixFooter => '「那碗面其实是烧鸭饭」 · 「删除刚才那杯咖啡」';
 
   @override
+  String get addPhotosHint => '点一下照片就会记录，可以连续点几张。';
+
+  @override
+  String get addJustTaken => '刚拍的 · 点一下就记录';
+
+  @override
   String get addPhotosTip => '小提示：照片里带上筷子或手，AI 估算份量更准。';
 
   @override
@@ -918,6 +1134,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get analyzingLeaveNote => '可以先返回，分析完成后会提示结果。';
 
   @override
+  String get pickedPhotosMoreNote => '可以继续点其他照片，也可以先返回，分析完成后会提示结果。';
+
+  @override
   String get reportTitle => '饮食记录';
 
   @override
@@ -931,6 +1150,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get reportNoMeals => '没有记录。';
+
+  @override
+  String reportTypicalLine(String kcal) {
+    return '平时一天 ~$kcal 千卡';
+  }
 
   @override
   String get reportFooter => '用「动筷日记」记录';
@@ -988,6 +1212,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get leftoverPickPhoto => '选择剩下食物的照片 — 这餐的热量会减为实际吃掉的部分。';
+
+  @override
+  String get leftoverShareHeader => '你吃了多少？';
+
+  @override
+  String get leftoverOrPhoto => '或者选一张剩菜的照片，让 AI 估算。';
+
+  @override
+  String get leftoverPhotoNeedsAi => '想用剩菜的照片估算，需要先设置 AI。';
 
   @override
   String get leftoverChangeMeal => '更换';
@@ -1083,49 +1316,32 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get coachEmpty => '今天还没有记录。拍下一餐，它会自动出现在这里。';
+  String get coachEmptyTitle => '今天：没有记录';
 
   @override
-  String get coachEmptyYesterday => '昨天没有记录。拍下一餐，它会自动出现在这里。';
+  String get coachEmptyTitleYesterday => '昨天：没有记录';
 
   @override
-  String coachUnderGoal(String delta) {
-    return '比目标少 $delta 千卡，实实在在的热量缺口。坚持下去，效果会慢慢显现。💪';
+  String get coachEmpty => '如果拍了吃的，打开动筷日记就能记上。';
+
+  @override
+  String get coachEmptyLast => '下次记录一餐后，才会再发总结。';
+
+  @override
+  String coachDayGoal(String goal) {
+    return '每天的目标：$goal 千卡';
   }
 
   @override
-  String coachUnderTypical(String delta) {
-    return '比平时少 $delta 千卡，很棒。这样的日子多了，就会看到变化。';
+  String coachDayTypical(String typical) {
+    return '平时一天约 $typical 千卡';
   }
 
   @override
-  String coachPartialGoal(String delta) {
-    return '比目标少 $delta 千卡 —— 还有没记上的餐吗？在动筷日记里补上就好。';
-  }
+  String get coachPartial => '还有没记上的餐吗？可以在动筷日记里补上。';
 
   @override
-  String coachPartialTypical(String delta) {
-    return '比平时少 $delta 千卡 —— 还有没记上的餐吗？在动筷日记里补上就好。';
-  }
-
-  @override
-  String get coachOnTarget => '正好达标。贵在坚持，继续保持。';
-
-  @override
-  String get coachOnTypical => '和平时差不多。贵在坚持，继续保持。';
-
-  @override
-  String coachOverGoal(String delta) {
-    return '比目标多 $delta 千卡。偶尔一天没关系，接下来照常就好。';
-  }
-
-  @override
-  String coachOverTypical(String delta) {
-    return '比平时多 $delta 千卡。心里有数就好，不用焦虑，下一餐照常吃。';
-  }
-
-  @override
-  String get coachNoReference => '已记录。再记几天，就能和平时作比较了。';
+  String get coachNoReference => '记录 3 天后，总结里还会显示你平时一天的热量。';
 
   @override
   String coachDetail(int meals, String protein) {
@@ -1142,7 +1358,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get goalNotSet => '未设置';
 
   @override
-  String get goalFooter => '每日总结会以此为基准。留空则与你的日常水平比较。';
+  String get goalFooter => '每天发一条通知，总结当天吃了多少，并与你的目标比较；没有设置目标时，与你平常的一天比较。';
 
   @override
   String get goalFieldLabel => '千卡 / 天';
@@ -1187,6 +1403,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get editorKcalSuffix => '千卡';
+
+  @override
+  String get editorGramsSpoken => '克';
+
+  @override
+  String editorFieldWithUnit(String label, String unit) {
+    return '$label，$unit';
+  }
 
   @override
   String get diagTitle => '测试当前服务';
@@ -1309,6 +1533,12 @@ class AppLocalizationsZh extends AppLocalizations {
       '到服务商控制台充值、开通付费或调高消费上限；用免费额度时，等每天的额度重置后再试。也可以改用智谱 GLM（默认视觉模型免费，在中国大陆无需 VPN）。';
 
   @override
+  String get diagFixTopUpGlm => '到智谱控制台充值，或改用免费模型 glm-4.6v-flash。';
+
+  @override
+  String get diagFixTopUpConsole => '到服务商控制台充值，然后重试。';
+
+  @override
   String get diagRateLimited => 'Key 有效，但服务正在限流。';
 
   @override
@@ -1367,6 +1597,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagPhotoTempFail => '照片分析失败，属于临时性问题。';
 
   @override
+  String get diagPhotoLimit => '照片分析失败：额度已用完。';
+
+  @override
   String get diagPhotoPermFail => '照片分析失败，重试也无法解决。';
 
   @override
@@ -1384,7 +1617,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get diagFixQuota => '等待恢复（照片会保留），或更换 Key / 服务立即恢复。';
+  String get diagFixQuota => '等待恢复（照片会保留），或更换模型 / Key / 服务立即恢复。';
 
   @override
   String get diagQuotaOk => '没有额度暂停。';
@@ -1649,6 +1882,51 @@ class AppLocalizationsZh extends AppLocalizations {
   String get addPhotosTitle => '最近照片';
 
   @override
+  String pickedPhotosMeals(int count) {
+    return '已记录 $count 餐';
+  }
+
+  @override
+  String pickedPhotosMealsEarlier(int count) {
+    return '已记录 $count 餐，都是今天之前的';
+  }
+
+  @override
+  String pickedPhotosMealsSomeEarlier(int count, int earlier) {
+    return '已记录 $count 餐，其中 $earlier 餐是今天之前的';
+  }
+
+  @override
+  String pickedPhotosSaid(String checked, String came) {
+    return '$checked$came';
+  }
+
+  @override
+  String pickedPhotosLeftovers(int count) {
+    return '$count 张是剩菜';
+  }
+
+  @override
+  String pickedPhotosAlready(int count) {
+    return '$count 张之前已记录';
+  }
+
+  @override
+  String pickedPhotosNoFood(int count) {
+    return '$count 张没有食物';
+  }
+
+  @override
+  String pickedPhotosInFlight(int count) {
+    return '$count 张还在分析';
+  }
+
+  @override
+  String pickedPhotosFailed(int count) {
+    return '$count 张没能分析';
+  }
+
+  @override
   String get addPhotoUnreadable => '无法读取这张照片（太大或已被删除）。';
 
   @override
@@ -1696,6 +1974,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get outcomeNotSetUp => '还没有设置 AI';
 
   @override
+  String get pickedNoAiYet => '先设置一次 AI 服务，它就能估算这张照片和以后的照片。';
+
+  @override
+  String get pickedNotSentYet => '这张照片还没有发送。';
+
+  @override
   String get outcomeCheckServer => '请检查服务器地址';
 
   @override
@@ -1738,8 +2022,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get describeLabel => '你吃了什么？';
 
   @override
-  String get describeHint =>
-      '例如：「一碗牛肉面加一个鸡蛋」\n或「two eggs and toast with butter」';
+  String get describeHint => '例如：「一碗牛肉面加一个鸡蛋」\n或「昨晚吃了一盘饺子」';
 
   @override
   String get describeHelp =>
@@ -1769,6 +2052,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get describedFailed => '还没有估算出来。';
 
   @override
+  String get describedUnreachable => '连不上 AI 服务（网络或服务问题）。文字已保留。';
+
+  @override
+  String get describedServerUnreachable => '连不上你的服务器。文字已保留。';
+
+  @override
+  String get describedBusy => 'AI 现在很忙。文字已保留。';
+
+  @override
   String get describedUnusable => 'AI 的回答无法使用。请重试，或换个说法。';
 
   @override
@@ -1795,6 +2087,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get notificationsOffHint => '通知已关闭 —— 每日总结无法送达。';
+
+  @override
+  String get notificationsAllowHint => '允许通知后，才能收到每日总结。';
 
   @override
   String outcomeSavedMsg(String summary) {
@@ -1893,8 +2188,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get errBillingText => '账户余额或额度已用完，或已达到消费上限 —— 请到服务商控制台充值或调高上限。';
 
   @override
+  String get errBillingQwen =>
+      '阿里云账户余额或免费额度已用完。请到阿里云控制台充值；如果在百炼里开启了「免费额度用完即停」，请关掉它。然后可以重新分析这张照片。';
+
+  @override
+  String get errBillingQwenText =>
+      '阿里云账户余额或免费额度已用完。请到阿里云控制台充值；如果在百炼里开启了「免费额度用完即停」，请关掉它再试。';
+
+  @override
   String errQuotaPausedText(String time) {
-    return 'Gemini 今天的额度已用完，暂停到$time。想现在继续，可以在设置里更换 Key 或服务。';
+    return 'Gemini 今天的额度已用完，暂停到$time。想现在继续，可以在设置里更换模型、Key 或服务。';
   }
 
   @override
@@ -1918,6 +2221,16 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get mealCardAutoTitle => '🍽️ 已自动记录一餐';
+
+  @override
+  String mealCardSavedTitle(String kcal) {
+    return '🍽️ 已记录约 $kcal 千卡';
+  }
+
+  @override
+  String mealCardPhotoTaken(String time) {
+    return '拍摄时间：$time';
+  }
 
   @override
   String get mealCardLeftoverTitle => '🍽️ 已扣除剩菜';
@@ -1951,6 +2264,17 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get todayRestoring => '正在从 iCloud 恢复饮食记录…';
+
+  @override
+  String todayRestoringPictures(int done, int total) {
+    return '饮食记录已恢复，正在恢复图片（$done/$total）';
+  }
+
+  @override
+  String get todayRestoringPicturesLabel => '饮食记录已恢复，正在恢复图片。请保持动筷日记打开。';
+
+  @override
   String todayScanDone(int count) {
     return '已检查 $count 张照片。';
   }
@@ -1966,18 +2290,52 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String todayScanPausedKey(String time) {
+    return 'AI 服务拒绝了你的 API Key。照片都会保留，换上可用的 Key 后会继续记录。下次自动再试：$time。';
+  }
+
+  @override
+  String todayScanPausedLimit(String time) {
+    return 'AI 服务今天的额度已用完。照片都会保留。下次自动再试：$time。';
+  }
+
+  @override
   String todayScanUnchecked(int count, String date) {
     return '$date之前拍的照片，最多有 $count 张还没有检查。';
+  }
+
+  @override
+  String scanLoggedSomeEarlier(int count, int earlier) {
+    return '已记录 $count 餐，其中 $earlier 餐是今天之前的。';
+  }
+
+  @override
+  String scanLoggedEarlier(int count) {
+    return '已记录 $count 餐，都是今天之前的。';
   }
 
   @override
   String get historyLoadFailed => '无法加载历史记录。';
 
   @override
-  String get dayEmpty => '这一天还没有记录。点 + 添加一餐。';
+  String get dayNoMeals => '没有记录';
+
+  @override
+  String get dayEmpty => '点 + 添加一餐。';
 
   @override
   String get dayAddMealTooltip => '给这一天加一餐';
+
+  @override
+  String get dayBefore => '前一天';
+
+  @override
+  String get dayAfter => '后一天';
+
+  @override
+  String mealMovedToDay(String day) {
+    return '已移到$day。';
+  }
 
   @override
   String get notFoodTag => '非食物';
@@ -1997,6 +2355,15 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get fixIntro =>
       '说出要改或要删的内容 —— 用你习惯的方式描述那一餐（「那碗面」、「早餐」、「600 千卡那个」），任何语言都可以。要把某餐挪到别的日期或时间，请在「今天」或「历史」里点开那一餐，修改日期或时间。';
+
+  @override
+  String get fixPickHeader => '点一餐来修改或删除';
+
+  @override
+  String get fixOlderNote => '更早的记录在「历史」里。';
+
+  @override
+  String get fixSayHeader => '也可以写一句话，让 AI 来改';
 
   @override
   String get fixNamingTip => '最近 7 天的餐都可以修改或删除。说出食物名最稳妥。';
@@ -2066,6 +2433,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorTotalsDerivedHint => '总计随下面的食物变化';
 
   @override
+  String editorFoodsApart(String sum, String total) {
+    return '下面的食物合计 $sum，不是 $total。';
+  }
+
+  @override
+  String editorFoodsApartUse(String sum) {
+    return '改用 $sum';
+  }
+
+  @override
   String get editorAddItem => '添加食物';
 
   @override
@@ -2123,6 +2500,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String editorErrTooLarge(String label, String max) {
     return '$label太大了（上限 $max）。';
+  }
+
+  @override
+  String editorErrPortionZero(String label) {
+    return '$label不能为 0。没吃的话，请移除这一项。';
   }
 
   @override
@@ -2237,6 +2619,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get covLogAll => '全部记录';
 
   @override
+  String covLogPicked(int count) {
+    return '记录 $count 张';
+  }
+
+  @override
+  String get covMissingHelp => '点选拍了食物的照片，就只记录选中的。每张照片会向 AI 发送一次请求。';
+
+  @override
   String covMoreLogAll(int count) {
     return '…还有 $count 张 ——「全部记录」会覆盖全部。';
   }
@@ -2250,7 +2640,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get covAnalyzeAgain => '重新分析';
 
   @override
-  String get covNotFoodHelp => 'AI 认为这些照片里没有食物。如果其中有一餐，点它手动记录，或用「重新分析」再问一次 AI。';
+  String covAnalyzePicked(int count) {
+    return '重新分析 $count 张';
+  }
+
+  @override
+  String get covEnterYourself => '手动记录';
+
+  @override
+  String get covNotFoodHelp =>
+      'AI 认为这些照片里没有食物。「重新分析」会全部再问一次 AI。如果其中有一餐，点选那张照片就只分析它，或点铅笔手动记录。';
 
   @override
   String covFailedEarlier(int count) {
@@ -2261,7 +2660,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get covRetryAll => '全部重试';
 
   @override
-  String get covFailedHelp => '「全部重试」会再问一次 AI（同样的错误多半会重现）；点某一行可以手动记录。';
+  String covRetryPicked(int count) {
+    return '重试 $count 张';
+  }
+
+  @override
+  String get covFailedHelp =>
+      '「全部重试」会再问一次 AI（同样的错误多半会重现）。点选照片就只重试选中的，或点铅笔手动记录。';
 
   @override
   String covMoreRetryAll(int count) {
@@ -2373,11 +2778,32 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get covUnnamedPhoto => '（未命名照片）';
+  String covLogged(int count) {
+    return '已记录（$count）';
+  }
+
+  @override
+  String get covShowLogged => '显示已记录的照片';
 
   @override
   String covDone(String label, int count) {
     return '$label完成（$count 张照片）。';
+  }
+
+  @override
+  String covDoneNoFood(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'AI 没有在这 $count 张照片里看到食物，没有记录。',
+      one: 'AI 没有在这张照片里看到食物，没有记录。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String covDoneSomeNoFood(int count) {
+    return '其中 $count 张没有食物。';
   }
 
   @override
@@ -2470,7 +2896,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String setupLinkSharing(String company) {
-    return '服务器会把你的照片、饮食档案、餐食描述、最近的餐食，以及你在「编辑这一餐」里发送的说明（连同那一餐）转交给 $company。确认即表示你同意；可以在设置里停止。';
+    return '服务器会把你的照片、饮食偏好、餐食描述、最近的餐食，以及你在「编辑这一餐」里发送的说明（连同那一餐）转交给 $company。确认即表示你同意；可以在设置里停止。';
   }
 
   @override
@@ -2494,6 +2920,34 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get errServerFailed => '你的服务器这次没能分析这张照片 —— 已保留，稍后会自动重试。';
+
+  @override
+  String get errServerSignIn =>
+      '你服务器上的 Claude 登录已失效。照片已保留，请到 设置 › AI 服务 › 你自己的服务器 重新「连接 Claude」。';
+
+  @override
+  String get errServerSignInText =>
+      '你服务器上的 Claude 登录已失效，请到 设置 › AI 服务 › 你自己的服务器 重新「连接 Claude」。';
+
+  @override
+  String errServerPlanLimit(String time) {
+    return '你服务器上的 Claude 套餐额度已用完，$time 恢复。照片已保留，到时会自动重试。';
+  }
+
+  @override
+  String errServerPlanLimitText(String time) {
+    return '你服务器上的 Claude 套餐额度已用完，$time 恢复，请到时再试。';
+  }
+
+  @override
+  String errServerModelLimit(String time) {
+    return '你服务器所用的 Claude 模型额度已用完，$time 恢复。照片已保留，到时会自动重试。想现在继续，可在 设置 › AI 服务 › 你自己的服务器 › 模型 里换一个模型。';
+  }
+
+  @override
+  String errServerModelLimitText(String time) {
+    return '你服务器所用的 Claude 模型额度已用完，$time 恢复。请到时再试，或在 设置 › AI 服务 › 你自己的服务器 › 模型 里换一个模型。';
+  }
 
   @override
   String errServerFailedFinal(String reason) {
@@ -2552,6 +3006,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get reasonServerBusy => '你的服务器正在处理另一张照片';
+
+  @override
+  String get reasonServerSignIn => '你服务器上的 Claude 登录已失效';
+
+  @override
+  String get reasonServerPlanLimit => '你服务器上的 Claude 套餐额度已用完';
+
+  @override
+  String get reasonServerModelLimit => '你服务器所用的 Claude 模型额度已用完';
 
   @override
   String get reasonServerFailed => '你的服务器这次没能分析';
@@ -2617,6 +3080,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String autoScanPausedServerKey(String time) {
+    return '监控相册已暂停：你的服务器没有接受上传密钥。照片都会保留 —— 在 AI 服务里更换密钥，或「测试当前服务」通过后立即恢复（$time 自动再试）。';
+  }
+
+  @override
   String autoScanPausedModelMissing(String time) {
     return '监控相册已暂停：所选模型无法使用。照片都会保留 —— 在 AI 服务里换一个模型、或「测试当前服务」通过后立即恢复（$time 自动再试）。';
   }
@@ -2642,7 +3110,44 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get autoScanPausedTitle => '照片暂时不会自动记录';
+  String get autoScanNoticeKey =>
+      'AI 服务拒绝了你的 API Key。请在「设置 › AI 服务」里更换。照片都会保留。';
+
+  @override
+  String get autoScanNoticeServerKey =>
+      '你的服务器没有接受上传密钥。请在「设置 › AI 服务」里检查。照片都会保留。';
+
+  @override
+  String get autoScanNoticeKeyUnsendable =>
+      '保存的 API Key 含有无法发送的字符。请在「设置 › AI 服务」里重新粘贴。照片都会保留。';
+
+  @override
+  String autoScanNoticeRegion(String provider) {
+    return '$provider 在当前网络下不可用。可用之后，请在「设置 › AI 服务」里点「测试当前服务」。照片都会保留。';
+  }
+
+  @override
+  String autoScanNoticeBilling(String provider) {
+    return '$provider 账户的余额或额度已用完。请到服务商网站充值或调高上限。照片都会保留，之后会自动记录。';
+  }
+
+  @override
+  String autoScanNoticeAccount(String provider) {
+    return '$provider 还不允许你的账户使用这项服务。请登录服务商网站查看原因。照片都会保留。';
+  }
+
+  @override
+  String get autoScanNoticeModel => '所选模型无法使用。请在「设置 › AI 服务」里换一个。照片都会保留。';
+
+  @override
+  String get autoScanNoticeServer => '你的服务器无法运行 AI。照片都会保留，恢复后会自动记录。';
+
+  @override
+  String get autoScanNoticeProfile =>
+      '你的饮食偏好太长，你的服务器不接受。请在「设置 › 饮食偏好」里缩短。照片都会保留。';
+
+  @override
+  String get autoScanPausedTitle => '自动记录已暂停';
 
   @override
   String get watcherLimitedAccess =>
@@ -2658,7 +3163,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get importDialogTitle => '导入数据';
 
   @override
-  String get importDialogBody => '选择导出的文件，或粘贴文件的内容。已有的餐会保留，只会添加新的。';
+  String get importDialogBody =>
+      '选择导出的文件，或粘贴文件的内容。新的餐会加进来，这台手机上已有的餐会保留。如果某一餐你在文件里改过、在这台手机上没改过，就采用你改过的数字。';
 
   @override
   String get importAction => '导入';
@@ -2667,14 +3173,112 @@ class AppLocalizationsZh extends AppLocalizations {
   String get importNothingNew => '没有可导入的新内容 —— 那个文件里的记录这里都已经有了。';
 
   @override
-  String importDone(int meals, int rows) {
-    return '已导入 $meals 餐（共 $rows 行）。';
+  String importDoneParts(String parts) {
+    return '已导入 $parts。';
   }
 
   @override
-  String importDoneKept(int meals, int rows, int kept) {
-    return '已导入 $meals 餐（共 $rows 行）；$kept 条已存在。';
+  String importPartMeals(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$countString 餐';
   }
+
+  @override
+  String importPartPictures(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$countString 张图片';
+  }
+
+  @override
+  String importPartWeights(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$countString 条体重记录';
+  }
+
+  @override
+  String importPartMeasurements(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$countString 天的围度';
+  }
+
+  @override
+  String importPartWorkouts(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$countString 条健身记录';
+  }
+
+  @override
+  String importPartActivities(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '$countString 条活动记录';
+  }
+
+  @override
+  String importPartsComma(String first, String next) {
+    return '$first、$next';
+  }
+
+  @override
+  String importPartsAnd(String first, String last) {
+    return '$first和 $last';
+  }
+
+  @override
+  String importMealsKept(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '另有 $countString 餐这台手机上已经有了。';
+  }
+
+  @override
+  String importMealsCorrected(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '这台手机上有 $countString 餐换成了你改过的数字。';
+  }
+
+  @override
+  String importMealsDiffer(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '有 $countString 餐在文件里的数字不一样，保留了这台手机上的数字。';
+  }
+
+  @override
+  String importRefused(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '文件里有 $countString 条记录读不了，没有导入。如果文件来自更新版本的动筷日记，请先更新这台手机上的 App，再导入一次。';
+  }
+
+  @override
+  String get importRunning => '正在导入…请保持动筷日记打开。';
 
   @override
   String get importFailed => '导入失败，请再试一次。';
@@ -2895,6 +3499,10 @@ class AppLocalizationsZh extends AppLocalizations {
       '当 AI 对餐厅餐的估算没有把握，或者比较有把握但杯子、袋子或小票上印有连锁品牌时，动筷日记会查看该连锁店是否公布了营养信息。只查询在美国吃的餐。';
 
   @override
+  String get restaurantModeHelperAlways =>
+      '每张餐厅或外卖的照片，以及杯子或袋子上有连锁品牌的其他照片，动筷日记都会查询该连锁店公布的营养信息。只查询在美国吃的餐。';
+
+  @override
   String get settingsRowRestaurantLocation => '使用照片位置';
 
   @override
@@ -2928,7 +3536,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String restaurantUnsupported(String provider) {
-    return '$provider 暂不支持此功能。';
+    return '$provider 暂不支持此功能。使用 Anthropic 或 OpenRouter 的 API Key，或你自己服务器上的 Claude 时可用。';
   }
 
   @override
@@ -2993,12 +3601,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String restaurantConsentSent(String recipient) {
-    return '如果附近的餐厅，或杯子、袋子、小票上印的品牌，是动筷日记认识的连锁店（例如 Chipotle），该连锁店的名称、食物名称和份量、国家代码 US（只查询在美国吃的餐）以及回复语言，会发送给$recipient，用于在网上查找该连锁店公布的营养信息。手机的时区不在美国时，不会进行任何查询。在附近找到的连锁店会显示你当时在它附近。照片本身、拍摄位置、城市、街道和距离都不会发送。';
+    return '如果附近的餐厅，或杯子、袋子、小票上印的品牌，是动筷日记认识的连锁店（例如 Chipotle），或者你自己选了一家连锁店，该连锁店的名称、食物名称和份量、国家代码 US（只查询在美国吃的餐）以及回复语言，会发送给$recipient，用于在网上查找该连锁店公布的营养信息。手机的时区不在美国时，不会进行任何查询。在附近找到的连锁店会显示你当时在它附近。照片本身、拍摄位置、城市、街道和距离都不会发送。';
   }
 
   @override
   String restaurantConsentSentAndroid(String recipient) {
-    return '在 Android 上，动筷日记不会读取照片的拍摄位置，而是按手机的时区和地区设置判断这一餐是否在美国吃的。如果杯子、袋子或小票上印的品牌是动筷日记认识的连锁店（例如 Chipotle），该连锁店的名称、食物名称和份量、国家代码 US（只查询在美国吃的餐）以及回复语言，会发送给$recipient，用于在网上查找该连锁店公布的营养信息。照片本身不会为此发送。';
+    return '在 Android 上，动筷日记不会读取照片的拍摄位置，而是按手机的时区和地区设置判断这一餐是否在美国吃的。如果杯子、袋子或小票上印的品牌是动筷日记认识的连锁店（例如 Chipotle），或者你自己选了一家连锁店，该连锁店的名称、食物名称和份量、国家代码 US（只查询在美国吃的餐）以及回复语言，会发送给$recipient，用于在网上查找该连锁店公布的营养信息。照片本身不会为此发送。';
   }
 
   @override
@@ -3031,6 +3639,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get restaurantConsentUseLocation => '使用位置';
+
+  @override
+  String get restaurantConsentTurnOn => '打开';
 
   @override
   String get restaurantConsentBrandOnlyButton => '仅按品牌';
@@ -3094,6 +3705,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get assistCorrect => '没错';
 
   @override
+  String get assistPickRestaurant => '选择餐厅';
+
+  @override
+  String get assistChangeSize => '换份量';
+
+  @override
+  String assistItemEstimate(String amount) {
+    return 'AI 估算：$amount';
+  }
+
+  @override
   String get assistUsePublished => '采用公布数值';
 
   @override
@@ -3118,7 +3740,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get assistPickerSearch => '搜索连锁店';
 
   @override
-  String get assistPickerNone => '没有匹配的连锁店。';
+  String get assistPickerNoneFound => '没有找到这一餐对应的连锁店。如果它来自某家连锁店，请在这里选择。';
+
+  @override
+  String assistPickerNone(int count) {
+    return '没有匹配的连锁店。这里列出了 $count 家美国连锁店；如果是其他餐厅，请保留 AI 估算，或自己输入数值。';
+  }
 
   @override
   String get assistLookingUp => '正在查询餐厅营养…';
@@ -3144,12 +3771,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String get assistLookupFailed => '查询没有完成，请稍后再试。';
 
   @override
+  String get assistLookupUploadKey => '你的服务器没有接受上传密钥，请在设置里检查。';
+
+  @override
+  String get assistLookupSearchOff =>
+      '你的 Anthropic 账户关闭了网页搜索，所以无法查询。请在 Claude 控制台里打开，然后再试。';
+
+  @override
+  String get assistLookupNoConnection => '查询时连不上网络，请检查网络后再试。';
+
+  @override
   String get assistNotRestaurantDone => '好的，已记下：不是餐厅的。';
+
+  @override
+  String assistEstimateBack(String before, String after) {
+    return '已改回 AI 估算：$before → $after 千卡';
+  }
+
+  @override
+  String get assistEstimateBackSame => '已改回 AI 估算。';
+
+  @override
+  String get assistSuggestionRemoved => '已去掉这条建议，数值没有改动。';
 
   @override
   String assistCorrectDone(String brand) {
     return '谢谢，动筷日记会记住这里是$brand。';
   }
+
+  @override
+  String get mealCheckSaveFirst => '现在保存';
 
   @override
   String get assistEditFirst => '请先保存修改，再使用这些按钮。';
@@ -3341,11 +3992,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get usualMoreHeader => '其他';
 
   @override
-  String usualRowStats(int days, String day) {
-    return '最近 90 天里有 $days 天 · 上次 $day';
-  }
-
-  @override
   String usualLoggedToday(String time) {
     return '今天 $time 已记录';
   }
@@ -3382,6 +4028,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get usualUnhide => '重新显示';
+
+  @override
+  String get usualEmptyTitle => '还没有常吃的食物';
 
   @override
   String get usualEmpty => '昨天和今天记的餐，以及最近 90 天里至少有 2 天记过的食物，会出现在这里。照常记录就好。';
@@ -3457,7 +4106,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get backupAndroidFooter =>
-      'Android 自带的备份可以把饮食记录保存在你的 Google 账户里，但不包括 API Key 和服务器上传密钥：在新手机上需要重新输入。在 Android 9 及以上版本上，这份备份会用手机的屏幕锁定（PIN 码、图案或密码）进行端到端加密；没有设置屏幕锁定时，或在 Android 8.1 及更早的版本上，饮食记录不会被备份。换手机时，请用「导出数据」→「保存到设备…」存一个文件，再在新手机上导入。导入会合并：已有的餐不会被改动。';
+      'Android 自带的备份可以把饮食记录保存在你的 Google 账户里，但不包括 API Key 和服务器上传密钥：在新手机上需要重新输入。在 Android 9 及以上版本上，这份备份会用手机的屏幕锁定（PIN 码、图案或密码）进行端到端加密；没有设置屏幕锁定时，或在 Android 8.1 及更早的版本上，饮食记录不会被备份。换手机时，请用「导出数据」→「保存到设备…」存一个文件，再在新手机上导入。导入会合并，导入两次也不会让热量翻倍。';
 
   @override
   String get backupStatusOff => '已关闭';
@@ -3589,6 +4238,19 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String backupRestoreRefused(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '备份里有 $countString 条记录读不了。';
+  }
+
+  @override
+  String get backupRestoreTooNew =>
+      '这个版本的动筷日记读不了那份备份里的大部分餐，备份没有改动。请先更新 App，再恢复一次。';
+
+  @override
   String get backupRestoreFailed => '无法从 iCloud 读取备份，请稍后再试。';
 
   @override
@@ -3624,7 +4286,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get backupActionFailed => '没有成功，请稍后再试。';
 
   @override
-  String get backupCombineDone => '已合并两份备份并完成备份。';
+  String get backupCombineDone => '两份备份已合并。上传完成前，请让这台 iPhone 保持联网。';
 
   @override
   String get backupTurnOffTitle => '关闭 iCloud 备份？';
@@ -3651,11 +4313,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get importChooseFile => '选择文件…';
-
-  @override
-  String importPicturesAdded(int pictures) {
-    return '已添加 $pictures 张图片。';
-  }
 
   @override
   String get importNoMatchingMeals => '这些图片都不属于这台手机上的餐。请先导入备份或导出文件。';
@@ -3750,6 +4407,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get exportNotIncluded => '目标、饮食偏好、单位、API Key 和其他设置不在文件里，需要在新手机上重新填写。';
+
+  @override
   String get exportSheetTitle => '导出数据';
 
   @override
@@ -3801,6 +4461,16 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get addPickerNote => 'Android 的照片选择器会显示你的所有照片，动筷日记只会收到你选中的那一张。';
+
+  @override
+  String addPickerNoteSeveral(int count) {
+    return 'Android 的照片选择器会显示你的所有照片，动筷日记只会收到你选中的照片，一次最多 $count 张。';
+  }
+
+  @override
+  String addSomePhotosUnreadable(int count) {
+    return '有 $count 张照片无法读取。';
+  }
 
   @override
   String get addPickerUnavailable => '这台手机上无法打开照片选择器。你仍然可以在相册应用里把照片分享给动筷日记。';
@@ -3858,7 +4528,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get coachEmptyOnDay => '当天没有记录。拍下一餐，它会自动出现在这里。';
+  String coachEmptyTitleOnDay(String day) {
+    return '$day：没有记录';
+  }
 
   @override
   String diagBgRunNotFinished(String step) {
@@ -3889,7 +4561,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsWelcomeBodyPlay =>
-      '选择一家 AI 服务并粘贴它的 API Key（输入即保存），然后点「测试当前服务」。\n之后在「今天」页点「记录」用照片添加一餐，或者在相册应用里把食物照片分享给动筷日记。\n中国大陆用户请选择 DeepSeek 深度求索、Qwen 通义千问、Doubao 豆包或 GLM 智谱（GLM 默认模型免费）——Gemini、OpenAI、Claude、Grok 需要 VPN。';
+      '食物照片由 AI 服务识别。动筷日记用 API Key（类似密码）连接它：在该服务的网站上获取，粘贴进来后马上就能看到 Key 是否有效。\n之后在「今天」页点「记录」用照片添加一餐，或者在相册应用里把食物照片分享给动筷日记。\n中国大陆用户请选择 DeepSeek 深度求索、Qwen 通义千问、Doubao 豆包或 GLM 智谱（GLM 默认模型免费）——Gemini、OpenAI、Claude、Grok 需要 VPN。';
 
   @override
   String aiStopSharingBodyPlay(String provider) {
@@ -3912,17 +4584,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get coachEmptyPlay => '今天还没有记录。下一餐可以用照片、文字或手动输入来记录。';
-
-  @override
-  String get coachEmptyYesterdayPlay => '昨天没有记录。下一餐可以用照片、文字或手动输入来记录。';
-
-  @override
-  String get coachEmptyOnDayPlay => '当天没有记录。下一餐可以用照片、文字或手动输入来记录。';
+  String get coachEmptyPlay => '下一餐可以用照片、文字或手动输入来记录。';
 
   @override
   String get settingsAiFooterPausedPlay =>
-      '分析已暂停 — 已达 Gemini 当日上限（免费额度每天只能处理有限的请求）。现在添加的照片不会被分析：可以先手动记录这一餐，或等暂停结束后重新添加照片。想立即恢复：在 Google AI Studio 开通付费后运行「测试当前服务」，或在 AI 服务页更换 Key 或服务。';
+      '分析已暂停 — 已达 Gemini 当日上限（免费额度每天只能处理有限的请求）。现在添加的照片不会被分析：可以先手动记录这一餐，或等暂停结束后重新添加照片。想立即恢复：在 Google AI Studio 开通付费后运行「测试当前服务」，或在 AI 服务页更换模型、Key 或服务。';
 
   @override
   String get providerQuotaPausedPlay =>
@@ -3940,7 +4606,8 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagFixPhotoTempPlay => '通常是限流或服务器繁忙 —— 一分钟后再试，没有被分析的照片请重新添加。';
 
   @override
-  String get diagFixQuotaPlay => '等暂停结束后再重新添加照片（期间照片不会被分析），或更换 Key / 服务立即恢复。';
+  String get diagFixQuotaPlay =>
+      '等暂停结束后再重新添加照片（期间照片不会被分析），或更换模型 / Key / 服务立即恢复。';
 
   @override
   String outcomeFailedKeptMsgPlay(String reason) {
@@ -4171,9 +4838,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mealNoteSavedHeader => '这一餐的说明';
 
   @override
-  String get mealNoteRemoveLabel => '删除这条说明';
-
-  @override
   String get aiConsentUpdateLeadMealNote =>
       '新增：在「编辑这一餐」里，你可以告诉 AI 这一餐哪里不一样。只有你点「让 AI 修正」或「重新估算」时，才会发送你的说明，连同这一餐的描述、食物、数值和之前的说明。选择「暂不」不会发送说明。';
 
@@ -4205,6 +4869,36 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get editorEstimateAgain => '重新估算';
+
+  @override
+  String get editorNoNumbers => '还没有数值，会按 0 千卡计。';
+
+  @override
+  String editorAddedNote(String food) {
+    return '「$food」是手动加的，还没有数值。请估算它，其他不变。';
+  }
+
+  @override
+  String editorItemRemoved(String item) {
+    return '已移除「$item」';
+  }
+
+  @override
+  String editorItemRemovedNth(int n) {
+    return '已移除第 $n 项食物';
+  }
+
+  @override
+  String editorPortionTimes(String times) {
+    String _temp0 = intl.Intl.selectLogic(times, {
+      'half': '一半',
+      'threeQuarters': '四分之三',
+      'same': '原来的量',
+      'oneAndHalf': '一倍半',
+      'other': '两倍',
+    });
+    return '份量，$_temp0';
+  }
 
   @override
   String editorRenamedNote(String before, String after) {
@@ -4456,6 +5150,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String mealCheckShareSpoken(String share) {
     String _temp0 = intl.Intl.selectLogic(share, {
       'quarter': '四分之一',
+      'third': '三分之一',
       'half': '一半',
       'threeQuarters': '四分之三',
       'other': '全部',
@@ -4508,6 +5203,21 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String mealCardAte(String share) {
     return '吃了 $share';
+  }
+
+  @override
+  String foodPortionAte(String portion, String share) {
+    return '$portion，吃了 $share';
+  }
+
+  @override
+  String foodNamePortionAte(String food, String portion, String share) {
+    return '$food（$portion，吃了 $share）';
+  }
+
+  @override
+  String foodNameAte(String food, String share) {
+    return '$food（吃了 $share）';
   }
 
   @override
@@ -4603,4 +5313,211 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get diagGlassesNoneMainland => '过去 14 天里没有智能眼镜照片。';
+
+  @override
+  String lighterModelOffer(String model) {
+    return 'Gemini 还有一个较简单的模型 $model，每日上限单独计算，改用它现在就能继续。它的估算可能粗略一些，会一直使用，直到你改回来。';
+  }
+
+  @override
+  String get lighterModelUse => '改用简单模型';
+
+  @override
+  String lighterModelInUse(String model) {
+    return '已改用 $model。想改回时，到「设置 › AI 服务 › API Key」里选择模型。';
+  }
+
+  @override
+  String settingsPhotosFooterOff(String provider, int days) {
+    return '自动记录新的食物照片。开启后，新照片（不论是不是食物）都会发送给 $provider；打开时还会发送最近 $days 天的照片。';
+  }
+
+  @override
+  String settingsPhotosFooterOnIos(String provider) {
+    return '新照片（不论是不是食物）都会发送给 $provider。打开动筷日记时会检查，平时也会不时在后台检查，时间由 iOS 决定。';
+  }
+
+  @override
+  String settingsPhotosFooterOnAndroid(String provider) {
+    return '新照片（不论是不是食物）都会发送给 $provider。你打开动筷日记时会检查，Android 允许时也会在后台检查。';
+  }
+
+  @override
+  String settingsPhotosFooterOnOpen(String provider) {
+    return '新照片（不论是不是食物）都会发送给 $provider。你打开动筷日记时会检查。';
+  }
+
+  @override
+  String get settingsNearCopiesFooter => '3 分钟内拍的两张几乎相同的照片，通常只发送一张。';
+
+  @override
+  String get settingsRowCoverageHint => '查找没有记录下来的照片';
+
+  @override
+  String apiKeyGet(String provider) {
+    return '获取 $provider API Key';
+  }
+
+  @override
+  String apiKeyHowTo(String site, String provider) {
+    return '会在浏览器中打开 $site。登录后创建一个 Key 并复制，再回到这里点「粘贴」。之后会向 $provider 检查 Key 是否有效，不会发送饮食数据。';
+  }
+
+  @override
+  String get apiKeyPaste => '粘贴';
+
+  @override
+  String get apiKeyPasteNew => '粘贴新的 Key';
+
+  @override
+  String get apiKeyPasteNothing => '没有找到可以粘贴的 API Key';
+
+  @override
+  String apiKeyPasteNothingFix(String site) {
+    return '请先在 $site 复制 Key，再点「粘贴」。';
+  }
+
+  @override
+  String apiKeyOfOther(String provider) {
+    return '这是 $provider 的 Key';
+  }
+
+  @override
+  String apiKeyOfOtherNotSaved(String provider) {
+    return '它不能用于 $provider，所以没有保存。';
+  }
+
+  @override
+  String apiKeyNotOfThis(String provider) {
+    return '这不是 $provider 的 Key';
+  }
+
+  @override
+  String get apiKeyNotOfThisFix => '请先在本页的列表里选择它所属的服务，再粘贴一次。这个 Key 没有保存，也没有发送。';
+
+  @override
+  String apiKeyNotAllowed(String provider) {
+    return 'Key 已保存。允许发送给 $provider 后才会检查。';
+  }
+
+  @override
+  String get apiKeyCheck => '检查 Key';
+
+  @override
+  String get apiKeyRestore => '恢复原来的 Key';
+
+  @override
+  String apiKeySwitchTo(String provider) {
+    return '改用 $provider';
+  }
+
+  @override
+  String get apiKeyChecking => '正在检查 Key…';
+
+  @override
+  String get apiKeyWorks => 'Key 有效';
+
+  @override
+  String get apiKeyWorksNext => '现在可以用照片或文字描述来记录了。';
+
+  @override
+  String apiKeyRefused(String provider) {
+    return '$provider 不接受这个 Key';
+  }
+
+  @override
+  String get apiKeyRefusedFix => '请重新完整复制 Key，或者新建一个，再粘贴进来。';
+
+  @override
+  String get apiKeySavedNotChecked => 'Key 已保存，但没能检查是否有效。';
+
+  @override
+  String get apiKeyPickModel => '请在下面换一个模型。';
+
+  @override
+  String get apiKeyModelNotActivated => 'Key 有效，但这个模型还没有开通。';
+
+  @override
+  String get apiKeyActivateDoubao => '请到火山引擎控制台的「开通管理」里开通它，再点「重试」。';
+
+  @override
+  String get apiKeyFooterQwenMainland =>
+      '从 bailian.console.aliyun.com（阿里云百炼 → API-KEY）获取。新账户每个模型约有 100 万免费 tokens。安全存储在本机。';
+
+  @override
+  String get summaryOffFooter => '每天发一条通知，总结当天吃了多少。';
+
+  @override
+  String diagBgRunLoggedCount(int count) {
+    return '已记录 $count 张照片';
+  }
+
+  @override
+  String diagBgRunLaterCount(int count) {
+    return '$count 张留到下次扫描';
+  }
+
+  @override
+  String diagBgRunNoneLogged(int count) {
+    return '检查了 $count 张照片，没有新记录';
+  }
+
+  @override
+  String get diagBgRunNoNewPhotos => '没有新照片';
+
+  @override
+  String get diagBgRunsIntroShort => 'App 关闭时，最近几次扫描做了什么，最新的在前。';
+
+  @override
+  String outcomeQuotaPausedLighterMsg(
+    String model,
+    String time,
+    String lighter,
+  ) {
+    return '$model 今天的额度已用完（$time 恢复），这张照片没有发送。较简单的模型 $lighter 额度单独计算：改用它就能马上分析，也可以手动记录这一餐。它的估算可能粗略一些，会一直使用，直到你改回来。';
+  }
+
+  @override
+  String get describeOnToday => '会记在今天。';
+
+  @override
+  String get describeDayLabel => '这一餐记在';
+
+  @override
+  String get describeNow => '现在';
+
+  @override
+  String describeYesterday(String date) {
+    return '昨天 $date';
+  }
+
+  @override
+  String describeDayTime(String day, String time) {
+    return '$day $time';
+  }
+
+  @override
+  String get errModelNotFree =>
+      'Google 没有为这个模型提供免费额度。请在设置里换一个模型，或在 Google AI Studio 开通付费。';
+
+  @override
+  String describedQuotaPausedLighter(String time, String model) {
+    return 'Gemini 今天的额度已用完，暂停到$time。较简单的模型 $model 额度单独计算，改用它现在就能继续。它的估算可能粗略一些，会一直使用，直到你改回来。';
+  }
+
+  @override
+  String get editorTimeTitle => '时间';
+
+  @override
+  String get restaurantRowPaused => '已暂停';
+
+  @override
+  String get restaurantRowUnavailable => '暂不可用';
+
+  @override
+  String get backupICloudFooterQuota =>
+      '你的餐食现在传不到 iCloud，所以重新安装动筷日记后，或者在没有从这台 iPhone 的备份恢复或传输数据的新 iPhone 上，可能找不回来。请清出一些 iCloud 储存空间，或者在那之前先导出一个文件，之后再导入。API Key 绝不会包含在内，开发者也收不到任何内容。';
+
+  @override
+  String get backupDoneUploading => '已存入 iCloud 云盘。上传完成前，请让这台 iPhone 保持联网。';
 }

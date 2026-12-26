@@ -88,7 +88,7 @@ void main() {
       expect(
           RegExp(r'[a-z]{4,}').hasMatch(
               body.replaceAll(
-                  RegExp('Gemini|Google Cloud|Google|AI Studio'), '')),
+                  RegExp('Gemini|Google Cloud|Google|AI Studio|Claude'), '')),
           isFalse,
           reason: '$kind -> $body');
     }
@@ -585,6 +585,23 @@ void main() {
     expect(outcomeBody(en, o), isNot(contains('analyzed again after')));
   });
 
+  // Its free amount does not come back, and an account can be set to stop
+  // there: money alone does not help then.
+  test('Qwen without money or free tokens: the switch is named', () {
+    const line =
+        'Provider balance or credits exhausted — check your Qwen billing.';
+    final o = PhotoOutcome(PhotoOutcomeKind.failed, line,
+        retryable: true,
+        errorKind: classifyAnalysisError(line),
+        detail: line);
+    expect(o.errorKind, AnalysisErrorKind.billing);
+    expect(outcomeBody(zh, o), zh.errBillingQwen);
+    expect(outcomeBody(zh, o), contains('「免费额度用完即停」'));
+    expect(outcomeBody(en, o), en.errBillingQwen);
+    expect(billingText(en, line, photo: false), en.errBillingQwenText);
+    expect(billingText(en, null, photo: false), en.errBillingText);
+  });
+
   test('Doubao / OpenRouter model errors keep their provider remedy', () {
     PhotoOutcome o(String line) => PhotoOutcome(PhotoOutcomeKind.failed, line,
         errorKind: classifyAnalysisError(line), detail: line);
@@ -659,6 +676,70 @@ void main() {
           'The server cannot analyze right now: ${'x' * 500}.')!;
       expect(long.runes.length, 160);
       expect(long, endsWith('…'));
+    });
+  });
+
+  group("the own server's Claude plan", () {
+    const refused = 'The server cannot analyze right now: the server\'s Claude '
+        'sign-in was refused (API 401); connect Claude again from the app.';
+    final at = DateTime(2030, 3, 4, 15);
+    final full = "The server's Claude plan has reached its limit until "
+        "${at.toUtc().toIso8601String()}, so it cannot analyze right now: "
+        "You've hit your limit.";
+    PhotoOutcome failed(String line) =>
+        PhotoOutcome(PhotoOutcomeKind.failed, line,
+            retryable: true, errorKind: classifyAnalysisError(line));
+
+    test('a refused sign-in names Connect Claude', () {
+      final o = failed(refused);
+      expect(o.errorKind, AnalysisErrorKind.serverSignIn);
+      for (final l in [en, zh]) {
+        expect(outcomeBody(l, o), l.errServerSignIn);
+        // Nothing keeps a picked or a leftover photo.
+        expect(outcomeBody(l, o, deliberate: true), l.errServerSignInText);
+        expect(leftoverFailureText(l, refused), l.errServerSignInText);
+        expect(retryReason(l, o), l.reasonServerSignIn);
+        expect(l.errServerSignIn, contains(l.connectClaude));
+        expect(l.errServerSignIn, contains(l.subPageTitle));
+      }
+      expect(couldNotBeHad(o.errorKind), isTrue);
+    });
+
+    test('a used-up plan says until when', () {
+      final o = failed(full);
+      expect(o.errorKind, AnalysisErrorKind.serverPlanLimit);
+      expect(serverPlanLimitUntil(full), at);
+      for (final l in [en, zh]) {
+        final time = dayTimeLabel(l, at);
+        expect(outcomeBody(l, o), l.errServerPlanLimit(time));
+        expect(outcomeBody(l, o, deliberate: true),
+            l.errServerPlanLimitText(time));
+        expect(leftoverFailureText(l, full), l.errServerPlanLimitText(time));
+        expect(retryReason(l, o), l.reasonServerPlanLimit);
+      }
+      expect(couldNotBeHad(o.errorKind), isTrue);
+    });
+
+    test('the limit of one model names the way to another', () {
+      final line = full.replaceFirst('Claude plan', 'Claude model');
+      final o = failed(line);
+      expect(o.errorKind, AnalysisErrorKind.serverModelLimit);
+      for (final l in [en, zh]) {
+        final time = dayTimeLabel(l, at);
+        expect(outcomeBody(l, o), l.errServerModelLimit(time));
+        expect(outcomeBody(l, o, deliberate: true),
+            l.errServerModelLimitText(time));
+        expect(leftoverFailureText(l, line), l.errServerModelLimitText(time));
+        expect(retryReason(l, o), l.reasonServerModelLimit);
+        for (final text in [
+          l.errServerModelLimit(time),
+          l.errServerModelLimitText(time)
+        ]) {
+          expect(text, contains(l.subPageTitle));
+          expect(text, contains(time));
+        }
+      }
+      expect(couldNotBeHad(o.errorKind), isTrue);
     });
   });
 
@@ -993,7 +1074,7 @@ void main() {
       // The short reason the other wording needs.
       if (promises) expect(retryReason(en, o), isNotNull, reason: why);
     }
-    expect(outcomes.where(promisesRetry), hasLength(7));
+    expect(outcomes.where(promisesRetry), hasLength(9));
   });
 
   test('a server rejection shows the CODE in both languages', () {
@@ -1025,6 +1106,34 @@ void main() {
     expect(line(en, 'rejectedKey'), startsWith('Watch Camera Roll is paused:'));
     expect(line(en, 'rejectedKey'), contains('in AI Provider,'));
     expect(line(en, 'regionBlocked'), contains('Log › From recent photos'));
+  });
+
+  // The own server has an upload key and no API key.
+  test('a refused key of the own server is called its upload key', () {
+    final until = DateTime(2026, 10, 12, 15);
+    for (final l in [en, zh]) {
+      for (final provider in ['gemini', 'server']) {
+        final own = provider == 'server';
+        final texts = [
+          autoScanPausedLine(l,
+              kind: 'rejectedKey',
+              until: until,
+              provider: provider,
+              serverBackend: 'claude',
+              now: DateTime(2026, 10, 12, 9))!,
+          autoScanPausedNotice(l,
+              kind: 'rejectedKey',
+              provider: provider,
+              serverBackend: 'claude')!,
+        ];
+        for (final text in texts) {
+          expect(text, contains(l == zh ? 'AI 服务' : 'AI Provider'));
+          expect(text.contains('API'), !own, reason: text);
+          expect(text.contains(l == zh ? '上传密钥' : 'upload key'), own,
+              reason: text);
+        }
+      }
+    }
   });
 
   // r171 C22: paused for a dietary profile too long for the own server.

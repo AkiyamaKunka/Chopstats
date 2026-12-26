@@ -151,6 +151,42 @@ class _SubscriptionProviderPageState
   String? _loginState;
   bool _loginChecking = false;
 
+  /// Numbers the asks: an answer of the server asked before is dropped.
+  int _loginAsk = 0;
+
+  /// The plan, the address and the upload key [_loginState] is about.
+  (String, String, String, int)? _loginAbout;
+
+  /// The ask after an edit of the key, held until the field rests: it saves
+  /// on every keystroke.
+  Timer? _loginAskLater;
+  static const Duration _keyRest = Duration(seconds: 1);
+
+  (String, String, String, int) get _loginSubject => (
+        widget.settings.provider,
+        widget.settings.serverBackend,
+        widget.settings.serverBaseUrl.trim(),
+        widget.settings.serverKeyForAddress.trim().hashCode,
+      );
+
+  /// Another server, key or plan than the sign-in row speaks of: what it
+  /// said goes at once, and the server in use now is asked ("Signed in ✓"
+  /// stayed for one that was never asked).
+  void _loginFollowsServer() {
+    final now = _loginSubject;
+    final about = _loginAbout;
+    if (about == null || now == about) return;
+    final keyEdit =
+        now.$1 == about.$1 && now.$2 == about.$2 && now.$3 == about.$3;
+    _loginAbout = now;
+    _loginAsk++;
+    _loginAskLater?.cancel();
+    _loginState = null;
+    _loginChecking = false;
+    _loginAskLater = Timer(
+        keyEdit ? _keyRest : Duration.zero, () => unawaited(_refreshLoginState()));
+  }
+
   bool get _planActive => widget.settings.provider == 'server';
 
   /// Fills the key field with what the store shows at the saved address
@@ -210,6 +246,7 @@ class _SubscriptionProviderPageState
         }
       }
       _syncKeyField();
+      _loginFollowsServer();
     });
   }
 
@@ -306,6 +343,7 @@ class _SubscriptionProviderPageState
       _refusedEdit = false;
       _unusableEdit = false;
       _syncKeyField();
+      _loginFollowsServer();
     });
     return true;
   }
@@ -332,6 +370,10 @@ class _SubscriptionProviderPageState
   }
 
   Future<void> _refreshLoginState() async {
+    if (!mounted) return;
+    _loginAskLater?.cancel();
+    _loginAbout = _loginSubject;
+    final ask = ++_loginAsk;
     final probe = widget.serverLoginState;
     if (probe == null ||
         !_planActive ||
@@ -345,7 +387,7 @@ class _SubscriptionProviderPageState
     } catch (_) {
       state = null;
     }
-    if (!mounted) return;
+    if (!mounted || ask != _loginAsk) return;
     setState(() {
       _loginState = state;
       _loginChecking = false;
@@ -355,6 +397,7 @@ class _SubscriptionProviderPageState
   @override
   void dispose() {
     widget.settings.changes.removeListener(_onSettingsChanged);
+    _loginAskLater?.cancel();
     // Leaving the page with an edit not saved yet saves it, once this
     // frame is done: a store notifying from here would rebuild its
     // listeners while the tree is locked.
@@ -393,7 +436,10 @@ class _SubscriptionProviderPageState
       await widget.settings.update(provider: 'server');
     }
     if (!mounted) return;
-    setState(_syncKeyField);
+    setState(() {
+      _syncKeyField();
+      _loginFollowsServer();
+    });
   }
 
   /// The phone half of the server's Claude OAuth re-connect: fetch the

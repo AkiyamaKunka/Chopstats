@@ -106,6 +106,7 @@ void main() {
     const photoRows = [
       Key('watcherToggle'),
       Key('watchGlassesToggle'),
+      Key('mealCardsToggle'),
       Key('skipNearCopiesToggle'),
       Key('coverageCheckTile'),
     ];
@@ -133,7 +134,8 @@ void main() {
       expect(find.text(_en.settingsRowWatch), findsNothing);
       expect(find.text(_en.settingsRowLookback), findsNothing);
       expect(find.text(_en.settingsRowCoverage), findsNothing);
-      expect(find.textContaining(_en.settingsPhotosFooter(2)), findsNothing);
+      expect(find.textContaining('new photos are sent to'), findsNothing);
+      expect(find.textContaining('New photos are sent to'), findsNothing);
       // No glasses switch, so no line about its default either.
       expect(find.textContaining(_en.watchGlassesAndroidNote), findsNothing);
       expect(library.fullAccessAsks, 0);
@@ -227,12 +229,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       return tester
-          .widget<Text>(
-            find.descendant(
-              of: find.byKey(const Key('quotaPauseBanner')),
-              matching: find.byType(Text),
-            ),
-          )
+          .widget<Text>(find.byKey(const Key('quotaPauseText')))
           .data!;
     }
 
@@ -322,28 +319,13 @@ void main() {
       for (final lang in ['en', 'zh']) {
         final l = localizationsFor(lang);
         expect(coachStringsFor(lang).empty, l.coachEmpty);
-        expect(summaryDayNamingFor(lang).empty, l.coachEmptyOnDay);
         debugAppChannelOverride = AppChannel.play;
         final strings = coachStringsFor(lang);
         expect(strings.empty, l.coachEmptyPlay);
-        expect(strings.emptyYesterday, l.coachEmptyYesterdayPlay);
-        expect(summaryDayNamingFor(lang).empty, l.coachEmptyOnDayPlay);
         debugAppChannelOverride = null;
       }
-      for (final text in [
-        _en.coachEmptyPlay,
-        _en.coachEmptyYesterdayPlay,
-        _en.coachEmptyOnDayPlay,
-      ]) {
-        expect(text, isNot(contains('automatically')));
-      }
-      for (final text in [
-        _zh.coachEmptyPlay,
-        _zh.coachEmptyYesterdayPlay,
-        _zh.coachEmptyOnDayPlay,
-      ]) {
-        expect(text, isNot(contains('自动')));
-      }
+      expect(_en.coachEmptyPlay, isNot(contains('open Chopstats')));
+      expect(_zh.coachEmptyPlay, isNot(contains('打开')));
     });
 
     test(
@@ -541,12 +523,7 @@ void main() {
         );
         await tester.pumpAndSettle();
         return tester
-            .widget<Text>(
-              find.descendant(
-                of: find.byKey(const Key('quotaPauseBanner')),
-                matching: find.byType(Text),
-              ),
-            )
+            .widget<Text>(find.byKey(const Key('quotaPauseText')))
             .data!;
       }
 

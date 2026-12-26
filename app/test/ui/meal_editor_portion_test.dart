@@ -313,19 +313,17 @@ void main() {
       expect(_unsaved(tester), isFalse);
     });
 
-    testWidgets('blank or 0: the meal as it was, and the field shows its '
-        'amount again once left', (tester) async {
+    testWidgets('blank: the meal as it was, and the field shows its amount '
+        'again once left', (tester) async {
       await _open(tester);
-      for (final nothing in ['', '0']) {
-        await _type(tester, 'itemPortion0', ['200', nothing]);
-        expect(_text(tester, 'itemName0'), _chicken);
-        expect(_row(tester, 0), ['225', '42.3', '0', '5']);
-        expect(_unsaved(tester), isFalse);
-        // Not while it is being typed.
-        expect(_text(tester, 'itemPortion0'), nothing);
-        await _leaveField(tester);
-        expect(_text(tester, 'itemPortion0'), '140');
-      }
+      await _type(tester, 'itemPortion0', ['200', '']);
+      expect(_text(tester, 'itemName0'), _chicken);
+      expect(_row(tester, 0), ['225', '42.3', '0', '5']);
+      expect(_unsaved(tester), isFalse);
+      // Not while it is being typed.
+      expect(_text(tester, 'itemPortion0'), '');
+      await _leaveField(tester);
+      expect(_text(tester, 'itemPortion0'), '140');
       // The same when its row is closed under the finger.
       await _type(tester, 'itemPortion0', ['']);
       await closeItemRow(tester, 0);
@@ -378,7 +376,14 @@ void main() {
         ('5..5', 'Item 1 portion must be a number.'),
         ('1.200', 'Item 1 portion must be a number.'),
         ('-2', 'Item 1 portion cannot be negative.'),
-        ('99999', 'Item 1 portion looks too large (max 10000).'),
+        // What the food would have of it is over 2,000 g of protein.
+        ('99999', 'Item 1 portion looks too large (max 6619).'),
+        ('9500', 'Item 1 portion looks too large (max 6619).'),
+        // The food kept all its calories under a 0, and nothing said so.
+        (
+          '0',
+          "Item 1 portion cannot be 0. If you didn't eat it, remove the item."
+        ),
       ]) {
         await _type(tester, 'itemPortion0', ['200', typed]);
         expect(_text(tester, 'itemName0'), _chicken);
@@ -938,12 +943,11 @@ void main() {
       final semantics = tester.ensureSemantics();
       await _open(tester);
       var data = _spoken(tester, 'itemPortion0');
-      expect(data.label, 'Portion for $_chicken');
+      expect(data.label, 'Portion for $_chicken, g');
       expect(data.value, '140');
-      expect(tester.getSemantics(_key('itemPortionUnit0')).label, 'g');
       await _type(tester, 'itemPortion0', ['200']);
       data = _spoken(tester, 'itemPortion0');
-      expect(data.label, 'Portion for Grilled chicken breast (~200 g)');
+      expect(data.label, 'Portion for Grilled chicken breast (~200 g), g');
       expect(data.value, '200');
       semantics.dispose();
     });
@@ -955,7 +959,8 @@ void main() {
           locale: const Locale('zh'),
           meal: _meal(
               [234, 4, 51, 0.5], [_item('白米饭（约180克）', 234, 4, 51, 0.5)]));
-      expect(_spoken(tester, 'itemPortion0').label, '份量，「白米饭（约180克）」');
+      expect(
+          _spoken(tester, 'itemPortion0').label, '份量，「白米饭（约180克）」，克');
       semantics.dispose();
     });
 

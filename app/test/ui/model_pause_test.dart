@@ -261,10 +261,7 @@ void main() {
     expect(s.analysisBlockedKind, 'modelRefused',
         reason: 'the kind the open app arms');
     final l = localizationsFor(s.appLanguage);
-    final until = s.analysisBlockedUntil!;
-    expect(cards, [
-      (l.autoScanPausedTitle, l.autoScanPausedModel(dayTimeLabel(l, until)))
-    ]);
+    expect(cards, [(l.autoScanPausedTitle, l.autoScanNoticeModel)]);
 
     expect(await run(), BackgroundStop.paused);
     expect(server.uploads, hasLength(1));

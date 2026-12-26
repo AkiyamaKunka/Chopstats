@@ -9,6 +9,7 @@
 /// asked for.
 library;
 
+import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../../../core/mainland_edition.dart';
@@ -23,9 +24,12 @@ import '../../../services/photo/photo_changes.dart'
         lateImportRescanning,
         lateImportStatsWindow,
         readLateImportStats;
-import '../../diagnostics.dart' show glassesCheckLines, localStamp;
+import '../../diagnostics.dart'
+    show glassesCheckLines, glassesOutcomeLabel, localStamp;
 import '../../l10n.dart';
+import '../../outcome_text.dart' show dayTimeLabel;
 import '../../widgets/grouped.dart';
+import '../../widgets/headings.dart';
 
 /// How many background runs the report lists (20 are kept).
 const int diagBackgroundRunsShown = 5;
@@ -37,10 +41,22 @@ class BackgroundScanPage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => GroupedPage(
         title: context.l10n.settingsRowBackgroundScan,
-        children: const [
-          Padding(
+        children: [
+          // Why the last scan's time is what it is: iOS alone picks when a
+          // background scan runs, and a swipe-away in the app switcher stops
+          // them until the next open. Not on Android, where WorkManager
+          // survives a swipe-away.
+          if (defaultTargetPlatform == TargetPlatform.iOS)
+            GroupedSection(
+              key: const Key('backgroundScanIosHint'),
+              footer: mainlandEdition
+                  ? context.l10n.backgroundScanIosHintMainland
+                  : context.l10n.backgroundScanIosHint,
+              children: const [],
+            ),
+          const Padding(
             padding: EdgeInsets.symmetric(horizontal: kGroupInset),
-            child: BackgroundScanReport(),
+            child: BackgroundScanReport(details: false),
           ),
         ],
       );
@@ -50,12 +66,19 @@ class BackgroundScanPage extends StatelessWidget {
 class BackgroundScanReport extends StatefulWidget {
   const BackgroundScanReport({
     super.key,
+    this.details = true,
     this.loadRuns,
     this.loadSchedule,
     this.loadLateImports,
     this.loadGlassesChecks,
     this.now = DateTime.now,
   });
+
+  /// The test page's figures: how far a scan got, every count, how each
+  /// glasses photo was recognized. Without them, as from Settings, each scan
+  /// says when it ran and what came of it, with times as the row there says
+  /// them.
+  final bool details;
 
   /// The background-scan history (background_runs.dart), newest first.
   /// Null reads it from the device (readBackgroundRuns).
@@ -149,7 +172,10 @@ class _BackgroundScanReportState extends State<BackgroundScanReport>
               ? FutureBuilder<BackgroundSchedule?>(
                   future: _schedule,
                   builder: (context, schedule) =>
-                      _BackgroundRuns(snap.data!, schedule: schedule.data),
+                      _BackgroundRuns(snap.data!,
+                          schedule: schedule.data,
+                          details: widget.details,
+                          now: widget.now()),
                 )
               : const SizedBox.shrink(),
         )),
@@ -157,12 +183,14 @@ class _BackgroundScanReportState extends State<BackgroundScanReport>
           future: _lateImports,
           builder: (context, snap) => snap.data == null
               ? const SizedBox.shrink()
-              : _LateImports(snap.data!, now: widget.now()),
+              : _LateImports(snap.data!,
+                  now: widget.now(), details: widget.details),
         )),
         section(FutureBuilder<List<GlassesCheckEntry>>(
           future: _glassesChecks,
           builder: (context, snap) => snap.hasData
-              ? _GlassesChecks(snap.data!)
+              ? _GlassesChecks(snap.data!,
+                  details: widget.details, now: widget.now())
               : const SizedBox.shrink(),
         )),
       ],
@@ -174,8 +202,11 @@ class _BackgroundScanReportState extends State<BackgroundScanReport>
 /// background engine itself — the only view of a run iOS killed part-way
 /// (2026-10-18).
 class _BackgroundRuns extends StatelessWidget {
-  const _BackgroundRuns(this.runs, {this.schedule});
+  const _BackgroundRuns(this.runs,
+      {this.schedule, required this.details, required this.now});
   final List<BackgroundRunRecord> runs;
+  final bool details;
+  final DateTime now;
 
   /// iOS's last answer about the request for the next scan; null: none
   /// to show (Android, or never asked).
@@ -192,15 +223,22 @@ class _BackgroundRuns extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 24),
-        Text(l.diagBgRunsTitle, style: theme.textTheme.titleMedium),
+        _SectionTitle(l.diagBgRunsTitle),
         const SizedBox(height: 4),
-        Text(runs.isEmpty ? l.diagBgRunsNone : l.diagBgRunsIntro,
+        Text(
+            runs.isEmpty
+                ? l.diagBgRunsNone
+                : details
+                    ? l.diagBgRunsIntro
+                    : l.diagBgRunsIntroShort,
             style: muted),
         // Whether a next scan can come at all, before what the last ones
         // did: with no request waiting, iOS launches none (2026-11-28).
         if (schedule != null) ...[
           const SizedBox(height: 8),
-          Text(backgroundScheduleLine(l, schedule!),
+          Text(
+              backgroundScheduleLine(l, schedule!,
+                  stamp: _stampFor(l, details: details, now: now)),
               key: const Key('diagBackgroundSchedule'),
               style: schedule!.scheduled
                   ? muted
@@ -214,7 +252,9 @@ class _BackgroundRuns extends StatelessWidget {
               padding: const EdgeInsets.all(12),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
+                children: !details
+                    ? _short(theme, l, r, muted)
+                    : [
                   Text('${localStamp(r.start)} · ${_took(l, r)}',
                       style: theme.textTheme.titleSmall),
                   const SizedBox(height: 4),
@@ -248,6 +288,30 @@ class _BackgroundRuns extends StatelessWidget {
     );
   }
 
+  /// A scan as Settings shows it: when, what came of it, and why photos were
+  /// left. How it ended is said only when that adds something: not for one
+  /// that simply ended, nor, under photos left for the next scan, that its
+  /// time was up.
+  List<Widget> _short(ThemeData theme, AppLocalizations l,
+      BackgroundRunRecord r, TextStyle? muted) {
+    final stop = r.stopReason ?? BackgroundStop.done;
+    final plain = r.finished &&
+        (stop == BackgroundStop.done ||
+            stop == BackgroundStop.budget && r.released > 0);
+    final result = backgroundRunResultLine(l, r);
+    return [
+      Text(dayTimeLabel(l, r.start.toLocal(), now: now),
+          style: theme.textTheme.titleSmall),
+      const SizedBox(height: 4),
+      if (result != null) Text(result, style: theme.textTheme.bodyMedium),
+      if (!plain || result == null)
+        Text(backgroundRunVerdict(l, r),
+            style: result == null ? theme.textTheme.bodyMedium : muted),
+      if (backgroundRunLeftLine(l, r) case final why?)
+        Text(why, style: muted),
+    ];
+  }
+
   static String _stamp(AppLocalizations l, DateTime? t) =>
       t == null ? l.diagBgRunWatermarkNone : localStamp(t);
 
@@ -259,10 +323,52 @@ class _BackgroundRuns extends StatelessWidget {
   }
 }
 
+/// How the report writes a time inside a sentence: the test page's full date
+/// and clock, or "today 2:05 PM", as Settings writes it but for the capital.
+String Function(DateTime) _stampFor(AppLocalizations l,
+    {required bool details, required DateTime now}) {
+  if (details) return localStamp;
+  return (t) => dayTimeLabel(l, t.toLocal(), now: now)
+      .replaceFirst(RegExp('^Today'), 'today')
+      .replaceFirst(RegExp('^Yesterday'), 'yesterday');
+}
+
+/// A section's title: a heading, so a screen reader can go from one section
+/// to the next.
+class _SectionTitle extends StatelessWidget {
+  const _SectionTitle(this.text);
+  final String text;
+
+  @override
+  Widget build(BuildContext context) => Semantics(
+        header: true,
+        headingLevel: sectionHeadingLevel,
+        container: true,
+        child: Text(text, style: Theme.of(context).textTheme.titleMedium),
+      );
+}
+
+/// What came of [r] in one line: photos logged and left for the next scan,
+/// photos checked with nothing to log, or no new photos. Null for a scan
+/// that did not get to look at any: how it ended says why.
+String? backgroundRunResultLine(AppLocalizations l, BackgroundRunRecord r) {
+  final parts = [
+    if (r.saved > 0) l.diagBgRunLoggedCount(r.saved),
+    if (r.released > 0) l.diagBgRunLaterCount(r.released),
+  ];
+  if (parts.isNotEmpty) return parts.join(l.diagBgLeftJoin);
+  if (r.analyzed > 0) return l.diagBgRunNoneLogged(r.analyzed);
+  return r.finished && (r.stopReason ?? BackgroundStop.done) ==
+          BackgroundStop.done
+      ? l.diagBgRunNoNewPhotos
+      : null;
+}
+
 /// One line on the request for the next background scan (iOS): held, or
 /// refused and why ([BackgroundRefusal]), with when the app last asked.
-String backgroundScheduleLine(AppLocalizations l, BackgroundSchedule s) {
-  final checked = localStamp(s.at);
+String backgroundScheduleLine(AppLocalizations l, BackgroundSchedule s,
+    {String Function(DateTime) stamp = localStamp}) {
+  final checked = stamp(s.at);
   if (s.scheduled) return l.diagBgScheduleOk(checked);
   final refusal = s.refusal;
   return refusal == null || refusal == BackgroundRefusal.unavailable
@@ -336,7 +442,8 @@ String backgroundRunVerdict(AppLocalizations l, BackgroundRunRecord r) {
 /// the change history caught (G1b) — how many this week, when it last
 /// looked, and why it is not working when it is not.
 class _LateImports extends StatelessWidget {
-  const _LateImports(this.stats, {required this.now});
+  const _LateImports(this.stats, {required this.now, required this.details});
+  final bool details;
   final LateImportStats stats;
   final DateTime now;
 
@@ -351,12 +458,14 @@ class _LateImports extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 24),
-        Text(l.diagLateImportsTitle, style: theme.textTheme.titleMedium),
+        _SectionTitle(l.diagLateImportsTitle),
         const SizedBox(height: 4),
         Text(
             l.diagLateImportsSummary(
                 stats.caughtSince(now.subtract(lateImportStatsWindow)),
-                last == null ? l.diagBgRunWatermarkNone : localStamp(last)),
+                last == null
+                    ? l.diagBgRunWatermarkNone
+                    : _stampFor(l, details: details, now: now)(last)),
             style: theme.textTheme.bodyMedium),
         if (status != null) ...[
           const SizedBox(height: 4),
@@ -383,8 +492,11 @@ String? lateImportStatusLine(AppLocalizations l, String? status) =>
 /// automatic intake did with each — the owner's view of an intake that
 /// mostly runs with no screen. Never a coordinate: the record has none.
 class _GlassesChecks extends StatelessWidget {
-  const _GlassesChecks(this.entries);
+  const _GlassesChecks(this.entries,
+      {required this.details, required this.now});
   final List<GlassesCheckEntry> entries;
+  final bool details;
+  final DateTime now;
 
   @override
   Widget build(BuildContext context) {
@@ -397,7 +509,7 @@ class _GlassesChecks extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const SizedBox(height: 24),
-        Text(l.diagGlassesTitle, style: theme.textTheme.titleMedium),
+        _SectionTitle(l.diagGlassesTitle),
         const SizedBox(height: 4),
         Text(
             mainlandEdition
@@ -406,7 +518,27 @@ class _GlassesChecks extends StatelessWidget {
                     : l.diagGlassesIntroMainland)
                 : (entries.isEmpty ? l.diagGlassesNone : l.diagGlassesIntro),
             style: muted),
-        for (final e in entries) ...[
+        if (!details && entries.isNotEmpty) ...[
+          const SizedBox(height: 8),
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                spacing: 8,
+                children: [
+                  for (final e in entries)
+                    Text(
+                        '${dayTimeLabel(l, e.at.toLocal(), now: now)} · '
+                        '${glassesOutcomeLabel(l, e.outcome)}',
+                        style: theme.textTheme.bodyMedium),
+                ],
+              ),
+            ),
+          ),
+        ],
+        if (details)
+          for (final e in entries) ...[
           const SizedBox(height: 8),
           Card(
             child: Padding(

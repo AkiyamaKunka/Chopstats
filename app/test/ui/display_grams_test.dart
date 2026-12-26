@@ -12,7 +12,7 @@ import 'package:calorie_tracker/ui/screens/day_detail_screen.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/screens/today_screen.dart';
 import 'package:calorie_tracker/ui/screens/usual_foods_screen.dart';
-import 'package:calorie_tracker/ui/widgets/calorie_ring.dart' show MacroTrio;
+import 'package:calorie_tracker/ui/widgets/calorie_ring.dart' show ArithmeticRow;
 import 'package:calorie_tracker/ui/widgets/day_report.dart';
 import 'package:calorie_tracker/ui/widgets/meal_card.dart';
 import 'package:flutter/material.dart';
@@ -87,25 +87,25 @@ void main() {
     handle.dispose();
   });
 
-  testWidgets("Today's macro row and its cards say the same", (tester) async {
+  testWidgets("Today's macro rows and its cards say the same", (tester) async {
     final handle = tester.ensureSemantics();
     await pumpApp(
         tester,
         Scaffold(
             body: TodayScreen(dao: FakeDao()..seed(_bowl()), now: _clock)),
         size: const Size(390, 1600));
-    for (final text in ['P 48g', 'C 59g', 'F 9.4g', 'P: 48g', 'F: 9.4g']) {
+    for (final text in ['48 g', '59 g', '9.4 g', 'P: 48g', 'F: 9.4g']) {
       expect(find.text(text), findsOneWidget, reason: text);
     }
-    // Read from the row itself: the card under it says the same three.
+    // Read from the rows themselves, each name with its number: the card under it says the same three.
     for (final (text, spoken) in const [
-      ('P 48g', 'Protein 48 g'),
-      ('C 59g', 'Carbs 59 g'),
-      ('F 9.4g', 'Fat 9.4 g'),
+      ('48 g', 'Protein\n48 g'),
+      ('59 g', 'Carbs\n59 g'),
+      ('9.4 g', 'Fat\n9.4 g'),
     ]) {
       final label = tester
           .getSemantics(find.descendant(
-              of: find.byType(MacroTrio), matching: find.text(text)))
+              of: find.byType(ArithmeticRow), matching: find.text(text)))
           .label;
       expect(label, contains(spoken));
       expect(label, isNot(contains('Salmon bowl')),
@@ -120,9 +120,9 @@ void main() {
         DayDetailScreen(
             dao: FakeDao()..seed(_bowl()), date: _today, now: _clock),
         size: const Size(390, 1600));
-    // The day's total and the meal's own bar.
+    // The day's total; the meal has its chips, as on Today.
     for (final text in ['Protein 48 g · 37%', 'Carbs 59 g · 46%', 'Fat 9.4 g · 17%']) {
-      expect(find.text(text), findsNWidgets(2), reason: text);
+      expect(find.text(text), findsOneWidget, reason: text);
     }
   });
 
@@ -133,7 +133,7 @@ void main() {
             child: DayReportCard(
                 date: _today, meals: [ReportMeal(meal: _bowl())])),
         size: const Size(420, 1600));
-    for (final text in ['P 48g', 'C 59g', 'F 9.4g']) {
+    for (final text in ['48 g', '59 g', '9.4 g']) {
       expect(find.text(text), findsOneWidget, reason: text);
     }
     expect(find.text('~514 kcal · P 48g · C 59g · F 9.4g'), findsOneWidget);
@@ -149,9 +149,9 @@ void main() {
         UsualFoodsScreen(
             usual: await makeUsualFoods(dao, clock: _clock), now: _clock));
     expect(
-        find.text('514 kcal · P: 48g · C: 59g · F: 9.4g'), findsOneWidget);
+        find.text('~514 kcal · P: 48g · C: 59g · F: 9.4g'), findsOneWidget);
     expect(spokenLabels(tester).join(' | '),
-        contains('514 kcal · Protein 48 g · Carbs 59 g · Fat 9.4 g'));
+        contains('~514 kcal · Protein 48 g · Carbs 59 g · Fat 9.4 g'));
     handle.dispose();
   });
 

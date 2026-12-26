@@ -68,6 +68,34 @@ abstract final class AppFormats {
     }
   }
 
+  /// [shortDate] with its weekday: 'Mon, Dec 21' / '12月21日周一', in another
+  /// year 'Sat, Dec 20, 2025' / '2025年12月20日周六'.
+  static String weekdayDate(BuildContext context, String iso,
+      {DateTime? now}) {
+    if (!isRealIsoDate(iso)) return iso;
+    final d = DateTime.parse(iso);
+    final format = d.year == (now ?? DateTime.now()).year
+        ? DateFormat.MMMEd
+        : DateFormat.yMMMEd;
+    try {
+      return format(_localeName(context)).format(d);
+    } catch (_) {
+      return format('en').format(d);
+    }
+  }
+
+  /// The weekday of an ISO date, as short as it goes: 'Tue' / '周二'. As
+  /// [shortDate] with a value that is no date, or a locale without symbols.
+  static String weekday(BuildContext context, String iso) {
+    if (!isRealIsoDate(iso)) return iso;
+    final d = DateTime.parse(iso);
+    try {
+      return DateFormat.E(_localeName(context)).format(d);
+    } catch (_) {
+      return DateFormat.E('en').format(d);
+    }
+  }
+
   /// The month an ISO date is in, with its year: 'March 2026' ('Mar 2026'
   /// when [short]) / '2026年3月'. As [shortDate]: a value that is not a real
   /// date is shown as stored, and English stands in for a locale without

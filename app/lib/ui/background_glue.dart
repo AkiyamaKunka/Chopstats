@@ -394,8 +394,9 @@ AutoScanLatch autoScanLatchFor(AppSettings settings,
       block: (kind, revision) =>
           settings.blockAutomaticAnalysis(kind.name, revision: revision),
       clear: () async {
-        await settings.clearAnalysisBlock();
         await settings.noteScanAnswered();
+        // Last: it plans a look that the answer above would take for done.
+        await settings.clearAnalysisBlock();
       },
       notNow: (assetId, kind, revision, retryAfter) => settings
           .noteScanRefused(assetId, kind, revision: revision, named: retryAfter),
@@ -502,6 +503,47 @@ Future<({DateTime? written, DateTime? stored})> _advanceWatermark(
 DateTime? cachedBackgroundWatermark(SharedPreferences prefs,
         {DateTime Function() clock = DateTime.now}) =>
     _usableWatermark(prefs.getString(backgroundWatermarkPrefsKey), clock());
+
+/// At the app's start: lets go of the photo the app was checking when it was
+/// closed. Its place in the ledger said "in work" for the next 20 minutes
+/// (SqfliteMealsDao.staleProcessingAge), as a background run might hold it:
+/// opened again before that, the app logged the photo neither by itself, nor
+/// on Retry, nor when the user picked it ("still being analyzed").
+///
+/// Background runs say when they begin and end (background_runs.dart), so
+/// the wait is only for one that may still be at work. One that begins while
+/// this looks takes its photos later than that, and keeps them. Should the
+/// record miss a run, the photo is sent once more, never logged twice (the
+/// ownership stamp, core/contracts.dart PhotoReservationResult).
+Future<void> releaseInterruptedPhotos(MealsDao dao,
+    {DateTime Function() clock = DateTime.now,
+    Future<List<BackgroundRunRecord>> Function() loadRuns = readBackgroundRuns,
+    bool? iPhone}) async {
+  if (dao is! InterruptedPhotoStore) return;
+  try {
+    final before = clock();
+    final limit =
+        (iPhone ?? Platform.isIOS) ? iosRunDeadline : androidRunDeadline;
+    if (backgroundRunMayBeAlive(await loadRuns(),
+        now: before, limit: limit + const Duration(minutes: 1))) {
+      return;
+    }
+    await (dao as InterruptedPhotoStore).releaseInterrupted(before);
+  } catch (_) {
+    // The photo waits its 20 minutes, as before.
+  }
+}
+
+/// Tells Today's row (scan_status.dart) whether the app may read every photo
+/// now, as the phone says it; nothing changes when it does not say. At each
+/// return to the app: a catch-up asks it too, but none runs while a pause
+/// holds the scan. [LibraryPhotoIntake.start] tells it at launch.
+Future<void> tellPhotoAccess(PhotoIntake? intake) async {
+  if (intake is! ReachesBack || intake is! ReportsPhotoScans) return;
+  final access = await (intake as ReachesBack).hasFullAccess();
+  if (access == null) return;
+  (intake as ReportsPhotoScans).scanStatus?.blind = !access;
+}
 
 /// The app's launch/resume catch-up over the full lookback window — the
 /// pipeline [PhotoPipeline.bind] attached processes each photo — which
@@ -807,21 +849,15 @@ Future<bool> headlessBackfillWith({
       // an unattended one needs a card as much as a new meal does — it
       // used to be silent here (the foreground snackbar was its only
       // announcement, and the headless path has no snackbar).
-      if (o.kind == PhotoOutcomeKind.saved ||
-          o.kind == PhotoOutcomeKind.leftoverApplied) {
+      if (settings.mealCards &&
+          (o.kind == PhotoOutcomeKind.saved ||
+              o.kind == PhotoOutcomeKind.leftoverApplied)) {
         // In the app language, like the coach summary (headless, so via
         // the saved preference rather than a BuildContext).
         final l = localizationsFor(settings.appLanguage);
-        await showMealCard(
-            o.kind == PhotoOutcomeKind.saved
-                ? l.mealCardAutoTitle
-                // "Updated" for a later photo of a meal already cut that
-                // put calories back or changed nothing, as the body says
-                // (h1212 r2reports-1 review).
-                : isLeftoverCut(o)
-                    ? l.mealCardLeftoverTitle
-                    : l.mealCardLeftoverUpdatedTitle,
-            mealCardBody(l, o),
+        final card =
+            mealCardText(l, o, taken: photo.capturedAt, now: clock());
+        await showMealCard(card.title, card.body,
             // The meal logged, or the one the leftovers were deducted
             // from: a tap on the card goes to it.
             payload: revealForMeal(o)?.payload);
@@ -870,9 +906,8 @@ Future<bool> headlessBackfillWith({
   final pausedUntil = settings.analysisBlockSaid ? null : blockedUntil;
   if (pausedUntil != null && settings.analysisBlockCardDue()) {
     final l = localizationsFor(settings.appLanguage);
-    final line = autoScanPausedLine(l,
+    final line = autoScanPausedNotice(l,
         kind: settings.analysisBlockedKind,
-        until: pausedUntil,
         provider: settings.provider.name,
         serverBackend: settings.serverBackend);
     if (line != null) {
@@ -909,6 +944,8 @@ Future<bool> headlessBackfillWith({
 @visibleForTesting
 String backgroundLeftFor(PhotoOutcome o) => switch (o.errorKind) {
       AnalysisErrorKind.serverBusy ||
+      AnalysisErrorKind.serverPlanLimit ||
+      AnalysisErrorKind.serverModelLimit ||
       AnalysisErrorKind.rateLimited =>
         BackgroundLeft.busy,
       AnalysisErrorKind.network => BackgroundLeft.unreachable,
@@ -925,21 +962,57 @@ String backgroundLeftForCut(CutOffAt at) => switch (at) {
       CutOffAt.waiting => BackgroundLeft.deadline,
     };
 
-/// The body of a background meal card: the meal itself ('Pasta — ~650
-/// kcal'), under a title that already says what happened. It used to be
+/// A background meal card: 'Logged ~650 kcal' over the meal's name. The
+/// title said 'Meal logged automatically' on every card, so the line the
+/// phone prints in bold told nothing. The last line is when the photo was
+/// [taken]: iOS can hold the scan for hours, and last night's dinner read
+/// like a meal eaten just now.
+@visibleForTesting
+({String title, String body}) mealCardText(AppLocalizations l, PhotoOutcome o,
+    {DateTime? taken, required DateTime now}) {
+  final saved = o.kind == PhotoOutcomeKind.saved;
+  final name = saved ? _mealCardName(l, o) : null;
+  // '?' for a meal the AI gave no calories for.
+  final kcal = o.kcal == '?' ? null : o.kcal;
+  return (
+    title: name != null && kcal != null
+        ? l.mealCardSavedTitle(kcal)
+        : saved
+            ? l.mealCardAutoTitle
+            // "Updated" for a later photo of a meal already cut that put
+            // calories back or changed nothing, as the body says (h1212
+            // r2reports-1 review).
+            : isLeftoverCut(o)
+                ? l.mealCardLeftoverTitle
+                : l.mealCardLeftoverUpdatedTitle,
+    body: [
+      name ?? mealCardBody(l, o),
+      if (taken != null)
+        l.mealCardPhotoTaken(photoTakenLabel(l, taken, now: now)),
+    ].join('\n'),
+  );
+}
+
+/// The meal's name; one with no description is named like everywhere else
+/// (nlUnnamedMeal). Null when the outcome has none.
+String? _mealCardName(AppLocalizations l, PhotoOutcome o) {
+  final analysis = o.analysis;
+  return o.mealName == null
+      ? null
+      : analysis != null && mealDescription(analysis, fallback: '').isEmpty
+          ? l.nlUnnamedMeal
+          : o.mealName;
+}
+
+/// The body of a background meal card whose title does not give the
+/// calories: the meal itself ('Pasta — ~650 kcal'), under a title that already says what happened. It used to be
 /// outcomeBody's snackbar line, which repeats it: 'Meal logged: …' under
 /// 'Meal logged automatically' (Play push, UX screenshot 06). A meal with
 /// no description is named like everywhere else (nlUnnamedMeal); without
 /// a name or calories, the pipeline's summary, then the snackbar line.
 @visibleForTesting
 String mealCardBody(AppLocalizations l, PhotoOutcome o) {
-  final analysis = o.analysis;
-  final raw = o.mealName;
-  final name = raw == null
-      ? null
-      : analysis != null && mealDescription(analysis, fallback: '').isEmpty
-          ? l.nlUnnamedMeal
-          : raw;
+  final name = _mealCardName(l, o);
   final kcal = o.kcal;
   switch (o.kind) {
     case PhotoOutcomeKind.saved:

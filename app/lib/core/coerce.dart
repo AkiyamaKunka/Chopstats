@@ -44,6 +44,36 @@ List<Map<String, dynamic>> safeFoodItems(dynamic analysis) {
   return items.whereType<Map>().map((m) => m.cast<String, dynamic>()).toList();
 }
 
+/// Gives a photo's [analysis] each total its answer left out (missing, or 0
+/// over foods that have some) as the sum of its foods, and only where every
+/// food has that number: a meal without a total counts as 0, and the sum of
+/// some of its foods is too low without a sign. A total that was given, text
+/// included, stays as it is.
+void fillMissingTotals(Map<String, dynamic> analysis) {
+  final items = safeFoodItems(analysis);
+  if (items.isEmpty) return;
+  for (final (total, each) in const [
+    ('total_calories', 'estimated_calories'),
+    ('total_protein_g', 'protein_g'),
+    ('total_carbs_g', 'carbs_g'),
+    ('total_fat_g', 'fat_g'),
+  ]) {
+    final given = analysis[total];
+    if (given != null && given != 0) continue;
+    num sum = 0;
+    var known = true;
+    for (final item in items) {
+      final value = safeNumberOr(item[each], null);
+      known = known && value != null && value >= 0;
+      if (known) sum += value;
+    }
+    // Grams add up with float noise (24.1 + 6.2); the foods have one decimal.
+    if (known && sum > 0) {
+      analysis[total] = sum is int ? sum : (sum * 100).round() / 100;
+    }
+  }
+}
+
 /// The literal name stored for a meal that has none: the editor
 /// (meal_edit_logic) and the leftover rewrite (leftover_logic) store it.
 const kStoredMealPlaceholder = 'Meal';

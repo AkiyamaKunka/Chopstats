@@ -52,6 +52,11 @@ import workmanager_apple
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     AppDelegate.registerAppPlugins(with: engineBridge.pluginRegistry)
+    // The app icon's quick actions come to the scene, which shows this
+    // engine and no other (ShortcutsPlugin.swift).
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "ShortcutsPlugin") {
+      ShortcutsPlugin.register(with: registrar)
+    }
   }
 
   /// shared_preferences' name for Dart's 'background.native_launch_iso'

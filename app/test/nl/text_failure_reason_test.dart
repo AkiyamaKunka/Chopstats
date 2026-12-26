@@ -229,7 +229,7 @@ void main() {
       analyzer
         ..next = null
         ..nextError =
-            'Provider balance or credits exhausted — check your Qwen billing.';
+            'Provider balance or credits exhausted — check your DeepSeek billing.';
       for (final line in [
         (await zh().handleText('x')).single.text,
         (await zh().describeMeal('一碗米饭')).error,
@@ -266,6 +266,29 @@ void main() {
           "yet: activate it in the provider's console.";
       expect((await zh().handleText('x')).single.text,
           '❌ ${AppLocalizationsZh().errBadModelQwen}');
+    });
+
+    test("the server's refused sign-in and used-up plan are named", () async {
+      analyzer
+        ..next = null
+        ..nextError = "The server cannot analyze right now: the server's "
+            'Claude sign-in was refused (API 401); connect Claude again from '
+            'the app.';
+      expect((await zh().describeMeal('一碗米饭')).error,
+          '❌ ${AppLocalizationsZh().errServerSignInText}');
+      expect((await en().handleText('x')).single.text,
+          '❌ ${AppLocalizationsEn().errServerSignInText}');
+      final at = DateTime(2030, 3, 4, 15);
+      analyzer.nextError = "The server's Claude plan has reached its limit "
+          'until ${at.toUtc().toIso8601String()}, so it cannot analyze right '
+          'now: x.';
+      expect((await zh().describeMeal('一碗米饭')).error,
+          '❌ 你服务器上的 Claude 套餐额度已用完，3月4日 15:00 恢复，请到时再试。');
+      analyzer.nextError = "The server's Claude model has reached its limit "
+          'until ${at.toUtc().toIso8601String()}, so it cannot analyze right '
+          'now: x.';
+      expect((await zh().describeMeal('一碗米饭')).error,
+          '❌ ${AppLocalizationsZh().errServerModelLimitText('3月4日 15:00')}');
     });
 
     test('the plan refusing the model for credits says "switch model"',
@@ -327,26 +350,95 @@ void main() {
         expect((await zh().handleText('x')).single.text,
             '❌ 联系 AI 失败，请重试。',
             reason: '$error');
-        expect((await zh().describeMeal('一碗米饭')).error,
-            '❌ 联系 AI 失败，请重试。',
-            reason: '$error');
         expect((await en().handleText('x')).single.text,
             '❌ Error contacting AI. Please try again.',
             reason: '$error');
       }
     });
 
-    // Only a note in Edit meal calls such an answer unusable
-    // (meal_correction_executor_test): here spec §4 step 4 stands.
-    test('an answer in prose keeps the spec §4 step 4 wording', () async {
+    // Its row stays on Today: it says why the words did not get through, and
+    // that they are kept (ui/widgets/described_meals_rows.dart).
+    test('Describe: no way to the AI, a busy one, and the rest', () async {
+      Future<String?> said(DefaultNlExecutor executor, String? error) async {
+        analyzer
+          ..next = null
+          ..nextError = error;
+        return (await executor.describeMeal('x')).error;
+      }
+
+      const network =
+          'Error contacting the provider (network or service issue).';
+      expect(
+          await said(zh(), network), '连不上 AI 服务（网络或服务问题）。文字已保留。');
+      expect(
+          await said(en(), network),
+          'Could not reach the AI service (network or service issue). Your '
+          'text is kept.');
+      for (final busy in [
+        'Provider rate/spend limit hit — will retry later.',
+        'The server cannot analyze right now: the analyzer is busy with '
+            'another photo.',
+      ]) {
+        expect(await said(zh(), busy), 'AI 现在很忙。文字已保留。');
+        expect(await said(en(), busy),
+            'The AI is busy right now. Your text is kept.');
+      }
+      for (final error in [
+        null,
+        'The server cannot analyze right now: the analysis ran but produced '
+            'no usable result.',
+      ]) {
+        expect(await said(zh(), error), '❌ 联系 AI 失败，请重试。');
+      }
+      settings = await _settings(AiProvider.server);
+      expect(await said(zh(), network), '连不上你的服务器。文字已保留。');
+      expect(await said(en(), network),
+          'Could not reach your server. Your text is kept.');
+    });
+
+    test('Describe: what helps is told apart', () async {
+      for (final (error, help) in [
+        ('Error contacting the provider (network or service issue).',
+            DescribeHelp.again),
+        ('The provider rejected the API key (HTTP 401).',
+            DescribeHelp.settings),
+        ('Provider credits exhausted — top up the account.',
+            DescribeHelp.settings),
+        ('The server cannot use the selected model: Fable 5 requires usage '
+            'credits.', DescribeHelp.settings),
+        ("The provider declined to analyze this photo.", DescribeHelp.words),
+        ("The AI's answer was too long and was cut off.", DescribeHelp.words),
+        (null, DescribeHelp.again),
+      ]) {
+        analyzer
+          ..next = null
+          ..nextError = error;
+        expect((await en().describeMeal('x')).help, help, reason: '$error');
+      }
+      analyzer
+        ..nextError = null
+        ..next = {'intent': 'chat', 'reply': 'That is no food.'};
+      expect((await en().describeMeal('a rock')).help, DescribeHelp.words);
+      settings = await testSettings();
+      await settings.setGeminiApiKey('');
+      expect((await en().describeMeal('x')).help, DescribeHelp.settings);
+    });
+
+    // The AI did answer: "Error contacting AI" sent the user to look for a
+    // connection problem (a note in Edit meal: meal_correction_executor_test).
+    test('an answer in prose is one that cannot be used, not a failure to '
+        'reach the AI', () async {
       analyzer
         ..next = null
         ..nextError = null
         ..nextNotJson = true;
-      expect((await zh().handleText('x')).single.text, '❌ 联系 AI 失败，请重试。');
-      expect((await zh().describeMeal('一碗米饭')).error, '❌ 联系 AI 失败，请重试。');
+      expect((await zh().handleText('x')).single.text,
+          '❌ AI 的回答无法使用，所以没有修改。请换个说法再试。');
+      expect((await zh().describeMeal('一碗米饭')).error,
+          'AI 的回答无法使用。请重试，或换个说法。');
       expect((await en().handleText('x')).single.text,
-          '❌ Error contacting AI. Please try again.');
+          "❌ The AI's answer could not be used, so nothing changed. Try "
+          'saying it another way.');
     });
 
     // The line of described meals sends the same words again by itself then
@@ -371,7 +463,12 @@ void main() {
           ..nextError = error
           ..nextNotJson = notJson;
         final out = await en().describeMeal('eggs');
-        expect(out.error, '❌ Error contacting AI. Please try again.');
+        if (notJson) {
+          expect(
+              out.error,
+              "The AI's answer could not be used. Try again, or say it "
+              'another way.');
+        }
         expect(out.passing, passes, reason: '$error');
       }
     });

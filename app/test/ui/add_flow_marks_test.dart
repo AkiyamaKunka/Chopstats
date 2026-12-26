@@ -357,6 +357,63 @@ void main() {
     });
   });
 
+  group('a photo the scan logs while it is picked', () {
+    const again = PhotoOutcome(PhotoOutcomeKind.duplicate, 'duplicate');
+    const already = PhotoOutcome(PhotoOutcomeKind.alreadyTracked, 'logged');
+
+    for (final (what, outcome, mark) in [
+      ('a repeat of minutes ago', again, _logged),
+      ('already logged', already, _logged),
+      ('already logged as the meal of a near copy', already, _nearCopy),
+    ]) {
+      testWidgets('$what: its meal is the answer', (tester) async {
+        final w = _World([null])..outcome = outcome;
+        await _open(tester, w);
+        w.dao.marks = {'a0': mark};
+        await _tap(tester, _tile(0));
+        expect(w.processed, hasLength(1));
+        expect(_dialog, findsNothing);
+        expect(_sheet, findsOneWidget);
+        expect(find.text(_en.outcomeAlreadyTracked), findsOneWidget);
+        expect(find.text('Noodles'), findsWidgets);
+        expect(_apart, mark == _nearCopy ? findsOneWidget : findsNothing);
+        await _tap(tester, _done);
+        expect(find.byType(AddPhotoScreen), findsOneWidget);
+        expect(w.processed, hasLength(1));
+        expect(w.said, isEmpty);
+      });
+    }
+
+    testWidgets('its meal cannot be read: the words, and it is not sent again',
+        (tester) async {
+      final w = _World([null])..outcome = again;
+      await _open(tester, w);
+      w.dao
+        ..marks = {'a0': _logged}
+        ..meals.clear();
+      await _tap(tester, _tile(0));
+      expect(_sheet, findsNothing);
+      expect(find.text(_en.outcomeDuplicate), findsOneWidget);
+      expect(w.processed, hasLength(1));
+    });
+
+    testWidgets('left while the marks are read: said once', (tester) async {
+      final w = _World([null])..outcome = already;
+      await _open(tester, w);
+      w.dao.marks = {'a0': _logged};
+      w.dao.hold = Completer<void>();
+      await tester.tap(_tile(0));
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.tap(find.byType(BackButton));
+      await tester.pump();
+      w.dao.hold!.complete();
+      await tester.pumpAndSettle();
+      expect(find.text('home'), findsOneWidget);
+      expect(_sheet, findsNothing);
+      expect(w.said.map((o) => o.kind), [PhotoOutcomeKind.alreadyTracked]);
+    });
+  });
+
   group('a photo that looks like a logged one', () {
     testWidgets('opens that meal, and can be logged as a meal of its own',
         (tester) async {

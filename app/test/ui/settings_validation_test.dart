@@ -21,7 +21,10 @@ import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/photo/background_restriction.dart'
     show backgroundRestrictionChannel;
 import 'package:calorie_tracker/services/report/notification_permission.dart';
+import 'package:calorie_tracker/ui/screens/settings/profile_page.dart';
+import 'package:calorie_tracker/ui/screens/settings/provider_page.dart';
 import 'package:calorie_tracker/ui/screens/settings_screen.dart';
+import 'package:calorie_tracker/ui/theme/tokens.dart';
 import 'package:calorie_tracker/ui/widgets/grouped.dart' show RowBadge;
 
 import 'fakes.dart';
@@ -188,7 +191,7 @@ void main() {
     await tester.tap(find.byKey(const Key('modelPicker')));
     await tester.pumpAndSettle();
     await tester.tap(
-        find.text('gemini-3.1-pro-preview — strongest, slower').last);
+        find.text('gemini-3.1-pro-preview — strongest, paid').last);
     await tester.pumpAndSettle();
     expect(settings.model, 'gemini-3.1-pro-preview',
         reason: 'picking persists');
@@ -426,6 +429,14 @@ void main() {
         find.textContaining('Watch Camera Roll is waiting (the daily quota '
             'was hit). Photos are kept; next try: Aug 1'),
         findsOneWidget);
+    // It goes on by itself: not red, and nothing to press.
+    expect(
+        tester
+            .widget<Text>(find.byKey(const Key('photosPausedNotice')))
+            .style
+            ?.color,
+        AppColors.light.secondaryLabel);
+    expect(find.byKey(const Key('photosPausedFix')), findsNothing);
     expect(find.textContaining('next try: Jul 31'), findsNothing);
   });
 
@@ -453,7 +464,7 @@ void main() {
     await tester.tap(find.byKey(const Key('watcherToggle')));
     await tester.pumpAndSettle();
     expect(find.textContaining('rejected the API key'), findsNWidgets(2),
-        reason: 'the enable snackbar and the Photos footer');
+        reason: 'the enable snackbar and the line under the switch');
     expect(intake.backfillScans, 0,
         reason: 'the latch means the sweep would upload for nothing');
 
@@ -473,6 +484,34 @@ void main() {
         find.textContaining(
             'OpenAI is not available from this network region'),
         findsOneWidget);
+    // Red, with the way to the page that fixes it.
+    final line = find.byKey(const Key('photosPausedNotice'));
+    expect(tester.widget<Text>(line).style?.color, AppColors.light.danger);
+    await tester.tap(find.byKey(const Key('photosPausedFix')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProviderSettingsPage), findsOneWidget);
+  });
+
+  testWidgets('a scan paused by a dietary profile that is too long leads to '
+      'the profile', (tester) async {
+    tester.view.physicalSize = const Size(800, 3000);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+    final settings = FakeSettings(apiKey: 'k', watcherEnabled: true)
+      ..provider = 'server'
+      ..serverBaseUrl = 'https://bitewise.example.test'
+      ..autoScanBlockedKind = 'profileTooLong'
+      ..autoScanBlockedUntil = DateTime.now().add(const Duration(hours: 3));
+    await tester.pumpWidget(_wrap(SettingsScreen(
+      settings: settings,
+      analyzer: FakeAnalyzer(),
+      dao: FakeDao(),
+      requestPhotoPermission: () async => true,
+    )));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('photosPausedFix')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ProfileSettingsPage), findsOneWidget);
   });
 
   testWidgets('first-run card shows only without a key, and the quota '
@@ -915,6 +954,7 @@ void importExportTests() {
         '{"format":"calorie_tracker_export","version":1,'
         '"exported_at":"2026-07-30T10:00:00.000",'
         '"tables":{"meals":[{"date":"2026-07-30"}]}}');
+    await tester.pump();
     await tester.tap(find.byKey(const Key('importConfirm')));
     await tester.pumpAndSettle();
 
@@ -938,6 +978,7 @@ void importExportTests() {
     await tester.pumpAndSettle();
     await tester.enterText(
         find.byKey(const Key('importField')), 'my shopping list');
+    await tester.pump();
     await tester.tap(find.byKey(const Key('importConfirm')));
     await tester.pumpAndSettle();
 
@@ -965,6 +1006,7 @@ void importExportTests() {
         find.byKey(const Key('importField')),
         '{"format":"calorie_tracker_export","version":1,'
         '"tables":{"meals":[{"date":"2026-07-30"}]}}');
+    await tester.pump();
     await tester.tap(find.text('Cancel'));
     await tester.pumpAndSettle();
     expect(dao.imported, isEmpty,
@@ -1034,8 +1076,8 @@ void importExportTests() {
       expect(dao.imported, [payload]);
       expect(
           find.text(locale.languageCode == 'zh'
-              ? '已导入 1 餐（共 1 行）。'
-              : 'Imported 1 meal (1 row total).'),
+              ? '已导入 1 餐。'
+              : 'Imported 1 meal.'),
           findsOneWidget);
     });
   }
@@ -1171,13 +1213,13 @@ void planTuningTests() {
           dao: FakeDao(),
           requestPhotoPermission: () async => true,
           notificationsEnabled: () async => false,
-          nextSummaryAt: () async => null,
+          nextSummaryAt: () async => DateTime.now(),
           openSystemSettings: () async {},
         ));
 
     testWidgets(
         'off persists through the store and hides the time row, the '
-        'armed-slot row and the notifications-off remedy', (tester) async {
+        'notifications-off remedy', (tester) async {
       _tallView(tester);
       final settings = FakeSettings(apiKey: 'k');
       await tester.pumpWidget(screen(settings));
@@ -1187,8 +1229,9 @@ void planTuningTests() {
       await tester.pumpAndSettle();
       expect(toggle, findsOneWidget);
       expect(find.byKey(const Key('reportTimeTile')), findsOneWidget);
-      expect(find.byKey(const Key('nextSummaryRow')), findsOneWidget);
       expect(find.byKey(const Key('notificationsOffHint')), findsOneWidget);
+      expect(find.byKey(const Key('nextSummaryRow')), findsNothing,
+          reason: 'a time under "can\'t be delivered" says that it comes');
 
       await tester.tap(toggle);
       await tester.pumpAndSettle();
@@ -1197,13 +1240,16 @@ void planTuningTests() {
       expect(find.byKey(const Key('nextSummaryRow')), findsNothing);
       expect(find.byKey(const Key('notificationsOffHint')), findsNothing,
           reason: 'off is a choice, not a fault');
-      expect(find.byKey(const Key('calorieGoalTile')), findsOneWidget,
-          reason: 'the goal still drives the Today ring');
+      expect(find.byKey(const Key('calorieGoalTile')), findsNothing,
+          reason: 'only the summary reads the goal');
+      expect(find.text('A notification each day with what you ate.'),
+          findsOneWidget);
 
       await tester.tap(toggle);
       await tester.pumpAndSettle();
       expect(settings.summaryEnabled, isTrue);
       expect(find.byKey(const Key('reportTimeTile')), findsOneWidget);
+      expect(find.byKey(const Key('calorieGoalTile')), findsOneWidget);
     });
 
     testWidgets('a stored off shows the switch off from the first frame',
@@ -1221,7 +1267,78 @@ void planTuningTests() {
     });
   });
 
+  testWidgets('Notify When Logged: under Watch Camera Roll while that is on',
+      (tester) async {
+    _tallView(tester);
+    final settings = FakeSettings(apiKey: 'k', watcherEnabled: true);
+    await tester.pumpWidget(_wrap(SettingsScreen(
+      settings: settings,
+      analyzer: FakeAnalyzer(),
+      dao: FakeDao(),
+      requestPhotoPermission: () async => true,
+    )));
+    await tester.pumpAndSettle();
+    final toggle = find.byKey(const Key('mealCardsToggle'));
+    expect(tester.widget<Switch>(toggle).value, isTrue);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(settings.mealCards, isFalse);
+    expect(settings.summaryEnabled, isTrue);
+    await tester.tap(find.byKey(const Key('watcherToggle')));
+    await tester.pumpAndSettle();
+    expect(toggle, findsNothing);
+  });
+
   group('next-summary row (2026-09-30)', () {
+    testWidgets('quiet after days without a meal: says when the next comes, '
+        'and follows once one is logged', (tester) async {
+      _tallView(tester);
+      final arms = ValueNotifier(0);
+      addTearDown(arms.dispose);
+      DateTime? next;
+      await tester.pumpWidget(_wrap(SettingsScreen(
+        settings: FakeSettings(apiKey: 'k'),
+        analyzer: FakeAnalyzer(),
+        dao: FakeDao(),
+        requestPhotoPermission: () async => true,
+        nextSummaryAt: () async => next,
+        summaryWaitsForMeal: () => next == null,
+        summaryArms: arms,
+      )));
+      await tester.pumpAndSettle();
+      expect(find.text('After your next meal'), findsOneWidget);
+      expect(find.text('Not scheduled'), findsNothing);
+      final now = DateTime.now();
+      next = DateTime(now.year, now.month, now.day + 1, 21, 30);
+      arms.value++; // a meal logged on Today armed it
+      await tester.pumpAndSettle();
+      expect(find.text('Tomorrow 9:30 PM'), findsOneWidget);
+      expect(find.text('After your next meal'), findsNothing);
+    });
+
+    testWidgets('a time in the morning says which day the summary is about',
+        (tester) async {
+      _tallView(tester);
+      const line = 'Before noon, the summary is about the day before.';
+      for (final (time, shown) in [
+        ('08:00', true),
+        ('11:59', true),
+        ('12:00', false),
+        ('21:30', false),
+      ]) {
+        await tester.pumpWidget(_wrap(SettingsScreen(
+          key: UniqueKey(),
+          settings: FakeSettings(apiKey: 'k')..reportTime = time,
+          analyzer: FakeAnalyzer(),
+          dao: FakeDao(),
+          requestPhotoPermission: () async => true,
+        )));
+        await tester.pumpAndSettle();
+        expect(find.textContaining(line), shown ? findsOneWidget : findsNothing,
+            reason: time);
+      }
+    });
+
     // A fresh key per pump: the probe runs in initState, and a same-typed
     // widget at the same slot would otherwise keep the old State.
     Widget screen({Future<DateTime?> Function()? next}) =>
@@ -1317,8 +1434,8 @@ void planTuningTests() {
       )));
       await tester.pumpAndSettle();
       for (final (key, title, value) in const [
-        ('backgroundScanRow', 'Background scan', 'Yesterday 10:45 PM'),
-        ('nextSummaryRow', 'Next summary', 'Tomorrow 10:45 PM'),
+        ('backgroundScanRow', 'Background Scan', 'Yesterday 10:45 PM'),
+        ('nextSummaryRow', 'Next Summary', 'Tomorrow 10:45 PM'),
       ]) {
         Finder shown(String text) => find.descendant(
             of: find.byKey(Key(key)), matching: find.text(text));
@@ -1384,17 +1501,19 @@ void planTuningTests() {
     // 2026-10-10: iOS alone decides when BGAppRefresh launches the scan (a
     // few times a day), and swiping the app away in the app switcher stops
     // every launch until the next open — so a 后台扫描 time that stopped
-    // advancing looked exactly like a bug. The Photos footer now says so:
-    // on iOS only (Android's WorkManager survives a swipe-away), only
-    // while the row is there, and not over the Off remedy.
+    // advancing looked exactly like a bug. The Background scan page says so,
+    // on iOS only (Android's WorkManager survives a swipe-away); the Photos
+    // footer says in short when photos are checked.
     // 2026-11-28: the hint was rewritten after a noon meal waited until
     // 23:05 (no background turn came all day): it now says when new photos
     // are checked (the open app, or iOS's background turn), that iOS's
     // turn can be hours apart and lasts about 30 seconds, and keeps the
     // swipe-away sentence. "usually a few times a day" promised more than
     // iOS gave.
-    testWidgets('iOS: the Photos footer explains the OS cadence and force-quit',
+    testWidgets('iOS: the Photos footer says when photos are checked, and the '
+        'Background scan page explains the OS cadence and force-quit',
         (tester) async {
+      const short = 'now and then in the background; iOS decides when';
       Widget bg({
         Future<DateTime?> Function()? last,
         bool refreshOn = true,
@@ -1414,23 +1533,25 @@ void planTuningTests() {
       await tester.pumpWidget(bg(last: () async => yesterday));
       await tester.pumpAndSettle();
       expect(find.textContaining('Yesterday 2:02 PM'), findsOneWidget);
+      expect(find.textContaining(short), findsOneWidget);
+      expect(find.textContaining('app switcher'), findsNothing,
+          reason: 'one tap away, on the page behind the row');
+      await tester.tap(find.byKey(const Key('backgroundScanRow')));
+      await tester.pumpAndSettle();
       expect(find.textContaining('when iOS gives it a short background turn'),
           findsOneWidget);
       expect(find.textContaining('it can be hours'), findsOneWidget);
       expect(find.textContaining('app switcher'), findsOneWidget);
-      // The generic watcher sentence is still there, in the same footer.
-      expect(find.textContaining('checks earlier photos'), findsOneWidget);
+      tester.state<NavigatorState>(find.byType(Navigator)).pop();
+      await tester.pumpAndSettle();
       // Refresh off: the red 'Off' remedy is the explanation.
       await tester.pumpWidget(bg(last: () async => null, refreshOn: false));
       await tester.pumpAndSettle();
       expect(find.text('Off'), findsOneWidget);
-      expect(find.textContaining('app switcher'), findsNothing);
-      // No probe → no row → nothing to explain.
-      await tester.pumpWidget(bg());
-      await tester.pumpAndSettle();
-      expect(find.byKey(const Key('backgroundScanRow')), findsNothing);
-      expect(find.textContaining('app switcher'), findsNothing);
-      expect(find.textContaining('checks earlier photos'), findsOneWidget);
+      expect(find.textContaining(short), findsNothing,
+          reason: 'no background check to promise');
+      expect(find.textContaining('They are checked when you open Chopstats.'),
+          findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets('Android: no force-quit note — WorkManager survives a swipe',
@@ -1514,6 +1635,9 @@ void planTuningTests() {
         await tester.tap(row);
         await tester.pump();
         expect(opened, 1);
+        await tester.tap(find.byKey(const Key('backgroundHeldOpenSettings')));
+        await tester.pump();
+        expect(opened, 2);
       }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
       testWidgets('Android: not within a day, not before the first scan, not '
@@ -1581,9 +1705,14 @@ void planTuningTests() {
             reason: 'refresh ${refreshOn ? 'on' : 'off'}');
         expect(find.textContaining('app switcher'), findsNothing);
         expect(find.text('Off'), findsNothing);
-        // The row names and the generic footer stay as they were.
-        expect(find.text('Backfill Lookback'), findsOneWidget);
-        expect(find.textContaining('checks earlier photos'), findsOneWidget);
+        // What turning it on sends is said, and the days can be changed first.
+        expect(find.text('Check Earlier Photos'), findsOneWidget);
+        expect(
+            find.textContaining('While it is on, new photos are sent to '
+                'Gemini, food or not. Turning it on also sends the photos of '
+                'the last 2 days.'),
+            findsOneWidget);
+        expect(find.byKey(const Key('skipNearCopiesRow')), findsNothing);
       }
       // Turning the watcher on brings both back.
       await tester.tap(find.byKey(const Key('watcherToggle')));
@@ -1641,6 +1770,9 @@ void planTuningTests() {
       // Settings' cut the 'Background scan' title (row_fit_layout_test).
       expect(find.text('Off'), findsOneWidget);
       expect(find.text('Not run yet'), findsNothing);
+      await tester
+          .ensureVisible(find.byKey(const Key('backgroundScanRow')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('backgroundScanRow')));
       await tester.pump();
       expect(opened, 1);
@@ -1670,6 +1802,9 @@ void planTuningTests() {
       expect(find.text('Restricted'), findsOneWidget);
       expect(find.text('Off'), findsNothing);
       expect(find.text('Not run yet'), findsNothing);
+      await tester
+          .ensureVisible(find.byKey(const Key('backgroundScanRow')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('backgroundScanRow')));
       await tester.pump();
       expect(opened, 1);
@@ -1694,6 +1829,9 @@ void planTuningTests() {
       await tester.pumpAndSettle();
       expect(find.text('Not run yet'), findsOneWidget);
       expect(find.text('Restricted'), findsNothing);
+      await tester
+          .ensureVisible(find.byKey(const Key('backgroundScanRow')));
+      await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('backgroundScanRow')));
       await tester.pumpAndSettle();
       expect(opened, 0);
@@ -1728,7 +1866,13 @@ void planTuningTests() {
           openSystemSettings: open,
         ));
 
-    testWidgets('off → hint + system-settings button', (tester) async {
+    testWidgets('iOS, asked long ago (no dialog comes): the button opens '
+        'system settings', (tester) async {
+      debugRequestNotificationPermission = () async => false;
+      addTearDown(() {
+        debugRequestNotificationPermission = null;
+        debugForgetNotificationAsk();
+      });
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
@@ -1737,12 +1881,60 @@ void planTuningTests() {
           enabled: () async => false, open: () async => opened++));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('notificationsOffHint')), findsOneWidget);
-      expect(find.text('Open system settings'), findsOneWidget);
+      expect(find.text('Allow notifications'), findsOneWidget);
+      // Nobody has refused anything yet, as far as the app knows.
+      expect(find.text('To get the daily summary, allow notifications.'),
+          findsOneWidget);
+      expect(find.byIcon(Icons.notifications_off_outlined), findsNothing);
       await tester.ensureVisible(
           find.byKey(const Key('notificationsOffOpenSettings')));
       await tester.tap(find.byKey(const Key('notificationsOffOpenSettings')));
-      await tester.pump();
+      await tester.pumpAndSettle();
       expect(opened, 1);
+      expect(find.text('Open system settings'), findsOneWidget);
+      expect(find.textContaining('Notifications are off'), findsOneWidget);
+      expect(find.byIcon(Icons.notifications_off_outlined), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('meal alerts without the summary: the notice stands under '
+        'their switch, and only once', (tester) async {
+      _tallView(tester);
+      debugRequestNotificationPermission = () async => false;
+      addTearDown(() {
+        debugRequestNotificationPermission = null;
+        debugForgetNotificationAsk();
+      });
+      var opened = 0;
+      await tester.pumpWidget(_wrap(SettingsScreen(
+        settings: FakeSettings(
+            apiKey: 'k', watcherEnabled: true, summaryEnabled: false),
+        analyzer: FakeAnalyzer(),
+        dao: FakeDao(),
+        requestPhotoPermission: () async => true,
+        notificationsEnabled: () async => false,
+        openSystemSettings: () async => opened++,
+      )));
+      await tester.pumpAndSettle();
+      final hint = find.byKey(const Key('mealCardsOffHint'));
+      expect(tester.widget<Text>(hint).data,
+          'To get meal alerts, allow notifications.');
+      await tester.tap(find.byKey(const Key('mealCardsOffOpenSettings')));
+      await tester.pumpAndSettle();
+      expect(opened, 1);
+      expect(tester.widget<Text>(hint).data,
+          'Notifications are off, so there are no meal alerts.');
+
+      await tester.tap(find.byKey(const Key('mealCardsToggle')));
+      await tester.pumpAndSettle();
+      expect(hint, findsNothing, reason: 'off is a choice');
+      await tester.tap(find.byKey(const Key('mealCardsToggle')));
+      await tester.pumpAndSettle();
+      expect(hint, findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('summaryToggle')));
+      await tester.pumpAndSettle();
+      expect(hint, findsNothing);
+      expect(find.byKey(const Key('notificationsOffHint')), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     // The Play push (2026-11-13): Android 13+ asks once, in context
@@ -1763,6 +1955,7 @@ void planTuningTests() {
       });
       tearDown(() {
         debugRequestNotificationPermission = null;
+        debugForgetNotificationAsk();
         TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
             .setMockMethodCallHandler(backgroundRestrictionChannel, null);
       });
@@ -1917,8 +2110,7 @@ void planTuningTests() {
         expect(requests, 0);
       }, variant: TargetPlatformVariant.only(TargetPlatform.android));
 
-      testWidgets('iOS: the switches never ask (iOS asks at init)',
-          (tester) async {
+      testWidgets('iOS: switching the summary on asks too', (tester) async {
         _tallView(tester);
         final settings = FakeSettings(apiKey: 'k', summaryEnabled: false);
         await tester.pumpWidget(_wrap(SettingsScreen(
@@ -1931,7 +2123,7 @@ void planTuningTests() {
         await tester.tap(find.byKey(const Key('summaryToggle')));
         await tester.pumpAndSettle();
         expect(settings.summaryEnabled, isTrue);
-        expect(requests, 0);
+        expect(requests, 1);
       }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
     });
 

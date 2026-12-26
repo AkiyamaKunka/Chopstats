@@ -10,6 +10,7 @@ import 'package:http/http.dart' as http;
 
 import '../../../core/coerce.dart' show parseAiJson;
 import '../../analyzer/api_key_chars.dart';
+import '../../connect_limit.dart';
 import '../../http_reply.dart';
 import 'citation_check.dart';
 import 'http_failure.dart';
@@ -189,7 +190,7 @@ abstract class HttpLookupClient implements LookupClient {
     this.policy = const LookupCostPolicy(),
     this.perCallDeadline = kLookupHttpDeadline,
     this.overallDeadline = kLookupOverallDeadline,
-  })  : client = client ?? http.Client(),
+  })  : client = client ?? connectLimitedClient(),
         budget = budget ?? const UnlimitedLookupBudget();
 
   /// Read per call: a key changed in Settings applies to the next lookup.

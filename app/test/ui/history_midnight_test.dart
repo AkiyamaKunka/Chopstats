@@ -74,18 +74,18 @@ void main() {
     await pumpHistory(tester, dao, clock);
     // The window reads tomorrow too (history_tomorrow_test.dart): 2 Dec's
     // meal is tomorrow's, the first row, labelled as a day.
-    expect(dao.windows, ['2026-11-02..2026-12-02']);
+    expect(dao.windows, ['2026-10-03..2026-12-02']);
     expect(find.byKey(const Key('historyDay2026-11-02')), findsOneWidget);
     expect(_label('2026-12-02'), findsNothing);
 
     // The app stays in front; nothing else reloads History.
     await tester.pump(const Duration(minutes: 1, seconds: 59));
-    expect(dao.windows, ['2026-11-02..2026-12-02'],
+    expect(dao.windows, ['2026-10-03..2026-12-02'],
         reason: 'one second before midnight it is still 1 Dec');
     await tester.pump(const Duration(minutes: 3));
     await tester.pump();
     expect(isoDate(clock()), '2026-12-02');
-    expect(dao.windows, ['2026-11-02..2026-12-02', '2026-11-03..2026-12-03'],
+    expect(dao.windows, ['2026-10-03..2026-12-02', '2026-10-04..2026-12-03'],
         reason: 'one reload, at midnight, for the new window');
     expect(_label('2026-12-02'), findsOneWidget,
         reason: 'the new day is Today');
@@ -110,7 +110,7 @@ void main() {
     }
     await tester.pump(const Duration(minutes: 5));
     await tester.pump();
-    expect(dao.windows, ['2026-11-02..2026-12-02'],
+    expect(dao.windows, ['2026-10-03..2026-12-02'],
         reason: 'no reload in the background');
 
     // The return: the shell's reload, which arms the next roll.
@@ -129,9 +129,9 @@ void main() {
     await tester.pump(DateTime(2026, 12, 3, 0, 0, 2).difference(clock()));
     await tester.pump();
     expect(dao.windows, [
-      '2026-11-02..2026-12-02',
-      '2026-11-03..2026-12-03',
-      '2026-11-04..2026-12-04',
+      '2026-10-03..2026-12-02',
+      '2026-10-04..2026-12-03',
+      '2026-10-05..2026-12-04',
     ]);
   });
 
@@ -142,7 +142,7 @@ void main() {
     await pumpHistory(tester, dao, clock);
     await tester.pumpWidget(const SizedBox());
     await tester.pump(const Duration(days: 2));
-    expect(dao.windows, ['2026-11-02..2026-12-02']);
+    expect(dao.windows, ['2026-10-03..2026-12-02']);
   });
 
   testWidgets('each reload arms one roll, not one more', (tester) async {

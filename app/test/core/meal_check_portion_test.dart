@@ -576,32 +576,33 @@ void main() {
       });
     });
 
-    test('numbers an AI gave since may be of the half: an amount does not '
-        'make them the user\'s', () {
+    test('numbers a note gave since are for the amount that was eaten: the '
+        'share is over, and another amount scales them', () {
       final half = _tap(_plate([_friedRice()]), share: 0.5);
       final [rice] = safeFoodItems(half);
-      final noted = {
-        ...half,
-        'total_calories': 280,
-        'food_items': [
-          {...rice, 'estimated_calories': 280},
-        ],
-      };
-      final b = _portion(noted, '250');
-      expect(b['leftover'], isNotNull);
-      expect(buildUsualIndex([_meal(b)], now: _now).records, isEmpty);
-      // The same in the visit the note was sent in.
-      final c = (EditMealForm(_meal(half))
-            ..note(
-                0,
-                MealCorrectionItem(
-                    name: rice['name'] as String,
-                    calories: 280, protein: 9, carbs: 39, fat: 10))
-            ..portion(0, '250'))
-          .save(_now);
-      expect(_kcal(c)['Fried rice (~250 g)'], 200);
-      expect(c['leftover'], isNotNull);
-      expect(buildUsualIndex([_meal(c)], now: _now).records, isEmpty);
+      expect(rice['name'], 'Fried rice (~350 g)');
+      EditMealForm noted() => EditMealForm(_meal(half))
+        ..note(
+            0,
+            const MealCorrectionItem(
+                name: 'Fried rice (~175 g)',
+                calories: 280,
+                protein: 9,
+                carbs: 39,
+                fat: 10));
+      final b = noted().save(_now);
+      expect(b['leftover'], isNull);
+      expect(safeFoodItems(b).single.containsKey(kLeftFractionKey), isFalse);
+      expect(buildUsualIndex([_meal(b)], now: _now).records, isEmpty,
+          reason: 'an estimate is no number of the user');
+      // The same amount typed later and in the visit the note was sent in.
+      final c = _portion(b, '350');
+      expect(_kcal(c)['Fried rice (~350 g)'], 560);
+      expect(_kcal((noted()..portion(0, '350')).save(_now)), _kcal(c));
+      final learned =
+          buildUsualIndex([_meal(c)], now: _now).records.values.single;
+      expect((learned.name, learned.numbers.kcal),
+          ('Fried rice (~350 g)', 560));
     });
 
     test('a number typed before the share stays the user\'s, at the new '

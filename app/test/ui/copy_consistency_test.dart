@@ -139,6 +139,13 @@ void main() {
         l.apiKeyFooterOpenrouter,
       ]) {
         expect(text, isNot(matches(onlyHere)), reason: tag);
+      }
+      // Said once on each page, and not again under every service's key.
+      for (final text in [
+        l.settingsAiFooter,
+        l.connectionTypeFooter,
+        l.apiProviderFooter,
+      ]) {
         expect(text, matches(RegExp('on this phone|本机|这台手机')), reason: tag);
       }
     }
@@ -148,7 +155,10 @@ void main() {
     for (final MapEntry(key: tag, value: l) in locales.entries) {
       expect(l.todayEmptyHint, contains(l.settingsRowWatch), reason: tag);
       expect(l.todayEmptyHint, contains(l.fabLog), reason: tag);
-      // With the switch on, the same advice without the switch.
+      expect(l.todayEmptyHintWatchOn, contains(l.settingsRowWatch),
+          reason: tag);
+      expect(l.todayEmptyHintWatchOn, contains(l.fabLog), reason: tag);
+      // Every other day, the same advice without the switch.
       final watching = l.todayEmptyHintWatching;
       expect(watching, isNot(contains(l.settingsRowWatch)), reason: tag);
       expect(l.todayEmptyHint,
@@ -475,6 +485,8 @@ void main() {
     // that checks the photos just taken first, its Not scheduled, Today's
     // count of photos not checked, with Retry, and Recent background scans.
     test("names 1.9.0's controls as the app does", () {
+      // Some rows had no capitals in the version the page describes.
+      final page = support.toLowerCase();
       for (final label in [
         en.settingsRowSkipNearCopies,
         en.editorSimilarLogSeparately,
@@ -488,7 +500,7 @@ void main() {
         en.settingsRowWatch,
         en.editorTitleEdit,
       ]) {
-        expect(support, contains(label), reason: label);
+        expect(page, contains(label.toLowerCase()), reason: label);
       }
       // The paths to them, as the page writes them: "Photos" alone is on
       // the page anyway (iOS Settings › Privacy & Security › Photos).
@@ -499,7 +511,7 @@ void main() {
             '**${en.settingsRowBackgroundScan}** reads '
             '*${en.backgroundScanNotScheduled}*',
       ]) {
-        expect(support, contains(path), reason: path);
+        expect(page, contains(path.toLowerCase()), reason: path);
       }
       expect(support, contains('4 kcal for each gram of protein or carbs, 9 '
           'for each gram of fat'));
@@ -539,8 +551,9 @@ void main() {
         'A tap on that row opens *${en.diagBgRunsTitle}*',
         'Please include the version shown at the bottom of '
             '${en.tabSettings}.',
-        'Settings › ${en.settingsSectionPhotos} › '
-            '**${en.settingsRowLookback}**',
+        // The name up to 1.11, which this page describes; the app says
+        // en.settingsRowLookback now. To change with the page.
+        'Settings › ${en.settingsSectionPhotos} › **Backfill Lookback**',
         'Settings › **${en.settingsRowCoverage}**, choose up to '
             '$widestLookbackDays days and tap **${en.covRun}**',
       ]) {
@@ -557,7 +570,7 @@ void main() {
       expect(
           chinese,
           contains('「${zh.tabSettings} › ${zh.settingsSectionPhotos} › '
-              '${zh.settingsRowLookback}」'));
+              '补扫天数」'));
       expect(
           chinese,
           contains('「${zh.tabSettings} › ${zh.settingsRowCoverage}」，把天数调大'

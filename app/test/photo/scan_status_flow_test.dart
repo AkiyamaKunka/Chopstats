@@ -12,6 +12,7 @@
 // nothing.
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
@@ -31,6 +32,24 @@ import 'package:shared_preferences/shared_preferences.dart';
 import '../support/photo_scan_rig.dart';
 import '../ui/fakes.dart' show FakeDao;
 import 'watcher_test.dart' show FakeAsset, FakePhotoLibrary;
+
+/// A photo whose original takes its time, as one in iCloud does: [reading]
+/// completes as it is asked for, and it comes once [read] is complete.
+class _SlowOriginal extends FakeAsset {
+  _SlowOriginal(String id, DateTime at, int n,
+      {required this.reading, required this.read})
+      : super(id, 'IMG_$id.HEIC', at, Uint8List.fromList([n, 0, 0]));
+
+  final Completer<void> reading;
+  final Completer<void> read;
+
+  @override
+  Future<Uint8List?> originBytes() async {
+    if (!reading.isCompleted) reading.complete();
+    await read.future;
+    return super.originBytes();
+  }
+}
 
 void main() {
   group('a catch-up over a day\'s backlog', () {
@@ -817,6 +836,91 @@ void main() {
       expect(rig.reads, ['breakfast']);
       expect(rig.analyzer.sent, [1]);
       expect(shownOf(rig.status), 'idle');
+    });
+  });
+
+  // The switch says that nothing leaves the phone any more. The scan asked
+  // it before each photo it read, and never again before that photo was
+  // sent: one whose original was still on its way from iCloud, was being
+  // hashed or waited its turn behind a picked photo went to the AI with the
+  // switch off.
+  group('switching Watch Camera Roll off while a photo is on its way', () {
+    test('its original is still being read: it is not sent, and it is '
+        'offered again once the switch is back on', () async {
+      final rig = PhotoScanRig();
+      rig.analyzer.script[1] = (_) => foodReply('Lunch', 600);
+      final reading = Completer<void>(), read = Completer<void>();
+      rig.library.assets = [
+        _SlowOriginal('lunch', yesterdayAt(12), 1,
+            reading: reading, read: read),
+      ];
+      await rig.intake.start();
+      final scan = rig.catchUp();
+      await reading.future;
+      await rig.intake.stop();
+      read.complete();
+      await scan;
+      expect(rig.analyzer.sent, isEmpty);
+      expect(rig.dao.meals, isEmpty);
+      expect(shownOf(rig.status), 'idle');
+
+      await rig.intake.start();
+      await rig.catchUp();
+      expect(rig.analyzer.sent, [1]);
+      expect(rig.dao.meals, hasLength(1));
+    });
+
+    test('it waits its turn behind a photo the user picked: only that one '
+        'is sent', () async {
+      final rig = PhotoScanRig();
+      rig.analyzer.script[1] = (_) => foodReply('Lunch', 600);
+      rig.analyzer.script[9] = (_) => foodReply('Picked', 300);
+      final pickedAsked = Completer<void>(), pickedAnswer = Completer<void>();
+      rig.analyzer.onSend = (n) async {
+        if (n != 9) return;
+        pickedAsked.complete();
+        await pickedAnswer.future;
+      };
+      rig.library.assets = [rig.photo('lunch', 1, yesterdayAt(12))];
+      await rig.intake.start();
+      final picked = rig.pipeline.enqueue(IntakePhoto(
+          Uint8List.fromList([9, 0, 0]), 'picked', 'IMG_9.HEIC',
+          deliberate: true));
+      await pickedAsked.future;
+      final scan = rig.catchUp();
+      await pumpEventQueue();
+      expect(rig.reads, ['lunch']);
+      await rig.intake.stop();
+      pickedAnswer.complete();
+      await picked;
+      await scan;
+      expect(rig.analyzer.sent, [9]);
+    });
+
+    test('it is being hashed: it is not sent', () async {
+      final rig = PhotoScanRig();
+      rig.analyzer.script[1] = (_) => foodReply('Lunch', 600);
+      final hashing = Completer<void>(), hashed = Completer<void>();
+      PhotoPipeline(
+          dao: rig.dao,
+          analyzer: rig.analyzer,
+          hasher: (_) async {
+            hashing.complete();
+            await hashed.future;
+            return 'hash-1';
+          },
+          thumbnailer: (_) async => null)
+        .bind(rig.intake);
+      rig.library.assets = [rig.photo('lunch', 1, yesterdayAt(12))];
+      await rig.intake.start();
+      final scan = rig.catchUp();
+      await hashing.future;
+      await rig.intake.stop();
+      hashed.complete();
+      await scan;
+      expect(rig.analyzer.sent, isEmpty);
+      // Its reservation is gone with it: a later scan may take it up.
+      expect(rig.dao.ledger, isEmpty);
     });
   });
 

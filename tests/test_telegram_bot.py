@@ -2924,6 +2924,27 @@ def test_handle_photo_message_reservation_denied_skips_analysis(monkeypatch):
     assert "already being processed or was already logged" in bot.sent[-1]["text"]
 
 
+def test_a_photo_lost_to_a_refused_claude_sign_in_blames_claude(
+        monkeypatch, tmp_path):
+    """It named Gemini, which the server may not use at all."""
+    bot = PhotoBot()
+    monkeypatch.setattr(telegram_bot, "SERVICE_HEALTH_PATH", tmp_path / "service_health.json")
+    monkeypatch.setattr(telegram_bot, "API_UPLOAD_PENDING_DIR", tmp_path / "pending")
+    monkeypatch.setattr(telegram_bot, "is_duplicate_photo", lambda chat_id, image_hash: False)
+    monkeypatch.setattr(telegram_bot.database, "reserve_photo_hash", lambda *args, **kwargs: True)
+    monkeypatch.setattr(telegram_bot.database, "release_photo_hash", lambda *args: None)
+    monkeypatch.setattr(telegram_bot, "analyze_food_photo", lambda *a, **k: None)
+    monkeypatch.setattr(telegram_bot, "threading", SimpleNamespace(Thread=ImmediateThread))
+    monkeypatch.setattr(telegram_bot.claude_analyzer, "is_configured", lambda: True)
+    monkeypatch.setattr(telegram_bot.claude_analyzer, "sign_in_refused", lambda: True)
+
+    assert telegram_bot.handle_photo_message(
+        object(), bot, 12345, {"photo": [{"file_id": "f1"}]}) is True
+    text = bot.sent[-1]["text"]
+    assert "Claude sign-in was refused" in text and "Connect Claude" in text
+    assert "Gemini" not in text
+
+
 def test_handle_photo_message_analysis_failure_releases_and_notifies(monkeypatch, tmp_path):
     released = []
     bot = PhotoBot()

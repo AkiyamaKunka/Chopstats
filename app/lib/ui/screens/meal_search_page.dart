@@ -11,6 +11,7 @@ import '../app_formats.dart';
 import '../format.dart' show displayTotalCalories;
 import '../l10n.dart';
 import '../large_text.dart';
+import '../meal_edit_logic.dart' show isRealIsoDate;
 import '../refresh_signal.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart';
@@ -177,7 +178,7 @@ class _MealSearchPageState extends State<MealSearchPage> {
         autocorrect: false,
         textInputAction: TextInputAction.search,
         decoration: InputDecoration(
-          hintText: context.l10n.historySearch,
+          hintText: context.l10n.historySearchHint,
           prefixIcon: const Icon(Icons.search),
           suffixIcon: _field.text.isEmpty
               ? null
@@ -221,7 +222,7 @@ class _MealSearchPageState extends State<MealSearchPage> {
     }
     return [
       SliverGroupedSection(
-        header: l.reportMeals(_found.length),
+        header: _heading(l),
         headerIsLive: true,
         separatorInset: AppSpace.separatorInset,
         rowsKey: ValueKey(_typed),
@@ -229,6 +230,24 @@ class _MealSearchPageState extends State<MealSearchPage> {
         itemBuilder: (context, i) => _row(context, _found[i]),
       ),
     ];
+  }
+
+  /// How many meals are listed and, with words typed, how long ago the newest
+  /// was: "when did I last have ramen" without counting days.
+  String _heading(AppLocalizations l) {
+    final count = l.reportMeals(_found.length);
+    final newest = _found.first.date;
+    if (_query.isEmpty || !isRealIsoDate(newest)) return count;
+    // Both in UTC: a day is 24 hours there, whatever the clocks did.
+    final now = widget.now();
+    final day = DateTime.parse(newest);
+    final days = DateTime.utc(now.year, now.month, now.day)
+        .difference(DateTime.utc(day.year, day.month, day.day))
+        .inDays;
+    if (days < 0) return count;
+    return _found.length == 1
+        ? l.historySearchFoundOne(count, days)
+        : l.historySearchFound(count, days);
   }
 
   /// The calories as the meal's card says them; '?' for a text longer than the
@@ -247,7 +266,7 @@ class _MealSearchPageState extends State<MealSearchPage> {
     final quiet =
         theme.textTheme.bodySmall?.copyWith(color: colors.secondaryLabel);
     final when = [
-      AppFormats.shortDate(context, meal.date, now: widget.now()),
+      AppFormats.weekdayDate(context, meal.date, now: widget.now()),
       context.clock(meal.time),
     ].where((part) => part.isNotEmpty).join(' · ');
     final value = kcalValue(context, _kcal(meal), stacked: stacked);

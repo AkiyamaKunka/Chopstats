@@ -35,6 +35,7 @@ import 'package:flutter_test/flutter_test.dart';
 
 import '../support/app_theme_harness.dart'
     show haveIphoneFonts, loadIphoneFonts, pumpApp;
+import '../support/body_sheet.dart';
 import 'fakes.dart';
 import 'meal_editor_screen_test.dart' show meal, useTallSurface;
 
@@ -213,7 +214,7 @@ void main() {
       await tester.showKeyboard(weight);
       await tester.enterText(weight, '81.2');
       await tester.pump();
-      final title = find.text('Log body · Aug 2');
+      final title = bodySheet('Log weight', 'Today');
       await tester.dragFrom(tester.getCenter(title), const Offset(0, -120));
       await tester.pumpAndSettle();
       expect(tester.testTextInput.isVisible, isFalse);

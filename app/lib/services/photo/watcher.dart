@@ -1029,10 +1029,14 @@ class LibraryPhotoIntake
   }
 
   /// [notePhotoAccess] with what the phone says now (catch_up_reach.dart).
-  /// Never throws: at worst the next catch-up notes it.
+  /// Today's row hears it too ([PhotoScanStatus.blind]), unless the watcher
+  /// was switched off meanwhile. Never throws: at worst the next catch-up
+  /// notes it.
   Future<void> _noteAccess() async {
+    final generation = _generation;
     final access = await hasFullAccess();
     if (access == null) return;
+    if (_generation == generation) scanStatus?.blind = !access;
     try {
       await notePhotoAccess(
           await SharedPreferences.getInstance(), access, windowStart,
@@ -1562,7 +1566,9 @@ class LibraryPhotoIntake
             glassesQuota: glassesQuota,
             onHashed: (hash) =>
                 photoHashes?.remember(asset, hash, readFrom: readFrom),
-            mayStillGo: () => _maySendNow(asset),
+            // Watch Camera Roll switched off since this scan began: a photo
+            // read, hashed or waiting its turn by then is not sent either.
+            mayStillGo: () => _generation == generation && _maySendNow(asset),
             screenshot: isScreenshotAsset(asset));
         final sink = _sink;
         if (sink != null) {

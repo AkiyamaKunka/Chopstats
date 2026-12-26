@@ -125,7 +125,7 @@ void main() {
   setUpAll(loadIphoneFonts);
 
   group('the + Log sheet', () {
-    testWidgets('a title2 heading; badges by role: Fix is indigo, not red, '
+    testWidgets('a title2 heading; badges by role: Fix and Leftovers are indigo, not red, '
         'My usual foods grey', (tester) async {
       await pumpApp(tester, _SheetHost(await _withUsual()));
       await tester.tap(find.byKey(const Key('openSheet')));
@@ -142,7 +142,8 @@ void main() {
           isNot(AppColors.light.badgeDanger));
       expect(_badgeFill(tester, 'addManually'), AppColors.light.badgeNeutral);
       expect(_badgeFill(tester, 'addFromText'), AppColors.light.badgeNeutral);
-      expect(_badgeFill(tester, 'addLeftover'), AppColors.light.badgeNeutral);
+      expect(_badgeFill(tester, 'addLeftover'), AppColors.light.badgeInfo,
+          reason: 'it changes a meal in the log, as Fix does');
       expect(_badgeFill(tester, 'addUsual'), AppColors.light.badgeNeutral);
       expect(_badgeFill(tester, 'addFromPhotos'), AppColors.light.badgeBrand);
     });
@@ -278,8 +279,8 @@ void main() {
       expect(
           tester.getSemantics(text),
           isSemantics(
-              label: '${_l(_en).todayScanChecking(1, 1)}\n'
-                  '${_l(_en).analyzingLeaveNote}',
+              label: '${_l(_en).todayPickedChecking(1, 1)}\n'
+                  '${_l(_en).pickedPhotosMoreNote}',
               isLiveRegion: true));
       expect(tester.widget<Text>(text).style?.color, AppColors.light.label);
 
@@ -531,6 +532,7 @@ void main() {
           locale: locale);
       await tester.enterText(
           find.byKey(const Key('fixMealField')), 'the noodles were rice');
+      await tester.pump(); // the button waits for words
       await tester.tap(find.byKey(const Key('fixMealSend')));
       await tester.pumpAndSettle();
       return executor;
@@ -607,6 +609,7 @@ void main() {
             brightness: brightness);
         await tester.enterText(
             find.byKey(const Key('fixMealField')), 'delete the pizza');
+        await tester.pump(); // the button waits for words
         await tester.tap(find.byKey(const Key('fixMealSend')));
         await tester.pumpAndSettle();
 

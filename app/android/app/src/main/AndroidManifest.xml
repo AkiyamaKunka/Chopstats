@@ -147,6 +147,11 @@
               android:name="flutter_deeplinking_enabled"
               android:value="false"
               />
+            <!-- Touch and hold on the app icon (Android 7.1 and later). -->
+            <meta-data
+              android:name="android.app.shortcuts"
+              android:resource="@xml/shortcuts"
+              />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN"/>
                 <category android:name="android.intent.category.LAUNCHER"/>
@@ -172,6 +177,16 @@
                 <data android:mimeType="image/*"/>
             </intent-filter>
         </activity>
+        <!-- Where the app icon's shortcuts start (ShortcutActivity.kt, which
+             says why not in MainActivity): never seen, and in no task of the
+             app's. Not exported: Android starts a shortcut as the app that
+             has it. -->
+        <activity
+            android:name=".ShortcutActivity"
+            android:exported="false"
+            android:taskAffinity=""
+            android:excludeFromRecents="true"
+            android:theme="@android:style/Theme.NoDisplay"/>
         <!-- flutter_local_notifications' scheduled notifications (its
              README, AndroidManifest.xml setup): the daily summary card the
              OS posts at its time (zonedSchedule, inexactAllowWhileIdle),

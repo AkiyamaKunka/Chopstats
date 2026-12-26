@@ -115,8 +115,11 @@ Future<double> _dragFrom(WidgetTester tester, String key, Offset by) async {
 /// The form scrolled to its end, the note on screen above Save.
 Future<void> _toNote(WidgetTester tester) async {
   final form = _form(tester);
-  form.jumpTo(form.maxScrollExtent);
-  await tester.pumpAndSettle();
+  // Its end is known only once the rows down to it are built.
+  while (form.pixels < form.maxScrollExtent) {
+    form.jumpTo(form.maxScrollExtent);
+    await tester.pumpAndSettle();
+  }
   expect(_textCentre(tester, 'mealNoteField').dy, lessThan(700),
       reason: 'the note is on screen, above Save');
 }

@@ -345,6 +345,62 @@ void main() {
     }
   });
 
+  test('a used-up plan is said with the time the server gives, and one '
+      'without a usable time stays a hiccup', () async {
+    final s = await serverSettings();
+    final hour = DateTime.now().millisecondsSinceEpoch ~/ 1000 + 3600;
+    var calls = 0;
+    Future<AnalysisOutcome> ask(Object? at, {String? code = 'plan_limit'}) =>
+        ServerAnalyzer(
+          s,
+          normalizer: (b) async => b,
+          sleep: (_) async {},
+          client: MockClient((_) async {
+            calls++;
+            return http.Response(
+                jsonEncode({
+                  'error': 'claude_unavailable',
+                  'reason': 'You have hit your usage limit',
+                  'retry': 'later',
+                  'code': code,
+                  'resets_at': at,
+                }),
+                503);
+          }),
+        ).analyzePhoto(jpeg());
+
+    final out = await ask(hour);
+    expect(calls, 1);
+    expect(out.retryable, isTrue);
+    expect(classifyAnalysisError(out.error), AnalysisErrorKind.serverPlanLimit);
+    expect(serverPlanLimitUntil(out.error),
+        DateTime.fromMillisecondsSinceEpoch(hour * 1000));
+
+    // The weekly limit of one model is not the plan's.
+    final model = await ask(hour, code: 'model_limit');
+    expect(
+        classifyAnalysisError(model.error), AnalysisErrorKind.serverModelLimit);
+    expect(model.retryable, isTrue);
+    expect(serverPlanLimitUntil(model.error),
+        DateTime.fromMillisecondsSinceEpoch(hour * 1000));
+
+    for (final (at, code) in [
+      (hour - 7200, 'plan_limit'),
+      (0, 'plan_limit'),
+      (hour * 1000, 'plan_limit'), // milliseconds by mistake
+      ('$hour', 'plan_limit'),
+      (null, 'plan_limit'),
+      (hour, null),
+      (hour, 'some_other_limit'),
+      (hour - 7200, 'model_limit'),
+    ]) {
+      final out = await ask(at, code: code);
+      expect(classifyAnalysisError(out.error), AnalysisErrorKind.serverError,
+          reason: '$at $code');
+      expect(out.retryable, isTrue);
+    }
+  });
+
   test('a BUSY 503 retries in place; an already-answered 503 does NOT',
       () async {
     // The server now says which kind of 503 this is. Retrying a run that

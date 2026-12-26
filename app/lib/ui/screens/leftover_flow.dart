@@ -5,6 +5,11 @@
 /// leftover photo — then the model estimates per-item remaining fractions
 /// against the original analysis (core/leftover_logic.dart owns all math).
 ///
+/// Or no photo at all: once the meal is chosen, ¼, ½ and ¾ say how much of
+/// it was eaten, as Quick check in Edit meal does for a photo meal
+/// (core/meal_check_logic.dart), for any meal. No AI is asked, nothing is
+/// sent, and the message has Undo.
+///
 /// The WATCHER COLLISION is handled head-on: the leftover photo usually
 /// lands in the camera roll, where the watcher may have already logged it
 /// as a brand-new meal (the double-count this feature exists to kill).
@@ -29,6 +34,7 @@
 /// planned on numbers that changed meanwhile is never written over them.
 library;
 
+import 'dart:async' show unawaited;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -39,6 +45,7 @@ import '../../core/coerce.dart'
     show addCalendarDays, normalizeImageHash, safeNumber;
 import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart';
+import '../../core/meal_check_logic.dart';
 import '../../core/near_copy.dart' show NearCopyStore;
 import '../../core/server_transport.dart'
     show serverAddressRefused, serverKeySendable;
@@ -46,6 +53,7 @@ import '../../services/analyzer/api_key_chars.dart' show apiKeySendable;
 import '../../services/photo/photo_hash.dart' show originalBytesMd5;
 import '../../services/photo/system_photo_picker.dart';
 import '../ai_consent.dart';
+import '../ai_setup.dart';
 import '../format.dart';
 import '../l10n.dart';
 import '../unit_text.dart';
@@ -53,13 +61,18 @@ import '../large_text.dart';
 import '../meal_in_use.dart';
 import '../outcome_text.dart' show leftoverFailureText;
 import '../own_route.dart' show closeOwnRoute;
+import '../picked_photo_queue.dart' show PickedPhotoQueue;
+import '../refresh_signal.dart' show signalMealsChanged;
 import '../services.dart';
 import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart';
 import '../widgets/headings.dart';
+import '../widgets/meal_check_panel.dart' show mealShareSpoken, mealShareText;
 import '../widgets/photo_access.dart';
 import '../widgets/states.dart';
+import '../widgets/usual_offer_card.dart'
+    show kUsualUndoSnackDuration, showUsualSnack, usualUndoPersists;
 import '../write_failure_text.dart';
 
 class LeftoverScreen extends StatefulWidget {
@@ -85,15 +98,18 @@ class LeftoverScreen extends StatefulWidget {
 
   /// Android's system Photo Picker, as on AddPhotoScreen: without full
   /// photo access the photo step never asks for the library — it asks for
-  /// the AI consent and opens this picker for one photo. With full access
-  /// the grid stays, plus a row that opens the picker. Null on iOS.
+  /// the AI consent and opens this picker for one photo, on its button, or
+  /// at once for a meal whose share cannot be said without a photo. With
+  /// full access the grid stays, plus a row that opens the picker. Null on
+  /// iOS.
   final SystemPhotoPicker? systemPicker;
 
   @override
   State<LeftoverScreen> createState() => _LeftoverScreenState();
 }
 
-class _LeftoverScreenState extends State<LeftoverScreen> {
+class _LeftoverScreenState extends State<LeftoverScreen>
+    with WidgetsBindingObserver {
   List<Meal> _candidates = const [];
   Meal? _selected;
   bool _loading = true;
@@ -119,6 +135,9 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
   Future<List<RecentAsset>>? _assets;
   final Map<String, Future<Uint8List?>> _thumbs = {};
 
+  /// The app has been out of view, behind the Camera perhaps ([_listAgain]).
+  bool _wasHidden = false;
+
   /// The selected meal's hold (design R6a), from the pick until the user
   /// changes the meal or leaves.
   MealInUseHold? _hold;
@@ -126,13 +145,24 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _load();
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _hold?.release();
     super.dispose();
+  }
+
+  /// As on Recent photos: hidden, and not only inactive.
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden) _wasHidden = true;
+    if (state != AppLifecycleState.resumed || !_wasHidden) return;
+    _wasHidden = false;
+    unawaited(_listAgain());
   }
 
   Future<void> _load() async {
@@ -189,9 +219,17 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     return const [];
   }
 
+  /// How much of [meal] was eaten, as far as it can be said without a photo:
+  /// nothing for one that a leftovers photo has cut already.
+  MealCheck _shareOf(Meal meal) =>
+      readMealCheck(meal.analysis, now: DateTime.now());
+
   /// Opens the picker once the photo step is on screen (the consent
-  /// dialog needs the route).
+  /// dialog needs the route). Not over the buttons that say the share
+  /// without a photo: the user has the choice then.
   void _openPickerAfterFrame() {
+    final meal = _selected;
+    if (meal != null && _shareOf(meal).canShare) return;
     WidgetsBinding.instance
       ..addPostFrameCallback((_) {
         if (mounted && _selected != null) _pickPhoto(null);
@@ -216,6 +254,23 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     return widget.services.picker.recentAssets();
   }
 
+  /// The library as it is now. This step asks for a photo that most have
+  /// not taken yet, and the app has no camera of its own: the user goes,
+  /// takes it and comes back. The photos listed before stay until then, and
+  /// also when the library cannot be read.
+  Future<void> _listAgain() async {
+    if (_assets == null || _pickerOnly || _permissionDenied) return;
+    try {
+      final photos = await widget.services.picker.recentAssets();
+      if (!mounted) return;
+      setState(() {
+        _assets = Future.value(photos);
+      });
+    } catch (e) {
+      debugPrint('Leftovers: photos not listed again (${e.runtimeType})');
+    }
+  }
+
   Future<Uint8List?> _thumbFor(String assetId) => _thumbs.putIfAbsent(
       assetId, () => widget.services.picker.thumbnail(assetId));
 
@@ -225,11 +280,28 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     // The picker is the photo step: it opens with each meal chosen (the
     // first choice opens it from _loadAssets, once access is known).
     final reopen = _pickerOnly && _assets != null;
+    final again = _assets != null;
     setState(() {
       _selected = m;
-      _assets ??= _loadAssets();
+      // Without AI no photo is looked at, so none is asked for.
+      if (aiSetUp(widget.services.settings)) {
+        // Shown by the step, should it fail before that is drawn.
+        _assets ??= _loadAssets()..ignore();
+      }
     });
+    if (again) unawaited(_listAgain());
     if (reopen) _openPickerAfterFrame();
+  }
+
+  /// The page where the missing key goes; then the photos.
+  Future<void> _setUpAi() async {
+    await openAiSetup(context, widget.services);
+    if (!mounted) return;
+    setState(() {
+      if (aiSetUp(widget.services.settings) && _selected != null) {
+        _assets ??= _loadAssets()..ignore();
+      }
+    });
   }
 
   void _clearSelection() {
@@ -315,7 +387,10 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
         setState(() => _analyzing = true);
       } else {
         setState(() => _analyzing = true);
-        photo = await services.picker.loadOriginal(asset);
+        // One still in iCloud may never arrive.
+        photo = await services.picker
+            .loadOriginal(asset)
+            .timeout(PickedPhotoQueue.longestRead, onTimeout: () => null);
         if (!mounted) return;
         if (photo == null) {
           // Nothing was estimated: the add flow's words for the same photo.
@@ -402,6 +477,81 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     } finally {
       _busy = false;
       if (mounted) setState(() => _analyzing = false);
+    }
+  }
+
+  /// [share] of the chosen meal was eaten. Worked out from the meal as it is
+  /// stored now and written only while it is still that one: no AI, nothing
+  /// sent, no consent. The message has Undo.
+  Future<void> _ate(double share) async {
+    final id = _selected?.id;
+    if (_busy || id == null) return;
+    HapticFeedback.selectionClick();
+    _busy = true;
+    final l = context.l10n;
+    final dao = widget.services.dao;
+    final messenger = ScaffoldMessenger.of(context);
+    final changedAfterClose = widget.onChangedAfterClose;
+    try {
+      final before = await dao.mealSnapshot(id);
+      if (before == null) {
+        _snack(l.leftoverSaveFailed);
+        return;
+      }
+      final after = withMealCheck(before.meal.analysis,
+          share: share, now: DateTime.now());
+      if (after == null) return; // that share is in use already
+      if (!await dao.updateMealAnalysisIfUnchanged(id,
+          expectedRaw: before.rawAnalysis, analysis: after)) {
+        _snack(l.leftoverConflict);
+        return;
+      }
+      // As stored, for Undo; without it Undo says the meal has changed.
+      String? written;
+      try {
+        written = (await dao.mealSnapshot(id))?.rawAnalysis;
+      } catch (_) {}
+      final was = safeNumber(before.meal.analysis['total_calories']);
+      final now = safeNumber(after['total_calories']);
+      // No space after a Chinese full stop.
+      final gap = l.localeName.startsWith('zh') ? '' : ' ';
+      final said = '${now < was ? l.leftoverApplied : l.leftoverUpdated}$gap'
+          '${l.mealNoteTotalChange(formatKcal(was), formatKcal(now))}';
+      final left = !mounted || _popped;
+      if (left) {
+        if (changedAfterClose != null) await changedAfterClose();
+      } else {
+        widget.onDeducted?.call(id);
+      }
+      showUsualSnack(messenger, SnackBar(
+        key: const Key('leftoverShareSnack'),
+        duration: kUsualUndoSnackDuration,
+        persist: usualUndoPersists(messenger),
+        content: unitText(l, said),
+        action: SnackBarAction(
+          label: l.assistUndo,
+          onPressed: () async {
+            var undone = false;
+            try {
+              undone = written != null &&
+                  await dao.updateMealAnalysisIfUnchanged(id,
+                      expectedRaw: written, analysis: before.meal.analysis);
+            } catch (_) {}
+            if (undone) {
+              signalMealsChanged();
+            } else {
+              showUsualSnack(
+                  messenger, SnackBar(content: Text(l.usualUndoStale)));
+            }
+          },
+        ),
+      ));
+      if (!left && mounted) closeOwnRoute(context);
+    } catch (e) {
+      debugPrint('Leftovers: share not saved (${e.runtimeType})');
+      _snack(writeFailedText(l, e, l.leftoverSaveFailed));
+    } finally {
+      _busy = false;
     }
   }
 
@@ -873,9 +1023,69 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
     return '$day · ~${l.kcalAmount(formatKcal(safeCal(m)))}';
   }
 
+  /// ¼, ⅓, ½ and ¾, and All to take a share back: the one in use is filled.
+  Widget _shareButtons(double? inUse) {
+    final l = context.l10n;
+    final height = AppSpace.tapHeightOf(context);
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.gutter),
+      child: Row(
+        children: [
+          for (final (i, share) in [
+            for (final share in kMealCheckShares)
+              if (share < 1 || inUse != 1) share,
+          ].indexed) ...[
+            if (i > 0) const SizedBox(width: AppSpace.s8),
+            Expanded(
+              child: Semantics(
+                container: true,
+                button: true,
+                selected: share == inUse ? true : null,
+                label: mealShareSpoken(l, share),
+                onTap: () => _ate(share),
+                child: ExcludeSemantics(
+                  child: _shareButton(
+                      key: Key('leftoverAte-$share'),
+                      selected: share == inUse,
+                      height: height,
+                      text: mealShareText(l, share),
+                      onPressed: () => _ate(share)),
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _shareButton(
+      {required Key key,
+      required bool selected,
+      required double height,
+      required String text,
+      required VoidCallback onPressed}) {
+    final style = FilledButton.styleFrom(
+      minimumSize: Size(0, height),
+      padding: const EdgeInsets.symmetric(horizontal: AppSpace.s4),
+    );
+    // Five of them beside each other at the largest text size.
+    final label = FittedBox(
+        fit: BoxFit.scaleDown, child: Text(text, maxLines: 1, softWrap: false));
+    return selected
+        ? FilledButton(
+            key: key, style: style, onPressed: onPressed, child: label)
+        : FilledButton.tonal(
+            key: key, style: style, onPressed: onPressed, child: label);
+  }
+
   Widget _photoPicker(ThemeData theme, dynamic l) {
     final meal = _selected!;
     final large = isLargeText(context);
+    final share = _shareOf(meal);
+    final noAi = !aiSetUp(widget.services.settings);
+    final quiet = theme.textTheme.titleSmall
+        ?.copyWith(color: theme.colorScheme.onSurfaceVariant);
     final changeMeal = TextButton(
       key: const Key('leftoverChangeMeal'),
       onPressed: _clearSelection,
@@ -909,11 +1119,41 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
               alignment: AlignmentDirectional.centerStart,
               child: changeMeal),
         ),
+      if (share.canShare) ...[
+        Padding(
+          padding: const EdgeInsets.fromLTRB(32, 16, 32, 8),
+          child: Align(
+            alignment: AlignmentDirectional.centerStart,
+            child: Semantics(
+              header: true,
+              headingLevel: sectionHeadingLevel,
+              child: Text(l.leftoverShareHeader, style: quiet),
+            ),
+          ),
+        ),
+        _shareButtons(share.share),
+      ],
       Padding(
-        padding: const EdgeInsets.fromLTRB(32, 12, 32, 4),
-        child: Text(l.leftoverPickPhoto,
-            style: theme.textTheme.titleSmall
-                ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+        padding: EdgeInsets.fromLTRB(32, share.canShare ? 20 : 12, 32, 4),
+        child: noAi
+            ? Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(l.leftoverPhotoNeedsAi,
+                      key: const Key('leftoverNoAi'), style: quiet),
+                  const SizedBox(height: AppSpace.s12),
+                  FilledButton.tonal(
+                    key: const Key('leftoverSetUpAi'),
+                    onPressed: _setUpAi,
+                    child: Text(l.setUpAi),
+                  ),
+                ],
+              )
+            : share.canShare
+            ? Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: Text(l.leftoverOrPhoto, style: quiet))
+            : Text(l.leftoverPickPhoto, style: quiet),
       ),
       if (_limited)
         LimitedPhotosNote(
@@ -937,6 +1177,20 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
                   textKey: const Key('leftoverPhotoPermissionDenied'),
                   settingsKey: const Key('leftoverOpenSystemSettings'),
                   openSystemSettings: widget.services.openSystemSettings);
+            }
+            if (snap.hasError) {
+              return Center(
+                child: SingleChildScrollView(
+                  child: InlineError(
+                    key: const Key('leftoverPhotosError'),
+                    message: l.addPhotosLoadFailed,
+                    onRetry: () => setState(() {
+                      _assets = _loadAssets()..ignore();
+                    }),
+                    retryKey: const Key('leftoverPhotosRetry'),
+                  ),
+                ),
+              );
             }
             if (!snap.hasData) {
               return const Center(child: CircularProgressIndicator());
@@ -1002,6 +1256,11 @@ class _LeftoverScreenState extends State<LeftoverScreen> {
             ]);
           },
         );
+    if (noAi) {
+      return ListView(
+          padding: EdgeInsets.only(bottom: scrollEndInset(context, 16)),
+          children: header);
+    }
     // At accessibility text sizes the chosen meal and the heading can take
     // the whole height, which left the grid none and no photo to pick
     // (review 1.7.0). There the step scrolls, and the grid keeps a full

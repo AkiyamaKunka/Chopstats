@@ -153,6 +153,7 @@ final class DayIntake {
     this.carbsG = 0,
     this.fatG = 0,
     this.kcalWithMacros = 0,
+    this.named = const [],
   });
 
   /// As stored: an import can leave text here that is not a date.
@@ -166,6 +167,13 @@ final class DayIntake {
   /// meal typed in with calories only has none, and a day full of those
   /// would read as a day without protein.
   final num kcalWithMacros;
+
+  /// Those of its meals that have a name, in the order they were eaten in;
+  /// [minute] is the meal's clock.
+  final List<({int minute, String name})> named;
+
+  /// What was eaten, for a list of days.
+  List<String> get names => [for (final meal in named) meal.name];
 }
 
 /// Persistence seam (spec §2, §5 read shapes).
@@ -411,6 +419,16 @@ abstract class MealsDao {
   Future<List<BackupThumb>> thumbsForMonth(String month);
 }
 
+/// A food log that can let go of the photos a closed app left in the middle
+/// of their check (SqfliteMealsDao).
+abstract interface class InterruptedPhotoStore {
+  /// Releases every automatic photo that has been in work since before
+  /// [before], so that the next scan takes it up again. Only when no run can
+  /// still be working on one (background_glue.dart
+  /// releaseInterruptedPhotos).
+  Future<void> releaseInterrupted(DateTime before);
+}
+
 /// [MealsDao.backupCounts].
 class BackupCounts {
   const BackupCounts({
@@ -493,6 +511,9 @@ class ImportSummary {
       this.thumbsAdded = 0,
       this.thumbsSkipped = 0,
       this.mealsSkippedDeleted = 0,
+      this.mealsCorrected = 0,
+      this.mealsDiffer = 0,
+      this.refused = const {},
       this.noMatchingMeals = false});
   final Map<String, int> added;
 
@@ -510,6 +531,29 @@ class ImportSummary {
   /// Photo meals in the file that were deleted on this phone and so not
   /// brought back; counted in [skipped] too.
   final int mealsSkippedDeleted;
+
+  /// Meals here that nobody had changed and that now have the numbers the
+  /// user corrected in the file's copy; counted in [skipped] too.
+  final int mealsCorrected;
+
+  /// Meals corrected here and in the file, to different numbers: the ones
+  /// here stay, as no row says which correction is the later one. Counted in
+  /// [skipped] too.
+  final int mealsDiffer;
+
+  /// By table, the file's rows this version of the app cannot store;
+  /// counted in [skipped] too.
+  final Map<String, int> refused;
+
+  /// [refused] in the tables whose rows a user knows as records (not the
+  /// list of photos looked at).
+  int get refusedRecords => refused.entries
+      .where((e) => e.key != 'photo_ingestions')
+      .fold(0, (a, e) => a + e.value);
+
+  /// The import changed something here.
+  bool get changedAnything =>
+      totalAdded > 0 || thumbsAdded > 0 || mealsCorrected > 0;
 
   /// A file that held pictures only, none of which belongs to a meal on
   /// this phone (import the records file first).
@@ -795,6 +839,19 @@ class NlReply {
       this.applied = false});
 }
 
+/// What helps with a description that could not be estimated.
+enum DescribeHelp {
+  /// Sending it again may.
+  again,
+
+  /// The key, the model, the account or the AI service has to be put right
+  /// first.
+  settings,
+
+  /// Other words: the same ones would be answered the same.
+  words,
+}
+
 /// Result of describing a meal in free text: the food analyses the reply
 /// holds (coerced, NOT yet saved), else [error] for display.
 class DescribeOutcome {
@@ -803,7 +860,8 @@ class DescribeOutcome {
       this.more = const [],
       this.error,
       this.passing = false,
-      this.quotaPaused = false});
+      this.quotaPaused = false,
+      this.help = DescribeHelp.again});
 
   /// The meal; the first one when the text described several.
   final Map<String, dynamic>? analysis;
@@ -824,6 +882,9 @@ class DescribeOutcome {
   /// Refused for Gemini's daily limit. [error] names the end of the pause as
   /// of this moment ("tomorrow"): what shows it later words it again.
   final bool quotaPaused;
+
+  /// What the user can do about [error].
+  final DescribeHelp help;
 
   bool get ok => analysis != null;
   List<Map<String, dynamic>> get meals => [?analysis, ...more];
@@ -900,9 +961,9 @@ class IntakePhoto {
 
   /// Asked right before the photo is sent: no lets it go unsent, to be
   /// offered again. The camera-roll scans set it, because a photo can take
-  /// seconds to read, and the user can meanwhile agree to another AI service
-  /// or choose to look back less (services/photo/catch_up_reach.dart). Null:
-  /// nothing to ask.
+  /// seconds to read, and the user can meanwhile switch Watch Camera Roll
+  /// off, agree to another AI service or choose to look back less
+  /// (services/photo/catch_up_reach.dart). Null: nothing to ask.
   final bool Function()? mayStillGo;
 
   /// Not a photo: the files of share [shareDelivery] that gave none

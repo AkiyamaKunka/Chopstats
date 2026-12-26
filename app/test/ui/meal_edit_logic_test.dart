@@ -414,7 +414,13 @@ void main() {
       expect(errors('-2')[1], 'Item 2 portion cannot be negative.');
       expect(errors('10001')[1],
           'Item 2 portion looks too large (max 10000).');
-      for (final fine in ['', ' ', '0', '200', '12,5', '10000']) {
+      for (final none in ['0', '0.0', '0.004']) {
+        expect(
+            errors(none)[1],
+            "Item 2 portion cannot be 0. If you didn't eat it, remove the "
+            'item.');
+      }
+      for (final fine in ['', ' ', '200', '12,5', '10000']) {
         expect(errors(fine), hasLength(2), reason: '"$fine"');
       }
 
@@ -429,6 +435,7 @@ void main() {
       expect(opens('1.200'), isFalse);
       expect(opens('5..5'), isTrue);
       expect(opens('99999'), isTrue);
+      expect(opens('0'), isTrue);
       expect(opens(''), isFalse);
       expect(opens('200'), isFalse);
     });

@@ -382,7 +382,10 @@ void main() {
         expect(w.dao.meals.single.analysis, w.meal.analysis,
             reason: 'saved before the sheet opened; leaving changes nothing');
         expect(w.said, isEmpty);
-      });
+      },
+          // In the test font the sheet is as high as the screen: there is no
+          // outside.
+          skip: name == 'a tap outside' && !haveIphoneFonts);
     }
   });
 
@@ -1032,7 +1035,7 @@ void main() {
       await _pick(
           tester, _World(meal: _meal(foods: [foodItem('Roast duck', kcal)])));
       expect(find.text(text), findsNWidgets(2),
-          reason: 'on the chip and in the row under it');
+          reason: 'the total and the row under it');
       await tester.pumpWidget(const SizedBox());
       await tester.pumpAndSettle();
     }
@@ -1043,8 +1046,9 @@ void main() {
 
   group('the buttons stay in view, whatever is above them:', () {
     /// Both buttons whole on the screen, now, and the sheet under the top.
-    void expectButtonsInView(WidgetTester tester, Size size) {
-      for (final button in [_edit, _done]) {
+    void expectButtonsInView(WidgetTester tester, Size size,
+        {bool large = false}) {
+      for (final button in [if (!large) _edit, _done]) {
         final at = tester.getRect(button);
         expect(at.left, greaterThanOrEqualTo(0));
         expect(at.right, lessThanOrEqualTo(size.width));
@@ -1110,12 +1114,16 @@ void main() {
                     ]));
           await _pick(tester, w, size: size, locale: locale, scale: scale);
           expect(tester.takeException(), isNull);
-          expectButtonsInView(tester, size);
+          expectButtonsInView(tester, size, large: scale > 1.5);
           expectLabelsWhole(tester);
           final edit = tester.getRect(_edit), done = tester.getRect(_done);
           if (scale > 1.5) {
-            expect(edit.bottom, lessThan(done.top),
-                reason: 'one over the other: half a line is too narrow');
+            // Edit meal is the end of the page: over Done it took the room
+            // the meal needs.
+            expect(
+                tester.getRect(find.byKey(const Key('mealResultName'))).top,
+                lessThan(done.top),
+                reason: 'the meal is on the screen as the sheet opens');
           } else {
             expect(edit.right, lessThan(done.left), reason: 'side by side');
             // As tall as each other, also where Edit meal takes two lines
@@ -1170,6 +1178,74 @@ void main() {
     });
   });
 
+  testWidgets('the total is the largest number, beside the meal\'s name; '
+      'over 1,000 it takes no more room', (tester) async {
+    final total = find.byKey(const Key('mealResultTotal'));
+    final name = find.byKey(const Key('mealResultName'));
+    double? nameWidth;
+    for (final (kcal, text) in [(700, '~700 kcal'), (1050, '~1,050 kcal')]) {
+      await _pick(
+          tester,
+          _World(
+              meal: _meal(foods: [
+            foodItem('Roast duck', kcal - 100),
+            foodItem('Rice', 100),
+          ])));
+      expect(find.text(text), findsOneWidget);
+      expect(tester.widget<Text>(total).style!.fontSize,
+          greaterThan(Theme.of(tester.element(total))
+              .textTheme
+              .bodyLarge!
+              .fontSize!));
+      expect(tester.getRect(total).left,
+          greaterThan(tester.getRect(name).right));
+      nameWidth ??= tester.getSize(name).width;
+      expect(tester.getSize(name).width,
+          moreOrLessEquals(nameWidth, epsilon: 1));
+      await tester.pumpWidget(const SizedBox());
+      await tester.pumpAndSettle();
+    }
+  }, skip: !haveIphoneFonts);
+
+  for (final size in [const Size(375, 667), const Size(320, 568)]) {
+    testWidgets('at the largest text the calories are in view under a long '
+        'name too (${size.width.round()} pt)', (tester) async {
+      await _pick(
+          tester,
+          _World(
+              meal: _meal(
+                  name: 'Stir-fried pork with peppers, steamed rice and a '
+                      'cucumber salad with peanuts',
+                  foods: [foodItem('Stir-fried pork with peppers', 700)])),
+          size: size,
+          scale: 53 / 17);
+      expect(tester.takeException(), isNull);
+      expect(
+          tester.getRect(find.byKey(const Key('mealResultTotal'))).bottom,
+          lessThan(tester.getRect(_done).top));
+    }, skip: !haveIphoneFonts);
+  }
+
+  testWidgets('at the largest text the sheet opens on the meal: its name and '
+      'its calories, with Done in view and Edit meal at the end',
+      (tester) async {
+    await _pick(tester, _World(),
+        size: const Size(375, 667), scale: 53 / 17);
+    expect(tester.takeException(), isNull);
+    final done = tester.getRect(_done);
+    expect(tester.getRect(find.byKey(const Key('mealResultTotal'))).top,
+        lessThan(done.top));
+    expect(tester.getRect(find.byKey(const Key('mealResultPhoto'))).top,
+        greaterThan(tester
+            .getRect(find.byKey(const Key('mealResultTotal')))
+            .bottom));
+    await tester.ensureVisible(_edit);
+    await tester.pumpAndSettle();
+    await tester.tap(_edit);
+    await tester.pumpAndSettle();
+    expect(find.byType(MealEditorScreen), findsOneWidget);
+  }, skip: !haveIphoneFonts);
+
   testWidgets("a food's calories stand beside its name, and under it at the "
       'large text sizes', (tester) async {
     for (final (scale, below) in [(1.0, false), (2.0, true)]) {
@@ -1218,7 +1294,7 @@ void main() {
         _en.mealCheckTitle,
         _en.mealCheckHint,
         'I ate',
-        for (final share in ['a quarter', 'half', 'three quarters', 'all'])
+        for (final share in ['a quarter', 'a third', 'half', 'three quarters', 'all'])
           'I ate, $share',
         'Edit meal',
         'Done',
@@ -1252,7 +1328,7 @@ void main() {
         _zh.mealCheckTitle,
         _zh.mealCheckHint,
         '我吃了',
-        for (final share in ['四分之一', '一半', '四分之三', '全部']) '我吃了，$share',
+        for (final share in ['四分之一', '三分之一', '一半', '四分之三', '全部']) '我吃了，$share',
         '编辑这一餐',
         '完成',
       ]);

@@ -283,7 +283,7 @@ void main() {
       final t = aiConsentText(zh,
           provider: 'qwen', serverBackend: 'claude', serverBaseUrl: '');
       expect(t, contains('阿里云（通义千问）'));
-      expect(t, contains('饮食档案'));
+      expect(t, contains('饮食偏好'));
       expect(t, contains('当天其他已记录餐食的简短摘要（凌晨 4 点前拍的照片还包括前一天的餐食）'));
       expect(t, contains('最近 7 天'));
       expect(t, contains('中国大陆'));
@@ -433,6 +433,7 @@ void main() {
           _app(FixMealScreen(executor: executor, settings: settings)));
       await tester.enterText(
           find.byKey(const Key('fixMealField')), 'the soup was 400 kcal');
+      await tester.pump(); // the button waits for words
       await tester.tap(find.byKey(const Key('fixMealSend')));
       await tester.pumpAndSettle();
       expect(find.textContaining('mainland China'), findsOneWidget);
@@ -576,6 +577,7 @@ void main() {
       await fromSheet('addFixMeal');
       await tester.enterText(
           find.byKey(const Key('fixMealField')), 'the soup was 400 kcal');
+      await tester.pump(); // the button waits for words
       await tester.tap(find.byKey(const Key('fixMealSend')));
       await tester.pumpAndSettle();
       expect(_dialog, findsOneWidget, reason: 'Fix a meal');

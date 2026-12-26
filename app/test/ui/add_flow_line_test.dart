@@ -18,6 +18,7 @@ import 'package:calorie_tracker/services/photo/glasses.dart'
     show captureMetaFor;
 import 'package:calorie_tracker/services/photo/system_photo_picker.dart';
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
+import 'package:calorie_tracker/ui/lighter_model.dart';
 import 'package:calorie_tracker/ui/meal_reveal.dart';
 import 'package:calorie_tracker/ui/outcome_text.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
@@ -142,6 +143,10 @@ class _World {
           WidgetTester tester, int photo, PhotoOutcome outcome) =>
       answerTo(tester, 'a$photo', outcome);
 
+  /// The answer is there; the test draws what follows, frame by frame.
+  void answerNow(int photo, PhotoOutcome outcome) =>
+      _turns.remove('a$photo')!.complete(outcome);
+
   /// The system picker's photo has the id ''.
   Future<void> answerTo(
       WidgetTester tester, String id, PhotoOutcome outcome) async {
@@ -242,12 +247,12 @@ void main() {
       expect(_on(tester, 0), 'checking');
       expect(find.byType(AnalyzingOverlay), findsNothing);
       expect(_barSays(tester),
-          [_en.todayScanChecking(1, 1), _en.analyzingLeaveNote]);
+          [_en.todayPickedChecking(1, 1), _en.pickedPhotosMoreNote]);
       await _tap(tester, _tile(1));
       await _tap(tester, _tile(2));
       expect([for (var i = 0; i < 4; i++) _on(tester, i)],
           ['checking', 2, 3, null]);
-      expect(_barSays(tester).first, 'Checking photos: 1 of 3');
+      expect(_barSays(tester).first, 'Analyzing your photos: 1 of 3');
       expect(w.sentIds, ['a0']);
       expect(w.picker.loadedOriginals, ['a0']);
 
@@ -256,15 +261,15 @@ void main() {
       expect([for (var i = 0; i < 4; i++) _on(tester, i)],
           [Icons.check_rounded, 'checking', 3, null]);
       expect(_barSays(tester),
-          ['Checking photos: 2 of 3', 'Meal logged: Ramen — ~600 kcal']);
+          [_en.todayPickedChecking(2, 3), 'Meal logged: Ramen — ~600 kcal']);
       await w.answer(tester, 1, _notFood);
       expect(_barSays(tester),
-          ['Checking photos: 3 of 3', _en.outcomeNotFoodMsg]);
+          ['Analyzing your photos: 3 of 3', _en.outcomeNotFoodMsg]);
       await w.answer(tester, 2, _toast);
       expect([for (var i = 0; i < 4; i++) _on(tester, i)],
           [Icons.check_rounded, Icons.no_meals_rounded, Icons.check_rounded, null]);
       expect(_barSays(tester),
-          ['3 photos checked.', 'Meal logged: Toast — ~250 kcal']);
+          ['3 photos checked.', '2 meals logged · 1 without food']);
       expect(_spinner, findsNothing);
       expect(_sheet, findsNothing);
       expect(_dialog, findsNothing);
@@ -276,6 +281,36 @@ void main() {
       expect(find.text('home'), findsOneWidget);
       expect(w.reveals.waiting, const MealReveal(12));
     });
+
+    for (final (l, says) in [
+      (
+        _en,
+        '1 meal logged · 1 with leftovers · 1 already logged · '
+            '1 without food · 1 not analyzed'
+      ),
+      (_zh, '已记录 1 餐 · 1 张是剩菜 · 1 张之前已记录 · 1 张没有食物 · 1 张没能分析'),
+    ]) {
+      testWidgets('all of them checked: what they came to, not only the last '
+          'one (${l.localeName})', (tester) async {
+        final w = _World();
+        await _open(tester, w, locale: Locale(l.localeName));
+        for (var i = 0; i < 5; i++) {
+          await _tap(tester, _tile(i));
+        }
+        await w.answer(tester, 0, _ramen);
+        await w.answer(tester, 1, _loggedOn(_today, 12,
+            kind: PhotoOutcomeKind.leftoverApplied));
+        await w.answer(tester, 2, _otherFiles);
+        await w.answer(tester, 3, _badPhoto);
+        await w.answer(tester, 4, _notFood);
+        expect(_barSays(tester), [l.todayScanDone(5), says]);
+        // The next line counts from the start.
+        await _tap(tester, _tile(4));
+        await _tap(tester, find.byKey(const Key('analyzeAgainButton')));
+        await w.answer(tester, 4, _notFood);
+        expect(_bar, findsNothing);
+      });
+    }
 
     testWidgets('a photo of another day: the bar names it', (tester) async {
       final w = _World();
@@ -304,7 +339,7 @@ void main() {
       await _tap(tester, _tile(1));
       expect([for (var i = 0; i < 3; i++) _on(tester, i)],
           ['checking', null, 2]);
-      expect(_barSays(tester).first, 'Checking photos: 1 of 2');
+      expect(_barSays(tester).first, 'Analyzing your photos: 1 of 2');
       await tester.tap(_tile(0), warnIfMissed: false);
       await _frames(tester);
       expect(_on(tester, 0), 'checking');
@@ -334,7 +369,7 @@ void main() {
       await w.answer(tester, 0, _notFood);
       expect(find.text(_en.addPhotoUnreadable), findsOneWidget);
       expect(w.sentIds, ['a0', 'a2']);
-      expect(_barSays(tester).first, 'Checking photos: 2 of 2');
+      expect(_barSays(tester).first, 'Analyzing your photos: 2 of 2');
       await w.answer(tester, 2, _notFood);
       expect(_barSays(tester).first, '2 photos checked.');
     });
@@ -351,7 +386,7 @@ void main() {
       await tester.tap(_tile(0), warnIfMissed: false);
       await _frames(tester);
       expect(_on(tester, 0), 'checking');
-      expect(_barSays(tester).first, 'Checking 1 photo');
+      expect(_barSays(tester).first, 'Analyzing the photo you picked');
       return w;
     }
 
@@ -379,7 +414,7 @@ void main() {
       w.picker.hold = null;
       await _tap(tester, _tile(0));
       expect([for (var i = 0; i < 2; i++) _on(tester, i)], [null, 'checking']);
-      expect(_barSays(tester).first, 'Checking 1 photo');
+      expect(_barSays(tester).first, 'Analyzing the photo you picked');
       expect(w.sentIds, ['a1']);
       // It arrives after all: it is not wanted any more.
       stalled.complete();
@@ -527,12 +562,12 @@ void main() {
       await w.answer(tester, 1, _notFood);
       await _tap(tester, _tile(0));
       expect(_dialog, findsOneWidget);
-      expect(find.textContaining(_en.outcomeNotFoodMsg), findsNWidgets(2),
-          reason: 'the bar under it says it of the last photo');
+      expect(find.textContaining(_en.outcomeNotFoodMsg), findsOneWidget,
+          reason: 'the bar under it counts the two');
       await _tap(tester, _again);
       expect(w.sentIds, ['a0', 'a1', 'a0']);
       expect(_on(tester, 0), 'checking');
-      expect(_barSays(tester).first, 'Checking 1 photo');
+      expect(_barSays(tester).first, 'Analyzing the photo you picked');
       await w.answer(tester, 0, _ramen);
       expect(_sheet, findsOneWidget);
     });
@@ -855,6 +890,9 @@ void main() {
       expect(_dialog, findsOneWidget);
       expect(find.text(_en.outcomeFailed), findsOneWidget);
       expect(_dialogRetry, findsOneWidget);
+      // Trying again can work, so it is the main button.
+      expect(tester.widget(_dialogRetry), isA<FilledButton>());
+      expect(tester.widget(_manual), isA<TextButton>());
       expect(_manual, findsOneWidget);
       expect(_again, findsNothing);
       await _tap(tester, find.text(_en.okButton));
@@ -875,7 +913,7 @@ void main() {
       expect(identical(w.sent[1], w.sent[2]), isTrue);
       expect(w.picker.loadedOriginals, ['a0', 'a1']);
       expect(_barSays(tester),
-          ['Checking photos: 2 of 3', 'Meal logged: Ramen — ~600 kcal']);
+          [_en.todayPickedChecking(2, 3), 'Meal logged: Ramen — ~600 kcal']);
       await w.answer(tester, 1, _toast);
       await w.answer(tester, 2, _notFood);
       expect(_barSays(tester).first, '3 photos checked.');
@@ -895,6 +933,33 @@ void main() {
       await w.answer(tester, 1, _notFood);
       await w.answer(tester, 2, _notFood);
       expect(_barSays(tester).first, '3 photos checked.');
+    });
+
+    testWidgets('Retry shows that it tries, also when that is over at once',
+        (tester) async {
+      final w = _World();
+      await _open(tester, w);
+      await _tap(tester, _tile(0));
+      await w.answer(tester, 0, _offline);
+      await tester.tap(_dialogRetry);
+      await tester.pump();
+      expect(w.sentIds, ['a0', 'a0']);
+      w.answerNow(0, _offline);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(_dialog, findsNothing);
+      expect(_barSays(tester).first, 'Analyzing the photo you picked');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(_dialog, findsOneWidget);
+      expect(_retry, findsOneWidget);
+      // A meal is not kept waiting.
+      await tester.tap(_dialogRetry);
+      await tester.pump();
+      w.answerNow(0, _ramen);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(_sheet, findsOneWidget);
+      await tester.pumpAndSettle();
     });
 
     testWidgets('logged by hand: the photos behind it still wait, so this '
@@ -1086,7 +1151,7 @@ void main() {
       await w.answer(tester, 1, _offline);
       await _tap(tester, find.text(_en.okButton));
       await _tap(tester, _tile(2));
-      expect(_barSays(tester).first, 'Checking photos: 2 of 2');
+      expect(_barSays(tester).first, 'Analyzing your photos: 2 of 2');
       await w.answer(tester, 2, _ramen);
       expect(_sheet, findsNothing);
       expect(_barSays(tester).first, '2 photos checked.');
@@ -1118,6 +1183,7 @@ void main() {
         await _tap(tester, _tile(1));
         final until = DateTime.now().add(const Duration(hours: 3));
         w.settings
+          ..model = lighterGeminiModel // so there is none to offer
           ..isQuotaPaused = true
           ..quotaPauseUntil = until;
         await w.answer(tester, 0, _notFood);
@@ -1143,6 +1209,43 @@ void main() {
         await w.answer(tester, 1, _notFood);
         expect(_barSays(tester).first, l.todayScanDone(2));
       });
+
+      testWidgets('or the bar offers the lighter model, and the tap goes on '
+          'with it (${locale.languageCode})', (tester) async {
+        final w = _World();
+        await _open(tester, w, locale: locale);
+        for (var i = 0; i < 3; i++) {
+          await _tap(tester, _tile(i));
+        }
+        final until = DateTime.now().add(const Duration(hours: 3));
+        final before = w.settings.model;
+        w.settings
+          ..isQuotaPaused = true
+          ..quotaPauseUntil = until;
+        await w.answer(tester, 0, _notFood);
+        final said = l.outcomeQuotaPausedLighterMsg(
+            before, dayTimeLabel(l, until), lighterGeminiModel);
+        if (_dialog.evaluate().isNotEmpty) {
+          await _tap(tester, find.text(l.okButton));
+        }
+        expect(w.settings.model, before, reason: 'only a tap changes it');
+        expect(_barSays(tester), [said]);
+        expect(_retry, findsNothing, reason: 'it could send nothing');
+
+        // The fake does not end the pause with the model, as AppSettings does.
+        final use = find.byKey(const Key('pickedPhotosUseLighter'));
+        w.settings.addListener(() => w.settings.isQuotaPaused = false);
+        // The words over it fill the bar in the test font.
+        await tester.ensureVisible(use);
+        await _frames(tester);
+        await _tap(tester, use);
+        expect(w.settings.model, lighterGeminiModel);
+        expect(w.sentIds, ['a0', 'a1']);
+        await w.answer(tester, 1, _notFood);
+        await w.answer(tester, 2, _notFood);
+        expect(w.sentIds, ['a0', 'a1', 'a2']);
+        expect(_barSays(tester).first, l.todayScanDone(3));
+      });
     }
   });
 
@@ -1157,7 +1260,7 @@ void main() {
       expect(_consent, findsOneWidget);
       await _tap(tester, find.byKey(const Key('aiConsentNotNow')));
       expect(_on(tester, 1), isNull);
-      expect(_barSays(tester).first, 'Checking 1 photo');
+      expect(_barSays(tester).first, 'Analyzing the photo you picked');
       await _tap(tester, _tile(1));
       await _tap(tester, find.byKey(const Key('aiConsentAllow')));
       expect(_on(tester, 1), 2);
@@ -1204,7 +1307,7 @@ void main() {
 
       await _push(tester, w);
       expect(_barSays(tester),
-          ['Checking photos: 2 of 3', 'Meal logged: Ramen — ~600 kcal']);
+          [_en.todayPickedChecking(2, 3), 'Meal logged: Ramen — ~600 kcal']);
       expect([for (var i = 0; i < 3; i++) _on(tester, i)],
           [null, 'checking', 3],
           reason: 'this log does not say what became of a photo');
@@ -1328,7 +1431,8 @@ void main() {
       await w.answer(tester, 0, _ramen);
       final line = tester.getSemantics(find.byKey(const Key('pickedPhotosLine')));
       expect(line,
-          isSemantics(isLiveRegion: true, label: 'Checking photos: 2 of 3\n'
+          isSemantics(isLiveRegion: true, 
+              label: 'Analyzing your photos: 2 of 3\n'
               'Meal logged: Ramen — ~600 kcal'));
       await w.answer(tester, 1, _notFood);
       await w.answer(tester, 2, _notFood);
@@ -1400,6 +1504,34 @@ void main() {
         await w.answer(tester, 0, _notFood);
         await w.answer(tester, 1, _notFood);
       });
+    }
+
+    for (final locale in const [Locale('en'), Locale('zh')]) {
+      testWidgets('the largest text: the photos stay in reach while one is '
+          'checked, and the tip stands under them (${locale.languageCode})',
+          (tester) async {
+        final w = _World(photos: 4);
+        await _open(tester, w,
+            locale: locale, size: const Size(375, 667), scale: 53 / 17);
+        final hint = find.byKey(const Key('addPhotosHint'));
+        final tip = find.byKey(const Key('scaleReferenceTip'));
+        expect(tester.getRect(hint).bottom,
+            lessThanOrEqualTo(tester.getRect(_tile(0)).top));
+        await _tap(tester, _tile(0));
+        expect(find.byKey(const Key('pickedPhotosLast')), findsNothing);
+        expect(_tile(0).hitTestable(), findsOneWidget);
+        await _tap(tester, _tile(1));
+        expect(_on(tester, 1), 2, reason: 'more can be tapped');
+        await tester.scrollUntilVisible(tip, 100,
+            scrollable: find.descendant(
+                of: find.byKey(const Key('addPhotoScroll')),
+                matching: find.byType(Scrollable)));
+        expect(tester.takeException(), isNull);
+        await w.answer(tester, 0, _notFood);
+        // An answer is said at this size too.
+        expect(find.byKey(const Key('pickedPhotosLast')), findsOneWidget);
+        await w.answer(tester, 1, _notFood);
+      }, skip: !haveIphoneFonts); // whether the photos have room is measured
     }
 
     for (final brightness in Brightness.values) {

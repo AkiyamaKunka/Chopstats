@@ -188,6 +188,7 @@ void main() {
           r'process: pipeline\.enqueue,\s*dao: dao,',
       r'settings: store,',
       r'announce: announcePicked,',
+      r'store: LocalNoBackupStore\.platform\(\),',
       r'keepAlive: keepAlive\)',
     ]) {
       expect(line, _wired(wire), reason: wire);
@@ -199,6 +200,8 @@ void main() {
     expect(services, _wired(r'\n\s*picker: picker,'));
     expect(services, _wired(r'announceOutcome: announcePicked,'));
     expect(services, _wired(r'pickedPhotos: pickedPhotos,'));
+    expect(init, _wired(r'unawaited\(pickedPhotos\.resume\(\)\);'),
+        reason: 'what the phone closed the app over goes on at its start');
   });
 
   // The photo grid asks its store whether it knows the photos' marks
@@ -312,6 +315,19 @@ void main() {
         init(),
         isNot(contains('.backfillScan(')),
         reason: 'a bare backfillScan leaves the watermark days behind',
+      );
+    });
+
+    test('iPhone: a meal photo that ends with the app left writes the daily '
+        'summary the phone holds inside its own time', () {
+      final pipeline = _call(init(), 'PhotoPipeline(');
+      expect(
+        pipeline,
+        _wired(r'afterSave: Platform\.isIOS \? armOsSummary : null,'),
+      );
+      expect(
+        pipeline,
+        _wired(r'backgroundTime: '),
       );
     });
 
@@ -506,6 +522,7 @@ void main() {
           r'async => \(await dao\.photoStatus\(hash\)\)\?\.status, '
           r'resting: \(\) => settings\.autoScanRestKind, '
           r'held: \(\) => settings\.autoScanHeldKind, '
+          r'watching: \(\) => settings\.watcherEnabled, '
           r'settledIds: dao is NearCopyStore '
           r'\? \(dao as NearCopyStore\)\.settledAssetIds : null\);',
         ),
@@ -538,6 +555,17 @@ void main() {
       expect(
         pipeline,
         _wired(r'scanReports: scanStatusReports\(scanStatus\),'),
+      );
+      // The meals of one scan are said in one line, once that same status
+      // is no longer checking (behaviour-tested in scan_saves_test).
+      expect(pipeline, _wired(r'notifyScanned: scanSaves\?\.add,'));
+      expect(
+        _call(init(), 'ScanSaves('),
+        _wired(
+          r'status: scanStatus, '
+          r'l10n: \(\) => localizationsFor\(settings\.appLanguage\), '
+          r'say: notify\)',
+        ),
       );
       // Retry: nothing while iCloud Backup holds the catch-up, else the
       // catch-up the hold's release runs (pinned above).
@@ -1586,7 +1614,10 @@ void main() {
           r'notifies: \(\) => '
           r'settings\.summaryEnabled \|\| settings\.watcherEnabled, '
           r'hasMeal: \(\) async => '
-          r'\(await dao\.backupCounts\(\)\)\.meals > 0\)\)\);',
+          r'\(await dao\.backupCounts\(\)\)\.meals > 0\)\s*'
+          r'(//[^\n]*\n\s*)*\.then\(\(granted\) async \{ '
+          r'if \(granted == true && settings\.summaryEnabled && '
+          r'osSchedulesSummary\) \{ await armOsSummary\(\);',
         ),
       );
       // An upgrader counts as asked: settled right after the settings
@@ -2122,6 +2153,14 @@ void main() {
           reason: '${file.path} sets the test override',
         );
       }
+    });
+
+    test('di.dart lets go of the photos a closed app left in work before '
+        'any scan starts', () {
+      final body = init();
+      final at = body.indexOf('await releaseInterruptedPhotos(dao);');
+      expect(at, greaterThan(body.indexOf('await openFoodLog();')));
+      expect(at, lessThan(body.indexOf('createPhotoIntake(')));
     });
 
     // After the notification ask's settling (which must see the launch's

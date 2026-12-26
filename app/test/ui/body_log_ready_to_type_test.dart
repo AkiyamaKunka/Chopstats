@@ -19,6 +19,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/app_theme_harness.dart';
+import '../support/body_sheet.dart';
 import 'fakes.dart';
 
 void main() {
@@ -124,7 +125,7 @@ void main() {
       (tester) async {
     await show(tester, bodyWith(FakeDao(), weights: {'2026-08-01': 81.9}));
     await openLog(tester);
-    expect(find.text('Log body · Aug 2'), findsOneWidget);
+    expect(bodySheet('Log weight', 'Today'), findsOneWidget);
     expectReady(tester);
   });
 
@@ -132,7 +133,7 @@ void main() {
     testWidgets('a weight', (tester) async {
       await show(tester, bodyWith(FakeDao(), weights: {'2026-08-02': 81.6}));
       await openLog(tester);
-      expect(find.text('Edit Aug 2'), findsOneWidget);
+      expect(bodySheet('Edit entry', 'Today'), findsOneWidget);
       expectNoKeyboard(tester, 'the day has a weight');
     });
 
@@ -143,7 +144,7 @@ void main() {
             const BodyMeasurements('2026-08-02', waistCm: 84),
           ]));
       await openLog(tester);
-      expect(find.text('Edit Aug 2'), findsOneWidget);
+      expect(bodySheet('Edit entry', 'Today'), findsOneWidget);
       expectNoKeyboard(tester, 'the day has measurements');
     });
 
@@ -151,7 +152,7 @@ void main() {
       await show(tester, bodyWith(FakeDao(), weights: {'2026-07-28': 82.4}));
       await tester.tap(find.byKey(const Key('bodyDay2026-07-28')));
       await tester.pumpAndSettle();
-      expect(find.text('Edit Jul 28'), findsOneWidget);
+      expect(bodySheet('Edit entry', 'Jul 28'), findsOneWidget);
       expectNoKeyboard(tester, 'the day has a weight');
     });
   });
@@ -166,7 +167,7 @@ void main() {
           reason: 'the pad does not sit over the picker');
       await tester.tap(find.text('Cancel'));
       await tester.pumpAndSettle();
-      expect(find.text('Log body · Aug 2'), findsOneWidget);
+      expect(bodySheet('Log weight', 'Today'), findsOneWidget);
       expectNoKeyboard(tester, 'the picker was cancelled');
     });
 
@@ -175,10 +176,10 @@ void main() {
       await show(tester, bodyWith(FakeDao()));
       await openLog(tester);
       await pickDay(tester, '1');
-      expect(find.text('Log body · Aug 1'), findsOneWidget);
+      expect(bodySheet('Log weight', 'Yesterday'), findsOneWidget);
       expectNoKeyboard(tester, 'an empty day was picked');
       await pickDay(tester, '2');
-      expect(find.text('Log body · Aug 2'), findsOneWidget);
+      expect(bodySheet('Log weight', 'Today'), findsOneWidget);
       expectNoKeyboard(tester, 'the first day was picked again');
     });
 
@@ -186,7 +187,7 @@ void main() {
       await show(tester, bodyWith(FakeDao(), weights: {'2026-08-02': 81.6}));
       await openLog(tester);
       await pickDay(tester, '1');
-      expect(find.text('Log body · Aug 1'), findsOneWidget);
+      expect(bodySheet('Log weight', 'Yesterday'), findsOneWidget);
       expectNoKeyboard(tester, 'an empty day was picked');
     });
   });

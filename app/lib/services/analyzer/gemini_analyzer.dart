@@ -7,6 +7,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 
+import 'package:flutter/foundation.dart' show visibleForTesting;
 import 'package:http/http.dart' as http;
 
 import '../../core/contracts.dart';
@@ -14,6 +15,7 @@ import '../../core/leftover_logic.dart' show formatRecentMealsBlock;
 import '../../core/prompts.dart';
 import '../../core/shared_generated.dart';
 import '../assist/clients/http_failure.dart' show providerSentence;
+import '../connect_limit.dart';
 import '../http_reply.dart';
 import '../settings/app_settings.dart';
 import 'api_key_chars.dart';
@@ -77,10 +79,28 @@ enum GeminiErrorClass {
 /// Marker [GeminiAnalyzer] puts in front of a withheld answer's reason.
 const String _blockedMarker = 'CONTENT_BLOCKED';
 
+/// Whether Google refused because its free tier does not have the model at
+/// all: the free tier's quota, with a limit of 0. Users post it in its
+/// developer forum for the pro model (discuss.ai.google.dev, topics 199806
+/// and 110445). Nothing was used up, so tomorrow brings nothing either;
+/// another model or a paid project is the way on. The bot's twin is
+/// `_is_gemini_model_not_free`.
+bool isGeminiModelNotFree(String errorText) {
+  final up = errorText.toUpperCase();
+  return (up.contains('FREE_TIER') || up.contains('FREETIER')) &&
+      RegExp(r'\bLIMIT: 0\b').hasMatch(up);
+}
+
+/// An HTTP 200 whose body is not JSON: a web filter's or a Wi-Fi sign-in
+/// page, not Google's answer. As with the other providers, the photo is kept,
+/// nothing is tried again in place, and the page proves no key.
+const String _notGoogle = 'NOT JSON: a 200 in the place of the answer';
+
 /// Port of `_is_daily_free_tier_quota_error` (spec §3.3): the free-tier
 /// per-day quota strings, matched on the upper-cased error text.
 bool isDailyFreeTierQuotaError(String errorText) {
   final up = errorText.toUpperCase();
+  if (isGeminiModelNotFree(up)) return false;
   if (up.contains('GENERATEREQUESTSPERDAYPERPROJECTPERMODEL-FREETIER')) {
     return true;
   }
@@ -119,18 +139,20 @@ bool isGeminiProjectBlocked(String errorText) {
       up.contains('FREE TIER IS NOT AVAILABLE FOR THIS PROJECT');
 }
 
-/// Spec §3.3 classification order: billing and the daily quota first (their
-/// texts also contain RESOURCE_EXHAUSTED/QUOTA/429) and a refused project
-/// (PERMISSION_DENIED, as a bad key), then rate limit, auth, network, model,
-/// unknown.
+/// Spec §3.3 classification order: billing, a model the free tier does not
+/// have and the daily quota first (their texts also contain
+/// RESOURCE_EXHAUSTED/QUOTA/429) and a refused project (PERMISSION_DENIED,
+/// as a bad key), then rate limit, auth, network, model, unknown.
 GeminiErrorClass classifyGeminiError(String errorText) {
   // A key refused on the phone ([GeminiAnalyzer._post]): the verdict of a
   // key Google rejects, though nothing was sent.
   if (isApiKeyUnsendableMessage(errorText)) return GeminiErrorClass.auth;
+  if (errorText == _notGoogle) return GeminiErrorClass.networkService;
   final up = errorText.toUpperCase();
   if (up.startsWith(_blockedMarker)) return GeminiErrorClass.contentBlocked;
   if (isGeminiBillingStop(up)) return GeminiErrorClass.billing;
   if (isGeminiProjectBlocked(up)) return GeminiErrorClass.projectBlocked;
+  if (isGeminiModelNotFree(up)) return GeminiErrorClass.modelError;
   if (isDailyFreeTierQuotaError(up)) return GeminiErrorClass.dailyQuotaExhausted;
   if (up.contains('RESOURCE_EXHAUSTED') ||
       up.contains('429') ||
@@ -204,14 +226,16 @@ bool _isJsonObjectReply(String errorText) {
 }
 
 /// Retryable = RESOURCE_EXHAUSTED/429/UNAVAILABLE/503 and neither the daily
-/// quota nor an account that cannot pay or a refused project (spec §3.3),
-/// plus a client deadline hit / transport failure (spec §3.2: "treated as a
-/// retryable network error") and other 5xx statuses.
+/// quota nor an account that cannot pay, a refused project or a model the
+/// free tier does not have (spec §3.3), plus a client deadline hit /
+/// transport failure (spec §3.2: "treated as a retryable network error") and
+/// other 5xx statuses.
 bool isRetryableGeminiError(String errorText) {
   final up = errorText.toUpperCase();
   if (isDailyFreeTierQuotaError(up) ||
       isGeminiBillingStop(up) ||
-      isGeminiProjectBlocked(up)) {
+      isGeminiProjectBlocked(up) ||
+      isGeminiModelNotFree(up)) {
     return false;
   }
   return up.contains('RESOURCE_EXHAUSTED') ||
@@ -296,7 +320,7 @@ class GeminiAnalyzer
     http.Client? client,
     Future<void> Function(Duration)? sleep,
     Future<Uint8List?> Function(Uint8List)? normalizer,
-  })  : _client = client ?? http.Client(),
+  })  : _client = client ?? connectLimitedClient(),
         _sleep = sleep ?? ((d) => Future<void>.delayed(d)),
         _normalize = normalizer ?? _computeNormalize;
 
@@ -334,6 +358,17 @@ class GeminiAnalyzer
       '${Uri.encodeComponent(_settings.model)}'
       ':generateContent?key=${Uri.encodeQueryComponent(key)}');
 
+  /// Google refused the `store` field in this run of the app ([_post]).
+  static bool _storeRefused = false;
+
+  @visibleForTesting
+  static void resetStoreRefused() => _storeRefused = false;
+
+  /// A 400 that names the field, e.g. `Unknown name "store": Cannot find
+  /// field.`
+  static bool _refusesStore(http.Response resp) =>
+      resp.statusCode == 400 && RegExp(r'\bstore\b').hasMatch(resp.body);
+
   /// One POST to generateContent (spec §3.2 request shape). Returns the raw
   /// response body on HTTP 200 — which also clears the daily-quota pause
   /// latch ("any later Gemini success clears the pause", spec §3.3). Throws
@@ -352,30 +387,49 @@ class GeminiAnalyzer
       throw GeminiException(
           apiKeyUnsendableMessage('Gemini', apiKeySites['gemini']!));
     }
-    final body = jsonEncode({
-      'contents': [
-        {'parts': parts}
-      ],
-      // Spec §3.2: JSON mode guarantees syntax, not schema.
-      'generationConfig':
-          generationConfig ?? const {'response_mime_type': 'application/json'},
-    });
-    http.Response resp;
-    try {
-      final req = http.Request('POST', _endpoint(key))
-        ..headers['Content-Type'] = 'application/json'
-        ..body = body;
-      resp = await sendWithin(_client, req, httpDeadline);
-    } on TimeoutException {
-      // Spec §3.2: a deadline hit is a retryable network error.
-      throw const GeminiException(_deadlineHit);
-    } catch (e) {
-      // The error's type only: a transport error's text can quote the
-      // address, and the key is in it.
-      throw GeminiException('CONNECTION error: ${e.runtimeType}');
+    String body({required bool askNotToKeep}) => jsonEncode({
+          'contents': [
+            {'parts': parts}
+          ],
+          // Spec §3.2: JSON mode guarantees syntax, not schema.
+          'generationConfig': generationConfig ??
+              const {'response_mime_type': 'application/json'},
+          // Google keeps the requests of a paid project created since
+          // 2026-10-26 in its logs, 55 days by default, unless the request
+          // says no (aistudio.google.com/docs/logs-datasets).
+          if (askNotToKeep) 'store': false,
+        });
+    Future<http.Response> send(String body) async {
+      try {
+        final req = http.Request('POST', _endpoint(key))
+          ..headers['Content-Type'] = 'application/json'
+          ..body = body;
+        return await sendWithin(_client, req, httpDeadline);
+      } on TimeoutException {
+        // Spec §3.2: a deadline hit is a retryable network error.
+        throw const GeminiException(_deadlineHit);
+      } catch (e) {
+        // The error's type only: a transport error's text can quote the
+        // address, and the key is in it.
+        throw GeminiException('CONNECTION error: ${e.runtimeType}');
+      }
+    }
+
+    var resp = await send(body(askNotToKeep: !_storeRefused));
+    if (!_storeRefused && _refusesStore(resp)) {
+      // Google refuses a request over a field it does not take, and the
+      // meal matters more than the field: once more without it, and from
+      // then on, while the app runs, without asking first.
+      resp = await send(body(askNotToKeep: false));
+      _storeRefused = resp.statusCode != 400;
     }
     if (resp.statusCode != 200) {
       throw GeminiException('HTTP ${resp.statusCode}: ${resp.body}');
+    }
+    try {
+      jsonDecode(resp.body);
+    } on FormatException {
+      throw const GeminiException(_notGoogle);
     }
     // The stored end, however far out: quotaPauseUntil hides one armed
     // under a clock set ahead (r3time3-3), which left on disk came back as
@@ -386,22 +440,51 @@ class GeminiAnalyzer
     return resp.body;
   }
 
-  /// Extract `candidates[0].content.parts[0].text` (spec §3.2).
+  /// The answer's text (spec §3.2): every text part of the first candidate
+  /// but the model's thoughts, as Google's own libraries read it. A Gemma
+  /// model sends an empty thought part in front of the answer.
   String _extractText(String responseBody) {
     dynamic decoded;
+    var text = '';
     try {
       decoded = jsonDecode(responseBody);
-      final text =
-          decoded['candidates'][0]['content']['parts'][0]['text'] as String;
-      return text;
+      text = [
+        for (final part in decoded['candidates'][0]['content']['parts'] as List)
+          if (part is Map && part['thought'] != true && part['text'] is String)
+            part['text'] as String
+      ].join();
     } catch (_) {
-      // A WITHHELD answer is not a malformed one: it said "unexpected
-      // response shape" in English, read as a glitch worth retrying.
-      final reason = _blockReason(decoded);
-      if (reason != null) throw GeminiException('$_blockedMarker: $reason');
-      throw const GeminiException(
-          'unexpected response shape: no candidates text');
+      // No such parts: nothing was answered.
     }
+    if (text.trim().isNotEmpty) return text;
+    // A WITHHELD answer is not a malformed one: it said "unexpected
+    // response shape" in English, read as a glitch worth retrying.
+    final reason = _blockReason(decoded);
+    if (reason != null) throw GeminiException('$_blockedMarker: $reason');
+    throw GeminiException(decoded is! Map
+        ? _notAnAnswer
+        : _cutOffAtLimit(decoded)
+            ? _noAnswerAtLimit
+            : _noAnswer);
+  }
+
+  /// Not Google's answer at all, or one too large to read (http_reply.dart):
+  /// the same request would end the same way.
+  static const _notAnAnswer = 'unexpected response shape';
+
+  /// An answer with nothing in it, and no reason given: the next one most
+  /// often has the meal, so a photo gets one more try.
+  static const _noAnswer = 'unexpected response shape: no candidates text';
+
+  /// The model had used up its output before the answer began, and would
+  /// again.
+  static const _noAnswerAtLimit = 'unexpected response shape: MAX_TOKENS';
+
+  static bool _cutOffAtLimit(dynamic decoded) {
+    final candidates = decoded is Map ? decoded['candidates'] : null;
+    final first =
+        candidates is List && candidates.isNotEmpty ? candidates.first : null;
+    return first is Map && first['finishReason'] == 'MAX_TOKENS';
   }
 
   static const _blockingFinishReasons = {
@@ -447,6 +530,11 @@ class GeminiAnalyzer
   }
 
   String _userMessageFor(String errorText) {
+    // badModelText knows it by its start.
+    if (isGeminiModelNotFree(errorText)) {
+      return 'Gemini model not found in the free tier — choose another model '
+          'in Settings, or turn on billing in Google AI Studio.';
+    }
     switch (classifyGeminiError(errorText)) {
       case GeminiErrorClass.dailyQuotaExhausted:
         return _pausedMessage();
@@ -531,6 +619,7 @@ class GeminiAnalyzer
     // The consent was withdrawn during a wait: nothing is sent again, and
     // the photo is kept.
     var stopped = false;
+    var emptyOnce = false;
     for (var attempt = 1;; attempt++) {
       String text;
       // The credentials this request carries: _post reads the key before
@@ -575,6 +664,18 @@ class GeminiAnalyzer
           await _sleep(Duration(seconds: parseRetryDelaySeconds(e.message)));
           if (await consent.stillGiven()) continue;
           stopped = true;
+        }
+        // An empty answer gets one more try too. Empty again it is final, as
+        // each one can be billed, and reads as any answer that cannot be used.
+        if (e.message == _noAnswer && !emptyOnce && attempt < maxAttempts) {
+          emptyOnce = true;
+          await _sleep(const Duration(seconds: 1));
+          if (await consent.stillGiven()) continue;
+          stopped = true;
+        }
+        if (!stopped &&
+            (e.message == _noAnswer || e.message == _noAnswerAtLimit)) {
+          return photoOutcomeFromReply('', sw);
         }
         // Exhausted in-place retries on a transient class (429/5xx/network),
         // the key is simply not configured yet, the account cannot pay, or
@@ -696,6 +797,10 @@ class GeminiAnalyzer
             forProvider: AiProvider.gemini,
             revision: revision);
       }
+      // Google answered, with nothing in it: no word about the connection.
+      if (e.message == _noAnswer || e.message == _noAnswerAtLimit) {
+        return textIntentOutcomeFromReply('');
+      }
       return TextIntentOutcome(null, error: _userMessageFor(e.message));
     }
     return textIntentOutcomeFromReply(text);
@@ -726,6 +831,8 @@ class GeminiAnalyzer
       // including the typed key inside the request URL — which could
       // substring-match the 429/QUOTA classifier and persist garbage.
       if (e.message.startsWith('HTTP ')) {
+        // Nor is a model that this key has to pay for the key's fault.
+        if (isGeminiModelNotFree(e.message)) return null;
         switch (classifyGeminiError(e.message)) {
           case GeminiErrorClass.quotaRateLimit:
           case GeminiErrorClass.billing:

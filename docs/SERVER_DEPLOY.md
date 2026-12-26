@@ -650,9 +650,9 @@ J came with the fourth rollout, where it passed with CLI 2.1.210. It
 sends a text request that names a file
 made for this check. If the reply holds the file's word, the CLI on the
 VM does not know `CLAUDE_CODE_DISABLE_ATTACHMENTS`. Then install CLI
-2.1.233 as the service's user (`claude install 2.1.233`), not the
-newest one: with 2.1.354 the server refuses every restaurant lookup
-(checked on 2026-12-22 on a Mac). Run J again, and the init check in
+2.1.354 as the service's user (`claude install 2.1.354`); a server
+without the lookup guard's rule for it (`grep -c _built_in_plugin
+claude_analyzer.py` prints 0) needs 2.1.233. Run J again, and the init check in
 step 2 of [the lookup order](#restaurant-lookup-websearch-on-your-server),
 before a phone uses the server. A reply other than
 `J http 200` proves nothing either way.
@@ -672,14 +672,28 @@ sudo systemctl show caloriebot -p NRestarts      # still NRestarts=0
 sudo journalctl -u caloriebot --since '-24h' --no-pager | grep -c -E 'Traceback|Unhandled error' || true    # 0
 # the busy lines, and the warnings this deploy can add, counted
 sudo journalctl -u caloriebot --since '-24h' --no-pager \
-  | grep -oE 'app [a-z]+ request (waited|refused)|falling back to Gemini for this photo|is not a whole number|daily-cap ledger could not be updated|init_timeout|No model answered the run|body stopped part way|Connection limit \(|GLM vision cool-down|Could not clear the Gemini quota pause' \
+  | grep -oE 'app [a-z]+ request (waited|refused)|falling back to Gemini for this photo|is not a whole number|daily-cap ledger could not be updated|init_timeout|No model answered the run|body stopped part way|Connection limit \(|GLM vision cool-down|Could not clear the Gemini quota pause|guard_fail:[A-Za-z_]+|usage window closed|Claude plan refused the|sign-in was refused|Claude CLI (text intent )?timed out|after its answer|did not end|\.env update failed|unfinished \.env save' \
   | sort | uniq -c
 # the daily report's last run: the day it covered, ok= True, and when it ran
 sudo -u ubuntu $APP/venv/bin/python -c 'import json; d=json.load(open("/home/ubuntu/CalorieTracker/logs/service_health.json")).get("daily_report", {}); print("report", d.get("last_target_date"), "ok=", d.get("last_ok"), "at", d.get("last_attempt_at"))'
 ```
 
 While `TELEGRAM_POLLING=0`, a day with no meal and no activity on the
-server says `ok= True` as well, and no message is sent.
+server says `ok= True` as well, and no message is sent. After a report
+that could not be delivered such a day changes nothing: `ok= False` stays
+until a report arrives, and `last_error_summary` in the same record holds
+Telegram's reason (`401 Unauthorized`: the bot token), or the type of the
+error when Telegram was not reached (`ConnectionError`).
+
+`guard_fail:` counts the lookups stopped because the CLI did not start
+the way the server expects: run the init check of
+[the lookup order](#restaurant-lookup-websearch-on-your-server).
+`sign-in was refused` means Connect Claude is due, in the app under
+Settings › AI Provider › Your own server. `.env update failed` means that
+a sign-in made there is lost at the next restart: see who owns `.env`.
+`usage window closed` and `Claude plan refused the` are normal, the photos
+come later. `after its answer` and `did not end` are runs whose answer was
+used although the CLI ended badly or not at all.
 
 `waited` counts the app requests that the busy wait saved from a `503`,
 `refused` those that still got one, and `falling back to Gemini` the
@@ -966,9 +980,11 @@ The recommended order for a server that is already live:
    or find none.
 
    The guard was written against CLI 2.1.233 and also passes on 2.1.210,
-   which this page's VM runs. It refuses 2.1.354 (`guard_fail:not_init`,
-   checked on 2026-12-22), so do not update the CLI on the VM past
-   2.1.233 before the guard knows the newer one. If it says
+   which this page's VM runs, and on 2.1.354 (checked offline on a Mac).
+   It looks at what the CLI says of itself, not at its version, so a
+   later CLI can fail it again: run this check after every update of the
+   CLI, and before that update the code, since an older guard refuses
+   2.1.354 (`guard_fail:not_init`). If it says
    `FAIL guard_fail:apiKeySource`
    and shows a value you expect for your sign-in, add
    `CLAUDE_LOOKUP_KEY_SOURCE=<that value>` to `.env` and run it again.
