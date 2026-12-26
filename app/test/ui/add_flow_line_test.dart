@@ -1235,6 +1235,9 @@ void main() {
         // The fake does not end the pause with the model, as AppSettings does.
         final use = find.byKey(const Key('pickedPhotosUseLighter'));
         w.settings.addListener(() => w.settings.isQuotaPaused = false);
+        // The words over it fill the bar in the test font.
+        await tester.ensureVisible(use);
+        await _frames(tester);
         await _tap(tester, use);
         expect(w.settings.model, lighterGeminiModel);
         expect(w.sentIds, ['a0', 'a1']);
@@ -1528,7 +1531,7 @@ void main() {
         // An answer is said at this size too.
         expect(find.byKey(const Key('pickedPhotosLast')), findsOneWidget);
         await w.answer(tester, 1, _notFood);
-      });
+      }, skip: !haveIphoneFonts); // whether the photos have room is measured
     }
 
     for (final brightness in Brightness.values) {

@@ -288,7 +288,10 @@ void main() {
     testWidgets('takes the usual-numbers card away, an offer for the AI\'s own '
         'numbers, and the card goes on where it was', (tester) async {
       final dao = _withUsualRice();
-      await _open(tester, dao, usual: await makeUsualFoods(dao, clock: _clock));
+      // Taller: two cards stand above the answers, high ones in the test font.
+      await _open(tester, dao,
+          usual: await makeUsualFoods(dao, clock: _clock),
+          size: const Size(390, 2000));
       final gate = _hold(dao);
       await tester.tap(_answer('½'));
       await tester.pump();

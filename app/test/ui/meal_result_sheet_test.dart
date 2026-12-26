@@ -382,7 +382,10 @@ void main() {
         expect(w.dao.meals.single.analysis, w.meal.analysis,
             reason: 'saved before the sheet opened; leaving changes nothing');
         expect(w.said, isEmpty);
-      });
+      },
+          // In the test font the sheet is as high as the screen: there is no
+          // outside.
+          skip: name == 'a tap outside' && !haveIphoneFonts);
     }
   });
 
