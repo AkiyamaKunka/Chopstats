@@ -2313,16 +2313,19 @@ class _AddTextScreenState extends State<AddTextScreen>
     return _said.sure || _own.day == _setBack ? named : _own.day;
   }
 
-  /// The times of the meals in the words, when they name more than one: each of
-  /// them gets its own (described_meals.dart).
-  List<int> get _meals => mealTimes(_controller.text);
+  /// The times of the meals of [day] in the words, when they name more than
+  /// one: each of them gets its own, as the line reads them from the moment it
+  /// has for the words (described_meals.dart).
+  List<int> _mealsOn(String day) => mealTimes(_controller.text,
+      day: day,
+      at: widget.edit == null ? _now() : DateTime.parse(widget.edit!.at));
 
   /// What the meal is logged with on [day]. For another day than today, or
   /// than the one the words were typed on, the clock is the one they say
   /// ("for dinner"), and the page shows it.
   ({String day, String time, bool said}) _goesOn(String day) {
     final begun = _begun;
-    final minute = _said.minute ?? _meals.firstOrNull;
+    final minute = _said.minute ?? _mealsOn(day).firstOrNull;
     return minute == null ||
             begun == null ||
             day == isoDate(begun) ||
@@ -2350,15 +2353,16 @@ class _AddTextScreenState extends State<AddTextScreen>
         ? l.describeYesterday(AppFormats.shortDate(context, day, now: now))
         : dayTitle(context, day, now);
     if (clock == null) return name;
-    final meals = at == null && goes.said ? _meals : const <int>[];
+    final meals = [
+      for (final minute in goes.said || at != null ? _mealsOn(day) : <int>[])
+        formatClock(DateTime(2000, 1, 1, 0, minute)),
+    ];
     return l.describeDayTime(
         name,
-        meals.isEmpty
+        meals.firstOrNull != clock
             ? context.clock(clock)
-            : [
-                for (final minute in meals)
-                  context.clock(formatClock(DateTime(2000, 1, 1, 0, minute))),
-              ].join(l.localeName.startsWith('zh') ? '、' : ', '));
+            : [for (final time in meals) context.clock(time)]
+                .join(l.localeName.startsWith('zh') ? '、' : ', '));
   }
 
   /// "Will be logged on Thursday, Dec 24, 7:00 PM."
@@ -2387,6 +2391,7 @@ class _AddTextScreenState extends State<AddTextScreen>
           : isNow
               ? context.l10n.describeOnToday
               : _goesOnLine(own.day, at: own.time),
+      several: _mealsOn(earlier.day).isNotEmpty,
       onSelected: (chosen) => setState(() => _setBack = chosen),
     );
   }
@@ -2445,6 +2450,7 @@ class _AddTextScreenState extends State<AddTextScreen>
                   (day: day, label: _nameOf(day)),
               ],
               selected: day,
+              several: _mealsOn(named).isNotEmpty,
               said: otherDay(day, _now()) == null
                   ? context.l10n.describeOnToday
                   : _goesOnLine(day),

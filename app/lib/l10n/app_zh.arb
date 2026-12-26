@@ -1540,6 +1540,7 @@
   "outcomeQuotaPausedLighterMsg": "{model} 今天的额度已用完（{time} 恢复），这张照片没有发送。较简单的模型 {lighter} 额度单独计算：改用它就能马上分析，也可以手动记录这一餐。它的估算可能粗略一些，会一直使用，直到你改回来。",
   "describeOnToday": "会记在今天。",
   "describeDayLabel": "这一餐记在",
+  "describeDayLabelMeals": "这几餐分别记在",
   "describeNow": "现在",
   "describeYesterday": "昨天 {date}",
   "describeDayTime": "{day} {time}",

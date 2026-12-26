@@ -708,12 +708,13 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
     unawaited(_tell(entry));
   }
 
-  /// The time of each of the [count] meals: that of [entry]; on another day,
-  /// each its own where the words name as many meals, as the page showed.
+  /// The time of each of the [count] meals: that of [entry], or each its own
+  /// where the words name as many meals and the page showed their times.
   static List<String> _timesOf(DescribedMeal entry, int count) {
-    if (count > 1 && entry.day != isoDate(DateTime.parse(entry.at))) {
+    if (count > 1) {
       final named = [
-        for (final minute in mealTimes(entry.text))
+        for (final minute in mealTimes(entry.text,
+            day: entry.day, at: DateTime.parse(entry.at)))
           formatClock(DateTime(2000, 1, 1, 0, minute)),
       ];
       if (named.length == count && named.first == entry.time) return named;
