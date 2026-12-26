@@ -2,7 +2,7 @@
 
 How the app gets from a git tag to TestFlight / the App Store and to Google
 Play, and everything the owner has to do once by hand before that works.
-Written 2026-10-10 against Flutter 3.44.2, Xcode 26.2 and the GitHub
+Written 2026-10-10, now on Flutter 3.47.9, Xcode 26.2 and the GitHub
 `macos-26` / `ubuntu-24.04` runner images; § 1.4, § 1.7, § 4 and the owner
 steps below were brought up to date on 2026-10-25 after an App Review audit
 of the first store build, and on 2026-10-29 with the owner's decisions; § 6
@@ -111,6 +111,9 @@ steps 1 and 2 on 2026-10-29 (the recommended answer each time) and they are
      (`restaurantConsentRelayChinaNote`). Unlike the first, these show for
      every OpenRouter key, the default Gemini model and Claude or Llama
      picks included, because the model can change without a new question.
+     One more is no consent: the mainland edition's line on the test page
+     says which App Store it is for (`diagEditionMainland`), and only that
+     edition shows it (§ 7).
      Provider brand names keep their Chinese name (Qwen 通义千问). Pinned
      by `release_decisions_test.dart`, which also checks that this entry
      names every exempt key.
@@ -826,67 +829,70 @@ step. Revisit if the app is ever published with a developer-run service.
   > already pay for (Google Gemini, OpenAI, Anthropic, xAI, OpenRouter,
   > DeepSeek, Alibaba Qwen, ByteDance Doubao, Zhipu GLM); that provider
   > receives each photo being analyzed (with the user's dietary profile and a
-  > short summary of the day's meals) and returns a nutrition estimate. Before
-  > anything is sent to a provider for the first time, the app asks for
-  > permission in a dialog that names the company and what is sent; Settings ›
-  > "Stop Sharing with …" withdraws it. Meal text the user types goes to the
-  > same provider; everything else stays on the phone in a local database,
-  > apart from iCloud Backup and the restaurant lookup (below).
+  > short summary of the day's meals; before 4 a.m., also of the day before)
+  > and returns a nutrition estimate. Before anything is sent to a provider
+  > for the first time, the app asks for permission in a dialog that names the
+  > company and what is sent; Settings › "Stop Sharing with …" withdraws it.
+  > Meal text the user types goes to the same provider; everything else stays
+  > on the phone in a local database, apart from iCloud Backup and the
+  > restaurant lookup (below).
   >
   > To test: a fresh install opens on Settings. Tap AI Provider › API Key;
-  > Google Gemini is already selected; paste the key below into "Gemini
-  > API key". Go to Today › "Log" › "From recent photos", allow Photos
-  > access, pick a food photo and tap Allow in the consent dialog; the
-  > estimate appears after a few seconds. Without food photos on the test
-  > device, use "Log" › "Describe a meal" (e.g. "a bowl of beef noodle
-  > soup"), or share a food image from Safari or Photos into Chopstats via
-  > the share sheet. There is no in-app camera: photos come from the system
-  > Camera app.
+  > Google Gemini is already selected; paste the key below into "Gemini API
+  > key". Go to Today › "Log" › "From recent photos", allow Photos access,
+  > pick a food photo and tap Allow in the consent dialog; the meal opens
+  > after a few seconds. Without food photos on the test device, use "Log" ›
+  > "Describe a meal" (e.g. "a bowl of beef noodle soup"), or share a food
+  > image from Safari or Photos into Chopstats. There is no in-app camera.
+  >
+  > New in 1.11.0 (works with the demo key)
+  >
+  > "Log" › "Describe a meal": "Estimate and log" closes the page at once. A
+  > row on Today says "Estimating…"; then the meal is in the list, with no
+  > preview to save. Without an answer the row says why, with "Retry" and "Edit
+  > text". What is sent is the same as before: the text and today's date.
+  >
+  > Also in the app
+  >
+  > Quick check: the meal that opens after a photo asks "I ate", and "Oil &
+  > sauces" or "Sugar in the drink" when the AI counted enough of it. A tap
+  > changes the numbers on the phone; nothing is sent.
+  >
+  > Edit meal: a food's "Portion" scales its numbers on the phone. After a food
+  > is renamed, "Estimate again" sends both names and what a note sends (see
+  > below); no photo.
+  >
+  > Up to 10 photos can be shared into the app at once.
   >
   > Settings › Watch Camera Roll (optional) shows the same consent with a
-  > notice, needs full Photos access (limited access only shows a hint),
-  > and as soon as it is on it sends the photos from the last 2 days, then
-  > each new photo, to the selected provider; it uses Background App
-  > Refresh to check for new photos while the app is closed.
+  > notice and needs full Photos access (limited access only shows a hint).
+  > Once on, it sends the photos from the last 2 days, then new ones, to the
+  > selected provider, using Background App Refresh while the app is closed.
+  > Photos that had to wait, e.g. without a network, are checked later, up to
+  > 30 days back.
   >
-  > AI Provider › Your own server is for people who run their own server
-  > (the open-source server in the same repository) with an AI plan signed in
-  > on it; it cannot be tested without such a server, and choosing an AI
-  > there switches the app away from the Gemini key. Nothing is sold in the
-  > app: there are no in-app purchases, and this option unlocks nothing. The
-  > bitewise://setup link fills in that server's address and key after a
-  > confirmation dialog.
+  > AI Provider › Your own server is for people who run the open-source server
+  > from the same repository; it cannot be tested without one, and choosing an
+  > AI there switches the app away from the Gemini key. Nothing is sold in the
+  > app: no in-app purchases, and this unlocks nothing. The bitewise://setup
+  > link fills in that server's address and key after a confirmation dialog.
   >
-  > From 1.6.0: "Log" › "My usual foods" logs a frequent meal again, with no
-  > AI and nothing sent. Restaurant nutrition (Settings, off by default) needs
-  > an Anthropic or OpenRouter key or the user's own server, so it is grayed
-  > out with the demo key; a lookup sends chain and food names with amounts,
-  > never the photo or its location, and "Use location" makes one Apple MapKit
-  > query from the phone, with no location permission. "Meta glasses photos":
-  > the app does not connect to glasses; a glasses photo with no food found on
-  > the phone is not sent.
-  >
-  > New in 1.8.0
+  > Restaurant nutrition (Settings, off by default) is grayed out with the
+  > demo key: it needs an Anthropic or OpenRouter key or the user's own
+  > server. A lookup sends chain and food names with amounts, never the photo
+  > or its location; "Use location" makes one Apple MapKit query from the
+  > phone, with no location permission. The app does not connect to glasses; a
+  > Meta glasses photo with no food found on the phone is not sent.
   >
   > iCloud Backup (Settings › Your Data, on by default) copies meals, weight,
-  > measurements, workouts and meal pictures to the user's own iCloud Drive.
-  > We run no server and cannot read it; API keys and settings are never in
-  > it. The app does not use HealthKit. Signed in to iCloud, launch shows
-  > "iCloud Backup is on" (Keep On / Turn Off) and nothing uploads before an
-  > answer. To see it: log a meal, tap "Back Up Now" (the first can take a
-  > minute), open Files › iCloud Drive › Chopstats. A reinstall offers
-  > "Restore your meals?" (Not Now skips it). Signed out, the line under the
-  > switch asks to sign in to iCloud.
+  > measurements, workouts and meal pictures to the user's own iCloud Drive;
+  > we cannot read it, and API keys and settings are never in it. Signed in to
+  > iCloud, launch shows "iCloud Backup is on" (Keep On / Turn Off); nothing
+  > uploads before an answer. The app does not use HealthKit.
   >
-  > Correct with a note: tap a meal on Today; at the end of Edit meal, under
-  > "Correct with a note", type e.g. "only half the rice" and tap "Correct
-  > with AI" (works with the demo key, photo or manual meal). Sent: the note
-  > plus that meal's text, foods, numbers and earlier notes; no photo. The
-  > answer fills the form; nothing is saved until "Save"; notes stay with the
-  > meal.
-  >
-  > Photos taken before 4 a.m. also carry the day before's meals; older
-  > installs are asked again first ("What Chopstats sends has changed").
+  > Correct with a note (end of Edit meal): type "only half the rice" and tap
+  > "Correct with AI". Sent: the note plus that meal's text, foods, numbers
+  > and earlier notes; no photo. Nothing is saved until "Save".
   >
   > Demo key (Gemini, capped, revoked after review): <key>
 
@@ -896,7 +902,7 @@ step. Revisit if the app is ever published with a developer-run service.
 - **Pricing and Availability**: Free; availability → deselect *China
   mainland* unless you hold an ICP filing (§ 7).
 - **Version release**: *Manually release this version* for the first one;
-  1.8.0 and 1.9.0 went live automatically on approval.
+  1.8.0 and every version since went live automatically on approval.
 - Submit. First external TestFlight build and first App Store submission
   each go through review (TestFlight's Beta App Review is lighter;
   subsequent TestFlight builds usually skip it). 1.9.0 went in through the
@@ -1407,8 +1413,8 @@ signer as the GitHub APK, but the Play build, without Watch Camera Roll.
 1. Actions › Release › that run. Its plan summary gives the row's version
    as build name, and its build number. Never upload a Mac hand build: it
    gets pubspec's small `+N`, below every CI build. GitHub deletes a run's
-   artifact 90 days after the run (1.9.0's on 2027-03-06, 17:38 UTC). If
-   it is gone, no run can make that bundle again, so make a new Android
+   artifact 90 days after the run, so count from the row's *Date*. If it
+   is gone, no run can make that bundle again, so make a new Android
    release (§ 6.6, steps 1 to 5; a dispatch alone creates no tag and no
    GitHub Release), with pubspec bumped first, and upload its bundle.
 2. Download the artifact and take `app-release.aab`.
@@ -1633,6 +1639,8 @@ READMEs' APK and their App Store version must agree with it.
 | 1.8.0+12 | 213 | 2026-11-25 | `android-v1.8.0` | no |
 | 1.8.0+12 | 215 | 2026-11-27 | `v1.8.0` | 2026-11-30 |
 | 1.9.0+13 | 218 | 2026-12-06 | `v1.9.0` | 2026-12-07 |
+| 1.10.0+14 | 220 | 2026-12-22 | `v1.10.0` | 2026-12-22 |
+| 1.11.0+15 | 221 | 2026-12-22 | `v1.11.0` | 2026-12-23 |
 
 A version in the table is not built again under its name (the one
 exception is under *A `v*` tag from `main`*, below). So the next release,
@@ -1654,10 +1662,7 @@ and 5: its `v*` tag does the rest (below).
    and one signer (the verify step checks both).
 2. The bundle goes to Play by hand (§ 6.3). Until the first Play
    upload, § 6.3 says which release's bundle that upload is.
-3. First release after 1.9.0 only: install the APK over 1.9.0 on an
-   Android phone and open it, because its libraries are packed a new way
-   (§ 5).
-   The APK goes on a GitHub Release made by hand: tag the run's commit
+3. The APK goes on a GitHub Release made by hand: tag the run's commit
    `android-vX.Y.Z` and push the tag (`git tag android-vX.Y.Z <sha> &&
    git push origin android-vX.Y.Z`), then GitHub › Releases › *Draft a new
    release* › tag `android-vX.Y.Z` › title `Chopstats Android X.Y.Z` ›
@@ -1757,7 +1762,7 @@ different signatures"; make that definitive after the check.
   read 2026-11-13): new apps and updates must target Android 16 (API 36)
   since 2026-08-31; the extension window closed on 2026-11-01. Met:
   `app/android/app/build.gradle.kts` takes `flutter.targetSdkVersion`,
-  which is 36 in Flutter 3.44.2 (compileSdk is 37). Check a build with
+  which is 36 in Flutter 3.47.9 (compileSdk is 37). Check a build with
   `aapt2 dump badging app-release.apk | grep -o "targetSdkVersion:'[0-9]*'"`.
   Google raises the level every year: plan the next Flutter upgrade for
   it.
@@ -1911,17 +1916,20 @@ starts allowing Android and Google Play):
    phone" becomes "on iPhone it is kept in the iOS Keychain; on Android in
    encrypted storage protected by the Android Keystore, which Android's
    backup and device transfer leave out". <!-- gated: release_decisions_test (the FlutterSecureStorage exclusions in res/xml) -->
-5. **Troubleshooting › Watch Camera Roll misses photos:** add that the
+5. **Troubleshooting › Qwen stopped working in October 2026:** add "(iPhone;
+   not in the Google Play version)" where it turns to Watch Camera Roll and
+   Photo Coverage: the Google Play version has neither.
+6. **Troubleshooting › Watch Camera Roll misses photos:** add that the
    Google Play version has no Watch Camera Roll.
-6. **Troubleshooting › Two photos became one meal:** add "(iPhone; not
+7. **Troubleshooting › Two photos became one meal:** add "(iPhone; not
    in the Google Play version)", as step 3 does for Watch Camera Roll:
    only Watch Camera Roll holds back a near-copy.
-7. **Your data:** under **Export Data…**, add "on Android, **Save to
+8. **Your data:** under **Export Data…**, add "on Android, **Save to
    Device…** saves the file to a folder you pick"; under Delete
    everything, add that on Android uninstalling removes the API keys too
    (unlike the iOS Keychain), and that Android may offer to keep the
    app's data.
-8. **Contact:** keep GitHub issues; add "or the developer email shown on
+9. **Contact:** keep GitHub issues; add "or the developer email shown on
    Chopstats' Google Play page".
 
 Check every label against `app_en.arb` on the day; the zh labels are for
@@ -1931,17 +1939,76 @@ the README, not this page.
 
 ## 7. China mainland
 
-- **App Store**: since 2023 Apple requires a valid ICP filing number for
-  apps on the China mainland storefront; filings need a China-based entity
-  or host, which a US individual cannot obtain. Pricing and Availability →
-  App Availability → Manage → deselect **China mainland** → Next → confirm
-  before the first submission (choosing "All countries" selects it). The app
+- **App Store: not on sale there yet.** Since 2023 Apple requires a valid
+  ICP filing number for apps on the China mainland storefront. A private
+  person with a mainland ID card can file; it takes a domain of their own
+  and a server in mainland China. Until the number is granted, **China
+  mainland** stays deselected under Pricing and Availability → App
+  Availability → Manage (choosing "All countries" selects it). The app
   itself is unaffected: a mainland user with a non-China Apple ID installs
   normally, and the Qwen / Doubao / GLM providers work without a VPN.
   App Store Connect's notices for apps on the China mainland storefront
   (a declaration for AI-generated content services and a Security
-  Assessment, to be done by 2027-01-31) do not apply: China mainland has
-  been left out since launch, for want of an ICP filing.
+  Assessment, to be done by 2027-01-31) do not apply meanwhile: China
+  mainland has been left out since launch.
+- **The mainland edition** is in the app and switched off
+  (`app/lib/core/mainland_edition.dart`). With it, an iPhone whose App Store
+  country is mainland China offers only Qwen (Alibaba Cloud), names no other
+  AI service and gives no VPN advice. Everywhere else nothing changes, and
+  Android never has it. What the user had chosen and saved stays, and is in
+  use again when the App Store country changes. To see it in a debug build:
+  `flutter run --dart-define=CHOPSTATS_MAINLAND=true` (a release build
+  ignores this).
+- **Not built yet, and due before that release:**
+  - The filed domain has to be in use, or the filing is cancelled, and the
+    app loads nothing from it so far. An app's filing covers data for the
+    app only, such as a notice and the text of the privacy policy. A web
+    page on that domain needs a website filing of its own.
+  - Whether an app that calls a registered AI model has to be registered
+    itself (生成式人工智能服务登记), and whether a private person can do that,
+    is for the internet office of the filer's province to say. Until it has,
+    the edition goes out without AI, which still needs a switch, or not at
+    all. A number of the app's own is shown beside the model's.
+  - The day picture and the exported file say that their numbers are the
+    AI's. The labelling rules also ask for a mark in the file's own data.
+- **The day it is turned on**, all in one release:
+  1. `mainlandFilingNumber`: the number as granted, with its ending; and
+     `mainlandEditionReleased = true`. About then has the number's row.
+  2. `mainlandSite`: the base address of a site that opens in mainland China
+     (`https://…`, no slash at the end), with `help.html` and `privacy.html`
+     on it, both naming no AI service but Qwen. Not on the filed domain (see
+     above). While it is empty, the app opens the GitHub pages, which name
+     them all.
+  3. The photo permission text (`NSPhotoLibraryUsageDescription`), one for
+     every country: the edition has no restaurant lookup, so after its name
+     comes "(not offered in every country)" / 「（仅部分国家或地区提供）」, and
+     in Chinese the photos go to 「设置里的 AI 服务」, as there is nothing to
+     choose. In `Info.plist` and each `InfoPlist.strings`, the share
+     extension's too. `app/test/core/mainland_edition_test.dart` ties steps
+     1 to 3 together.
+  4. The privacy policy: the app asks the App Store for its country and
+     keeps only a yes or no, on the phone. Both READMEs: they say the app is
+     not on that store.
+  5. The store texts and screenshots: no AI service but Qwen, in either
+     language. A text is per language, not per country, so everybody gets
+     these. The description gives the model's name and registration number:
+     the regulator wants both in a prominent place or on the product page.
+  6. App Store Connect → App Compliance: the filing number. The Simplified
+     Chinese app name must be the filed one, character by character. Then
+     both questions. The edition has an AI service, so the first is *Yes*,
+     with Qwen's registration and an agreement from Alibaba Cloud that names
+     the developer; ask for that one early. With China mainland selected, no
+     version goes to review, for any country, before both are answered.
+  7. Review notes: what the edition leaves out, that the App Store country
+     decides (StoreKit's `Storefront`), that AI Provider › Test This
+     Provider names the edition, and how to see it: a sandbox account with
+     China mainland as its country. Add a demo key for Qwen.
+  8. The same account on an iPhone, before the submission. First, outside the
+     edition, save another service's key: without one Qwen stays the choice.
+     Then the first launch in the edition, a photo logged with a Qwen key,
+     and another country: the earlier service is back with its key.
+  9. App Availability: select China mainland. Deselecting it takes the app
+     out of that store only.
 - **Google Play** is not available in mainland China at all; the friends
   there stay on the GitHub Release APK (§ 6.6).
 
@@ -1962,10 +2029,7 @@ version goes out without a `v*` tag: § 6.6.)
 #    and kAppVersion in app/lib/services/backup/backup_files.dart = X.Y.Z
 # 2. edit app/android/whatsnew/whatsnew-{en-US,zh-CN}
 # 3. merge to main; if shared/prompts/ changed since the last release, deploy your own server too
-#    (docs/SERVER_DEPLOY.md): it builds its prompts from its own copy.
-#    First release after 1.9.0 only: Actions → Release → Run workflow → lane play, install that run's APK over
-#    1.9.0 on an Android phone and open it, because its libraries are packed a new way (§ 5) and the tag puts the
-#    APK on GitHub at once. Then
+#    (docs/SERVER_DEPLOY.md): it builds its prompts from its own copy. Then
 git tag vX.Y.Z && git push origin vX.Y.Z     # iOS + Android lanes, external-eligible TestFlight build, GitHub Release
 # or: Actions → Release → Run workflow → lane testflight | play | both (internal-only TestFlight build;
 #     play_track internal | alpha picks the Play track when PLAY_SERVICE_ACCOUNT_JSON is set)
@@ -2072,7 +2136,9 @@ version: `flutter --version` on the Mac, `FLUTTER_VERSION` in
 in `python-tests.yml`. Keep all four equal (the pin moved on the Mac but not
 in the workflows, or vice versa). `python-tests.yml` no longer floats on
 `stable`: it has been pinned since 2026-11-11, after a new stable broke
-`flutter analyze` on every PR. So a failure in the Tests workflow alone means
+`flutter analyze` on every PR. The pin never goes below 3.47.8, the first
+version whose Android apps refuse https certificates forged with the
+compromised eMudhra keys (GHSA-frr6-h895-5pxp). So a failure in the Tests workflow alone means
 its pin differs from the other three, not "the newest stable".
 
 **Android: "app-release.aab is signed with the DEBUG key"** — the keystore
@@ -2330,28 +2396,12 @@ names the app's controls as `app_en.arb` spells them, that its export list
 names every table an export holds, and that its iCloud Backup bullet says
 the backup copies everything an export holds.
 
-Waiting now, for the first App Store version after 1.9.0: **Edit meal**
-names the × beside each note kept on a meal by how the note starts,
-*Remove note: …* (删除说明「…」, `mealNoteRemoveNamed`), where 1.9.0 says
-**Remove this note** beside every note (`mealNoteRemoveLabel`). On the
-day that version is live, the page's *Delete a meal* bullet says VoiceOver
-names the button by the note's first words, as in *Remove note: the pork
-was lean*; `copy_consistency_test.dart` then checks the page against
-`mealNoteRemoveNamed`, and `mealNoteRemoveLabel`, which no screen shows
-and which stays only for that check, is deleted with this paragraph.
-
-Also waiting for that version: Settings ends with **Help & Feedback**
-(帮助与反馈), which opens this page, at its Chinese part when the app is
-in Chinese, and with the app's **Version** (版本). On that day the page's
-*Questions and bug reports* bullet adds *Please include the version shown
-at the bottom of Settings.*, and the last bullet of its Chinese part
-请写上「设置」页底部的版本号。
-
-A tap on Settings › Photos › **Background scan** opens *Recent background
-scans* itself, which 1.9.0 shows only on the test page (it stays there
-too). On that day the page's *Watch Camera Roll misses photos* bullet
-names that row instead of the way through **Test This Provider**, and the
-second bullet of its Chinese part adds 「设置 › 照片 › 后台扫描」.
+Nothing waits now: what 1.11.0 changed in *Describe a meal* went onto the
+page on the day it was live. The iPhone app's Settings › **Help &
+Feedback** opens this page too, at its Chinese part when the app is in
+Chinese, so keep the heading *中文*. The
+string `mealNoteRemoveLabel` stayed for this page alone while it described
+1.9.0; nothing uses it now, so the next change to the app can delete it.
 
 The README has its own list (*Lines tied to a release*, in its maintainer
 notes; go through all of it, for README.zh-CN.md too) and so do the slides

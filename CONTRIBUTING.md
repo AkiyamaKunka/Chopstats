@@ -36,7 +36,7 @@ but every report gets read.
 
 ## Development setup
 
-**App** (Flutter, Dart SDK ≥ 3.12.2):
+**App** (Flutter ≥ 3.47.8, see README):
 
 ```bash
 cd app

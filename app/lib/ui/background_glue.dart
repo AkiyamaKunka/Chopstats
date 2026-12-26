@@ -63,6 +63,7 @@ import 'meal_reveal.dart' show revealForMeal;
 import '../services/settings/app_language_sync.dart'
     show appLanguageAndroidPrefsKey, backgroundAppLanguage;
 import '../services/settings/app_settings.dart';
+import '../services/store/storefront.dart' show askMainlandStoreForRun;
 import 'photo_pipeline.dart';
 import 'play_channel.dart' show retireWatchCameraRoll;
 import 'refresh_signal.dart' show noteMealsChangedForOtherEngine;
@@ -1264,6 +1265,10 @@ Future<bool> _runAfterLaunch({
   // settings since the app last ran is this run's (read only).
   final languageAgreed =
       takeAndroidLanguageForRun(settings, prefs, android: !ios);
+  // The App Store's country as it is now decides which AI service this run
+  // sends to (core/mainland_edition.dart); without an answer, the one that
+  // the app stored last.
+  await askMainlandStoreForRun(settings);
   await recorder.stage(BackgroundRunStage.settings);
   // The Google Play build (core/app_channel.dart): the job of a GitHub
   // install it was installed over, run before the app was opened. No scan

@@ -7,6 +7,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../../core/mainland_edition.dart';
 import '../l10n.dart';
 
 class MetaGlassesBadge extends StatelessWidget {
@@ -37,7 +38,9 @@ class MetaGlassesBadge extends StatelessWidget {
           const SizedBox(width: 4),
           Flexible(
             child: Text(
-              context.l10n.captureMetaGlasses,
+              mainlandEdition
+                  ? context.l10n.captureMetaGlassesMainland
+                  : context.l10n.captureMetaGlasses,
               style: style,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,

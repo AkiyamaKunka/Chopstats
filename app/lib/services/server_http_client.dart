@@ -42,12 +42,16 @@
 /// https:// address). dart:io's HandshakeException passes through
 /// package:http unwrapped, and the analyzer took each for a dropped
 /// connection, retried in place. Verification itself is untouched.
+///
+/// And nothing goes to the server in the mainland edition, which has none
+/// (core/mainland_edition.dart mainlandRefuses).
 library;
 
 import 'dart:io' show CertificateException, HandshakeException, TlsException;
 
 import 'package:http/http.dart' as http;
 
+import '../core/mainland_edition.dart' show mainlandRefuses;
 import '../core/server_transport.dart'
     show
         kServerKeyOtherHostMessage,
@@ -140,6 +144,12 @@ class HttpsOnlyServerClient extends http.BaseClient {
   Future<http.StreamedResponse> send(http.BaseRequest request) async {
     if (serverAddressRefused(request.url.toString())) {
       throw ServerNeedsHttpsException(request.url);
+    }
+    // By its host: the Test page looks up the address of whichever AI
+    // service is in use through this client too.
+    if (mainlandRefuses(request.url)) {
+      throw http.ClientException(
+          'Not sent: not offered in this edition', request.url);
     }
     // Any spelling of the header (package:http's own map ignores case; a
     // request type with another map might not).

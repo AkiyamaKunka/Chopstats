@@ -19,6 +19,7 @@ import '../core/cjk_spacing.dart';
 import '../core/coerce.dart'
     show EstimateConfidence, isFoodTruthy, mealContextFields;
 import '../core/contracts.dart';
+import '../core/mainland_edition.dart';
 import '../core/outcome_kind.dart' show AnalysisErrorKind, classifyAnalysisError;
 import '../core/server_transport.dart'
     show
@@ -233,7 +234,9 @@ class ProviderDiagnostics {
                         ? l.diagFixVpn
                         : isServer
                             ? l.diagFixServerUnreachable
-                            : l.diagFixNetwork);
+                            : mainlandEdition
+                                ? l.diagFixNetworkMainland
+                                : l.diagFixNetwork);
         return;
       }
     }
@@ -267,7 +270,10 @@ class ProviderDiagnostics {
                 fix: keepsPhotos ? l.diagFixQuota : l.diagFixQuotaPlay)
             : DiagResult(
                 l.diagStageAuth, DiagStatus.warn, l.diagOutOfCredit,
-                detail: probe.message, fix: l.diagFixTopUp);
+                detail: probe.message,
+                fix: mainlandEdition
+                    ? l.diagFixTopUpMainland
+                    : l.diagFixTopUp);
       case KeyProbeResult.rateLimited:
         // The own server's check reached no verdict on the key (the proxy
         // in front of a stopped server answered 502, no answer in time, a
@@ -313,10 +319,17 @@ class ProviderDiagnostics {
       case KeyProbeResult.regionBlocked:
         // Every later stage fails the same way; "re-copy the key" would
         // be the wrong fix for a key the provider never looked at.
-        yield DiagResult(l.diagStageAuth, DiagStatus.fail,
-            joinCjkSpaces(l.errRegionBlocked(providerLabel(provider))),
+        final name = providerLabel(provider);
+        yield DiagResult(
+            l.diagStageAuth,
+            DiagStatus.fail,
+            joinCjkSpaces(mainlandEdition
+                ? l.errRegionBlockedMainland(name)
+                : l.errRegionBlocked(name)),
             detail: probe.message,
-            fix: joinCjkSpaces(l.diagFixVpnRegion(providerLabel(provider))));
+            fix: mainlandEdition
+                ? l.diagFixVpnRegionMainland
+                : joinCjkSpaces(l.diagFixVpnRegion(name)));
         return;
       case KeyProbeResult.accountBlocked:
         // Nor would a new key help here: the line itself says what to do in

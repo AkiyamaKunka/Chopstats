@@ -28,6 +28,7 @@ import '../services/photo/photo_library.dart';
 import '../services/photo/scan_status.dart' show PhotoScanStatus;
 import '../services/usual/usual_foods.dart' show UsualFoods;
 import 'ai_consent.dart' show SharedPhotoConsentGate;
+import 'described_meals.dart' show DescribedMeals;
 import 'meal_in_use.dart';
 import 'meal_reveal.dart' show MealReveals;
 import 'meal_thumbs.dart';
@@ -295,11 +296,16 @@ abstract class RecentPhotoPicker {
 
 /// A notice the app shell owes the user once: shown while [pending] says
 /// so, and forgotten through [shown] once dismissed. The Google Play
-/// build's word that it turned Watch Camera Roll off (play_channel.dart).
+/// build's word that it turned Watch Camera Roll off (play_channel.dart),
+/// and the mainland edition's first dialog (mainland_notice.dart).
 class OwedNotice {
-  const OwedNotice({required this.pending, required this.shown});
+  const OwedNotice({required this.pending, required this.shown, this.setUpKept});
   final bool Function() pending;
   final Future<void> Function() shown;
+
+  /// The mainland edition's only: whether an AI service the user had set up
+  /// is put aside for its own, which its dialog then says.
+  final bool Function()? setUpKept;
 }
 
 /// One camera-roll entry, bytes NOT read.
@@ -345,7 +351,7 @@ class RecentAsset {
 /// engine's own stream, whether the process had a link before or not.
 /// iPhone only, rare, and older than this wrapper, as every shell read the
 /// plugin before it (LINK-1 review, 2026-11-23; read from app_links
-/// 7.2.2's and Flutter 3.44.2's sources, not seen on a device).
+/// 7.2.2's and Flutter 3.47.9's sources, not seen on a device).
 ///
 /// A throw from [read] fails the first call's future, which HomeShell
 /// handles, instead of escaping the call.
@@ -475,6 +481,12 @@ class UiServices {
   /// kind, and in tests.
   final Future<void> Function()? keepBackgroundScan;
 
+  /// iPhone: asks the App Store again which country it is of
+  /// (services/store/storefront.dart askMainlandStore). The shell calls it
+  /// each time the app comes to the foreground. Null where it is never
+  /// asked (core/mainland_edition.dart asksAppStoreCountry), and in tests.
+  final Future<void> Function()? askAppStore;
+
   /// Looks for a meal the OTHER engine (a background run) saved since the
   /// last look, and sends this engine's meals-changed signal once when
   /// there is one; true then (refresh_signal.dart OtherEngineMeals). The
@@ -523,6 +535,11 @@ class UiServices {
   /// Camera Roll a GitHub install left on (play_channel.dart); the shell
   /// shows it over the first frame. Null elsewhere and in most tests.
   final OwedNotice? watchRetiredNotice;
+
+  /// The mainland edition's one dialog (mainland_notice.dart); the shell
+  /// shows it over the first frame, before anything else it asks. Null in
+  /// most tests.
+  final OwedNotice? mainlandNotice;
 
   /// Android: how an Export › Save to Device ended whose call died with an
   /// earlier engine (Android recreated the activity while the save screen
@@ -575,6 +592,11 @@ class UiServices {
   /// of its own.
   final PickedPhotoQueue? pickedPhotos;
 
+  /// The meals described in words, estimated and logged one after another
+  /// while the user goes on (described_meals.dart). The app has one such
+  /// line. Null in some tests: Describe makes a line of its own.
+  final DescribedMeals? describedMeals;
+
   const UiServices({
     required this.dao,
     required this.analyzer,
@@ -607,6 +629,7 @@ class UiServices {
     this.backgroundScanStuck,
     this.backgroundSchedule,
     this.keepBackgroundScan,
+    this.askAppStore,
     this.mealsChangedElsewhere,
     this.mealInUse,
     this.restaurantAssist,
@@ -614,6 +637,7 @@ class UiServices {
     this.mealChecksDone,
     this.cloudBackup,
     this.watchRetiredNotice,
+    this.mainlandNotice,
     this.lateSaveResult,
     this.latePick,
     this.describeDraft,
@@ -623,5 +647,6 @@ class UiServices {
     this.hashPhoto = _md5OffTheUiIsolate,
     this.similarPhotos,
     this.pickedPhotos,
+    this.describedMeals,
   });
 }

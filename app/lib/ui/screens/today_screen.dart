@@ -9,9 +9,11 @@ import 'dart:async' show Timer, unawaited;
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
+import '../../core/ai_numbers.dart' show hasAiNumbers;
 import '../../core/app_channel.dart' show photoLibraryInBuild;
 import '../../core/coerce.dart' show addCalendarDays;
 import '../../core/contracts.dart';
+import '../../core/mainland_edition.dart' show mainlandEdition;
 import '../../core/meal_check_logic.dart' show MealCheckRow, mealCheckForToday;
 import '../../services/garmin_client.dart';
 import '../../services/meal_checks_done.dart' show MealChecksDone;
@@ -25,6 +27,8 @@ import 'package:share_plus/share_plus.dart';
 
 import '../ai_setup.dart' show aiSetUp;
 import '../auto_scan_paused.dart';
+import '../described_meals.dart';
+import '../in_view.dart';
 import '../l10n.dart';
 import '../unit_text.dart';
 import '../widgets/calorie_ring.dart';
@@ -37,6 +41,8 @@ import '../refresh_signal.dart';
 import '../restaurant_assist_controls.dart';
 import '../services.dart' show SettingsStore;
 import '../../services/usual/usual_foods.dart';
+import '../widgets/described_meals_rows.dart';
+import '../widgets/list_head.dart';
 import '../widgets/usual_chip.dart';
 import '../widgets/usual_offer_card.dart'
     show showUsualSnack, showUsualUsedSnack;
@@ -115,6 +121,14 @@ class TodayScreen extends StatefulWidget {
 
   /// Edit meal's near-copies (similar_photos.dart); null shows none.
   final SimilarPhotos? similarPhotos;
+
+  /// The meals described in words that are no meals yet, each with a row
+  /// under the totals (widgets/described_meals_rows.dart). Null (tests)
+  /// shows none.
+  final DescribedMeals? described;
+
+  /// Goes to a meal of another day, from the row of one described for it.
+  final void Function(int mealId)? onShowMeal;
   const TodayScreen(
       {super.key,
       required this.dao,
@@ -132,7 +146,9 @@ class TodayScreen extends StatefulWidget {
       this.scanStatus,
       this.onRetryScan,
       this.onShowUncheckedPhotos,
-      this.similarPhotos});
+      this.similarPhotos,
+      this.described,
+      this.onShowMeal});
 
   @override
   State<TodayScreen> createState() => TodayScreenState();
@@ -188,16 +204,32 @@ class TodayScreenState extends State<TodayScreen>
   @override
   void initState() {
     super.initState();
+    widget.described?.looks.addListener(_showTop);
     reload();
   }
 
   @override
   void dispose() {
+    widget.described?.looks.removeListener(_showTop);
     _dayRoll?.cancel();
     super.dispose();
   }
 
-  /// The meal list's sliver: always built while the list is, so [reveal]
+  /// To the rows of the described meals, at the top. One is put in line on
+  /// a page over this one, which is there already once that has closed.
+  void _showTop() => scrollToTop(revealAnchor);
+
+  /// The meal of a described one's row, once it is logged.
+  void _showDescribed(DescribedMeal entry) {
+    final id = entry.meals.first.id;
+    if (entry.day == isoDate(_now())) {
+      unawaited(reveal(id));
+    } else {
+      widget.onShowMeal?.call(id);
+    }
+  }
+
+  /// The sliver over the meals: always built while the list is, so [reveal]
   /// finds the scroll view however far it is scrolled.
   final GlobalKey _listKey = GlobalKey(debugLabel: 'todayList');
 
@@ -710,22 +742,26 @@ class TodayScreenState extends State<TodayScreen>
       onRefresh: reload,
       child: _withTitle(context,
           eaten: foodMeals.isEmpty ? null : todayTotals(foodMeals).cal, [
-        // Room under the last meal for the shell's + 记录 button.
-        SliverPadding(
-          key: _listKey,
-          padding: const EdgeInsets.only(bottom: AppSpace.fabClearance),
-          sliver: SliverList.list(children: [
+        ListHead(key: _listKey, children: [
           _totalsHeader(context, foodMeals),
           // Under the totals, so they never move when it comes and goes.
-          if (widget.scanStatus != null)
+          if (widget.scanStatus case final status?)
             PhotoScanRow(
-                status: widget.scanStatus!,
+                status: status,
                 onRetry: widget.onRetryScan == null ? null : _retryScan,
                 onShowUnchecked: widget.onShowUncheckedPhotos,
                 pausedText: switch (widget.settings) {
                   null => null,
                   final settings => (l) => autoScanPausedText(l, settings),
                 }),
+          if (widget.described case final line?)
+            DescribedMealsRows(
+                line: line, onShow: _showDescribed, now: widget.now),
+        ]),
+        // Room under the last meal for the shell's + 记录 button.
+        SliverPadding(
+          padding: const EdgeInsets.only(bottom: AppSpace.fabClearance),
+          sliver: SliverList.list(children: [
           if (foodMeals.isEmpty)
             _empty(context)
           else
@@ -786,13 +822,19 @@ class TodayScreenState extends State<TodayScreen>
       );
     }
 
-    final settings = widget.settings;
-    if (settings == null) return hint();
+    final settings = widget.settings, line = widget.described;
     return ListenableBuilder(
-      listenable: settings.changes,
-      builder: (_, _) => hint(
-          noAi: widget.onSetUpAi != null && !aiSetUp(settings),
-          watching: settings.watcherEnabled),
+      listenable: Listenable.merge([settings?.changes, line]),
+      builder: (_, _) {
+        // A meal of today is on its way, with a row of its own.
+        if (line != null && line.hasOn(isoDate(_now()))) {
+          return const SizedBox.shrink();
+        }
+        if (settings == null) return hint();
+        return hint(
+            noAi: widget.onSetUpAi != null && !aiSetUp(settings),
+            watching: settings.watcherEnabled);
+      },
     );
   }
 
@@ -915,6 +957,15 @@ class TodayScreenState extends State<TodayScreen>
               l,
               _garminLine(context, totals.cal, garmin.activeCalories),
               key: const Key('garminBurnLine'),
+              style: footnote,
+            ),
+          ],
+          // The mainland edition says it once for the day, not per meal.
+          if (mainlandEdition && foodMeals.any(hasAiNumbers)) ...[
+            const SizedBox(height: AppSpace.cardGap),
+            Text(
+              l.aiNumbersMainland,
+              key: const Key('aiNumbersLine'),
               style: footnote,
             ),
           ],

@@ -217,7 +217,7 @@ bool _githubTagMatches(String pattern, String tag) {
 /// "Effective date:" line must say the same. Whoever merges a branch that
 /// changes the policy sets both to the merge date (docs/RELEASING.md § 6.8);
 /// this pin can only check that they agree, not that the date is new.
-const kPolicyEffectiveDate = '2026-12-21';
+const kPolicyEffectiveDate = '2026-12-22';
 
 /// x.y.z against x.y.z, number by number (1.10.0 is above 1.9.0).
 int _compareVersions(String a, String b) {
@@ -644,11 +644,14 @@ void main() {
     // Where a provider PROCESSES the data is a privacy disclosure, not
     // reachability advice: the consent dialog keeps it. OpenRouter's photo
     // consent and its Restaurant nutrition sheet say the model picked may
-    // take it there (sweep C14 and its review).
+    // take it there (sweep C14 and its review). The mainland edition's
+    // line on the test page says which App Store it is for, and only that
+    // edition shows it.
     const disclosures = {
       'aiConsentChinaNote',
       'aiConsentRelayChinaNote',
       'restaurantConsentRelayChinaNote',
+      'diagEditionMainland',
     };
     final mainlandOrVpn = RegExp(
       r'\bvpn\b|mainland|\bchina\b|chinese|hong kong|firewall',
@@ -1020,10 +1023,10 @@ void main() {
 
     // android-v1.7.0 (b207) carries the name 1.7.0, and the policy dates
     // two Android changes from 1.7.1, so main was 1.7.1 from PR #77 on
-    // (decided on 2026-11-20), 1.7.2 from the 1.7.2 prep on (decided on
-    // 2026-11-23), and it is 1.8.0 since the 1.8.0 prep (decided on
-    // 2026-11-24, docs/RELEASING.md § 6.6), with no policy change for
-    // either bump: 1.7.1 is still the newest version the policy names.
+    // (decided on 2026-11-20). The bumps to 1.7.2, 1.8.0, 1.9.0, 1.10.0 and
+    // 1.11.0 (2026-11-23 to 2026-12-22, docs/RELEASING.md § 6.6) came with
+    // no version of their own in the policy: 1.7.1 is still the newest one
+    // it names.
     // Whatever version the policy names last must be the next build's:
     // while pubspec is behind it, § 6.6 names the version to bump to and
     // § 6.8 keeps the step before the lane play run (review of #72; RD-1).

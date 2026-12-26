@@ -47,6 +47,8 @@ import 'package:calorie_tracker/services/places/places.dart'
     show placesChannelName;
 import 'package:calorie_tracker/services/settings/app_language_sync.dart'
     show appLanguageChannelName;
+import 'package:calorie_tracker/services/store/storefront.dart'
+    show storefrontChannelName;
 import 'package:calorie_tracker/ui/app.dart' show systemBarsChannelName;
 import 'package:flutter_test/flutter_test.dart';
 
@@ -129,6 +131,9 @@ final Map<String, Map<String, Set<String>>> _senders = {
     appLanguageChannelName: {'phone', 'get', 'set'},
     backgroundRestrictionChannel.name: {'installTimes'},
   },
+  'lib/services/store/storefront.dart': {
+    storefrontChannelName: {'country'},
+  },
   'lib/services/analysis_keep_alive.dart': {
     keepAliveChannelName: {'reset', 'begin', 'end'},
   },
@@ -165,6 +170,7 @@ final Map<String, ({String? swiftPlugin, String? kotlinConst})> _homes = {
     swiftPlugin: 'BackgroundSchedulePlugin',
     kotlinConst: null
   ),
+  storefrontChannelName: (swiftPlugin: 'StorefrontPlugin', kotlinConst: null),
   filesChannelName: (swiftPlugin: null, kotlinConst: 'FILES_CHANNEL'),
   backgroundRestrictionChannel.name: (swiftPlugin: null, kotlinConst: 'CHANNEL'),
   keepAliveChannelName: (swiftPlugin: null, kotlinConst: 'KEEP_ALIVE_CHANNEL'),

@@ -182,6 +182,12 @@ abstract class MealsDao {
   Future<MealSaveResult> saveMealWithOutcome(Meal meal,
       {IngestionStatus? markStatus, String? ownerStamp});
 
+  /// Logs [meals], which belong together (one description can be several),
+  /// in one transaction: all of them or, when it throws, none. Their ids, in
+  /// the same order. For meals without a photo: no photo ledger is read or
+  /// written.
+  Future<List<int>> saveMeals(List<Meal> meals);
+
   /// The meal [mealId] as stored ([MealSnapshot]), or null when no such
   /// meal exists. Read-only.
   Future<MealSnapshot?> mealSnapshot(int mealId);
@@ -635,16 +641,23 @@ class TextIntentOutcome {
 /// default method on [AnalyzerService]: the test fakes `implements` it, and
 /// an outcome VALUE (not a "last error" field) keeps the shared analyzer
 /// free of per-call state.
+///
+/// [stillWanted] is asked before the text goes out again: the own server is
+/// asked for up to two minutes while it is busy. False ends the call with the
+/// failure it has.
 abstract interface class TextIntentExplainer {
-  Future<TextIntentOutcome> textIntentOutcome(String prompt);
+  Future<TextIntentOutcome> textIntentOutcome(String prompt,
+      {bool Function()? stillWanted});
 }
 
 /// [AnalyzerService.textIntent] with its failure reason when [analyzer] can
-/// give one; otherwise the plain reply with no reason.
-Future<TextIntentOutcome> askTextIntent(
-    AnalyzerService analyzer, String prompt) async {
+/// give one; otherwise the plain reply with no reason. [stillWanted]: see
+/// [TextIntentExplainer].
+Future<TextIntentOutcome> askTextIntent(AnalyzerService analyzer, String prompt,
+    {bool Function()? stillWanted}) async {
   if (analyzer is TextIntentExplainer) {
-    return (analyzer as TextIntentExplainer).textIntentOutcome(prompt);
+    return (analyzer as TextIntentExplainer)
+        .textIntentOutcome(prompt, stillWanted: stillWanted);
   }
   return TextIntentOutcome(await analyzer.textIntent(prompt));
 }
@@ -782,18 +795,38 @@ class NlReply {
       this.applied = false});
 }
 
-/// Result of describing a meal in free text: [analysis] on success (the
-/// coerced food analysis, NOT yet saved), else [error] for display.
+/// Result of describing a meal in free text: the food analyses the reply
+/// holds (coerced, NOT yet saved), else [error] for display.
 class DescribeOutcome {
-  const DescribeOutcome({this.analysis, this.error, this.warning});
+  const DescribeOutcome(
+      {this.analysis,
+      this.more = const [],
+      this.error,
+      this.passing = false,
+      this.quotaPaused = false});
+
+  /// The meal; the first one when the text described several.
   final Map<String, dynamic>? analysis;
+
+  /// The other meals of the text ("eggs for breakfast, then a salad for
+  /// lunch"). Every one of them is logged: dropping one would under-count
+  /// the user's day with no way to notice.
+  final List<Map<String, dynamic>> more;
+
   final String? error;
 
-  /// Non-fatal honesty: set when the reply described MORE meals than the
-  /// single previewed one. Silently keeping the first would under-count the
-  /// user's day with no way to notice.
-  final String? warning;
+  /// The same text sent again may be answered: the AI could not be reached,
+  /// or was busy. False for a refusal that would come again (a wrong key,
+  /// the day's quota), and for every answer the AI did give: the same words
+  /// would be paid for again and most likely answered the same.
+  final bool passing;
+
+  /// Refused for Gemini's daily limit. [error] names the end of the pause as
+  /// of this moment ("tomorrow"): what shows it later words it again.
+  final bool quotaPaused;
+
   bool get ok => analysis != null;
+  List<Map<String, dynamic>> get meals => [?analysis, ...more];
 }
 
 /// The hardened NL executor (spec §4): builds the prompt from the meals
@@ -805,13 +838,15 @@ abstract class NlExecutor {
   Future<String> confirmPendingDelete(List<int> mealIds);
 
   /// Analyze free text as a NEW meal ONLY — never a correction or delete —
-  /// and return it for PREVIEW without saving. Works in any language (the
-  /// shared prompt is multilingual). The dedicated entry exists because
+  /// and return it without saving (ui/described_meals.dart logs it). Works
+  /// in any language (the shared prompt is multilingual). The dedicated
+  /// entry exists because
   /// handleText is intent-routed: "a latte and two eggs" against a
   /// non-empty recent-meals list can legitimately parse as a correction of
   /// an existing meal, which is not what someone typing into a "describe a
-  /// meal" box means.
-  Future<DescribeOutcome> describeMeal(String text);
+  /// meal" box means. [stillWanted]: see [TextIntentExplainer].
+  Future<DescribeOutcome> describeMeal(String text,
+      {bool Function()? stillWanted});
 }
 
 /// Photo intake events (spec §6). Implementations: Android background watch

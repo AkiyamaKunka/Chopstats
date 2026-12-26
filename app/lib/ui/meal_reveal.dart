@@ -1,12 +1,13 @@
 /// "Show me that meal": a tap on a Logged meals card (both phones), a meal
 /// logged with the + Log button, whichever way, or cut by the leftovers
-/// logged there (add_flow.dart), the View on the snackbar that answers a
-/// photo picked in the app once its screen was closed (both phones) and,
-/// on Android, the View after a shared photo was logged ask the app shell
-/// to go to the meal (HomeShell): Today, the meal on screen and briefly
-/// ringed, or that day in History for a meal dated another day. A tap on
-/// the cards' group summary (Android) asks for the day of the group's
-/// newest meal, with nothing ringed ([MealReveal.dayOf]).
+/// logged there (add_flow.dart; one described in words is logged later, and
+/// asks once its row or the View of its message is tapped), the View on the
+/// snackbar that answers a photo picked in the app once its screen was
+/// closed (both phones) and, on Android, the View after a shared photo was
+/// logged ask the app shell to go to the meal (HomeShell): Today, the meal
+/// on screen and briefly ringed, or that day in History for a meal dated
+/// another day. A tap on the cards' group summary (Android) asks for the
+/// day of the group's newest meal, with nothing ringed ([MealReveal.dayOf]).
 ///
 /// A tap on the daily summary's card (both phones) asks for the day the
 /// card describes ([MealReveal.day]), again with nothing ringed.

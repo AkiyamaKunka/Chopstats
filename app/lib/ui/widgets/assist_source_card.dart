@@ -34,6 +34,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../../core/cjk_spacing.dart' show joinCjkSpaces;
+import '../../core/mainland_edition.dart' show mainlandEdition;
 import '../app_formats.dart';
 import '../assist_view.dart';
 import '../format.dart' show formatKcal, formatOneDecimal;
@@ -369,23 +370,27 @@ class AssistSourceCard extends StatelessWidget {
                 key: const Key('assistSourceNotOfficial'),
                 style: muted,
               ),
-            Text(
-              // zh: '通过 {provider}' beside a plan (你服务器上的 Claude).
-              joinCjkSpaces(view.fetchedOn.isNotEmpty
-                  ? l.assistViaSaved(
-                      provider.isEmpty ? '—' : provider,
-                      AppFormats.shortDate(context, view.fetchedOn, now: now),
-                    )
-                  : l.assistVia(
-                      provider.isEmpty ? '—' : provider,
-                      view.decidedOn.isEmpty
-                          ? '—'
-                          : AppFormats.shortDate(context, view.decidedOn,
-                              now: now),
-                    )),
-              key: const Key('assistVia'),
-              style: muted,
-            ),
+            // Not in the mainland edition: it names no AI service it does
+            // not offer, and it makes no lookups of its own.
+            if (!mainlandEdition)
+              Text(
+                // zh: '通过 {provider}' beside a plan (你服务器上的 Claude).
+                joinCjkSpaces(view.fetchedOn.isNotEmpty
+                    ? l.assistViaSaved(
+                        provider.isEmpty ? '—' : provider,
+                        AppFormats.shortDate(context, view.fetchedOn,
+                            now: now),
+                      )
+                    : l.assistVia(
+                        provider.isEmpty ? '—' : provider,
+                        view.decidedOn.isEmpty
+                            ? '—'
+                            : AppFormats.shortDate(context, view.decidedOn,
+                                now: now),
+                      )),
+                key: const Key('assistVia'),
+                style: muted,
+              ),
             Text(
               view.grounded ? l.assistGrounded : l.assistNotGrounded,
               key: const Key('assistGrounding'),

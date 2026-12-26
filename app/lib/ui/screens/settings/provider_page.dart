@@ -10,7 +10,8 @@
 ///
 /// This page shows which type is active (checkmark + the concrete choice
 /// as the row value) and hosts the one Test action; everything else lives
-/// one level down. Shared constants for both pages live here.
+/// one level down. Shared constants for both pages live here. The mainland
+/// edition (core/mainland_edition.dart) has the first type only.
 library;
 
 import 'dart:io' show Platform;
@@ -20,6 +21,7 @@ import 'package:flutter/material.dart';
 import '../../../core/app_channel.dart'
     show appChannel, photoLibraryInBuild;
 import '../../../core/contracts.dart';
+import '../../../core/mainland_edition.dart';
 import '../../ai_consent.dart';
 import '../../ai_setup.dart' show aiKeyMissing;
 import '../../diagnostics.dart';
@@ -256,11 +258,35 @@ class ProviderSettingsPage extends StatefulWidget {
 }
 
 class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
+  late final Listenable _changes;
+
+  /// Whether the page was last drawn as the mainland edition's.
+  bool _drawnForMainland = mainlandEdition;
+
+  @override
+  void initState() {
+    super.initState();
+    _changes = widget.settings.changes..addListener(_onSettingsChanged);
+  }
+
+  /// The App Store's answer can turn the mainland edition on or off while
+  /// the page is open.
+  void _onSettingsChanged() {
+    if (mounted && _drawnForMainland != mainlandEdition) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _changes.removeListener(_onSettingsChanged);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final settings = widget.settings;
+    final mainland = _drawnForMainland = mainlandEdition;
     final planActive = settings.provider == 'server';
     final keyActive = !planActive && !aiKeyMissing(settings);
     return GroupedPage(
@@ -296,7 +322,9 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
           ),
         GroupedSection(
           header: context.l10n.connectionTypeHeader,
-          footer: context.l10n.connectionTypeFooter,
+          footer: mainland
+              ? context.l10n.apiProviderFooterMainland
+              : context.l10n.connectionTypeFooter,
           children: [
             GroupedRow(
               key: const Key('apiKeyTypeRow'),
@@ -323,32 +351,33 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
             // The user's own server (owner decision R-F5, 2026-10-29): a
             // server icon, "Your own server", and the bare AI name as the
             // value — the title already says where it runs.
-            GroupedRow(
-              key: const Key('subscriptionTypeRow'),
-              icon: Icons.dns_outlined,
-              iconColor: scheme.tertiary,
-              title: context.l10n.typeSubscription,
-              value: planActive
-                  ? serverPlanName(context.l10n, settings.serverBackend)
-                  : null,
-              selected: planActive,
-              trailing: planActive
-                  ? Icon(Icons.check, size: 20, color: scheme.primary)
-                  : null,
-              showChevron: true,
-              onTap: () async {
-                await Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => SubscriptionProviderPage(
-                    settings: settings,
-                    startClaudeAuth: widget.startClaudeAuth,
-                    completeClaudeAuth: widget.completeClaudeAuth,
-                    serverLoginState: widget.serverLoginState,
-                    openUrl: widget.openUrl,
-                  ),
-                ));
-                if (mounted) setState(() {});
-              },
-            ),
+            if (!mainland)
+              GroupedRow(
+                key: const Key('subscriptionTypeRow'),
+                icon: Icons.dns_outlined,
+                iconColor: scheme.tertiary,
+                title: context.l10n.typeSubscription,
+                value: planActive
+                    ? serverPlanName(context.l10n, settings.serverBackend)
+                    : null,
+                selected: planActive,
+                trailing: planActive
+                    ? Icon(Icons.check, size: 20, color: scheme.primary)
+                    : null,
+                showChevron: true,
+                onTap: () async {
+                  await Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => SubscriptionProviderPage(
+                      settings: settings,
+                      startClaudeAuth: widget.startClaudeAuth,
+                      completeClaudeAuth: widget.completeClaudeAuth,
+                      serverLoginState: widget.serverLoginState,
+                      openUrl: widget.openUrl,
+                    ),
+                  ));
+                  if (mounted) setState(() {});
+                },
+              ),
           ],
         ),
         GroupedSection(
@@ -376,9 +405,12 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
                     // Which Android build this is: the GitHub APK or the
                     // Google Play one (core/app_channel.dart).
                     channel: Platform.isAndroid ? appChannel : null,
-                    loadRestaurantLookups:
-                        widget.restaurantAssist?.lookupsDiagnostics,
-                    loadConfidence: widget.dao == null
+                    // Both are about the restaurant lookups, which the
+                    // mainland edition does not have.
+                    loadRestaurantLookups: mainlandEdition
+                        ? null
+                        : widget.restaurantAssist?.lookupsDiagnostics,
+                    loadConfidence: mainlandEdition || widget.dao == null
                         ? null
                         : () async {
                             final now = DateTime.now();

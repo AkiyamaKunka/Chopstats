@@ -44,6 +44,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:url_launcher/url_launcher.dart' as launcher;
 
+import '../../../core/mainland_edition.dart';
 import '../../../core/server_transport.dart'
     show
         claudeSignInLink,
@@ -196,6 +197,7 @@ class _SubscriptionProviderPageState
   /// address.
   void _onSettingsChanged() {
     if (!mounted) return;
+    if (mainlandEdition) return _leave();
     final address = widget.settings.serverBaseUrl;
     setState(() {
       if (address != _addressSeen) {
@@ -209,6 +211,19 @@ class _SubscriptionProviderPageState
       }
       _syncKeyField();
     });
+  }
+
+  /// The mainland edition has no server of the user's own. The App Store's
+  /// answer can turn it on while this page is open: the page closes, with
+  /// what is open on top of it. The server stays as it is saved: an address
+  /// still being typed is dropped, which leaving the page would save.
+  void _leave() {
+    _serverUrlEdited = false;
+    final route = ModalRoute.of(context);
+    if (route == null || !route.isActive) return;
+    Navigator.of(context)
+      ..popUntil((r) => r == route)
+      ..pop();
   }
 
   @override

@@ -43,9 +43,9 @@
 ///     the save, which is what the owner's phone would have written;
 ///   * the screens the Log sheet pushes label days with it. The stories
 ///     are dated before any day a test can run on, so a label never reads
-///     "Today" by accident. Enter manually and the describe preview date
-///     the new meal with it, so a story pushes that editor itself with its
-///     own clock ([pushFromLog]) instead of going through the sheet.
+///     "Today" by accident. Enter manually and Describe a meal date the
+///     new meal with it, so a story pushes that screen itself with its own
+///     clock ([pushFromLog]) instead of going through the sheet.
 library;
 
 import 'dart:async';
@@ -69,6 +69,7 @@ import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/services/usual/usual_choices.dart'
     show usualChoicesPrefsKey;
 import 'package:calorie_tracker/services/usual/usual_foods.dart';
+import 'package:calorie_tracker/ui/described_meals.dart';
 import 'package:calorie_tracker/ui/di.dart' show createSettingsStore;
 import 'package:calorie_tracker/ui/format.dart'
     show byMealClock, displayClock, friendlyHistoryDay;
@@ -339,6 +340,7 @@ class Phone {
   late final AssistLocalState assistState;
   late final PhotoPipeline pipeline;
   late final DefaultNlExecutor executor;
+  late final DescribedMeals described;
   final MealInUseRegistry mealInUse = MealInUseRegistry();
   late final MealAssist assist;
   late final RestaurantAssistControls controls;
@@ -400,6 +402,8 @@ class Phone {
       clock: p.clock,
     );
     p.executor = DefaultNlExecutor(p.dao, p.ai, p.settings);
+    p.described = DescribedMeals(
+        executor: p.executor, dao: p.dao, settings: p.store, clock: p.clock);
 
     p.docs = folder == null
         ? MemoryDocStore()
@@ -468,6 +472,7 @@ class Phone {
       mealInUse: p.mealInUse,
       restaurantAssist: p.controls,
       usualFoods: p.usual,
+      describedMeals: p.described,
     );
     return p;
   }
@@ -646,6 +651,7 @@ class _StoryShellState extends State<StoryShell>
         settings: s.settings,
         noteCorrector: noteCorrectorOf(s.executor),
         usual: s.usualFoods,
+        described: s.describedMeals,
         now: p.clock,
       ),
       floatingActionButton: FloatingActionButton(
@@ -701,7 +707,7 @@ Future<void> reopen(WidgetTester tester) async {
 /// Pushes [screen] over the app the way the Log sheet pushes one, and
 /// sends the meals signal when it closes (openAddFlow's onChanged). For
 /// the screens the Log sheet would build with the device clock (Enter
-/// manually, the describe preview): the story passes its own clock.
+/// manually, Describe a meal): the story passes its own clock.
 Future<void> pushFromLog(WidgetTester tester, Widget screen) async {
   final navigator = tester.state<NavigatorState>(find.byType(Navigator).first);
   unawaited(navigator

@@ -11,6 +11,7 @@ import 'dart:typed_data';
 import 'package:flutter/material.dart';
 
 import '../../core/contracts.dart';
+import '../../core/mainland_edition.dart';
 import '../../core/server_transport.dart' show isServerCertificateMessage;
 import '../../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../../services/photo/coverage.dart';
@@ -24,6 +25,7 @@ import '../large_text.dart';
 import '../theme/app_dialog.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart';
+import '../widgets/headings.dart';
 import '../widgets/message_bar.dart';
 import '../widgets/reply_note.dart';
 
@@ -413,6 +415,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
               children: [
                 Semantics(
                   header: true,
+                  headingLevel: sectionHeadingLevel,
                   container: true,
                   child: Text(title,
                       style: theme.textTheme.titleSmall
@@ -484,7 +487,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
     final canDecrease = !busy && _days > _minDays;
     return Scaffold(
       backgroundColor: pageColor(context),
-      appBar: AppBar(title: Text(context.l10n.covTitle)),
+      appBar: AppBar(title: PageTitle(context.l10n.covTitle)),
       body: ListView(
         padding: EdgeInsets.only(bottom: scrollEndInset(context)),
         children: [
@@ -753,7 +756,11 @@ class _SummaryCard extends StatelessWidget {
               // Kept out by the Meta glasses photos switch, not missed:
               // no tiles and no Log all for them.
               if (report.glassesOff.isNotEmpty)
-                  context.l10n.covGlassesOffCount(report.glassesOff.length),
+                  mainlandEdition
+                      ? context.l10n.covGlassesOffCountMainland(
+                          report.glassesOff.length)
+                      : context.l10n
+                          .covGlassesOffCount(report.glassesOff.length),
               if (report.failed.isNotEmpty)
                   context.l10n.covFailedCount(report.failed.length),
               if (report.deleted > 0)

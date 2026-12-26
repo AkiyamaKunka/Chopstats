@@ -10,7 +10,9 @@
 /// - for a photo shared into the app, held until answered
 ///   ([SharedPhotoConsentGate]);
 /// - when Watch Camera Roll is turned on (settings_screen.dart), and when
-///   the recipient changes while it is on ([confirmAiRecipientChange]).
+///   the recipient changes while it is on ([confirmAiRecipientChange]). The
+///   mainland edition can change it with no choice made: the app shell asks
+///   then ([watchedRecipientUnasked]).
 ///
 /// And once more when the text changed what is sent since the current
 /// recipient was allowed: by the app shell for a change to what goes on
@@ -24,11 +26,13 @@
 /// about or sent, and one line says how many were not sent
 /// ([askSharedPhotoConsent]). A share after the answer asks again.
 ///
-/// These are the questions. Every automatic send already needs the
-/// watcher, and the watcher only runs for a consented recipient; the photo
-/// pipeline reads the answer once more at each send (photo_pipeline.dart
-/// AiSendGate), because an admitted photo can still be waiting its turn
-/// when the consent is withdrawn or the provider changes.
+/// These are the questions. Every automatic send of a photo already needs
+/// the watcher, and the watcher only runs for a consented recipient; the
+/// photo pipeline reads the answer once more at each send
+/// (photo_pipeline.dart AiSendGate), because an admitted photo can still be
+/// waiting its turn when the consent is withdrawn or the provider changes.
+/// A described meal, which the app may send again by itself, does the same
+/// (described_meals.dart).
 library;
 
 import 'dart:async';
@@ -39,6 +43,7 @@ import 'package:flutter/material.dart';
 import '../core/ai_consent.dart';
 import '../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../core/contracts.dart' show IntakePhoto, ShareDeliveries;
+import '../core/mainland_edition.dart';
 import '../core/server_transport.dart'
     show isCleartextServerUrl, serverAddressRefused;
 import 'l10n.dart';
@@ -55,6 +60,14 @@ String currentAiConsentRoute(SettingsStore s) =>
 /// the send fails with its own 'no key' message) and it is not allowed yet.
 bool aiConsentNeeded(SettingsStore s) =>
     s.apiKey.trim().isNotEmpty && !s.hasAiConsent(currentAiConsentRoute(s));
+
+/// Whether Watch Camera Roll is on for an AI service nobody has allowed: the
+/// mainland edition put its own in the place of the chosen one
+/// (AppSettings.provider). It gets no photo until then (AiSendGate), and the
+/// camera roll with any Allow. So the app shell asks without waiting for a
+/// send, and every question before one says what goes.
+bool watchedRecipientUnasked(SettingsStore s) =>
+    mainlandEdition && s.watcherEnabled && aiConsentNeeded(s);
 
 /// The AI company itself, e.g. 'Google (Gemini)' or, for the user's own
 /// server, the company behind its plan.
@@ -174,7 +187,8 @@ Future<bool> showAiConsentDialog(
 /// be sent yet, or the user just allowed it — which is saved). Not now
 /// shows [declined] (default: "Nothing was sent.") and returns false;
 /// [declinedAtAnswer], when given, words that line instead, read at the
-/// moment of the answer.
+/// moment of the answer. The camera-roll notice leads when an Allow would
+/// send the camera roll too ([watchedRecipientUnasked]).
 Future<bool> ensureAiConsent(BuildContext context, SettingsStore settings,
     {String? declined, String Function()? declinedAtAnswer}) async {
   if (!aiConsentNeeded(settings)) return true;
@@ -184,10 +198,20 @@ Future<bool> ensureAiConsent(BuildContext context, SettingsStore settings,
   final ok = await showAiConsentDialog(context,
       provider: settings.provider,
       serverBackend: settings.serverBackend,
-      serverBaseUrl: settings.serverBaseUrl);
+      serverBaseUrl: settings.serverBaseUrl,
+      appendix: watchedRecipientUnasked(settings)
+          ? _cameraRollNotice(context.l10n, settings)
+          : null,
+      leadWithAppendix: true);
   if (ok) {
     await settings.setAiConsent(route, granted: true);
-    return true;
+    // The App Store's answer can put another service in use while the
+    // question is open (AppSettings.setMainlandStore). That one was not
+    // asked about.
+    if (currentAiConsentRoute(settings) == route) return true;
+    return context.mounted &&
+        await ensureAiConsent(context, settings,
+            declined: declined, declinedAtAnswer: declinedAtAnswer);
   }
   messenger?.showSnackBar(SnackBar(
       content: Text(declinedAtAnswer?.call() ?? declinedText)));
@@ -227,13 +251,24 @@ Future<bool> confirmAiRecipientChange(BuildContext context,
       serverBackend: serverBackend,
       serverBaseUrl: settings.serverBaseUrl,
       // The camera-roll notice first: it is why this is asked now.
-      appendix: joinCjkSpaces(l.watcherDisclosureBody(
-          providerDisplayLabel(l, provider, serverBackend),
-          settings.lookbackDays.clamp(1, 30))),
+      appendix: _cameraRollNotice(l, settings,
+          provider: provider, serverBackend: serverBackend),
       leadWithAppendix: true);
   if (!ok) return false;
   await settings.setAiConsent(route, granted: true);
   return true;
+}
+
+/// The notice Watch Camera Roll is turned on with (settings_screen.dart),
+/// about the recipient given here, or else the one in use.
+String _cameraRollNotice(AppLocalizations l, SettingsStore settings,
+    {String? provider, String? serverBackend}) {
+  final name = providerDisplayLabel(l, provider ?? settings.provider,
+      serverBackend ?? settings.serverBackend);
+  final days = settings.lookbackDays.clamp(1, 30);
+  return joinCjkSpaces(mainlandEdition
+      ? l.watcherDisclosureBodyMainland(name, days)
+      : l.watcherDisclosureBody(name, days));
 }
 
 /// Whether the app shell should ask once more for the CURRENT recipient:
@@ -270,10 +305,7 @@ String _updateAppendix(
         AppLocalizations l, SettingsStore settings, int version) =>
     [
       ...aiConsentUpdateLeads(l, version),
-      if (settings.watcherEnabled)
-        joinCjkSpaces(l.watcherDisclosureBody(
-            providerDisplayLabel(l, settings.provider, settings.serverBackend),
-            settings.lookbackDays.clamp(1, 30))),
+      if (settings.watcherEnabled) _cameraRollNotice(l, settings),
     ].join('\n\n');
 
 /// The one-time question for [aiConsentUpdateNeeded], under a title saying
@@ -342,7 +374,9 @@ Future<bool> ensureMealNoteConsent(
       allowKey: const Key('mealNoteConsentAllow'));
   if (ok) {
     await settings.setAiConsent(route, granted: true);
-    return true;
+    // Another service in use by now, as in [ensureAiConsent].
+    if (currentAiConsentRoute(settings) == route) return true;
+    return context.mounted && await ensureMealNoteConsent(context, settings);
   }
   messenger?.showSnackBar(SnackBar(content: Text(l.aiConsentDeclined)));
   return false;

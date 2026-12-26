@@ -27,7 +27,7 @@ void main() {
   tearDown(() => support.deleteSync(recursive: true));
 
   /// As a new start of the app sees it: nothing remembered but the file.
-  DescribeDraft draft({bool folder = true, Future<int> Function()? count}) =>
+  DescribeDraft draft({bool folder = true, Future<int?> Function()? count}) =>
       DescribeDraft(
           LocalNoBackupStore(
               root: () async => support, createMissingDirectory: folder),
@@ -48,14 +48,15 @@ void main() {
     expect(file().existsSync(), isFalse, reason: 'old words are deleted');
   });
 
-  test('the day they are for comes back with them; words kept without one, '
-      'as by an earlier version, have none', () async {
-    await draft().keep('half a roast duck', day: '2026-12-20');
+  test('the day and the clock they are for come back with them; words kept '
+      'without, as by an earlier version, have none', () async {
+    await draft()
+        .keep('half a roast duck', day: '2026-12-20', time: '11:04 PM');
     expect(await draft().words(),
-        (text: 'half a roast duck', day: '2026-12-20'));
+        (text: 'half a roast duck', day: '2026-12-20', time: '11:04 PM'));
     expect(await draft().read(), 'half a roast duck');
     await draft().keep('eggs');
-    expect(await draft().words(), (text: 'eggs', day: null));
+    expect(await draft().words(), (text: 'eggs', day: null, time: null));
     await draft().delete();
     expect(await draft().words(), isNull);
   });
@@ -130,6 +131,12 @@ void main() {
     expect(await draft().read(), isNull);
   });
 
+  test('words typed while an earlier description was on its way: its meals '
+      'are no reason to drop them, one or several', () async {
+    await draft(count: () async => null).keep('eggs');
+    expect(await draft(count: () async => 5).read(), 'eggs');
+  });
+
   test('a meal count that cannot be read loses no words', () async {
     Future<int> broken() async => throw StateError('disk');
     await draft(count: broken).keep('eggs');
@@ -160,11 +167,14 @@ void main() {
       'its start', () {
     final init =
         codeOf(appSource('lib/ui/di.dart')).replaceAll(RegExp(r'\s+'), ' ');
+    // No count while a description is on its way: how many meals it will be
+    // is not known, and they are no newer than words typed after it.
     expect(
         init,
         contains('final describeDraft = DescribeDraft('
             'LocalNoBackupStore.platform(), '
-            'meals: dao.mealsLoggedByUser); '
+            'meals: () async => describedMeals.waiting == 0 '
+            '? await dao.mealsLoggedByUser() : null); '
             'unawaited(describeDraft.read());'));
     expect(init, contains('describeDraft: describeDraft,'));
   });

@@ -5,7 +5,7 @@
 /// meal rewrites its row (keeps the row id, the photo's ledger
 /// provenance, and marks corrected=1). A NEW meal's provenance depends on
 /// how it arrived: MealSource.appManual (typed numbers, no photo, no hash),
-/// MealSource.manualText (describe-a-meal preview, no hash), or
+/// MealSource.manualText (a describe preview, no hash), or
 /// MealSource.appManualPhoto WITH the photo's md5 when the user hand-enters
 /// a photo the model refused.
 ///
@@ -97,6 +97,7 @@ import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/semantics.dart' show SemanticsService;
 import 'package:url_launcher/url_launcher.dart' as launcher;
 
+import '../../core/ai_numbers.dart' show hasAiNumbers;
 import '../../core/coerce.dart'
     show
         addCalendarDays,
@@ -107,6 +108,7 @@ import '../../core/coerce.dart'
 import '../../core/cjk_spacing.dart' show joinCjkSpaces;
 import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart' show cutByEatenShare, eatenInPart;
+import '../../core/mainland_edition.dart' show mainlandEdition;
 import '../../core/meal_check_logic.dart' show mealCheckFromPhoto;
 import '../../core/meal_correction.dart';
 import '../../core/name_portion.dart' show readNamePortion, splitNamePortion;
@@ -155,6 +157,7 @@ import '../restaurant_assist_controls.dart';
 import '../services.dart' show SettingsStore, serverKeyForOtherAddress;
 import '../similar_photos.dart';
 import '../widgets/assist_source_card.dart';
+import '../widgets/headings.dart';
 import '../widgets/spoken_line.dart' show SpokenLine;
 import '../widgets/chain_picker_sheet.dart';
 import '../widgets/glasses_badge.dart';
@@ -270,10 +273,12 @@ class MealEditorScreen extends StatefulWidget {
   /// Injectable clock for tests.
   final DateTime Function()? now;
 
-  /// Pre-fill for a NEW meal (describe-by-text preview): the model's
-  /// analysis lands in the form so the user can check and correct the
-  /// numbers BEFORE anything is written. [meal] stays null, so this is
-  /// still an insert, not an in-place edit.
+  /// Pre-fill for a NEW meal (a describe preview): the model's analysis
+  /// lands in the form so the user can check and correct the numbers BEFORE
+  /// anything is written. [meal] stays null, so this is still an insert, not
+  /// an in-place edit. No screen opens one any more: a described meal is
+  /// logged as soon as it is estimated (described_meals.dart), and edited
+  /// from the list like any other.
   final Map<String, dynamic>? initialAnalysis;
 
   /// source column for the inserted row — 'manual_text' for describe-by-text
@@ -2668,6 +2673,13 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       !_formLocked &&
       _signature() == _noteSteps.last.afterSignature;
 
+  /// Whether numbers in the form are the AI's (core/ai_numbers.dart): the
+  /// stored meal's, or those of a note's answer that is not saved yet.
+  bool get _hasAiNumbers => switch (_meal) {
+        null => widget.initialAnalysis != null,
+        final meal => _noteSteps.isNotEmpty || hasAiNumbers(meal),
+      };
+
   /// Whether the form still holds a change [step] made (call after
   /// [_harvest]).
   bool _holds(_NoteStep step) => _draft.holdsNote(step.id,
@@ -3240,6 +3252,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       Semantics(
         key: _noteHeaderKey,
         header: true,
+        headingLevel: sectionHeadingLevel,
         child: Text(l.mealNoteHeader,
             key: const Key('mealNoteHeader'),
             style: theme.textTheme.titleSmall),
@@ -3337,6 +3350,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         const SizedBox(height: 20),
         Semantics(
           header: true,
+          headingLevel: sectionHeadingLevel,
           child: Text(l.mealNoteSavedHeader,
               key: const Key('mealNoteSavedHeader'),
               style: theme.textTheme.titleSmall),
@@ -3813,7 +3827,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       busy: _saving,
       child: Scaffold(
         appBar: AppBar(
-          title: Text(widget.isNew
+          title: PageTitle(widget.isNew
               ? context.l10n.editorTitleAdd
               : context.l10n.editorTitleEdit),
           actions: [
@@ -4017,6 +4031,13 @@ class _MealEditorScreenState extends State<MealEditorScreen>
               fatG: _num(_fat.text),
               gramsInLegend: false,
             ),
+            if (mainlandEdition && _hasAiNumbers) ...[
+              const SizedBox(height: 8),
+              Text(context.l10n.aiNumbersMainland,
+                  key: const Key('aiNumbersLine'),
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+            ],
             const SizedBox(height: 24),
             // A Wrap, not a Row: the unflexed hint took the whole width at
             // the largest text sizes, drawing 'Items' one glyph per line and

@@ -18,6 +18,7 @@ import '../../core/app_channel.dart' show photoLibraryInBuild;
 import '../../core/cjk_spacing.dart';
 import '../../core/coerce.dart' show isoDate;
 import '../../core/contracts.dart';
+import '../../core/mainland_edition.dart';
 import '../../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../../services/backup/backup_coordinator.dart';
 
@@ -60,8 +61,16 @@ import 'settings/restaurant_section.dart';
 /// The published privacy policy (docs/PRIVACY.md in the public repo).
 /// App Store guideline 5.1.1(i) and Google Play both want it reachable
 /// from inside the app, not only on the store listing.
-final Uri privacyPolicyUri = Uri.parse(
-    'https://github.com/AkiyamaKunka/Chopstats/blob/main/docs/PRIVACY.md');
+Uri get privacyPolicyUri => privacyPolicyPage();
+
+/// [privacyPolicyUri]: in the mainland edition (core/mainland_edition.dart)
+/// the page of its own [site], once there is one. The parameter is for the
+/// test.
+@visibleForTesting
+Uri privacyPolicyPage({String site = mainlandSite}) => Uri.parse(
+    mainlandEdition && site.isNotEmpty
+        ? '$site/privacy.html'
+        : 'https://github.com/AkiyamaKunka/Chopstats/blob/main/docs/PRIVACY.md');
 
 /// How long a snackbar that carries an action stays up.
 const _actionSnackBarDuration = Duration(seconds: 8);
@@ -147,6 +156,9 @@ class SettingsScreen extends StatefulWidget {
   /// a tab switch (API 35 emulator, 2026-10-12). Null in most tests.
   final Listenable? changes;
 
+  /// The user is back from the AI Provider page.
+  final VoidCallback? onProviderPageClosed;
+
   /// The restaurant assist (design R7a): its Settings group and consent
   /// sheets. Null hides the group (most tests).
   final RestaurantAssistControls? restaurantAssist;
@@ -183,6 +195,7 @@ class SettingsScreen extends StatefulWidget {
     this.backgroundScanStuck,
     this.backgroundSchedule,
     this.changes,
+    this.onProviderPageClosed,
     this.restaurantAssist,
     this.cloudBackup,
     this.androidBackupNote = false,
@@ -402,7 +415,12 @@ class _SettingsScreenState extends State<SettingsScreen>
       .then((_) => _probeNotifications(), onError: (Object _) {}));
 
   void _onSettingsChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {
+      // In the mainland edition the app shell can have switched it off
+      // (app.dart, the question about its AI service).
+      if (mainlandEdition) _watcherEnabled = widget.settings.watcherEnabled;
+    });
   }
 
   /// True when Photos access is not full (U7): "selected photos only", or
@@ -611,8 +629,9 @@ class _SettingsScreenState extends State<SettingsScreen>
         title: l.watcherDisclosureTitle,
         // Shown in the other order (U26): what the camera roll adds leads,
         // and the general text every other consent shows follows it.
-        appendix:
-            joinCjkSpaces(l.watcherDisclosureBody(provider, _lookbackDays)),
+        appendix: joinCjkSpaces(mainlandEdition
+            ? l.watcherDisclosureBodyMainland(provider, _lookbackDays)
+            : l.watcherDisclosureBody(provider, _lookbackDays)),
         leadWithAppendix: true,
         allowLabel: l.watcherDisclosureContinue,
         cancelLabel: l.cancel,
@@ -630,7 +649,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   Future<void> _stopSharing() async {
     final l = context.l10n;
     final s = widget.settings;
-    final provider = providerDisplayLabel(l, s.provider, s.serverBackend);
+    String provider() => providerDisplayLabel(l, s.provider, s.serverBackend);
     // Restaurant lookups to this same recipient stop with it
     // (docs/RELEASING.md): the dialog says so when it turns them off.
     final lookupsToo = restaurantAssistStopFor(
@@ -638,30 +657,36 @@ class _SettingsScreenState extends State<SettingsScreen>
         .turnOff;
     final stop = await showDialog<bool>(
       context: context,
-      builder: (ctx) => appAlertDialog(
-        key: const Key('aiStopSharingDialog'),
-        title: Text(joinCjkSpaces(ctx.l10n.aiStopSharingTitle(provider))),
-        // The Play build has no Watch Camera Roll to turn off: the same
-        // words without it (core/app_channel.dart).
-        content: SingleChildScrollView(
-            child: Text(joinCjkSpaces(
-                switch ((lookupsToo, photoLibraryInBuild)) {
-          (true, true) => ctx.l10n.aiStopSharingBodyWithLookups(provider),
-          (false, true) => ctx.l10n.aiStopSharingBody(provider),
-          (true, false) =>
-            ctx.l10n.aiStopSharingBodyWithLookupsPlay(provider),
-          (false, false) => ctx.l10n.aiStopSharingBodyPlay(provider),
-        }))),
-        actions: [
-          TextButton(
-              onPressed: () => Navigator.pop(ctx, false),
-              child: Text(ctx.l10n.cancel)),
-          FilledButton(
-              key: const Key('aiStopSharingConfirm'),
-              style: AppButtonStyles.destructive(ctx),
-              onPressed: () => Navigator.pop(ctx, true),
-              child: Text(ctx.l10n.aiStopSharingConfirm)),
-        ],
+      // It names the recipient in use for as long as it is open, as that is
+      // the one stopped below: the App Store's answer can put another
+      // service in use meanwhile (AppSettings.setMainlandStore).
+      builder: (ctx) => ListenableBuilder(
+        listenable: s.changes,
+        builder: (ctx, _) => appAlertDialog(
+          key: const Key('aiStopSharingDialog'),
+          title: Text(joinCjkSpaces(ctx.l10n.aiStopSharingTitle(provider()))),
+          // The Play build has no Watch Camera Roll to turn off: the same
+          // words without it (core/app_channel.dart).
+          content: SingleChildScrollView(
+              child: Text(joinCjkSpaces(
+                  switch ((lookupsToo, photoLibraryInBuild)) {
+            (true, true) => ctx.l10n.aiStopSharingBodyWithLookups(provider()),
+            (false, true) => ctx.l10n.aiStopSharingBody(provider()),
+            (true, false) =>
+              ctx.l10n.aiStopSharingBodyWithLookupsPlay(provider()),
+            (false, false) => ctx.l10n.aiStopSharingBodyPlay(provider()),
+          }))),
+          actions: [
+            TextButton(
+                onPressed: () => Navigator.pop(ctx, false),
+                child: Text(ctx.l10n.cancel)),
+            FilledButton(
+                key: const Key('aiStopSharingConfirm'),
+                style: AppButtonStyles.destructive(ctx),
+                onPressed: () => Navigator.pop(ctx, true),
+                child: Text(ctx.l10n.aiStopSharingConfirm)),
+          ],
+        ),
       ),
     );
     if (stop != true || !mounted) return;
@@ -670,6 +695,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     // row stays for a retry until the assist is off (Watch Camera Roll is
     // switched off after the AI consent, as before).
     final route = currentAiConsentRoute(s);
+    final stopped = provider();
     final assist =
         await stopRestaurantAssistFor(s, widget.restaurantAssist, route);
     await s.setAiConsent(route, granted: false);
@@ -678,8 +704,8 @@ class _SettingsScreenState extends State<SettingsScreen>
     setState(() {});
     ScaffoldMessenger.of(context).showSnackBar(SnackBar(
         content: Text(joinCjkSpaces(assist.turnOff
-            ? l.aiStopSharingDoneWithLookups(provider)
-            : l.aiStopSharingDone(provider)))));
+            ? l.aiStopSharingDoneWithLookups(stopped)
+            : l.aiStopSharingDone(stopped)))));
   }
 
   Future<void> _pickReportTime() async {
@@ -725,7 +751,8 @@ class _SettingsScreenState extends State<SettingsScreen>
           SliverList.list(children: [
             ..._aiSection(theme),
             ..._photoSection(theme),
-            if (widget.restaurantAssist != null)
+            // Not in the mainland edition: the lookups are other services'.
+            if (widget.restaurantAssist != null && !mainlandEdition)
               RestaurantAssistSection(
                 // The list matches unkeyed rows by place: keyed, the group
                 // keeps its state when the first-run card above it leaves.
@@ -763,11 +790,14 @@ class _SettingsScreenState extends State<SettingsScreen>
     final colors = context.colors;
     final title = Text(context.l10n.settingsWelcomeTitle,
         style: theme.textTheme.titleMedium?.copyWith(color: colors.label));
-    // The Play build has no Watch Camera Roll to turn on.
+    // The mainland edition has one AI service, so nothing to choose; the
+    // Play build has no Watch Camera Roll to turn on.
     final body = Text(
-        photoLibraryInBuild
-            ? context.l10n.settingsWelcomeBody
-            : context.l10n.settingsWelcomeBodyPlay,
+        mainlandEdition
+            ? context.l10n.settingsWelcomeBodyMainland
+            : photoLibraryInBuild
+                ? context.l10n.settingsWelcomeBody
+                : context.l10n.settingsWelcomeBodyPlay,
         style: theme.textTheme.bodyMedium
             ?.copyWith(color: colors.secondaryLabel));
     final chevron = ExcludeSemantics(
@@ -843,6 +873,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (!mounted) return;
     // The provider label; the card hides once a key is set.
     setState(() {});
+    widget.onProviderPageClosed?.call();
     if (assist == null || stampBefore == null) return;
     await promptIfRestaurantRecipientChanged(context,
         settings: widget.settings, controls: assist, stampBefore: stampBefore);
@@ -914,7 +945,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         defaultTargetPlatform == TargetPlatform.iOS;
     final footer = explainIos
         ? '${l10n.settingsPhotosFooter(_lookbackDays)}\n'
-            '${l10n.backgroundScanIosHint}'
+            '${mainlandEdition ? l10n.backgroundScanIosHintMainland : l10n.backgroundScanIosHint}'
         : l10n.settingsPhotosFooter(_lookbackDays);
     // A rejected key / blocked region latched the automatic scan (perhaps
     // in a background run, which has no snackbar): without this line the
@@ -1053,7 +1084,9 @@ class _SettingsScreenState extends State<SettingsScreen>
               switchKey: const Key('watchGlassesToggle'),
               icon: Icons.visibility_outlined,
               iconColor: theme.colorScheme.secondary,
-              title: context.l10n.settingsRowWatchGlasses,
+              title: mainlandEdition
+                  ? context.l10n.settingsRowWatchGlassesMainland
+                  : context.l10n.settingsRowWatchGlasses,
               value: _watchGlasses,
               onChanged: (v) => _toggleWatchGlasses(v),
             ),

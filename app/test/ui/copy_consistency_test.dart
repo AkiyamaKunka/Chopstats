@@ -16,20 +16,32 @@
 ///   iPhone always loses the meals;
 /// - the support page (docs/SUPPORT.md, the store listings' support URL)
 ///   describes the App Store version: since 1.8.0 it names that version's
-///   controls as the app does (1.9.0's too since 2026-12-07) and says a
-///   backup holds what an export does, and docs/RELEASING.md § 12 names the
-///   README's and the slides' release lists by their headings.
+///   controls as the app does (each later version's too since it went
+///   live) and says a backup holds what an export does, and
+///   docs/RELEASING.md § 12 names the README's and the slides' release
+///   lists by their headings;
+/// - the limits the support page and the READMEs give (History's ranges,
+///   photos in one share, how long a photo waits, how far back a scan goes,
+///   from how much oil and sugar Quick check asks) are the app's own.
 library;
 
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:calorie_tracker/core/history_logic.dart' show HistoryRange;
+import 'package:calorie_tracker/core/meal_check_logic.dart'
+    show MealCheck, readMealCheck;
 import 'package:calorie_tracker/core/shared_generated.dart'
-    show sharedFoodDetectionPrompt;
+    show SharedConstants, sharedFoodDetectionPrompt;
 import 'package:calorie_tracker/data/db.dart' show kExportTables;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
+import 'package:calorie_tracker/services/photo/catch_up_reach.dart'
+    show catchUpSendLimit;
+import 'package:calorie_tracker/services/photo/watcher.dart'
+    show lookbackCutoff, widestLookbackDays;
+import 'package:calorie_tracker/ui/described_meals.dart' show DescribedMeals;
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -438,13 +450,12 @@ void main() {
         en.serverKeyRemoveKept,
         en.serverUploadKeyLabel,
         en.subPageTitle,
-        // Correct with a note, and removing a note. The App Store
-        // version's name for a note's ×: main names each one by its note
-        // (mealNoteRemoveNamed), and mealNoteRemoveLabel stays only for
-        // this check until that version is live (RELEASING.md § 12).
+        // Correct with a note, and removing a note. Since 1.10.0 a screen
+        // reader names a note's × by how the note starts, and so does the
+        // page's example.
         en.mealNoteHeader,
         en.mealNoteSend,
-        en.mealNoteRemoveLabel,
+        '*${en.mealNoteRemoveNamed('the pork was lean')}*',
         en.editorTitleEdit,
         en.save,
       ]) {
@@ -457,26 +468,12 @@ void main() {
       expect(support, contains('iCloud Drive › Chopstats'));
     });
 
-    // Review of 25d3a74e (C33): main names each kept note's × by how the
-    // note starts, and the page still says VoiceOver calls it 'Remove this
-    // note', as the App Store version does. Only § 12 tells the release-day
-    // docs PR to change that line; this keeps it there while the page
-    // quotes the old name. That PR deletes mealNoteRemoveLabel, the § 12
-    // paragraph and this test.
-    test("a kept note's Remove: the page's old name waits in § 12", () {
-      expect(support, contains('**${en.mealNoteRemoveLabel}**'));
-      expect(s12, contains('`mealNoteRemoveNamed`'));
-      expect(s12, contains('`mealNoteRemoveLabel`'));
-      expect(s12, contains(en.mealNoteRemoveNamed('…')));
-    });
-
     // iPhone 1.9.0 went live on 2026-12-07, and the page took what it
     // added that a user may ask about: Edit meal's calories and protein,
     // carbs and fat that move together, near-copy photos sent once (and
     // how to log one anyway or turn the rule off), the background scan
     // that checks the photos just taken first, its Not scheduled, Today's
-    // count of photos not checked, with Retry, and the test page's Recent
-    // background scans.
+    // count of photos not checked, with Retry, and Recent background scans.
     test("names 1.9.0's controls as the app does", () {
       for (final label in [
         en.settingsRowSkipNearCopies,
@@ -501,7 +498,6 @@ void main() {
         'Settings › ${en.settingsSectionPhotos} › '
             '**${en.settingsRowBackgroundScan}** reads '
             '*${en.backgroundScanNotScheduled}*',
-        '**${en.testProvider}** › *${en.diagBgRunsTitle}*',
       ]) {
         expect(support, contains(path), reason: path);
       }
@@ -527,21 +523,135 @@ void main() {
       }
     });
 
-    // Only main has these rows: the page names none of them before the App
-    // Store version has them, and § 12 says what it gets on that day.
-    test('Help & Feedback, Version and the tap on Background scan wait in '
-        '§ 12', () {
+    // What a user of 1.10.0 may ask about: the card after a photo, a
+    // food's Portion and Estimate again, a tap on Background scan, which
+    // opens what the last scans did, the app's words for an account that is
+    // out of credit, and the version at the bottom of Settings. Also where
+    // the photos from before the update are: its first scan keeps to the
+    // look-back window (catch_up_reach_test), and Today says nothing of the
+    // older ones.
+    test("names 1.10.0's controls as the app does", () {
       for (final label in [
-        '**${en.settingsRowHelp}** (${zh.settingsRowHelp})',
-        '**${en.settingsRowVersion}** (${zh.settingsRowVersion})',
-        '**${en.settingsRowBackgroundScan}** opens *${en.diagBgRunsTitle}*',
-        '「${zh.tabSettings} › ${zh.settingsSectionPhotos} › '
-            '${zh.settingsRowBackgroundScan}」',
+        '**${en.mealCheckTitle}**',
+        '**${en.editorPortionLabel}**',
+        '**${en.editorEstimateAgain}**',
+        '**${en.tabHistory}**',
+        'A tap on that row opens *${en.diagBgRunsTitle}*',
+        'Please include the version shown at the bottom of '
+            '${en.tabSettings}.',
+        'Settings › ${en.settingsSectionPhotos} › '
+            '**${en.settingsRowLookback}**',
+        'Settings › **${en.settingsRowCoverage}**, choose up to '
+            '$widestLookbackDays days and tap **${en.covRun}**',
       ]) {
-        expect(s12, contains(label), reason: label);
+        expect(support, contains(label), reason: label);
       }
-      expect(support, isNot(contains('bottom of Settings')));
-      expect(support, isNot(contains('页底部的版本号')));
+      expect(en.errBilling, contains('out of credit or at a spending limit'));
+      expect(support, contains('"Out of credit or at a spending limit"'));
+      final chinese = support.substring(support.indexOf('## 中文'));
+      expect(
+          chinese,
+          contains('「${zh.tabSettings} › ${zh.settingsSectionPhotos} › '
+              '${zh.settingsRowBackgroundScan}」'));
+      expect(chinese, contains('「${zh.tabSettings}」页底部的版本号'));
+      expect(
+          chinese,
+          contains('「${zh.tabSettings} › ${zh.settingsSectionPhotos} › '
+              '${zh.settingsRowLookback}」'));
+      expect(
+          chinese,
+          contains('「${zh.tabSettings} › ${zh.settingsRowCoverage}」，把天数调大'
+              '（最多 $widestLookbackDays 天），点「${zh.covRun}」'));
+    });
+
+    // 1.11.0 estimates a described meal in the background. What a user may
+    // ask is where it is meanwhile, and what to do when that fails. Its row
+    // says so in these words, and the page has them in both languages.
+    test("names 1.11.0's controls as the app does", () {
+      for (final label in [
+        '(*${en.describeTitle}*: the page closes at once,',
+        '*${en.describeEstimating}*',
+        'tap **${en.retry}**, or **${en.describedEdit}** to',
+      ]) {
+        expect(support, contains(label), reason: label);
+      }
+      final chinese = support.substring(support.indexOf('## 中文'));
+      for (final label in [
+        '「${zh.describeEstimating}」',
+        '点「${zh.retry}」',
+        '点「${zh.describedEdit}」',
+      ]) {
+        expect(chinese, contains(label), reason: label);
+      }
+    });
+
+    test('the limits on the page and in the READMEs are the app\'s', () {
+      final readme = flat('../README.md');
+      final readmeZh = flat('../README.zh-CN.md');
+      expect([for (final r in HistoryRange.values) r.days], [7, 30, 90, null]);
+      expect(support,
+          contains('the last 7, 30 or 90 days, or everything you logged'));
+      expect(readme,
+          contains('over 7, 30 or 90 days or over everything you logged'));
+      expect(readmeZh, contains('最近 7 天、30 天、90 天或全部'));
+      // As many photos in one share as iOS offers the app for.
+      final share = RegExp(r'NSExtensionActivationSupportsImageWithMaxCount'
+              r'</key>\s*<integer>(\d+)<')
+          .firstMatch(File('ios/ShareExtension/Info.plist').readAsStringSync())!
+          .group(1);
+      expect(support, contains('up to $share at once'));
+      expect(readme, contains('share up to $share photos at once'));
+      expect(readmeZh, contains('一次分享最多 $share 张'));
+      // Photos that had to wait.
+      for (final page in [support, readme]) {
+        expect(page, contains('up to $widestLookbackDays days back'));
+        expect(page.toLowerCase(),
+            contains('if more than $catchUpSendLimit wait, '));
+      }
+      expect(
+          readmeZh,
+          contains('最多往回 $widestLookbackDays 天。如果超过 '
+              '$catchUpSendLimit 张'));
+      // How often the app sends a described meal by itself.
+      expect(DescribedMeals.maxSends, 3);
+      expect(readme, contains('at most three times in all'));
+      expect(readmeZh, contains('总共最多三次'));
+      // How far back a scan goes unless the user sets more days. The days
+      // are the calendar's, and the first one is today (lookbackCutoff).
+      const window = SharedConstants.syncLookbackDaysDefault;
+      expect(lookbackCutoff(DateTime(2026, 12, 22, 9), window),
+          DateTime(2026, 12, 21));
+      expect(support,
+          contains('only the last $window days by itself, today and yesterday'));
+      expect(support, contains('只会自动补扫最近 $window 天（今天和昨天）的照片'));
+      // From how many grams Quick check asks about oil, and about sugar.
+      MealCheck dish({int oil = 0, int sugar = 0}) => readMealCheck({
+            'is_food': true,
+            'total_calories': 900,
+            'total_protein_g': 10,
+            'total_carbs_g': 90,
+            'total_fat_g': 55,
+            'food_items': [
+              {
+                'name': 'Dish',
+                'added_fat_g': oil,
+                'added_sugar_g': sugar,
+                'estimated_calories': 900,
+                'protein_g': 10,
+                'carbs_g': 90,
+                'fat_g': 55,
+              },
+            ],
+          }, now: DateTime(2026, 12, 22));
+      final grams = [for (var g = 1; g <= 50; g++) g];
+      final oil = grams.firstWhere((g) => dish(oil: g).oil != null);
+      final sugar = grams.firstWhere((g) => dish(sugar: g).sugar != null);
+      for (final page in [support, readme]) {
+        expect(page, contains('at least $oil g of added oil'));
+        expect(page, contains('at least $sugar g of sugar added to a drink'));
+      }
+      expect(readmeZh, contains('$oil 克以上的油'));
+      expect(readmeZh, contains('$sugar 克以上的糖'));
     });
 
     // Review r171, second pass: § 12's iCloud Backup bullet said the backup
@@ -572,6 +682,13 @@ void main() {
       final backup = part('- **iCloud Backup**', '- **Delete a meal**');
       expect(backup, isNotEmpty);
       expect(backup, contains('It copies everything an export holds'));
+    });
+
+    // A merge can keep a paragraph on what waits for a version beside the
+    // sentence that nothing does, once that version is live.
+    test('§ 12 says that a text waits, or that none does, not both', () {
+      final waits = s12.contains('Waiting now') || s12.contains('that day');
+      expect(s12.contains('Nothing waits now'), !waits);
     });
 
     // § 12 names the README's and the slides' lists by their headings, not

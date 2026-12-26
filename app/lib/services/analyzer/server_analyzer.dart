@@ -311,8 +311,10 @@ class ServerAnalyzer extends _HttpVisionAnalyzer {
   /// Bound to the plan selected as it starts ([_callPlan]): its busy wait
   /// can last about 105 s. [textIntent] comes through here too.
   @override
-  Future<TextIntentOutcome> textIntentOutcome(String prompt) =>
-      _onPlanNow(() => super.textIntentOutcome(prompt));
+  Future<TextIntentOutcome> textIntentOutcome(String prompt,
+          {bool Function()? stillWanted}) =>
+      _onPlanNow(
+          () => super.textIntentOutcome(prompt, stillWanted: stillWanted));
 
   /// The `backend` each request carried. The analyzed_by receipt is
   /// checked against THAT, not the live setting: a plan switched while a

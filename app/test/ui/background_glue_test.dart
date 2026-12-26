@@ -12,6 +12,7 @@ import 'package:crypto/crypto.dart';
 
 import 'package:calorie_tracker/core/app_channel.dart';
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/mainland_edition.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart' show AnalysisErrorKind;
 import 'package:calorie_tracker/services/analyzer/gemini_analyzer.dart'
     show GeminiAnalyzer;
@@ -34,6 +35,8 @@ import 'package:calorie_tracker/services/photo/run_traffic.dart';
 import 'package:calorie_tracker/services/photo/watcher.dart';
 import 'package:calorie_tracker/services/report/notifications.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
+import 'package:calorie_tracker/services/store/storefront.dart'
+    show storefrontChannelName;
 import 'package:calorie_tracker/ui/app.dart';
 import 'package:calorie_tracker/ui/refresh_signal.dart';
 import 'package:calorie_tracker/ui/background_glue.dart';
@@ -44,6 +47,8 @@ import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/play_channel.dart'
     show watchRetiredNoticeOwed;
 import 'package:calorie_tracker/ui/services.dart';
+import 'package:flutter/foundation.dart'
+    show debugDefaultTargetPlatformOverride;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart'
     show MethodCall, MethodChannel, PlatformException;
@@ -2853,6 +2858,55 @@ void main() {
       expect(run.stopReason, BackgroundStop.watcherOff);
       expect(run.offered, 0);
       expect(store.getString(backgroundWatermarkPrefsKey), isNull);
+    });
+
+    // The mainland edition (core/mainland_edition.dart), once released. The
+    // stop reason names the service the scan went by: Gemini has a key and
+    // no consent here, Qwen has no key.
+    test('iPhone: the scan goes by the App Store\'s country as it is now, or '
+        'by what the app stored last, and writes neither', () async {
+      const channel = MethodChannel(storefrontChannelName);
+      final messenger =
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger;
+      debugMainlandEditionReleasedOverride = true;
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      addTearDown(() {
+        debugMainlandEditionReleasedOverride = null;
+        debugDefaultTargetPlatformOverride = null;
+        mainlandStoreAnswer = null;
+        isHeadlessEngine = false;
+        messenger.setMockMethodCallHandler(channel, null);
+      });
+      const gemini = BackgroundStop.noConsent, qwen = BackgroundStop.noKey;
+      for (final (country, known, scanned) in [
+        ('CHN', null, qwen),
+        ('CHN', false, qwen),
+        ('USA', true, gemini),
+        ('', true, qwen),
+        ('', null, gemini),
+      ]) {
+        mainlandStoreAnswer = null; // an engine of its own for each run
+        messenger.setMockMethodCallHandler(channel, (_) async => country);
+        SharedPreferences.setMockInitialValues({
+          'settings.watcher_enabled': true,
+          'settings.ai_consent_routes': <String>[],
+          'settings.mainland_store': ?known,
+        });
+        final store = await SharedPreferences.getInstance();
+        await runHeadlessBackfill(
+          isIOS: true,
+          loadPrefs: () async => store,
+          loadSettings: () => AppSettings.load(
+              prefs: store,
+              keyStore: MemoryKeyStore()..data['gemini_api_key'] = 'k',
+              readOnlyKeys: true),
+        );
+        final run =
+            decodeBackgroundRuns(store.getString(backgroundRunsPrefsKey))
+                .single;
+        expect(run.stopReason, scanned, reason: '$country, $known');
+        expect(store.getBool('settings.mainland_store'), known);
+      }
     });
 
     test('does nothing without an API key (photos must not burn to failed)',

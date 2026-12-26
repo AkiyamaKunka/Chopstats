@@ -6,6 +6,7 @@ library;
 
 import 'package:flutter/material.dart';
 
+import '../core/mainland_edition.dart';
 import 'screens/settings/api_key_page.dart';
 import 'screens/settings/restaurant_section.dart'
     show promptIfRestaurantRecipientChanged, restaurantLookupSupport;
@@ -28,8 +29,9 @@ bool aiKeyMissing(SettingsStore s) =>
     s.provider != 'server' && s.apiKey.trim().isEmpty;
 
 /// Opens the page where the missing part goes, "Your own server" when that
-/// is the chosen connection and else the API Key page, and returns once the
-/// user is back. The restaurant assist's question for a new recipient comes
+/// is the chosen connection and else the API Key page (always in the
+/// mainland edition, which has no such server), and returns once the user is
+/// back. The restaurant assist's question for a new recipient comes
 /// on the way back, as it does after AI Provider in Settings; the AI
 /// consent is the caller's, before it sends anything.
 Future<void> openAiSetup(BuildContext context, UiServices services) async {
@@ -37,7 +39,7 @@ Future<void> openAiSetup(BuildContext context, UiServices services) async {
   final assist = services.restaurantAssist;
   final stampBefore =
       assist == null ? null : restaurantLookupSupport(assist).recipientStamp;
-  final ownServer = settings.provider == 'server';
+  final ownServer = settings.provider == 'server' && !mainlandEdition;
   final page = MaterialPageRoute<void>(
     builder: (_) => ownServer
         ? SubscriptionProviderPage(

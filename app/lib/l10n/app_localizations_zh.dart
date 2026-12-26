@@ -1742,13 +1742,56 @@ class AppLocalizationsZh extends AppLocalizations {
       '例如：「一碗牛肉面加一个鸡蛋」\n或「two eggs and toast with butter」';
 
   @override
-  String get describeHelp => '任何语言都可以。保存前你会看到估算结果，并且可以修改。';
+  String get describeHelp =>
+      '任何语言都可以。提交后不用等：估算完成后，这一餐会自动出现在今天的列表里，之后可以修改，日期也可以改。';
+
+  @override
+  String get describeHelpOtherDay =>
+      '任何语言都可以。提交后不用等：估算完成后，这一餐会自动出现在列表里，之后可以随时修改。';
 
   @override
   String get describeEstimating => '估算中…';
 
   @override
-  String get describeEstimate => '估算这一餐';
+  String get describeEstimate => '估算并记录';
+
+  @override
+  String describeOnDay(String day) {
+    return '会记在$day。';
+  }
+
+  @override
+  String describedForDay(String day) {
+    return '$day的一餐';
+  }
+
+  @override
+  String get describedFailed => '还没有估算出来。';
+
+  @override
+  String get describedUnusable => 'AI 的回答无法使用。请重试，或换个说法。';
+
+  @override
+  String get describedEdit => '修改文字';
+
+  @override
+  String get describedRemove => '移除这条描述';
+
+  @override
+  String get describedRemoved => '已移除这条描述。';
+
+  @override
+  String get describedNotLogged => '你描述的那一餐没能记录。';
+
+  @override
+  String describedLoggedMany(int count, String kcal) {
+    return '已记录 $count 餐 —— 共约 $kcal 千卡';
+  }
+
+  @override
+  String describedLoggedManyOnDay(int count, String day, String kcal) {
+    return '已记到$day：$count 餐 —— 共约 $kcal 千卡';
+  }
 
   @override
   String get notificationsOffHint => '通知已关闭 —— 每日总结无法送达。';
@@ -2791,11 +2834,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get nlDeleteNoMatch => '❌ 在最近的记录里没有找到对应的餐。';
-
-  @override
-  String nlDescribedMultiple(int count) {
-    return '这段描述包含 $count 餐，这里只显示第一餐。其余的请一次描述一餐。';
-  }
 
   @override
   String get nlWeightUnreadable => '⚖️ 没有读到有效的体重（30–300 公斤）。试试「我今天 72.5 公斤」。';
@@ -4478,4 +4516,98 @@ class AppLocalizationsZh extends AppLocalizations {
   String mealCardAte(String share) {
     return '吃了 $share';
   }
+
+  @override
+  String get settingsWelcomeBodyMainland =>
+      '筷拍用通义千问识别照片。到阿里云百炼创建一个 API Key，粘贴进来（输入即保存），再点「测试当前服务」。\n之后打开「监控相册」，新的食物照片会自动记录。';
+
+  @override
+  String get apiProviderFooterMainland => 'API Key 保存在这台手机上。阿里云按用量收费，新用户有免费额度。';
+
+  @override
+  String watcherDisclosureBodyMainland(String provider, int days) {
+    return '开启监控相册后，相册里之后的新照片，以及最近 $days 天内的照片（包括不是食物的照片），都会发送给 $provider，由它判断是不是食物。每张照片都是一次 AI 请求：有免费额度时先用免费额度，用完后按用量收费。你可以随时关闭。';
+  }
+
+  @override
+  String get backgroundScanIosHintMainland =>
+      'iPhone 不允许筷拍在你拍照时启动。新照片会在你打开筷拍时，或 iOS 给筷拍一小段后台时间时检查（时间由 iOS 决定，可能相隔几个小时）。每段后台时间大约 30 秒，最多只够检查几张照片。在多任务界面上滑关闭筷拍后，就不会再有后台时间，直到你再次打开筷拍。';
+
+  @override
+  String errRegionBlockedMainland(String provider) {
+    return '$provider 在当前网络下不可用，请换一个网络再试。';
+  }
+
+  @override
+  String autoScanPausedRegionMainland(String provider, String time) {
+    return '监控相册已暂停：$provider 在当前网络下不可用。照片都会保留。换一个网络后，点「测试当前服务」或在「记录 › 从最近照片选择」里添加一张照片，就能立即恢复（$time 自动再试）。';
+  }
+
+  @override
+  String get errNetworkMainland =>
+      '连不上 AI 服务。请检查网络，并在 iPhone「设置 › App › 筷拍」里打开「无线数据」。照片已保留，稍后会自动重试。';
+
+  @override
+  String get wirelessDataOffMainland =>
+      '如果没有允许筷拍联网，请在 iPhone「设置 › App › 筷拍」里打开「无线数据」。';
+
+  @override
+  String get diagIntroMainland =>
+      '逐步检查你的 AI 配置，并准确指出问题所在：配置、网络、Key、账户余额、返回格式和额度。运行测试最多会用掉三次很小的 AI 请求。';
+
+  @override
+  String get diagEditionMainland => '版本：中国大陆 App Store 版，只提供通义千问（Qwen）。';
+
+  @override
+  String get diagFixVpnRegionMainland => '换一个网络再试，例如从 Wi-Fi 换到蜂窝网络。';
+
+  @override
+  String get diagFixTopUpMainland => '到阿里云控制台充值。如果在百炼里开启了「免费额度用完即停」，请关掉它再试。';
+
+  @override
+  String get diagFixNetworkMainland =>
+      '检查网络连接，并在 iPhone「设置 › App › 筷拍」里打开「无线数据」，然后重试。';
+
+  @override
+  String get setupLinkMainland => '这个版本不支持连接自建服务器，设置没有改动。';
+
+  @override
+  String get aiModelRowMainland => 'AI 模型';
+
+  @override
+  String get filingRowMainland => 'App 备案号';
+
+  @override
+  String get firstLaunchTitleMainland => '欢迎使用筷拍';
+
+  @override
+  String get firstLaunchBodyMainland =>
+      '你的饮食记录保存在这台手机上；开启 iCloud 备份时，也会复制到你自己的 iCloud。\n\n照片和文字描述只有在你允许之后，才会发送给阿里云（通义千问），用来估算热量和营养。';
+
+  @override
+  String get firstLaunchKeptMainland => '这个版本只使用通义千问。你之前的 AI 服务设置仍保存在这台手机上。';
+
+  @override
+  String get firstLaunchButtonMainland => '开始使用';
+
+  @override
+  String get aiNumbersMainland => '热量和营养由AI生成，仅供参考';
+
+  @override
+  String get settingsRowWatchGlassesMainland => '包括智能眼镜拍的照片';
+
+  @override
+  String get captureMetaGlassesMainland => '智能眼镜';
+
+  @override
+  String covGlassesOffCountMainland(int count) {
+    return '$count 张智能眼镜照片（已在 设置 › 照片 里关闭）';
+  }
+
+  @override
+  String get diagGlassesIntroMainland =>
+      '过去 14 天里最近 20 张智能眼镜照片，以及每张的处理结果。不显示任何位置。';
+
+  @override
+  String get diagGlassesNoneMainland => '过去 14 天里没有智能眼镜照片。';
 }

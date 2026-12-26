@@ -26,6 +26,7 @@ import '../refresh_signal.dart' show signalMealsChanged;
 import '../theme/tokens.dart';
 import '../unit_text.dart';
 import 'grouped.dart' show GroupedCard;
+import 'headings.dart';
 
 /// [share] of a meal as it is drawn: ¼, ½, ¾ or All.
 String mealShareText(AppLocalizations l, double share) => switch (share) {
@@ -269,6 +270,7 @@ class _CardState extends State<_Card> {
           Semantics(
             container: true,
             header: true,
+            headingLevel: sectionHeadingLevel,
             child: Text(l.mealCheckTitle,
                 style: text.titleMedium?.copyWith(color: colors.label)),
           ),
