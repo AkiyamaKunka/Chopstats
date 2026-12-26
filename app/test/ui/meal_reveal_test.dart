@@ -218,7 +218,10 @@ void main() {
 
     Future<void> arm(AppSettings s, DateTime at, {bool android = true}) =>
         armOsDailySummary(
-            dao: FakeDao(),
+            // A log with nothing in it gets no summary.
+            dao: FakeDao()
+              ..seed(foodMeal(
+                  id: 1, date: '2026-11-13', items: [foodItem('Ramen', 600)])),
             settings: s,
             notifier: notifier,
             now: () => at,

@@ -185,6 +185,10 @@
   "@historyAveragePerDay": {
     "description": "History: under the calories of the chart's bar that was tapped, when the bar stands for a week or a month."
   },
+  "historyShowAverage": "Show the average",
+  "@historyShowAverage": {
+    "description": "Tooltip of the close button beside the chart's bar that was tapped in History: the average comes back in its place."
+  },
   "historyGoToDay": "Go to a day",
   "@historyGoToDay": {
     "description": "Tooltip of the calendar button in History's title bar: it opens a calendar, and the day chosen there opens."
@@ -657,6 +661,14 @@
   "@settingsRowMealCards": {
     "description": "Settings > Photos switch under Watch Camera Roll, shown while that is on: a notification for each meal logged automatically (mealCardSavedTitle). On by default. The daily summary has its own switch. Kept short: the title shares its line with the switch, and 'notifications' broke inside the word at the largest text size."
   },
+  "mealCardsOffHint": "Notifications are off, so there are no meal alerts.",
+  "@mealCardsOffHint": {
+    "description": "Settings > Photos: red hint under Meal alerts while that is on, the daily summary is off and the phone does not allow the app's notifications. Followed by the openSystemSettings button."
+  },
+  "mealCardsAllowHint": "To get meal alerts, allow notifications.",
+  "@mealCardsAllowHint": {
+    "description": "As mealCardsOffHint, in grey, while the app has not asked for the permission. Followed by the notificationsAllowAction button."
+  },
   "settingsRowSkipNearCopies": "Skip near-copy photos",
   "@settingsRowSkipNearCopies": {
     "description": "Settings > Photos switch under Meta glasses photos (the near-copy rule, on by default): an automatic photo that looks the same as one taken within 3 minutes of it, which already has a verdict, is not sent or logged; Edit meal shows it under that meal (editorSimilarPhotos). Off: every photo is sent as before. Photos added on purpose are never skipped. Kept short: the title shares its line with the switch, and 'Skip near-copies of a photo' was cut at 375 and 390 pt (row_fit_layout_test)."
@@ -885,7 +897,6 @@
       }
     }
   },
-  "settingsSectionProfile": "Profile",
   "settingsRowDietaryProfile": "Dietary Profile",
   "profileSet": "Set",
   "profileNotSet": "Not set",
@@ -1985,6 +1996,10 @@
     }
   },
   "notificationsOffHint": "Notifications are off — the daily summary can't be delivered.",
+  "notificationsAllowHint": "To get the daily summary, allow notifications.",
+  "@notificationsAllowHint": {
+    "description": "Settings > Daily summary: grey line instead of notificationsOffHint while the app has not asked for the notification permission (on iPhone, since it was opened: it can also be an earlier No). Followed by the notificationsAllowAction button."
+  },
   "outcomeSavedMsg": "Meal logged: {summary}",
   "@outcomeSavedMsg": {
     "placeholders": {
@@ -2264,7 +2279,14 @@
   "@historyLoadFailed": {
     "description": "History tab error state when the query fails; shown with a Retry button."
   },
-  "dayEmpty": "Nothing logged on this day yet. Tap + to add a meal.",
+  "dayNoMeals": "No meals logged",
+  "@dayNoMeals": {
+    "description": "In place of the calories of a day without meals, on a line of its own: at the top of the day's page, and in History for the chart's bar that was tapped. Not a full sentence, so no full stop."
+  },
+  "dayEmpty": "Tap + to add a meal.",
+  "@dayEmpty": {
+    "description": "On the page of a day without meals, under dayNoMeals: what to do."
+  },
   "dayAddMealTooltip": "Add a meal to this day",
   "dayBefore": "Day before",
   "@dayBefore": {
@@ -2797,6 +2819,24 @@
       }
     }
   },
+  "covDoneNoFood": "{count, plural, =1{The AI saw no food in that photo, so nothing was logged.} other{The AI saw no food in those {count} photos, so nothing was logged.}}",
+  "@covDoneNoFood": {
+    "description": "In place of covDone when no photo of the run showed food.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "covDoneSomeNoFood": "{count, plural, =1{1 photo showed no food.} other{{count} photos showed no food.}}",
+  "@covDoneSomeNoFood": {
+    "description": "After covDone when some of the run's photos showed no food.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "covDoneFailures": "{label} done — {failures} of {count} could not be processed (kept in the Failed earlier list for retry).",
   "@covDoneFailures": {
     "placeholders": {
@@ -3298,6 +3338,16 @@
   "importMealsCorrected": "{count, plural, =1{1 meal here now has} other{{count} meals here now have}} the numbers you had corrected.",
   "@importMealsCorrected": {
     "description": "After an import or an iCloud restore: this phone had logged the same meals again with the AI's estimate, which nobody had changed; they now have the numbers the user corrected on the other phone.",
+    "placeholders": {
+      "count": {
+        "type": "int",
+        "format": "decimalPattern"
+      }
+    }
+  },
+  "importMealsDiffer": "{count, plural, =1{1 meal has different numbers in the file. This phone's numbers were kept.} other{{count} meals have different numbers in the file. This phone's numbers were kept.}}",
+  "@importMealsDiffer": {
+    "description": "After an import: meals the user had corrected both on this phone and in the file, to different numbers.",
     "placeholders": {
       "count": {
         "type": "int",
@@ -4843,15 +4893,6 @@
   "@importChooseFile": {
     "description": "Import dialog: opens the system file picker (several files at once)."
   },
-  "importPicturesAdded": "Added {pictures, plural, =1{1 picture} other{{pictures} pictures}}.",
-  "@importPicturesAdded": {
-    "description": "Snackbar after importing a file that held pictures only.",
-    "placeholders": {
-      "pictures": {
-        "type": "int"
-      }
-    }
-  },
   "importNoMatchingMeals": "None of these pictures belong to a meal on this phone. Import the backup or export file first.",
   "@importNoMatchingMeals": {
     "description": "Snackbar after importing a pictures-only file that matched no meal."
@@ -5086,7 +5127,7 @@
   },
   "notificationsAllowAction": "Allow notifications",
   "@notificationsAllowAction": {
-    "description": "Settings › Daily summary: the button under notificationsOffHint while the app has not asked for the notification permission (on iPhone, since it was opened). Tapping it shows the system's own permission dialog (asked once); after that the button reads openSystemSettings and opens the app's notification settings."
+    "description": "Settings › Daily summary: the button under notificationsAllowHint while the app has not asked for the notification permission (on iPhone, since it was opened). Tapping it shows the system's own permission dialog (asked once); after that the button reads openSystemSettings and opens the app's notification settings."
   },
   "notificationMealChannelName": "Logged meals",
   "@notificationMealChannelName": {
@@ -6381,7 +6422,7 @@
   "@diagGlassesNoneMainland": {
     "description": "The edition for mainland China: diagGlassesNone without the maker's name."
   },
-  "lighterModelOffer": "The lighter model {model} has its own daily limit. Switch to it to go on now.",
+  "lighterModelOffer": "The lighter model {model} has its own daily limit. Switch to it to go on now; it stays in use until you change it back.",
   "@lighterModelOffer": {
     "description": "Under a text that says that Gemini's daily limit pauses the analyses (the banner on the AI Provider page, Today's row of waiting photos), over the button lighterModelUse. Google counts each model's requests on its own. {model} is a model's name, e.g. gemini-3.5-flash-lite.",
     "placeholders": {
@@ -6496,6 +6537,30 @@
       }
     }
   },
+  "apiKeyNotOfThis": "This is not a {provider} key",
+  "@apiKeyNotOfThis": {
+    "description": "Under the key field, instead of apiKeyOfOther, when the key's beginning does not tell which service it is from.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyNotOfThisFix": "Choose its service in the list above, then paste it again. It was not saved or sent.",
+  "apiKeyNotAllowed": "Key saved. It is checked once you allow sending to {provider}.",
+  "@apiKeyNotAllowed": {
+    "description": "Under the key field after Not now to the question whether data may go to the service, over the button apiKeyCheck, which asks again.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyCheck": "Check the key",
+  "apiKeyRestore": "Put the old key back",
+  "@apiKeyRestore": {
+    "description": "Button beside apiKeyPaste when a new key was refused that took the place of a saved one."
+  },
   "apiKeySwitchTo": "Switch to {provider}",
   "@apiKeySwitchTo": {
     "placeholders": {
@@ -6555,7 +6620,7 @@
   "@diagBgRunsIntroShort": {
     "description": "Settings › Photos › Background scan, under 'Recent background scans' (the test page shows diagBgRunsIntro, with more detail)."
   },
-  "outcomeQuotaPausedLighterMsg": "The daily limit of {model} is used up until {time}, so this photo was not sent. The lighter model {lighter} has its own daily limit: switch to it to analyze the photo now, or log this meal yourself.",
+  "outcomeQuotaPausedLighterMsg": "The daily limit of {model} is used up until {time}, so this photo was not sent. The lighter model {lighter} has its own daily limit: switch to it to analyze the photo now (it stays in use until you change it back), or log this meal yourself.",
   "@outcomeQuotaPausedLighterMsg": {
     "description": "outcomeQuotaPausedPickMsg while the app can offer Gemini's lighter model, over the buttons lighterModelUse and logManually. {model} and {lighter} are model names (gemini-3.8-flash, gemini-3.5-flash-lite); {time} is when the pause lifts (dayTimeLabel, e.g. 'Tomorrow 12:05 AM').",
     "placeholders": {
@@ -6606,7 +6671,7 @@
   "@errModelNotFree": {
     "description": "The failure line for a photo or a chat message when Gemini refuses the selected model because the free tier does not have it (the pro model): waiting does not help, nothing was used up."
   },
-  "describedQuotaPausedLighter": "Gemini's daily limit was reached, so requests are paused until {time}. The lighter model {model} has its own daily limit: switch to it to go on now.",
+  "describedQuotaPausedLighter": "Gemini's daily limit was reached, so requests are paused until {time}. The lighter model {model} has its own daily limit: switch to it to go on now. It stays in use until you change it back.",
   "@describedQuotaPausedLighter": {
     "description": "errQuotaPausedText in the row of a described meal, while the app can offer Gemini's lighter model, over the buttons lighterModelUse and describedEdit. {time} as there; {model} is a model's name, e.g. gemini-3.5-flash-lite.",
     "placeholders": {
@@ -6620,7 +6685,10 @@
   },
   "editorTimeTitle": "Time",
   "restaurantRowPaused": "Paused",
-  "restaurantWorksWith": "It works with Claude, OpenRouter, or your own server with Claude.",
+  "restaurantRowUnavailable": "Unavailable",
+  "@restaurantRowUnavailable": {
+    "description": "Value of the Restaurant nutrition row in Settings while lookups are switched on but the AI service in use has none. The page behind the row says why. Kept short: it shares its line with the title."
+  },
   "backupICloudFooterQuota": "Your meals are not reaching iCloud, so they may not come back after a reinstall, or on a new iPhone that does not get this iPhone's data from a backup or a transfer. Free some iCloud storage, or export a file before either and import it afterwards. API keys are never included, and the developer receives nothing.",
   "@backupICloudFooterQuota": {
     "description": "Footer of Settings › Your Data on iPhone while the user's iCloud storage is full: the backup is written on the phone but cannot upload (an older one may still be in iCloud), so it says to free storage, or to export a file before reinstalling or changing phones."

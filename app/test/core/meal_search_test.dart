@@ -45,6 +45,9 @@ void main() {
         ('cherry', 'Cherries'),
         ('fried eggs', 'Rice, egg, fried'),
         ('burgers', 'Cheeseburger'),
+        ('berries', 'Strawberry yogurt'),
+        ('apples', 'Green apple'),
+        ('nuts', 'Mixed nut bar'),
       ]) {
         expect(_finds(typed, name), isTrue, reason: '$typed in $name');
       }
@@ -56,6 +59,11 @@ void main() {
         ('pies', 'Pickles'),
         ('gas', 'Gazpacho'),
         ('eggs', '炒蛋'),
+        // A short singular at the end of another word is not that food.
+        ('apples', 'Pineapple juice'),
+        ('nuts', 'Glazed donut'),
+        ('nuts', 'Coconut milk'),
+        ('oats', 'Goat cheese salad'),
       ]) {
         expect(_finds(typed, name), isFalse, reason: '$typed in $name');
       }

@@ -9,6 +9,7 @@ import 'package:calorie_tracker/services/photo/scan_status.dart';
 import 'package:calorie_tracker/services/photo/watcher.dart';
 import 'package:calorie_tracker/ui/app.dart';
 import 'package:calorie_tracker/ui/background_glue.dart' show tellPhotoAccess;
+import 'package:calorie_tracker/ui/screens/settings/profile_page.dart';
 import 'package:calorie_tracker/ui/screens/settings/provider_page.dart';
 import 'package:calorie_tracker/ui/screens/today_screen.dart';
 import 'package:calorie_tracker/ui/services.dart';
@@ -26,6 +27,7 @@ const _row = Key('photoScanRow');
 const _text = Key('photoScanText');
 const _caption = Key('photoScanCaption');
 const _provider = Key('photoScanOpenProvider');
+const _profile = Key('photoScanOpenProfile');
 const _access = Key('photoScanFixAccess');
 
 Future<void> _pumpMotion(WidgetTester tester) async {
@@ -64,13 +66,17 @@ void main() {
     status.refresh();
   }
 
-  Widget today({VoidCallback? onProvider, Future<void> Function()? onAccess}) =>
+  Widget today(
+          {VoidCallback? onProvider,
+          VoidCallback? onProfile,
+          Future<void> Function()? onAccess}) =>
       Scaffold(
           body: TodayScreen(
               dao: FakeDao(),
               scanStatus: status,
               onRetryScan: () async {},
               onOpenAiProvider: onProvider,
+              onOpenDietaryProfile: onProfile,
               onFixPhotoAccess: onAccess,
               settings: settings));
 
@@ -131,12 +137,31 @@ void main() {
     expect(find.byKey(const Key('photoScanRetry')), findsNothing);
   });
 
-  testWidgets('a dietary profile that is too long is not fixed in AI Provider',
-      (tester) async {
+  testWidgets('a dietary profile that is too long is fixed on its own page, '
+      'not in AI Provider', (tester) async {
+    var opened = 0;
     pause(AnalysisErrorKind.profileTooLong);
-    await pumpApp(tester, today(onProvider: () {}));
+    await pumpApp(
+        tester, today(onProvider: () {}, onProfile: () => opened++));
     expect(_textOf(tester, _caption), contains('Dietary Profile'));
     expect(find.byKey(_provider), findsNothing);
+    expect(
+        find.descendant(
+            of: find.byKey(_profile), matching: find.text('Dietary Profile')),
+        findsOneWidget);
+    await tester.tap(find.byKey(_profile));
+    expect(opened, 1);
+  });
+
+  testWidgets('an own server without https while the daily limit holds too: '
+      'the reason is the address, and so is the button', (tester) async {
+    settings
+      ..provider = 'server'
+      ..serverBaseUrl = 'http://192.0.2.7';
+    pause(AnalysisErrorKind.quotaPaused);
+    await pumpApp(tester, today(onProvider: () {}));
+    expect(_textOf(tester, _caption), contains('https'));
+    expect(find.byKey(_provider), findsOneWidget);
   });
 
   testWidgets('with Watch Camera Roll off, or no key at all, the row is not '
@@ -157,14 +182,15 @@ void main() {
     expect(find.byKey(_row), findsNothing);
   });
 
-  for (final (lang, line, button) in const [
+  for (final (lang, line, inPlace, inSettings) in const [
     (
       'en',
       'Chopstats can\'t see all your photos, so new photos are not logged '
           'automatically.',
-      'Allow access to all photos'
+      'Allow access to all photos',
+      'Open system settings'
     ),
-    ('zh', null, '允许访问所有照片'),
+    ('zh', null, '允许访问所有照片', '打开系统设置'),
   ]) {
     testWidgets('$lang: only some photos are shared with the app: Today says '
         'so, with the way to share them all', (tester) async {
@@ -174,7 +200,15 @@ void main() {
           locale: Locale(lang));
       status.blind = true;
       await _pumpMotion(tester);
-      if (line != null) expect(_textOf(tester, _text), line);
+      final iPhone = defaultTargetPlatform == TargetPlatform.iOS;
+      if (line != null) {
+        expect(
+            _textOf(tester, _text),
+            iPhone
+                ? '$line Allow access to all photos in the Settings app.'
+                : line);
+      }
+      final button = iPhone ? inSettings : inPlace;
       expect(
           tester
               .getSemantics(find.byKey(const Key('photoScanLine')))
@@ -191,7 +225,9 @@ void main() {
       await _pumpMotion(tester);
       expect(find.byKey(_row), findsNothing);
       semantics.dispose();
-    });
+    },
+        variant: const TargetPlatformVariant(
+            {TargetPlatform.iOS, TargetPlatform.android}));
   }
 
   test('the watcher tells what the phone says of its photo access, when it '
@@ -246,6 +282,14 @@ void main() {
       await tester.tap(find.byKey(_provider));
       await tester.pumpAndSettle();
       expect(find.byType(ProviderSettingsPage), findsOneWidget);
+    });
+
+    testWidgets('and the one behind its Dietary Profile row', (tester) async {
+      pause(AnalysisErrorKind.profileTooLong);
+      await launch(tester);
+      await tester.tap(find.byKey(_profile));
+      await tester.pumpAndSettle();
+      expect(find.byType(ProfileSettingsPage), findsOneWidget);
     });
 
     testWidgets('full access: system settings on iPhone, Android\'s own '

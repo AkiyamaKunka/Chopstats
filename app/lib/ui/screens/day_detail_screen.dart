@@ -41,6 +41,7 @@ import '../widgets/meal_thumb.dart';
 import 'meal_editor_screen.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart' show GroupedCard;
+import '../widgets/meal_card.dart' show MealFoodLine;
 import '../widgets/meal_parts.dart';
 import '../widgets/portion_eaten.dart' show mealFoodLines;
 import '../widgets/reveal_highlight.dart';
@@ -312,7 +313,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
         .bodyMedium
         ?.copyWith(color: AppColors.of(context).secondaryLabel);
     final none = _meals.isEmpty;
-    final count = Text(none ? l.historyNoMeals : l.reportMeals(meals),
+    final count = Text(none ? l.dayNoMeals : l.reportMeals(meals),
         key: const Key('dayMealCount'), style: quiet);
     final apart =
         isLargeText(context) || MediaQuery.sizeOf(context).width < 360;
@@ -343,7 +344,9 @@ class _DayDetailScreenState extends State<DayDetailScreen>
     _ring(added.where(here.contains).lastOrNull);
   }
 
-  Future<void> _openEditor({Meal? meal}) async {
+  /// Edit meal, of a new meal without [meal]. A tap on the line of one food
+  /// opens it at that food ([food]: its place in the meal), as on Today.
+  Future<void> _openEditor({Meal? meal, int? food}) async {
     // The second tap of a double tap on the day's row, in History: it lands
     // on whatever meal has come up under the finger.
     if (opening) return;
@@ -360,6 +363,8 @@ class _DayDetailScreenState extends State<DayDetailScreen>
         mealsChanged: mealsChangedSignal,
         similarPhotos: widget.similarPhotos,
         thumbs: widget.thumbs,
+        openItem: food,
+        focusOpenItem: false,
       ),
     ));
     // The form of a new meal, closed without a save, changed nothing.
@@ -447,14 +452,11 @@ class _DayDetailScreenState extends State<DayDetailScreen>
       onPopInvokedWithResult: (didPop, _) {},
       child: Scaffold(
         appBar: AppBar(
-          // On one line beside the button too, at 320 pt and large text, as
-          // the large titles are (appLargeTitleBar).
-          title: Semantics(
-              liveRegion: _date != widget.date &&
-                  !(MediaQuery.maybeSupportsAnnounceOf(context) ?? false),
-              child: FittedBox(
-                  fit: BoxFit.scaleDown,
-                  child: PageTitle(dayTitle(context, _date, _now)))),
+          title: PageTitle(dayTitle(context, _date, _now),
+              // Beside the button too, at 320 pt and large text.
+              onOneLine: true,
+              live: _date != widget.date &&
+                  !(MediaQuery.maybeSupportsAnnounceOf(context) ?? false)),
           actions: [
             // An import can bring a day that is no date.
             if (_error == null &&
@@ -586,6 +588,8 @@ class _DayDetailScreenState extends State<DayDetailScreen>
                                     thumb: widget.thumbs?.thumbFor(m),
                                     actions: actions,
                                     onTap: () => _openEditor(meal: m),
+                                    onFoodTap: (food) =>
+                                        _openEditor(meal: m, food: food),
                                   ),
                                 ),
                               ),
@@ -613,11 +617,15 @@ class _MealRow extends StatelessWidget {
       {super.key,
       required this.meal,
       required this.onTap,
+      required this.onFoodTap,
       this.thumb,
       this.actions});
 
   final Meal meal;
   final VoidCallback onTap;
+
+  /// [MealCard.onFoodTap].
+  final void Function(int food) onFoodTap;
   final Future<Uint8List?>? thumb;
 
   /// [GroupedCard.actions].
@@ -684,8 +692,8 @@ class _MealRow extends StatelessWidget {
           ),
           if (lines.isNotEmpty) ...[
             const SizedBox(height: AppSpace.s8),
-            for (final line in lines)
-              Padding(padding: const EdgeInsets.only(top: 2), child: line),
+            for (final (i, line) in lines.indexed)
+              MealFoodLine(onTap: () => onFoodTap(i), child: line),
           ],
         ],
       ),

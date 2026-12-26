@@ -10,6 +10,7 @@ import '../../l10n.dart';
 import '../../overflow_scroll_physics.dart';
 import '../../theme/tokens.dart';
 import '../../widgets/grouped.dart';
+import '../../widgets/headings.dart' show sectionHeadingLevel;
 import 'settings_kit.dart';
 
 class ProfileSettingsPage extends StatefulWidget {
@@ -75,6 +76,7 @@ class _ProfileSettingsPageState extends State<ProfileSettingsPage> {
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.s16),
             child: Semantics(
               header: true,
+              headingLevel: sectionHeadingLevel,
               child: Text(l.profileTipsHeader,
                   style: Theme.of(context)
                       .textTheme

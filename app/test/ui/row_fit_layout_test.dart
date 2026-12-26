@@ -419,6 +419,35 @@ void main() {
           });
         }
 
+        testWidgets('the Restaurant nutrition row, on with a service that has '
+            'no lookups, $lang at $width pt', (tester) async {
+          _phone(tester, width);
+          await tester.pumpWidget(_app(
+              Locale(lang),
+              SettingsScreen(
+                settings: FakeSettings(apiKey: 'k')
+                  ..provider = 'gemini'
+                  ..restaurantAssist = 'always',
+                analyzer: FakeAnalyzer(),
+                dao: FakeDao(),
+                requestPhotoPermission: () async => true,
+                restaurantAssist: RestaurantAssistControls(
+                  lookupSupport: () =>
+                      const LookupSupport.unsupported('needs_l1'),
+                  clearLearnedPlaces: () async => true,
+                  locationSupported: true,
+                ),
+              ),
+              theme: iphoneTheme));
+          await tester.pumpAndSettle();
+          final row = find.byKey(const Key('restaurantRow'));
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          expect(_offItsLine(tester, row, valueMayGoUnder: true), isEmpty,
+              reason: 'the row on Settings must read in full');
+          expect(tester.takeException(), isNull);
+        });
+
         // Refresh on, no run yet → 'Not run yet' (a run's time has a test
         // of its own below); off → the remedy, worded per platform: 'Off' /
         // '系统已关闭' on iOS (Background App Refresh), 'Restricted' /

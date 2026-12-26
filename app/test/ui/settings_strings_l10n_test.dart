@@ -17,7 +17,7 @@ import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/services/photo/photo_library.dart';
 import 'package:calorie_tracker/ui/screens/settings/data_section.dart'
-    show importSummaryText;
+    show combineImportSummaries, importSummaryText;
 import 'package:calorie_tracker/ui/screens/settings_screen.dart';
 
 import 'fakes.dart';
@@ -428,6 +428,15 @@ void main() {
         '1 meal here now has the numbers you had corrected. '
             '4 meals were already here.',
         '这里有 1 餐换成了你改过的数字。有 4 餐这里原来就有。');
+    // Corrected on both phones: not "everything is already here".
+    says(
+        combineImportSummaries(const [
+          ImportSummary({}, {'meals': 5}, mealsDiffer: 1),
+          ImportSummary({}, {'meals': 1}, mealsDiffer: 1),
+        ]),
+        "2 meals have different numbers in the file. This phone's numbers "
+            'were kept. 4 meals were already here.',
+        '有 2 餐在文件里的数字不一样，保留了这台手机上的数字。有 4 餐这里原来就有。');
   });
 
   test('nothing is called already here that was left out or not read', () {

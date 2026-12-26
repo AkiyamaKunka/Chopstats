@@ -162,6 +162,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get historyAveragePerDay => 'Average per day';
 
   @override
+  String get historyShowAverage => 'Show the average';
+
+  @override
   String get historyGoToDay => 'Go to a day';
 
   @override
@@ -548,6 +551,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsRowMealCards => 'Meal alerts';
 
   @override
+  String get mealCardsOffHint =>
+      'Notifications are off, so there are no meal alerts.';
+
+  @override
+  String get mealCardsAllowHint => 'To get meal alerts, allow notifications.';
+
+  @override
   String get settingsRowSkipNearCopies => 'Skip near-copy photos';
 
   @override
@@ -761,9 +771,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String backgroundScanNotScheduledRefused(String code) {
     return 'The next background scan is not scheduled: iOS refused the request ($code). Chopstats asks again each time you open or leave it; until then, new photos are logged when you open the app.';
   }
-
-  @override
-  String get settingsSectionProfile => 'Profile';
 
   @override
   String get settingsRowDietaryProfile => 'Dietary Profile';
@@ -2183,6 +2190,10 @@ class AppLocalizationsEn extends AppLocalizations {
       'Notifications are off — the daily summary can\'t be delivered.';
 
   @override
+  String get notificationsAllowHint =>
+      'To get the daily summary, allow notifications.';
+
+  @override
   String outcomeSavedMsg(String summary) {
     return 'Meal logged: $summary';
   }
@@ -2451,7 +2462,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get historyLoadFailed => 'Couldn\'t load your history.';
 
   @override
-  String get dayEmpty => 'Nothing logged on this day yet. Tap + to add a meal.';
+  String get dayNoMeals => 'No meals logged';
+
+  @override
+  String get dayEmpty => 'Tap + to add a meal.';
 
   @override
   String get dayAddMealTooltip => 'Add a meal to this day';
@@ -2965,6 +2979,29 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String covDoneNoFood(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          'The AI saw no food in those $count photos, so nothing was logged.',
+      one: 'The AI saw no food in that photo, so nothing was logged.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String covDoneSomeNoFood(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count photos showed no food.',
+      one: '1 photo showed no food.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String covDoneFailures(String label, int failures, int count) {
     return '$label done — $failures of $count could not be processed (kept in the Failed earlier list for retry).';
   }
@@ -3455,6 +3492,23 @@ class AppLocalizationsEn extends AppLocalizations {
       one: '1 meal here now has',
     );
     return '$_temp0 the numbers you had corrected.';
+  }
+
+  @override
+  String importMealsDiffer(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other:
+          '$countString meals have different numbers in the file. This phone\'s numbers were kept.',
+      one:
+          '1 meal has different numbers in the file. This phone\'s numbers were kept.',
+    );
+    return '$_temp0';
   }
 
   @override
@@ -4680,17 +4734,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get importChooseFile => 'Choose File…';
 
   @override
-  String importPicturesAdded(int pictures) {
-    String _temp0 = intl.Intl.pluralLogic(
-      pictures,
-      locale: localeName,
-      other: '$pictures pictures',
-      one: '1 picture',
-    );
-    return 'Added $_temp0.';
-  }
-
-  @override
   String get importNoMatchingMeals =>
       'None of these pictures belong to a meal on this phone. Import the backup or export file first.';
 
@@ -5832,7 +5875,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String lighterModelOffer(String model) {
-    return 'The lighter model $model has its own daily limit. Switch to it to go on now.';
+    return 'The lighter model $model has its own daily limit. Switch to it to go on now; it stays in use until you change it back.';
   }
 
   @override
@@ -5909,6 +5952,26 @@ class AppLocalizationsEn extends AppLocalizations {
   String apiKeyOfOtherNotSaved(String provider) {
     return 'It does not work with $provider, so it was not saved.';
   }
+
+  @override
+  String apiKeyNotOfThis(String provider) {
+    return 'This is not a $provider key';
+  }
+
+  @override
+  String get apiKeyNotOfThisFix =>
+      'Choose its service in the list above, then paste it again. It was not saved or sent.';
+
+  @override
+  String apiKeyNotAllowed(String provider) {
+    return 'Key saved. It is checked once you allow sending to $provider.';
+  }
+
+  @override
+  String get apiKeyCheck => 'Check the key';
+
+  @override
+  String get apiKeyRestore => 'Put the old key back';
 
   @override
   String apiKeySwitchTo(String provider) {
@@ -5994,7 +6057,7 @@ class AppLocalizationsEn extends AppLocalizations {
     String time,
     String lighter,
   ) {
-    return 'The daily limit of $model is used up until $time, so this photo was not sent. The lighter model $lighter has its own daily limit: switch to it to analyze the photo now, or log this meal yourself.';
+    return 'The daily limit of $model is used up until $time, so this photo was not sent. The lighter model $lighter has its own daily limit: switch to it to analyze the photo now (it stays in use until you change it back), or log this meal yourself.';
   }
 
   @override
@@ -6019,7 +6082,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String describedQuotaPausedLighter(String time, String model) {
-    return 'Gemini\'s daily limit was reached, so requests are paused until $time. The lighter model $model has its own daily limit: switch to it to go on now.';
+    return 'Gemini\'s daily limit was reached, so requests are paused until $time. The lighter model $model has its own daily limit: switch to it to go on now. It stays in use until you change it back.';
   }
 
   @override
@@ -6029,8 +6092,7 @@ class AppLocalizationsEn extends AppLocalizations {
   String get restaurantRowPaused => 'Paused';
 
   @override
-  String get restaurantWorksWith =>
-      'It works with Claude, OpenRouter, or your own server with Claude.';
+  String get restaurantRowUnavailable => 'Unavailable';
 
   @override
   String get backupICloudFooterQuota =>

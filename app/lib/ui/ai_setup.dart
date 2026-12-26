@@ -8,6 +8,7 @@ import 'package:flutter/material.dart';
 
 import '../core/mainland_edition.dart';
 import 'screens/settings/api_key_page.dart';
+import 'screens/settings/profile_page.dart' show ProfileSettingsPage;
 import 'screens/settings/provider_page.dart' show ProviderSettingsPage;
 import 'screens/settings/restaurant_section.dart'
     show promptIfRestaurantRecipientChanged, restaurantLookupSupport;
@@ -65,6 +66,11 @@ Future<void> openAiProvider(BuildContext context, UiServices services) =>
             serverLoginState: services.serverLoginState,
             dao: services.dao,
             restaurantAssist: services.restaurantAssist));
+
+/// Opens the dietary profile, the page behind Settings' row of that name.
+Future<void> openDietaryProfile(BuildContext context, UiServices services) =>
+    Navigator.of(context).push(MaterialPageRoute<void>(
+        builder: (_) => ProfileSettingsPage(settings: services.settings)));
 
 Future<void> _openAndAsk(
     BuildContext context, UiServices services, Widget child) async {

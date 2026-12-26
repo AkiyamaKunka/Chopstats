@@ -18,6 +18,7 @@ import '../../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../../services/photo/coverage.dart';
 import '../../services/photo/photo_library.dart';
 import '../app_formats.dart';
+import '../backup_sheets.dart' show joinSentences;
 import '../format.dart'
     show displayTotalCalories, isoDate, mealDescription;
 import '../outcome_text.dart';
@@ -144,9 +145,9 @@ class _CoverageScreenState extends State<CoverageScreen> {
   /// fetches in one frame.
   static const int _maxTiles = 60;
 
-  /// The photos the user has picked (asset ids), in any of the lists: a
-  /// list's button is for its picked ones while there are some. Each check
-  /// starts without any.
+  /// The photos the user has picked (asset ids), in any of the lists: the
+  /// bar at the bottom ([_pickedBar]) is for them. Run check starts without
+  /// any; the check after a run keeps those that were not part of it.
   final Set<String> _picked = {};
 
   /// The photo whose original is being read for the form to enter its meal
@@ -172,7 +173,10 @@ class _CoverageScreenState extends State<CoverageScreen> {
 
   /// The Run check button.
   Future<void> _runCheck() {
-    setState(() => _stopNote = null);
+    setState(() {
+      _stopNote = null;
+      _picked.clear();
+    });
     return _runAudit();
   }
 
@@ -187,7 +191,6 @@ class _CoverageScreenState extends State<CoverageScreen> {
       _phase = _Phase.scanning;
       _error = null;
       _report = null;
-      _picked.clear();
       _mealCache.clear();
       _progressDone = 0;
       _progressTotal = 0;
@@ -207,6 +210,14 @@ class _CoverageScreenState extends State<CoverageScreen> {
       if (!mounted) return;
       setState(() {
         _report = report;
+        _picked.retainAll({
+          for (final list in [
+            report.missing,
+            report.skippedNonFood,
+            report.failed,
+          ])
+            for (final item in list) item.assetId,
+        });
         _phase = _Phase.done;
       });
       widget.onChecked?.call();
@@ -288,6 +299,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
       _progressTotal = items.length;
     });
     var failures = 0;
+    var noFood = 0;
     var attempted = 0;
     var stopped = false;
     // The failure that ended the run, when one did. The canAnalyze() stop
@@ -327,8 +339,15 @@ class _CoverageScreenState extends State<CoverageScreen> {
               if (mounted) setState(() => _progressDone = attempted);
               break;
             }
+          } else if (outcome.kind == PhotoOutcomeKind.skipped &&
+              (outcome.reason == null ||
+                  outcome.reason == notFoodLocalReason)) {
+            noFood++;
           }
         }
+        // It has its answer. One that a stop let go stays picked, with
+        // those behind it: they are what is to be run again.
+        _picked.remove(item.assetId);
         // Keep going even if the user left: the confirmation promised the
         // work continues, and abandoning photos 4..21 mid-run would leave
         // their ledger rows churned for nothing. Only the UI updates need a
@@ -356,9 +375,14 @@ class _CoverageScreenState extends State<CoverageScreen> {
         : stopped
             ? l.covStopped(
                 label, attempted, items.length, items.length - attempted)
-            : failures == 0
-                ? l.covDone(label, items.length)
-                : l.covDoneFailures(label, failures, items.length);
+            : failures > 0
+                ? l.covDoneFailures(label, failures, items.length)
+                : noFood == items.length
+                    ? l.covDoneNoFood(noFood)
+                    : joinSentences(l, [
+                        l.covDone(label, items.length),
+                        if (noFood > 0) l.covDoneSomeNoFood(noFood),
+                      ]);
     if (!mounted) {
       // The user left, as the confirmation says they may, and nothing else
       // says that the run stopped. The page's name goes first: the line says
@@ -434,31 +458,95 @@ class _CoverageScreenState extends State<CoverageScreen> {
         if (!_picked.remove(item.assetId)) _picked.add(item.assetId);
       });
 
-  /// The button of a list: for all of [items], or for the ones picked.
+  /// The button of a list, for all of [items].
   Widget _action({
     required Key key,
     required List<CoverageItem> items,
     required bool busy,
     required String all,
-    required String Function(int count) picked,
     required String verb,
     required String label,
-  }) {
-    final some = [
-      for (final item in items)
-        if (_picked.contains(item.assetId)) item,
-    ];
-    final chosen = some.isEmpty ? items : some;
-    return FilledButton.tonal(
-      key: key,
-      onPressed: busy
-          ? null
-          : () async {
-              if (await _confirmBulk(chosen, verb, one: some.length == 1)) {
-                await _processAll(chosen, label);
-              }
-            },
-      child: Text(some.isEmpty ? all : picked(some.length)),
+  }) =>
+      FilledButton.tonal(
+        key: key,
+        onPressed: busy
+            ? null
+            : () async {
+                if (await _confirmBulk(items, verb, one: false)) {
+                  await _processAll(items, label);
+                }
+              },
+        child: Text(all),
+      );
+
+  /// While photos are picked: a button for each list's picked ones, at the
+  /// bottom of the screen, where it is in reach from any place in the list.
+  Widget? _pickedBar(CoverageReport report) {
+    final l = context.l10n;
+    final buttons = <Widget>[];
+    for (final (key, items, picked, verb, label) in [
+      (
+        const Key('logPicked'),
+        report.missing,
+        l.covLogPicked,
+        l.covVerbLog,
+        l.covProgLogging
+      ),
+      (
+        const Key('reanalyzePicked'),
+        report.skippedNonFood,
+        l.covAnalyzePicked,
+        l.covAnalyzeAgain,
+        l.covProgReanalyzing
+      ),
+      (
+        const Key('retryPicked'),
+        report.failed,
+        l.covRetryPicked,
+        l.covVerbRetry,
+        l.covProgRetrying
+      ),
+    ]) {
+      final some = [
+        for (final item in items)
+          if (_picked.contains(item.assetId)) item,
+      ];
+      if (some.isEmpty) continue;
+      if (buttons.isNotEmpty) buttons.add(const SizedBox(height: AppSpace.s8));
+      buttons.add(FilledButton(
+        key: key,
+        onPressed: _opening != null
+            ? null
+            : () async {
+                if (await _confirmBulk(some, verb, one: some.length == 1)) {
+                  await _processAll(some, label);
+                }
+              },
+        child: Text(picked(some.length), textAlign: TextAlign.center),
+      ));
+    }
+    if (buttons.isEmpty) return null;
+    final colors = context.colors;
+    return DecoratedBox(
+      key: const Key('coveragePickedBar'),
+      decoration: BoxDecoration(
+        color: colors.cell,
+        border: Border(
+            top: BorderSide(
+                color: colors.separator, width: hairlineWidth(context))),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+              horizontal: kGroupInset, vertical: AppSpace.s8),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: buttons,
+          ),
+        ),
+      ),
     );
   }
 
@@ -472,8 +560,16 @@ class _CoverageScreenState extends State<CoverageScreen> {
 
   Future<void> _openMeal(Meal meal) async {
     await widget.openMeal?.call(context, meal);
+    bool gone;
+    try {
+      gone = await widget.mealOf?.call(meal.id) == null;
+    } catch (_) {
+      gone = false; // not known: its row is read again below
+    }
     if (!mounted) return;
-    // As it is now: corrected, moved or deleted there.
+    // Deleted there: its photo is no longer one of the logged ones.
+    if (gone) return _runAudit();
+    // As it is now: corrected or moved.
     setState(() {
       _mealCache.remove(meal.id);
     });
@@ -629,7 +725,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
     final report = _report?.windowDays == _days ? _report : null;
     final running = _phase == _Phase.scanning || _phase == _Phase.acting;
     final busy = running || _opening != null;
-    // A photo to pick for its list's button; with [manual], also to enter
+    // A photo to pick for the bar at the bottom; with [manual], also to enter
     // by hand. Not while a bulk run is going: a manual save re-ran the audit
     // mid-run and re-enabled Log all / Retry all under it (B20).
     Widget toPick(CoverageItem item, {bool manual = false}) => _PhotoTile(
@@ -642,17 +738,13 @@ class _CoverageScreenState extends State<CoverageScreen> {
               ? null
               : () => _logManually(item),
         );
-    // "Log all" still covers the ones not listed; a pick does not.
-    String Function(int more) more(
-            List<CoverageItem> items, String Function(int more) all) =>
-        items.any((item) => _picked.contains(item.assetId))
-            ? l.covMoreNotFood
-            : all;
     final canIncrease = !busy && _days < _maxDays;
     final canDecrease = !busy && _days > _minDays;
     return Scaffold(
       backgroundColor: pageColor(context),
       appBar: AppBar(title: PageTitle(context.l10n.covTitle)),
+      bottomNavigationBar:
+          report == null || running ? null : _pickedBar(report),
       body: ListView(
         padding: EdgeInsets.only(bottom: scrollEndInset(context)),
         children: [
@@ -785,14 +877,13 @@ class _CoverageScreenState extends State<CoverageScreen> {
                   items: report.missing,
                   busy: busy,
                   all: l.covLogAll,
-                  picked: l.covLogPicked,
                   verb: l.covVerbLog,
                   label: l.covProgLogging,
                 ),
                 help: l.covMissingHelp,
                 items: report.missing,
                 tile: toPick,
-                moreText: more(report.missing, l.covMoreLogAll),
+                moreText: l.covMoreLogAll,
               ),
             if (report.skippedNonFood.isNotEmpty)
               _tileSection(
@@ -808,7 +899,6 @@ class _CoverageScreenState extends State<CoverageScreen> {
                   items: report.skippedNonFood,
                   busy: busy,
                   all: l.covAnalyzeAgain,
-                  picked: l.covAnalyzePicked,
                   verb: l.covAnalyzeAgain,
                   label: l.covProgReanalyzing,
                 ),
@@ -830,14 +920,13 @@ class _CoverageScreenState extends State<CoverageScreen> {
                   items: report.failed,
                   busy: busy,
                   all: l.covRetryAll,
-                  picked: l.covRetryPicked,
                   verb: l.covVerbRetry,
                   label: l.covProgRetrying,
                 ),
                 help: context.l10n.covFailedHelp,
                 items: report.failed,
                 tile: (item) => toPick(item, manual: true),
-                moreText: more(report.failed, l.covMoreRetryAll),
+                moreText: l.covMoreRetryAll,
               ),
             if (report.logged.isNotEmpty && widget.mealOf != null)
               _loggedSection(report.logged, busy: busy),

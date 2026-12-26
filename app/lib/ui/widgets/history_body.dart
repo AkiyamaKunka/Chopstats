@@ -159,16 +159,25 @@ class SliverHistoryBody extends StatelessWidget {
                       ],
                     ),
                     if (summary.bars.length > _maxWideBars)
-                      _reading(context, chosen ?? summary.bars.last, quiet),
+                      _reading(
+                          context, chosen ?? summary.bars.last, quiet, choose),
                   ],
                 ),
                 ..._chart(context, average.kcal, quiet, chosen, choose),
                 if (macros != null) ...[
                   const SizedBox(height: AppSpace.s16),
-                  MacroBreakdownBar(
-                    proteinG: macros.protein,
-                    carbsG: macros.carbs,
-                    fatG: macros.fat,
+                  // The average day's: not under the name of a chosen day,
+                  // week or month. Their place stays, and the page still.
+                  Visibility(
+                    visible: chosen == null,
+                    maintainSize: true,
+                    maintainAnimation: true,
+                    maintainState: true,
+                    child: MacroBreakdownBar(
+                      proteinG: macros.protein,
+                      carbsG: macros.carbs,
+                      fatG: macros.fat,
+                    ),
                   ),
                 ],
               ],
@@ -189,63 +198,95 @@ class SliverHistoryBody extends StatelessWidget {
   }
 
   /// The chosen bar, in the average's place: its day, week or month, its
-  /// calories, and what was eaten on that day. A tap opens it.
-  Widget _reading(BuildContext context, HistoryEntry bar, TextStyle? quiet) {
+  /// calories, and what was eaten on that day. A tap opens it; the button
+  /// beside it brings the average back.
+  ///
+  /// It is as tall for each bar: a longer date or number takes another line
+  /// on a narrow phone or in large text, and the chart below would jump under
+  /// the finger that slides over it.
+  Widget _reading(BuildContext context, HistoryEntry bar, TextStyle? quiet,
+      ValueChanged<String?> choose) {
     final l = context.l10n;
     final number = _headline(context);
+    final reading = Semantics(
+      button: true,
+      child: InkWell(
+        key: const Key('historyChosen'),
+        borderRadius: BorderRadius.circular(AppRadius.xs),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          _open(bar);
+        },
+        child: Row(children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                IndexedStack(
+                  index: summary.bars.indexOf(bar),
+                  children: [
+                    for (final each in summary.bars)
+                      _whenAndKcal(context, each, quiet, number),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpace.s2),
+                  child: bar.step == HistoryStep.day
+                      ? Text(bar.names.join(_between),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          // Chinese names are no taller than English ones.
+                          strutStyle: quiet == null
+                              ? null
+                              : StrutStyle.fromTextStyle(quiet,
+                                  forceStrutHeight: true),
+                          style: quiet)
+                      : Text(l.historyAveragePerDay, style: quiet),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpace.s8),
+          ExcludeSemantics(
+            child: Icon(Icons.chevron_right_rounded,
+                size: 20, color: context.colors.tertiaryLabel),
+          ),
+        ]),
+      ),
+    );
+    final close = IconButton(
+      key: const Key('historyChosenClose'),
+      icon: Icon(Icons.close_rounded,
+          size: 20, color: context.colors.secondaryLabel),
+      tooltip: l.historyShowAverage,
+      onPressed: () => choose(null),
+    );
+    // Beside it, at the largest text, the number had no room for its digits.
+    return isLargeText(context)
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [reading, close],
+          )
+        : Row(children: [Expanded(child: reading), close]);
+  }
+
+  /// A bar's day, week or month, and its calories on the line under it.
+  Widget _whenAndKcal(BuildContext context, HistoryEntry bar, TextStyle? quiet,
+      TextStyle number) {
+    final l = context.l10n;
     final kcal = bar.kcal;
     final when = bar.step == HistoryStep.day
         ? context.friendlyDay(bar.first, now: now)
         : periodName(context, bar, now);
-    return Semantics(
-      button: true,
-      child: InkWell(
-      key: const Key('historyChosen'),
-      borderRadius: BorderRadius.circular(AppRadius.xs),
-      onTap: () {
-        HapticFeedback.selectionClick();
-        _open(bar);
-      },
-      child: Row(children: [
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text.rich(
-                TextSpan(style: quiet, children: [
-                  unitSpan(l, '$when  '),
-                  if (kcal == null)
-                    TextSpan(text: l.historyNoMeals)
-                  else
-                    // As in the average: the number large, its unit quiet.
-                    ..._numberSpans(
-                        l, '~${l.kcalAmount(formatKcal(kcal))}',
-                        formatKcal(kcal), number),
-                ]),
-                // A day without meals is as tall as one with.
-                strutStyle: StrutStyle.fromTextStyle(number),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: AppSpace.s2),
-                child: Text(
-                    bar.step == HistoryStep.day
-                        ? bar.names.join(_between)
-                        : l.historyAveragePerDay,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: quiet),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(width: AppSpace.s8),
-        ExcludeSemantics(
-          child: Icon(Icons.chevron_right_rounded,
-              size: 20, color: context.colors.tertiaryLabel),
-        ),
-      ]),
-      ),
-    );
+    return Text.rich(TextSpan(style: quiet, children: [
+      unitSpan(l, '$when\n'),
+      if (kcal == null)
+        TextSpan(text: l.dayNoMeals)
+      else
+        // As in the average: the number large, its unit quiet.
+        ..._numberSpans(l, '~${l.kcalAmount(formatKcal(kcal))}',
+            formatKcal(kcal), number),
+    ]));
   }
 
   /// The number at the top of the card. At an accessibility text size a row's

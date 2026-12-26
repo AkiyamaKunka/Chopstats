@@ -41,7 +41,11 @@ import '../services/server_http_client.dart'
 import 'assist_view.dart' show assistProviderLabel;
 import 'format.dart' show formatKcal;
 import 'outcome_text.dart'
-    show accountBlockedText, isBadServerAddress, serverNotReadyText;
+    show
+        accountBlockedText,
+        isBadServerAddress,
+        isModelNotFree,
+        serverNotReadyText;
 import 'provider_names.dart';
 import 'services.dart';
 
@@ -313,7 +317,9 @@ class ProviderDiagnostics {
         // The key is fine; the text and photo stages would fail on the
         // same model id, so stop here with the one fix that helps.
         yield DiagResult(l.diagStageAuth, DiagStatus.fail,
-            l.diagModelNotFound(settings.model),
+            isModelNotFree(probe.message)
+                ? l.errModelNotFree
+                : l.diagModelNotFound(settings.model),
             detail: probe.message, fix: l.diagFixPickModel);
         return;
       case KeyProbeResult.regionBlocked:

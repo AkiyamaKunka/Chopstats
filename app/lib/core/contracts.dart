@@ -512,6 +512,7 @@ class ImportSummary {
       this.thumbsSkipped = 0,
       this.mealsSkippedDeleted = 0,
       this.mealsCorrected = 0,
+      this.mealsDiffer = 0,
       this.refused = const {},
       this.noMatchingMeals = false});
   final Map<String, int> added;
@@ -534,6 +535,11 @@ class ImportSummary {
   /// Meals here that nobody had changed and that now have the numbers the
   /// user corrected in the file's copy; counted in [skipped] too.
   final int mealsCorrected;
+
+  /// Meals corrected here and in the file, to different numbers: the ones
+  /// here stay, as no row says which correction is the later one. Counted in
+  /// [skipped] too.
+  final int mealsDiffer;
 
   /// By table, the file's rows this version of the app cannot store;
   /// counted in [skipped] too.

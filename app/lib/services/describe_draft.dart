@@ -39,7 +39,8 @@ class DescribeDraft {
   /// The document: `{text, at: <UTC time>, meals: <how many there were>}`,
   /// `day` and `time`, the day ('YYYY-MM-DD') and the clock ('07:15 PM') the
   /// words are for when they name none, `begun`, the local time they were
-  /// begun, and `setBack`, a day they name that the user did not want.
+  /// begun, and `setBack`, the day the user did not want: the one they name,
+  /// or that of the page.
   static const document = 'describe_draft';
   static const documentVersion = 1;
 

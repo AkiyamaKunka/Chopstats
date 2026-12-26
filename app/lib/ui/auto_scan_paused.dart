@@ -9,13 +9,6 @@ import '../l10n/app_localizations.dart';
 import 'outcome_text.dart' show autoScanPausedLine, dayTimeLabel;
 import 'services.dart' show SettingsStore, serverKeyForOtherAddress;
 
-/// Whether the way to end the pause [autoScanPausedText] tells of is on the
-/// AI Provider page: a key, a model, an address, or Test This Provider.
-/// The daily limit ends by itself, and a dietary profile that is too long is
-/// shortened on its own page.
-bool autoScanFixedInProvider(SettingsStore s) =>
-    !s.isQuotaPaused && s.autoScanBlockedKind != 'profileTooLong';
-
 /// Null while nothing holds the scan, and without a key, which both screens
 /// ask for in their own words. Otherwise the scan does not run at all: the
 /// own server's address is not https://, or no request can be built on it (a
@@ -44,7 +37,8 @@ String? autoScanPausedText(AppLocalizations l, SettingsStore s) {
 }
 
 /// Where the user ends the pause [autoScanPausedText] tells of; [none] where
-/// it ends by itself.
+/// it ends by itself (the daily limit). A dietary profile that is too long
+/// is shortened on its own page.
 enum AutoScanFix { none, provider, dietaryProfile }
 
 AutoScanFix autoScanPausedFix(SettingsStore s) {

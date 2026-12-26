@@ -11,7 +11,7 @@
 /// answer again at each photo's turn (photo_pipeline.dart AiSendGate).
 library;
 
-import 'dart:async' show Completer, Timer, unawaited;
+import 'dart:async' show Completer, Timer, scheduleMicrotask, unawaited;
 
 import 'package:flutter/foundation.dart' show ChangeNotifier, VoidCallback;
 
@@ -237,7 +237,12 @@ class PickedPhotoQueue extends ChangeNotifier {
   void leave(bool Function(PickedPhotoAnswer answer) screen) {
     if (_screen != screen) return; // another one has come since
     _screen = null;
-    clear();
+    if (checking) return;
+    _line.clear();
+    _forget();
+    // In a moment: the screen says so while it is being taken down, and
+    // Today under it, which shows the line too, cannot be built again then.
+    scheduleMicrotask(notifyListeners);
   }
 
   Future<void> _run({required bool again}) async {

@@ -85,6 +85,16 @@ bool restaurantAssistPaused(AppLocalizations l, SettingsStore settings,
       !restaurantConsentCovers(settings, support);
 }
 
+/// Whether a mode is on but the service in use has no lookups: the mode
+/// stays saved for the next service, and nothing is looked up.
+bool restaurantAssistUnavailable(AppLocalizations l, SettingsStore settings,
+    RestaurantAssistControls controls) {
+  if (settings.restaurantAssist == 'off') return false;
+  final support = restaurantLookupSupport(controls);
+  return !support.supported ||
+      restaurantRecipientCopy(l, support.recipient) == null;
+}
+
 /// The page behind Settings › Restaurant nutrition.
 class RestaurantAssistPage extends StatelessWidget {
   const RestaurantAssistPage(
@@ -417,10 +427,6 @@ class RestaurantAssistSectionState extends State<RestaurantAssistSection>
                   : l.restaurantNeedsServerAddress
           : joinCjkSpaces(l.restaurantUnsupported(
               providerDisplayLabel(l, _s.provider, _s.serverBackend))));
-      // Which services have it, when it is the service that has none.
-      if (support.reason != LookupUnsupportedReason.noServerAddress) {
-        lines.add(l.restaurantWorksWith);
-      }
       return lines;
     }
     if (!_c.locationSupported) {

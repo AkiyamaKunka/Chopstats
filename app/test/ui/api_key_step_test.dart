@@ -6,6 +6,7 @@ library;
 import 'dart:async';
 import 'dart:ui' show SemanticsAction;
 
+import 'package:calorie_tracker/core/ai_consent.dart' show aiConsentRoute;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/mainland_edition.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
@@ -25,6 +26,8 @@ import 'fakes.dart';
 
 const _gemini = 'AIzaSyD-EXAMPLE0123456789abcdefghijklmn';
 const _geminiOther = 'AIzaSyD-EXAMPLE9876543210zyxwvutsrqponm';
+/// DeepSeek, Qwen and older OpenAI keys all look like this.
+const _shared = 'sk-EXAMPLE0123456789abcdef012345678';
 const _claude = 'sk-ant-api03-EXAMPLE_0123456789abcdefghijABCDEFGHIJ-AA';
 
 final _get = find.byKey(const Key('apiKeyGet'));
@@ -32,6 +35,10 @@ final _paste = find.byKey(const Key('apiKeyPaste'));
 final _field = find.byKey(const Key('apiKeyField'));
 final _status = find.byKey(const Key('apiKeyStatus'));
 final _done = find.byKey(const Key('apiKeyDone'));
+final _question = find.byKey(const Key('aiConsentDialog'));
+final _allow = find.byKey(const Key('aiConsentAllow'));
+final _notNow = find.byKey(const Key('aiConsentNotNow'));
+final _checkKey = find.byKey(const Key('apiKeyCheck'));
 
 final _en = lookupAppLocalizations(const Locale('en'));
 
@@ -104,10 +111,15 @@ class _Page {
   }
 }
 
-FakeSettings _fresh({String provider = 'gemini'}) =>
+/// No key yet. [allowed]: every service may be sent to already, so nothing
+/// stands before the check.
+FakeSettings _fresh({String provider = 'gemini', bool allowed = true}) =>
     FakeSettings(apiKey: '', keys: {})
       ..provider = provider
-      ..aiConsent = {};
+      ..aiConsent = {
+        if (allowed)
+          for (final (id, _, _) in kApiKeyChoices) aiConsentRoute(id, 'claude'),
+      };
 
 Future<void> _tap(WidgetTester tester, Finder what) async {
   await tester.ensureVisible(what);
@@ -207,15 +219,71 @@ void main() {
       expect(clipboard.reads, 1);
     });
 
-    testWidgets('asks no consent question and gives no consent: no photo and '
-        'no meal goes out', (tester) async {
+    for (final (id, copied) in [
+      ('gemini', _shared),
+      ('anthropic', _shared),
+      ('openrouter', _shared),
+      ('xai', _shared),
+    ]) {
+      testWidgets('$id: a key that begins as others do is neither saved nor '
+          'sent', (tester) async {
+        _Clipboard(tester).text = copied;
+        final p = _Page(settings: _fresh(provider: id));
+        await p.open(tester);
+        await _tap(tester, _paste);
+        expect(find.text(_en.apiKeyNotOfThis(providerLabel(id))),
+            findsOneWidget);
+        expect(find.text(_en.apiKeyNotOfThisFix), findsOneWidget);
+        expect(find.byKey(const Key('apiKeySwitch')), findsNothing);
+        expect(p.settings.apiKey, isEmpty);
+        await tester.enterText(_field, copied);
+        await tester.testTextInput.receiveAction(TextInputAction.done);
+        await tester.pump(const Duration(seconds: 2));
+        await tester.pumpAndSettle();
+        expect(p.settings.apiKey, isEmpty);
+        expect(p.asked, isEmpty);
+      });
+    }
+
+    for (final id in ['openai', 'deepseek', 'qwen']) {
+      testWidgets('$id: takes the key that begins with sk-', (tester) async {
+        _Clipboard(tester).text = _shared;
+        final p = _Page(settings: _fresh(provider: id));
+        await p.open(tester);
+        await _tap(tester, _paste);
+        expect(p.asked, [(id, _shared)]);
+      });
+    }
+
+    testWidgets('a refused key can be swapped for the one it replaced',
+        (tester) async {
+      final clipboard = _Clipboard(tester)
+        ..text = '550e8400-e29b-41d4-a716-446655440000';
+      final p = _Page(
+          settings: _fresh()..keysByProvider['gemini'] = _geminiOther,
+          answer: const KeyProbe(KeyProbeResult.rejected));
+      await p.open(tester);
+      await _tap(tester, find.byKey(const Key('apiKeyReplace')));
+      expect(p.settings.apiKey, clipboard.text);
+      // A second try that is refused too: still the key from before both.
+      clipboard.text = _gemini;
+      await _tap(tester, find.byKey(const Key('apiKeyPasteAgain')));
+      p.answer = const KeyProbe(KeyProbeResult.ok);
+      await _tap(tester, find.byKey(const Key('apiKeyRestore')));
+      expect(p.settings.apiKey, _geminiOther);
+      expect(_shown(tester), _geminiOther);
+      expect(p.asked.last, ('gemini', _geminiOther));
+      expect(find.text(_en.apiKeyWorks), findsOneWidget);
+    });
+
+    testWidgets('a refused first key has nothing to go back to',
+        (tester) async {
       _Clipboard(tester).text = _gemini;
-      final p = _Page();
+      final p = _Page(answer: const KeyProbe(KeyProbeResult.rejected));
       await p.open(tester);
       await _tap(tester, _paste);
-      expect(find.byKey(const Key('aiConsentDialog')), findsNothing);
-      expect(p.settings.aiConsent, isEmpty);
-      expect(p.settings.aiConsentWrites, isEmpty);
+      expect(find.byKey(const Key('apiKeyPasteAgain')), findsOneWidget);
+      expect(find.byKey(const Key('apiKeyRestore')), findsNothing);
     });
 
     for (final lang in ['en', 'zh']) {
@@ -281,7 +349,7 @@ void main() {
         (tester) async {
       _Clipboard(tester).text = _claude;
       final p = _Page(
-          settings: _fresh()
+          settings: _fresh(allowed: false)
             ..keysByProvider['gemini'] = _gemini
             ..watcherEnabled = true);
       await p.open(tester);
@@ -362,15 +430,17 @@ void main() {
   });
 
   group('a typed key', () {
-    testWidgets('is asked about once, a moment after its last character',
-        (tester) async {
+    testWidgets('is asked about once, when the field is left, and not in a '
+        'pause', (tester) async {
       final p = _Page();
       await p.open(tester);
-      await _type(tester, _gemini);
+      for (var i = 1; i <= _gemini.length; i++) {
+        await tester.enterText(_field, _gemini.substring(0, i));
+        await tester.pump(const Duration(milliseconds: 1200));
+      }
       expect(p.settings.apiKey, _gemini, reason: 'saved as it is typed');
-      await tester.pump(const Duration(milliseconds: 900));
       expect(p.asked, isEmpty);
-      await tester.pump(const Duration(milliseconds: 200));
+      await tester.tapAt(const Offset(195, 20));
       await tester.pumpAndSettle();
       expect(p.asked, [('gemini', _gemini)]);
       expect(find.text(_en.apiKeyWorks), findsOneWidget);
@@ -442,7 +512,187 @@ void main() {
     });
   });
 
+  group('nothing goes to a service nobody has allowed', () {
+    testWidgets('Paste asks first; Allow checks the key, and the consent '
+        'stays', (tester) async {
+      _Clipboard(tester).text = _gemini;
+      final p = _Page(settings: _fresh(allowed: false));
+      await p.open(tester);
+      await _tap(tester, _paste);
+      expect(_question, findsOneWidget);
+      expect(p.settings.apiKey, _gemini);
+      expect(p.asked, isEmpty);
+      await _tap(tester, _allow);
+      expect(p.asked, [('gemini', _gemini)]);
+      expect(p.settings.aiConsent, {aiConsentRoute('gemini', 'claude')});
+      expect(find.text(_en.apiKeyWorks), findsOneWidget);
+    });
+
+    for (final lang in ['en', 'zh']) {
+      testWidgets('$lang: Not now keeps the key and sends nothing; the button '
+          'asks again', (tester) async {
+        final l = lookupAppLocalizations(Locale(lang));
+        _Clipboard(tester).text = _gemini;
+        final p = _Page(settings: _fresh(allowed: false));
+        await p.open(tester, locale: Locale(lang));
+        await _tap(tester, _paste);
+        await _tap(tester, _notNow);
+        expect(find.text(l.apiKeyNotAllowed('Gemini')), findsOneWidget);
+        expect(find.text(l.aiConsentDeclined), findsNothing,
+            reason: 'the line on the page says it');
+        expect(p.settings.apiKey, _gemini);
+        expect(p.settings.aiConsent, isEmpty);
+        expect(p.asked, isEmpty);
+        await _tap(tester, _checkKey);
+        await _tap(tester, _notNow);
+        expect(p.asked, isEmpty);
+        await _tap(tester, _checkKey);
+        await _tap(tester, _allow);
+        expect(p.asked, [('gemini', _gemini)]);
+        expect(find.text(l.apiKeyWorks), findsOneWidget);
+      });
+    }
+
+    testWidgets("the keyboard's own Paste asks as well, and the answer is "
+        'what the page then says', (tester) async {
+      final p = _Page(settings: _fresh(allowed: false));
+      await p.open(tester);
+      await tester.showKeyboard(_field);
+      await tester.enterText(_field, '"$_gemini"');
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(_question, findsOneWidget);
+      expect(tester.testTextInput.isVisible, isFalse);
+      await _tap(tester, _allow);
+      await tester.pump(const Duration(seconds: 1));
+      expect(p.asked, [('gemini', _gemini)]);
+      expect(find.text(_en.apiKeyWorks), findsOneWidget);
+    });
+
+    testWidgets('a typed key: the question comes on Done, once',
+        (tester) async {
+      final p = _Page(settings: _fresh(allowed: false));
+      await p.open(tester);
+      await _type(tester, _gemini);
+      await tester.pump(const Duration(seconds: 3));
+      expect(_question, findsNothing, reason: 'not over the keyboard');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(_question, findsOneWidget);
+      await _tap(tester, _notNow);
+      await tester.pump(const Duration(seconds: 2));
+      expect(_question, findsNothing);
+      expect(_checkKey, findsOneWidget);
+      expect(p.asked, isEmpty);
+    });
+
+    testWidgets('a typed key: a tap beside the field ends the edit, and the '
+        'question comes without the keyboard', (tester) async {
+      final p = _Page(settings: _fresh(allowed: false));
+      await p.open(tester);
+      await tester.showKeyboard(_field);
+      await _type(tester, _gemini);
+      await tester.tapAt(const Offset(195, 20));
+      await tester.pump(const Duration(milliseconds: 100));
+      expect(_question, findsNothing);
+      expect(tester.testTextInput.isVisible, isFalse);
+      await tester.pump(const Duration(milliseconds: 400));
+      await tester.pumpAndSettle();
+      expect(_question, findsOneWidget);
+      expect(p.asked, isEmpty);
+    });
+
+    testWidgets('a typed key: a tap that chooses another service asks nothing',
+        (tester) async {
+      final p = _Page(settings: _fresh(allowed: false));
+      await p.open(tester, size: const Size(390, 1600));
+      await tester.showKeyboard(_field);
+      await _type(tester, _gemini);
+      await tester.tap(find.byKey(const Key('providerChoice-openai')));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(p.settings.provider, 'openai');
+      expect(p.settings.keysByProvider['gemini'], _gemini);
+      expect(_question, findsNothing);
+      expect(_status, findsNothing);
+    });
+
+    testWidgets('a typed key: Back leaves the page and asks nothing',
+        (tester) async {
+      final p = _Page(settings: _fresh(allowed: false));
+      await p.open(tester);
+      await tester.showKeyboard(_field);
+      await _type(tester, _gemini);
+      await tester.pumpAndSettle();
+      await tester.pageBack();
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(find.text('home'), findsOneWidget);
+      expect(_question, findsNothing);
+      expect(p.asked, isEmpty);
+      expect(p.settings.apiKey, _gemini);
+    });
+
+    testWidgets('a look into the field of a saved key asks nothing',
+        (tester) async {
+      final p = _Page(
+          settings: _fresh(allowed: false)
+            ..keysByProvider['gemini'] = _gemini);
+      await p.open(tester);
+      await tester.showKeyboard(_field);
+      await tester.tapAt(const Offset(195, 20));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpAndSettle();
+      expect(_question, findsNothing);
+      expect(p.asked, isEmpty);
+    });
+  });
+
   group('the check', () {
+    testWidgets('no answer in 20 seconds reads as no network, and a late one '
+        'is dropped', (tester) async {
+      _Clipboard(tester).text = _gemini;
+      final p = _Page()..later = Completer();
+      await p.open(tester);
+      await tester.tap(_paste);
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.text(_en.apiKeyChecking), findsOneWidget);
+      await tester.pump(const Duration(seconds: 20));
+      await tester.pumpAndSettle();
+      expect(find.text(_en.apiKeySavedNotChecked), findsOneWidget);
+      expect(find.text(_en.diagFixVpn), findsOneWidget);
+      p.later!.complete(const KeyProbe(KeyProbeResult.rejected));
+      await tester.pumpAndSettle();
+      expect(find.text(_en.apiKeySavedNotChecked), findsOneWidget);
+      expect(find.byKey(const Key('apiKeyRetry')), findsOneWidget);
+    });
+
+    for (final (result, asksAgain) in [
+      (KeyProbeResult.ok, true),
+      (KeyProbeResult.outOfCredit, true),
+      (KeyProbeResult.rateLimited, true),
+      (KeyProbeResult.unclear, true),
+      (KeyProbeResult.rejected, false),
+      (KeyProbeResult.regionBlocked, false),
+      (KeyProbeResult.accountBlocked, false),
+    ]) {
+      testWidgets('after ${result.name}, another model '
+          '${asksAgain ? 'is asked about' : 'changes nothing'}',
+          (tester) async {
+        _Clipboard(tester).text = _gemini;
+        final p = _Page(answer: KeyProbe(result));
+        await p.open(tester, size: const Size(390, 1600));
+        await _tap(tester, _paste);
+        await _tap(tester, find.byKey(const Key('modelPicker')));
+        final (_, other) = kKnownModels['gemini']!
+            .firstWhere((m) => m.$1 != p.settings.model);
+        await tester.tap(find.text(modelChoiceLabel(_en, other)).last);
+        await tester.pumpAndSettle();
+        expect(p.asked, hasLength(asksAgain ? 2 : 1));
+      });
+    }
+
     testWidgets('a key already saved is not asked about by opening the page',
         (tester) async {
       final p = _Page(settings: _fresh()..keysByProvider['gemini'] = _gemini);
@@ -596,6 +846,14 @@ void main() {
         step: KeyStep.retry);
     expectSaid(say(KeyProbeResult.modelNotFound), KeyNews.wait,
         _en.diagModelNotFound('m-1'),
+        detail: _en.apiKeyPickModel);
+    expectSaid(
+        say(KeyProbeResult.modelNotFound,
+            message: 'Gemini model not found in the free tier — choose '
+                'another model in Settings, or turn on billing in Google AI '
+                'Studio.'),
+        KeyNews.wait,
+        _en.errModelNotFree,
         detail: _en.apiKeyPickModel);
     expectSaid(say(KeyProbeResult.regionBlocked), KeyNews.bad,
         _en.errRegionBlocked('Gemini'),

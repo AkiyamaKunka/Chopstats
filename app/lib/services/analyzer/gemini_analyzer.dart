@@ -460,9 +460,16 @@ class GeminiAnalyzer
     // response shape" in English, read as a glitch worth retrying.
     final reason = _blockReason(decoded);
     if (reason != null) throw GeminiException('$_blockedMarker: $reason');
-    throw GeminiException(
-        _cutOffAtLimit(decoded) ? _noAnswerAtLimit : _noAnswer);
+    throw GeminiException(decoded is! Map
+        ? _notAnAnswer
+        : _cutOffAtLimit(decoded)
+            ? _noAnswerAtLimit
+            : _noAnswer);
   }
+
+  /// Not Google's answer at all, or one too large to read (http_reply.dart):
+  /// the same request would end the same way.
+  static const _notAnAnswer = 'unexpected response shape';
 
   /// An answer with nothing in it, and no reason given: the next one most
   /// often has the meal, so a photo gets one more try.

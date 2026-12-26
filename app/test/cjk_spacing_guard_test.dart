@@ -78,6 +78,10 @@ const _wrapped = <String, List<String>>{
   'nlMissingKey': ['lib/services/nl/executor.dart'],
   'reasonRegionBlocked': ['lib/ui/outcome_text.dart'],
   'restaurantUnsupported': ['lib/ui/screens/settings/restaurant_section.dart'],
+  'settingsPhotosFooterOff': ['lib/ui/screens/settings_screen.dart'],
+  'settingsPhotosFooterOnAndroid': ['lib/ui/screens/settings_screen.dart'],
+  'settingsPhotosFooterOnIos': ['lib/ui/screens/settings_screen.dart'],
+  'settingsPhotosFooterOnOpen': ['lib/ui/screens/settings_screen.dart'],
   'watcherDisclosureBody': [
     'lib/ui/ai_consent.dart',
     'lib/ui/app.dart',

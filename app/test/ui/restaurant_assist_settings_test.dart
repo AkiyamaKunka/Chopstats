@@ -787,6 +787,32 @@ void main() {
       });
     }
 
+    // A mode chosen with one service stays saved when the next one has no
+    // lookups: 'Always' on the row then said the opposite of the page.
+    testWidgets('on, and the service in use has no lookups: the row says so, '
+        'not the mode', (tester) async {
+      for (final (lang, value, always) in [
+        ('en', 'Unavailable', 'Always'),
+        ('zh', '暂不可用', '总是'),
+      ]) {
+        Finder row(String text) => find.descendant(
+            of: find.byKey(const Key('restaurantRow')),
+            matching: find.text(text));
+        final settings = FakeSettings()
+          ..provider = 'gemini'
+          ..apiKey = 'k'
+          ..restaurantAssist = 'always';
+        final c = _Controls(const LookupSupport.unsupported('needs_l1'));
+        await pump(tester, settings, c, locale: Locale(lang), open: false);
+        expect(row(value), findsOneWidget);
+        expect(row(always), findsNothing);
+
+        settings.restaurantAssist = 'off';
+        await pump(tester, settings, c, locale: Locale(lang), open: false);
+        expect(row(value), findsNothing, reason: 'Off is what it is');
+      }
+    });
+
     testWidgets('Settings has one row for it, with its state; its switches '
         'are on the page behind it', (tester) async {
       Finder row(String value) => find.descendant(
@@ -1192,6 +1218,8 @@ void main() {
           footer(tester),
           contains('Not available with Gemini yet. It works with an Anthropic '
               'or OpenRouter key, or with Claude on your own server.'));
+      expect('It works with'.allMatches(footer(tester)), hasLength(1),
+          reason: 'which services have it is said once');
     });
 
     // h6-zh: a server plan's name is Chinese, so no space before 暂不支持.

@@ -115,7 +115,8 @@ final class MealQuery {
 /// One word typed, as it is compared. People type "eggs" and the meal is
 /// called "Fried egg", or "strawberry" and it is "Strawberries": an English
 /// word is found in its other number too, there only where a word ends with
-/// it, so "eggs" does not find "Eggplant", nor "peas" "Peanut butter".
+/// it, so "eggs" does not find "Eggplant", nor "peas" "Peanut butter". A short
+/// one is a whole word there: "nuts" finds no donut, "apples" no pineapple.
 final class _Word {
   _Word(this._text) : _otherNumber = _otherNumberOf(_text);
 
@@ -128,15 +129,20 @@ final class _Word {
   /// Four letters or more: a plural in one s ("swiss" is none), and a
   /// singular whose plural changes its end ("cherry", not "turkey").
   static final RegExp _plural = RegExp(r'^[a-z]{2,}[a-rt-z]s$');
+
+  /// The longest singular that is found only as a word of its own.
+  static const int _short = 5;
   static final RegExp _endsInY = RegExp(r'^[a-z]{2,}[b-df-hj-np-tv-z]y$');
 
   static RegExp? _otherNumberOf(String word) {
     String less(int letters) => word.substring(0, word.length - letters);
+    String whole(String form) =>
+        form.length <= _short ? '(?<![a-z])$form' : form;
     final forms = [
       if (_plural.hasMatch(word)) ...[
-        less(1),
-        if (word.length > 4 && word.endsWith('es')) less(2),
-        // Not "fries": it would find every stir-fry.
+        whole(less(1)),
+        if (word.length > 4 && word.endsWith('es')) whole(less(2)),
+        // "berries" finds a strawberry. Not "fries": it would find every stir-fry.
         if (word.length > 5 && word.endsWith('ies')) '${less(3)}y',
       ],
       if (_endsInY.hasMatch(word)) '${less(1)}ies',

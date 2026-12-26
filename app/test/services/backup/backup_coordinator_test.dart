@@ -1721,6 +1721,42 @@ void main() {
     expect(cloud.headerOf(kRecordsFileName)!.meals, 4);
   });
 
+  test('combine: a conflicting version whose meals a newer app wrote stays, '
+      'and the app says why', () async {
+    await seed(dao, '2026-11-10');
+    await ready();
+    await run();
+    await otherPhoneBackup(meals: 3, path: 'staging.json');
+    final file = jsonDecode(utf8.decode(cloud.files.remove('staging.json')!))
+        as Map<String, Object?>;
+    for (final m
+        in ((file['tables']! as Map)['meals']! as List).cast<Map>()) {
+      m['a_column_of_the_future'] = 1;
+    }
+    final theirs = Uint8List.fromList(utf8.encode(jsonEncode(file)));
+    cloud.conflictVersions[kRecordsFileName] = [theirs];
+    expect(await c.combine(), isFalse);
+    expect(cloud.conflictVersions[kRecordsFileName], [theirs],
+        reason: 'the only copy of those meals');
+    expect((c.lastMerge!.ok, c.lastMerge!.refused), (false, 3));
+  });
+
+  test('combine says how many meals a conflicting version corrected',
+      () async {
+    await seed(dao, '2026-11-10', hash: 'same');
+    await ready();
+    await run();
+    final id = await seed(otherDao, '2026-11-10', hash: 'same');
+    await otherDb.update('meals', {'corrected': 1},
+        where: 'id = ?', whereArgs: [id]);
+    await otherPhoneBackup(meals: 1, path: 'staging.json');
+    cloud.conflictVersions[kRecordsFileName] = [
+      cloud.files.remove('staging.json')!
+    ];
+    expect(await c.combine(), isTrue);
+    expect((c.lastMerge!.ok, c.lastMerge!.mealsCorrected), (true, 1));
+  });
+
   test('a restore stays busy when the status is refreshed while it runs',
       () async {
     final gated = _FetchHeld();

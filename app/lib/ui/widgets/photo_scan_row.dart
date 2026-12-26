@@ -18,8 +18,8 @@
 ///    photo that was simply not food is a photo checked, and says nothing.
 ///  * While a pause holds every photo (the daily limit, a refused key, an
 ///    empty balance), a Retry could send nothing: "3 photos are not checked
-///    yet." over the sentence Settings has for it, and AI Provider when the
-///    pause is ended there. The daily limit of a Gemini model is that
+///    yet." over the sentence Settings has for it, and AI Provider or
+///    Dietary Profile when the pause is ended there. The daily limit of a Gemini model is that
 ///    model's own: there the row offers the lighter one, whose button also
 ///    starts the catch-up (lighter_model.dart). A pause met before the app
 ///    was opened keeps the scan from looking for photos: "Automatic logging is
@@ -48,6 +48,7 @@ import 'package:flutter/material.dart';
 
 import '../../services/photo/scan_status.dart';
 import '../app_formats.dart';
+import '../auto_scan_paused.dart' show AutoScanFix;
 import '../format.dart' show isoDate;
 import '../l10n.dart';
 import '../large_text.dart';
@@ -55,6 +56,7 @@ import '../outcome_text.dart' show retryReason;
 import '../photo_pipeline.dart' show PhotoOutcome, PhotoOutcomeKind;
 import '../theme/tokens.dart';
 import 'grouped.dart' show GroupedCard, kGroupInset;
+import 'photo_access.dart' show fixesPhotoAccessInPlace;
 import 'small_spinner.dart';
 
 class PhotoScanRow extends StatefulWidget {
@@ -87,9 +89,10 @@ class PhotoScanRow extends StatefulWidget {
   /// Puts that model in use, for the user's tap. [onRetry] follows.
   final Future<void> Function(String model)? onUseLighter;
 
-  /// Opens AI Provider, asked with [pausedText]; null, or a null answer
-  /// (nothing there ends the pause), shows no button.
-  final VoidCallback? Function()? pausedFix;
+  /// The page where the pause is ended and the way there, asked with
+  /// [pausedText]; null, or no way there (it ends by itself), shows no
+  /// button.
+  final (AutoScanFix, VoidCallback?) Function()? pausedFix;
 
   /// The way to access to all photos ([PhotoScanStatus.blind]); null shows
   /// no button.
@@ -245,7 +248,9 @@ class _PhotoScanRowState extends State<PhotoScanRow> {
       // Without a key: Today and Settings ask for one in their own words.
       if (caption == null && shown == _Shown.paused) shown = _unchecked;
     }
-    final fix = caption == null ? null : widget.pausedFix?.call();
+    final (fix, openFix) = caption == null
+        ? (AutoScanFix.none, null)
+        : widget.pausedFix?.call() ?? (AutoScanFix.none, null);
     final lighter = caption == null ||
             widget.onRetry == null ||
             widget.onUseLighter == null
@@ -276,7 +281,9 @@ class _PhotoScanRowState extends State<PhotoScanRow> {
       case _Shown.blind:
         lead = Icon(Icons.warning_amber_rounded,
             size: 22, color: colors.warning);
-        line = l.watcherLimitedFooter;
+        line = fixesPhotoAccessInPlace
+            ? l.watcherLimitedFooter
+            : l.watcherLimitedFooterIos;
       case _Shown.paused:
         lead = Icon(Icons.warning_amber_rounded,
             size: 22, color: colors.warning);
@@ -374,12 +381,16 @@ class _PhotoScanRowState extends State<PhotoScanRow> {
                 child: Text(l.lighterModelUse),
               ),
             ],
-            if (fix != null) ...[
+            if (openFix != null) ...[
               const SizedBox(height: AppSpace.s12),
               FilledButton.tonal(
-                key: const Key('photoScanOpenProvider'),
-                onPressed: fix,
-                child: Text(l.settingsRowAiProvider),
+                key: Key(fix == AutoScanFix.dietaryProfile
+                    ? 'photoScanOpenProfile'
+                    : 'photoScanOpenProvider'),
+                onPressed: openFix,
+                child: Text(fix == AutoScanFix.dietaryProfile
+                    ? l.settingsRowDietaryProfile
+                    : l.settingsRowAiProvider),
               ),
             ],
             if (shown == _Shown.blind && fixAccess != null) ...[
@@ -387,7 +398,9 @@ class _PhotoScanRowState extends State<PhotoScanRow> {
               FilledButton.tonal(
                 key: const Key('photoScanFixAccess'),
                 onPressed: fixAccess,
-                child: Text(l.watcherAllowAllPhotos),
+                child: Text(fixesPhotoAccessInPlace
+                    ? l.watcherAllowAllPhotos
+                    : l.openSystemSettings),
               ),
             ],
             if (shown == _Shown.unchecked && showUnchecked != null) ...[
