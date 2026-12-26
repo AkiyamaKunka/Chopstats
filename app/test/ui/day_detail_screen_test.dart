@@ -354,6 +354,26 @@ void main() {
     expect(find.byKey(const Key('shareDayButton')), findsNothing);
   });
 
+  testWidgets('a day with only a photo that was no food has no meal either',
+      (tester) async {
+    final dao = FakeDao()
+      ..put(const Meal(
+          id: 1,
+          date: _day,
+          time: '09:00 AM',
+          timestamp: '${_day}T09:00:00',
+          source: MealSource.appPhoto,
+          analysis: {'is_food': false, 'meal_description': 'A keyboard'}));
+    await pumpApp(
+        tester,
+        DayDetailScreen(
+            dao: dao, date: _day, now: () => DateTime(2026, 12, 12, 9)));
+    expect(find.byKey(const Key('mealRow1')), findsOneWidget);
+    expect(find.text('No meals logged'), findsOneWidget);
+    expect(find.byKey(const Key('dayTotalKcal')), findsNothing);
+    expect(find.byType(MacroBreakdownBar), findsNothing);
+  });
+
   testWidgets('a double tap on the day\'s row opens no meal of it',
       (tester) async {
     final dao = FakeDao();

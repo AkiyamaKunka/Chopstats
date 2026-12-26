@@ -288,6 +288,12 @@ abstract class AppLocalizations {
   /// **'Doesn\'t include today yet.'**
   String get historyAverageWithoutToday;
 
+  /// History: under historyAverage at the top of the card, when some of its days have less than a third of the calories of a usual one, as a day does on which only breakfast was logged. How many they are, and the average without them. It speaks of the log, not of the person. kcal is kcalAmount ('1,950 kcal').
+  ///
+  /// In en, this message translates to:
+  /// **'{days, plural, =1{1 day has little logged. Without it: ~{kcal}.} other{{days} days have little logged. Without them: ~{kcal}.}}'**
+  String historyAverageUnfinished(int days, String kcal);
+
   /// History: on the line under historyAverage, how it differs from the average of as many days before the range; shown when both have enough days with meals. It is a plain fact: neither direction is praised. The kcal are whole and never below zero.
   ///
   /// In en, this message translates to:
@@ -371,6 +377,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{meals}, {days, plural, =0{today} =1{yesterday} other{{days} days ago}}'**
   String historySearchFoundOne(String meals, int days);
+
+  /// Search meals: the heading over the meals that have the letters typed only as a part of another word, below those that have the word itself. 'egg' is typed: 'Fried egg' is above it, 'Eggplant' under it.
+  ///
+  /// In en, this message translates to:
+  /// **'Inside another word'**
+  String get historySearchInWords;
 
   /// Under the search field, in place of the list, when no logged meal has the words typed. query is what is typed.
   ///

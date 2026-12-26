@@ -102,7 +102,7 @@ final class HistorySection {
 /// it is going on (spec §9, History ranges).
 final class AverageDay {
   const AverageDay._(this.kcal, this.macros,
-      {required this.days, required this.leavesOutToday});
+      {required this.days, required this.leavesOutToday, this.unfinished});
 
   final num kcal;
 
@@ -119,6 +119,30 @@ final class AverageDay {
 
   /// Whether today has meals that are not in it.
   final bool leavesOutToday;
+
+  /// How many of its [days] have little logged ([_unfinished]), and the
+  /// average without them, as it is printed. They count like any day with
+  /// meals, but not in silence. Null when there are none.
+  final ({int days, int without})? unfinished;
+
+  /// The average of the other days: [shown] when there are none.
+  int get _full => unfinished?.without ?? shown;
+
+  /// Those of [averaged] that are clearly not all of a day: less than a third
+  /// of the middle one of at least three. A day of one forgotten dinner is
+  /// not among them, nor can a short day be told from a day of fasting: the
+  /// app says what it counts and leaves nothing out.
+  static ({int days, int without})? _unfinished(List<DayIntake> averaged) {
+    if (averaged.length < 3) return null;
+    final kcals = [for (final d in averaged) d.kcal]..sort();
+    final middle = kcals[kcals.length ~/ 2];
+    final rest = kcals.where((kcal) => kcal * 3 >= middle);
+    if (rest.length == kcals.length) return null;
+    return (
+      days: kcals.length - rest.length,
+      without: (rest.fold<num>(0, (a, b) => a + b) / rest.length).truncate(),
+    );
+  }
 
   /// Of [dated] (calendar days) and [strays] (days whose stored date is
   /// none, which count as they are listed).
@@ -152,6 +176,7 @@ final class AverageDay {
         macros != (protein: 0, carbs: 0, fat: 0);
     return AverageDay._(kcal / averaged.length, known ? macros : null,
         days: averaged.length,
+        unfinished: _unfinished(averaged),
         leavesOutToday: earlier.isNotEmpty && ofToday.isNotEmpty);
   }
 }
@@ -266,11 +291,17 @@ final class HistorySummary {
   /// each has meals on three days (Body's rule for its weights), and on at
   /// least half as many as the other, or a month would be compared with the
   /// few days its log began with, or a few dinners out with a whole month.
+  ///
+  /// Nor may days with little logged make the difference, on a side of it
+  /// where nothing says that they are there: without them it is the same to
+  /// a twentieth of the average.
   static bool _comparable(AverageDay now, AverageDay before) =>
       now.days >= 3 &&
       before.days >= 3 &&
       before.days * 2 >= now.days &&
-      now.days * 2 >= before.days;
+      now.days * 2 >= before.days &&
+      ((now.shown - before.shown) - (now._full - before._full)).abs() * 20 <=
+          now.shown;
 
   /// The page of one week or month, day by day: [period] is a bar or a row
   /// of the range [days] were read for.

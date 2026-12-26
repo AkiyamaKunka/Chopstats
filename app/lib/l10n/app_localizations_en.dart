@@ -144,6 +144,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get historyAverageWithoutToday => 'Doesn\'t include today yet.';
 
   @override
+  String historyAverageUnfinished(int days, String kcal) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '$days days have little logged. Without them: ~$kcal.',
+      one: '1 day has little logged. Without it: ~$kcal.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String historyAverageChange(String direction, String change, int days) {
     String _temp0 = intl.Intl.selectLogic(direction, {
       'up': 'Up $change kcal from the $days days before.',
@@ -213,6 +224,9 @@ class AppLocalizationsEn extends AppLocalizations {
     );
     return '$meals, $_temp0';
   }
+
+  @override
+  String get historySearchInWords => 'Inside another word';
 
   @override
   String historySearchNone(String query) {
