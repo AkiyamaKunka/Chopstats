@@ -228,7 +228,7 @@ class AnthropicAnalyzer extends _HttpVisionAnalyzer {
       }
     }
     _requireWholeAnswer(text, body['stop_reason']);
-    if (text != null) return text;
+    if (text != null) return _requireText(text);
     throw const FormatException('no text block in reply');
   }
 }

@@ -64,6 +64,12 @@ const _photoFailures = <String, String>{
   '{"total_calories": 500}': _unusable, // no is_food
   '{"is_food": "maybe", "total_calories": 500}': _unusable,
   '{"is_food": null}': _unusable,
+  // Food, but nothing of it: no name, no foods, no calories.
+  '{"is_food": true}': _unusable,
+  '{"is_food": true, "total_calories": null, "food_items": []}': _unusable,
+  '{"is_food": true, "meals": [{"total_calories": 500}]}': _unusable,
+  // A list of two is no analysis.
+  '[{"is_food": true, "total_calories": 5}, {"is_food": true}]': _unusable,
   // Prose with brackets: two answers, a broken object, no object at all.
   '{"is_food": true} and {"is_food": false}': _unreadable,
   '{"is_food": true, [src](https://x) "total_calories": 650}': _unreadable,
@@ -82,6 +88,16 @@ const _photoAnalyses = <String, Map<String, Object?>>{
     'total_calories': 'lots',
   },
   '{"is_food": 0, "reason": "a sock"}': {'is_food': false, 'reason': 'a sock'},
+  // One analysis in a list of its own.
+  '[{"is_food": true, "total_calories": 650}]': {
+    'is_food': true,
+    'total_calories': 650,
+  },
+  // A name alone is a meal: the user can give it its number.
+  '{"is_food": true, "meal_description": "Ramen"}': {
+    'is_food': true,
+    'meal_description': 'Ramen',
+  },
   // One bracket in the prose around the JSON (r3parse-1).
   '```json\n{"is_food": true, "total_calories": 650}\n```\n\n'
       'Note: the broth is about 500 ml [2 cups].': {

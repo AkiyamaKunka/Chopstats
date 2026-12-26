@@ -1788,6 +1788,7 @@ class PhotoPipeline {
         // (spec §3.5).
         analysis['food_items'] = safeFoodItems(analysis);
       }
+      fillMissingTotals(analysis);
 
       // How the photo was taken (design G2a): the intake's reading of its
       // own bytes, never the model's — a reply carrying a 'capture' key is

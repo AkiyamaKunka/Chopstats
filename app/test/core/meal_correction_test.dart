@@ -371,6 +371,20 @@ void main() {
 
     final unusable = <String, Object?>{
       'not a map': 'corrected',
+      // Read as "nothing to change", its numbers were dropped without a word.
+      'the whole meal back': {
+        'meal_description': 'Rice and pork',
+        'total_calories': 400,
+        'food_items': [
+          {'name': 'Rice', 'estimated_calories': 100},
+          {'name': 'Pork', 'estimated_calories': 300},
+        ],
+      },
+      'only totals, for a meal that has foods': {
+        'status': 'corrected',
+        'totals': {'calories': 400},
+        'reply': 'Set the meal to 400 kcal.',
+      },
       'a bare array': {
         'actions': [
           {'id': 0}

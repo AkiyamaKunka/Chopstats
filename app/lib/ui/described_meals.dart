@@ -801,6 +801,12 @@ Map<String, dynamic>? describedMealToLog(Map<String, dynamic> answer,
       analysis: said));
   // A total that is missing, or 0 over foods that have some, is their sum.
   final sums = draft.itemTotals();
+  // The sum of only some of the foods is too low, and nobody would know.
+  if ((num.tryParse(draft.calories.trim()) ?? 0) == 0 &&
+      sums.calories > 0 &&
+      draft.items.any((item) => item.calories.trim().isEmpty)) {
+    return null;
+  }
   String total(String given, num sum) =>
       (num.tryParse(given.trim()) ?? 0) == 0 && sum > 0 ? '$sum' : given;
   draft

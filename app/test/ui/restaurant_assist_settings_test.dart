@@ -220,8 +220,11 @@ void main() {
           of: find.byType(RestaurantAssistPage),
           matching: find.byType(Text)))
       .map((t) => t.data ?? '')
-      .firstWhere((t) => t.startsWith('When your AI is unsure') ||
-          t.startsWith('当 AI 对餐厅餐'));
+      .firstWhere((t) =>
+          t.startsWith('When your AI is unsure') ||
+          t.startsWith('Chopstats checks every restaurant') ||
+          t.startsWith('当 AI 对餐厅餐') ||
+          t.startsWith('每张餐厅'));
 
   // Review 2026-10-25 (device): with long content the sheet's title sat
   // right under the status bar.
@@ -1056,7 +1059,7 @@ void main() {
       expect(settings.restaurantAssistLocation, isFalse);
     });
 
-    testWidgets('Android: no Apple Maps bullet, Use location disabled, no '
+    testWidgets('Android: no Apple Maps bullet, no Use location, no '
         'learned places; the saved answers can be cleared', (tester) async {
       final settings = _planSettings()..provider = 'anthropic';
       final c = _Controls(_anthropic, location: false);
@@ -1068,15 +1071,15 @@ void main() {
       expect(inSheet('does not read where the photo was taken'),
           findsOneWidget);
       expect(inSheet('The photo is never sent for this.'), findsOneWidget);
-      expect(
-          tester
-              .widget<FilledButton>(
-                  find.byKey(const Key('restaurantConsentUseLocation')))
-              .onPressed,
-          isNull);
-      await tester.tap(find.byKey(const Key('restaurantConsentBrandOnly')));
+      // One button that works, in place of one that never could and one
+      // named after a choice the sheet does not explain.
+      expect(find.byKey(const Key('restaurantConsentUseLocation')),
+          findsNothing);
+      expect(inSheet('Brand only'), findsNothing);
+      await tester.tap(find.text('Turn on'));
       await tester.pumpAndSettle();
       expect(settings.restaurantAssist, 'auto');
+      expect(settings.restaurantAssistLocation, isFalse);
       expect(tester
           .widget<Switch>(find.byKey(const Key('restaurantLocationToggle')))
           .onChanged, isNull);
@@ -1185,7 +1188,10 @@ void main() {
       await tester.tap(row);
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('restaurantMode-auto')), findsNothing);
-      expect(footer(tester), contains('Not available with Gemini yet.'));
+      expect(
+          footer(tester),
+          contains('Not available with Gemini yet. It works with an Anthropic '
+              'or OpenRouter key, or with Claude on your own server.'));
     });
 
     // h6-zh: a server plan's name is Chinese, so no space before 暂不支持.
@@ -1463,13 +1469,18 @@ void main() {
                 matching: find.text(mode)),
             findsOneWidget);
 
-        // The same first line in every mode.
-        for (final other in ['always', 'off']) {
-          settings.restaurantAssist = other;
-          settings.notifyListeners();
-          await tester.pumpAndSettle();
-          expect(footer(tester), startsWith(helper), reason: other);
-        }
+        settings.restaurantAssist = 'off';
+        settings.notifyListeners();
+        await tester.pumpAndSettle();
+        expect(footer(tester), startsWith(helper));
+
+        // Always does not ask how sure the AI was: more lookups, some paid.
+        settings.restaurantAssist = 'always';
+        settings.notifyListeners();
+        await tester.pumpAndSettle();
+        expect(footer(tester), isNot(contains(phrase)));
+        expect(footer(tester),
+            startsWith(lookupAppLocalizations(locale).restaurantModeHelperAlways));
       });
     }
   });

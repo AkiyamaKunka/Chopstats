@@ -325,6 +325,68 @@ void main() {
     expect((items.single as Map)['name'], 'Egg');
   });
 
+  testWidgets("an AI total far from its own foods: Edit meal says so, and one "
+      "tap uses the foods' sum", (tester) async {
+    useTallSurface(tester);
+    String text(String key) =>
+        tester.widget<TextField>(find.byKey(Key(key))).controller!.text;
+    final apart = find.byKey(const Key('foodsApart'));
+    final use = find.byKey(const Key('foodsApartUse'));
+    final follow = find.byKey(const Key('totalsDerivedHint'));
+    Future<FakeDao> open(num total, {bool macros = true}) async {
+      final dao = FakeDao()
+        ..seed(foodMeal(
+          id: 1,
+          date: '2026-07-24',
+          description: 'Hotpot for two',
+          items: [
+            foodItem('Beef hotpot', 700, p: 40, c: 20, f: 50),
+            macros
+                ? foodItem('Noodles', 500, p: 12, c: 90, f: 8)
+                : {'name': 'Noodles', 'estimated_calories': 500},
+          ],
+        )..analysis['total_calories'] = total);
+      await tester.pumpWidget(KeyedSubtree(
+          key: UniqueKey(),
+          child: host(MealEditorScreen(
+              dao: dao, meal: dao.meals.first, now: clock))));
+      await tester.pumpAndSettle();
+      return dao;
+    }
+
+    final dao = await open(450);
+    expect(find.text('These items add up to ~1,200 kcal, not ~450 kcal.'),
+        findsOneWidget);
+    expect(follow, findsNothing, reason: 'they do not');
+    expect(find.text('Use ~1,200 kcal'), findsOneWidget);
+    await tester.tap(use);
+    await tester.pumpAndSettle();
+    expect(text('editorCalories'), '1200');
+    expect(text('editorProtein'), '52');
+    expect(text('itemCal0'), '700');
+    expect(apart, findsNothing);
+    expect(use, findsNothing);
+    expect(follow, findsOneWidget);
+    expect(dao.meals.first.analysis['total_calories'], 450,
+        reason: 'nothing is stored before Save');
+    await tester.tap(find.text('Save'));
+    await tester.pumpAndSettle();
+    expect(dao.meals.first.analysis['total_calories'], 1200);
+
+    // A macro one of the foods has no number for keeps its total.
+    await open(450, macros: false);
+    final protein = text('editorProtein');
+    await tester.tap(use);
+    await tester.pumpAndSettle();
+    expect(text('editorCalories'), '1200');
+    expect(text('editorProtein'), protein);
+
+    // Rounding is no difference.
+    await open(1180);
+    expect(apart, findsNothing);
+    expect(follow, findsOneWidget);
+  });
+
   testWidgets('adding the first item row keeps the hand-typed totals',
       (tester) async {
     // Found 2026-10-07: 添加食物 on a meal with no rows re-derived the totals
@@ -1207,6 +1269,143 @@ void main() {
       expect(assist.lookups.single.useLocation, isFalse);
     });
 
+    testWidgets('no chain found: the app asks which one it was, and looks '
+        'the answer up; closed, it says that none was found', (tester) async {
+      final (_, assist) = await open(tester, bigMacAnalysis());
+      Future<void> lookUp() async {
+        await tester.tap(find.byKey(const Key('assistLookUp')));
+        await tester.pumpAndSettle();
+      }
+
+      await lookUp();
+      expect(find.text('Which restaurant?'), findsOneWidget);
+      expect(
+        find.text(
+          'No chain was found for this meal. If it came from one, choose it.',
+        ),
+        findsOneWidget,
+      );
+      await tester.enterText(
+        find.byKey(const Key('chainPickerSearch')),
+        'chipotle',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('chainPick-chipotle')));
+      await tester.pumpAndSettle();
+      expect([for (final x in assist.lookups) x.chainKey], [null, 'chipotle']);
+      // The one chosen is not asked for again.
+      expect(find.text('Which restaurant?'), findsNothing);
+
+      await lookUp();
+      Navigator.pop(tester.element(find.text('Which restaurant?')));
+      await tester.pumpAndSettle();
+      expect(assist.lookups, hasLength(3));
+      expect(
+        find.text(
+          'No restaurant chain Chopstats knows was found for this meal.',
+        ),
+        findsWidgets,
+      );
+    });
+
+    testWidgets('nothing published for the chain that was tried: another can '
+        'be chosen; not where a choice cannot be sent', (tester) async {
+      final button = find.byKey(const Key('assistPickRestaurant'));
+      var (_, assist) = await open(tester, contextOnlyBigMac());
+      await tester.tap(button);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('chainPickerWhy')), findsNothing);
+      await tester.tap(find.byKey(const Key('chainPickerSearch')));
+      await tester.enterText(
+        find.byKey(const Key('chainPickerSearch')),
+        'wendy',
+      );
+      await tester.pump();
+      await tester.tap(find.byKey(const Key('chainPick-wendys')));
+      await tester.pumpAndSettle();
+      expect(assist.lookups.single.chainKey, 'wendys');
+
+      (_, assist) = await open(
+        tester,
+        contextOnlyBigMac(),
+        setUp: (a) => a.support = const LookupSupport(
+          supported: true,
+          recipient: LookupRecipient.claudePlan,
+          locationAllowed: false,
+          recipientHostTag: 'abcd1234',
+        ),
+        settings: assistSettings()
+          ..restaurantAssistConsentRecipient = 'claude_plan@abcd1234',
+      );
+      expect(button, findsNothing);
+      expect(find.byKey(const Key('assistLookUp')), findsOneWidget);
+    });
+
+    testWidgets('Use AI estimate says what changed, and Undo brings the '
+        'published numbers back without a search', (tester) async {
+      final (dao, assist) = await open(tester, appliedBigMac());
+      await tester.tap(find.byKey(const Key('assistUseEstimate')));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('AI estimate used: 590 → 540 kcal'),
+        findsOneWidget,
+      );
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(dao.meals.first.analysis, appliedBigMac());
+      expect(fieldText(tester, 'editorCalories'), '590');
+      expect(find.byKey(const Key('assistUseEstimate')), findsOneWidget);
+      expect(assist.lookups, isEmpty);
+
+      // Not over a change made since.
+      await tester.tap(find.byKey(const Key('assistUseEstimate')));
+      await tester.pumpAndSettle();
+      dao.meals[0] = assistMeal(bigMacAnalysis()..['total_calories'] = 700);
+      await tester.tap(find.text('Undo'));
+      await tester.pumpAndSettle();
+      expect(
+        find.text('This meal changed since, so nothing was undone.'),
+        findsOneWidget,
+      );
+      expect(dao.meals.first.analysis['total_calories'], 700);
+    });
+
+    testWidgets('Wrong restaurant with no other chosen, and a suggestion '
+        'turned down, can be undone too', (tester) async {
+      for (final (analysis, line, action) in [
+        (
+          appliedBigMac(),
+          'AI estimate used: 590 → 540 kcal',
+          'assistWrongRestaurant',
+        ),
+        (
+          suggestedBigMac(),
+          'Suggestion removed. Your numbers are unchanged.',
+          'assistWrongRestaurant',
+        ),
+        (
+          suggestedBigMac(),
+          'Got it: not from a restaurant.',
+          'assistNotRestaurant',
+        ),
+      ]) {
+        final (dao, _) = await open(tester, analysis);
+        await tester.tap(find.byKey(Key(action)));
+        await tester.pumpAndSettle();
+        if (action == 'assistWrongRestaurant') {
+          expect(find.text(line), findsNothing);
+          Navigator.pop(tester.element(find.text('Which restaurant?')));
+          await tester.pumpAndSettle();
+        }
+        expect(find.text(line), findsOneWidget);
+        expect(find.byKey(const Key('assistSourceCard')), findsNothing);
+        await tester.tap(find.text('Undo'));
+        await tester.pumpAndSettle();
+        expect(dao.meals.first.analysis, analysis);
+        expect(find.byKey(const Key('assistSourceCard')), findsOneWidget);
+      }
+    });
+
     testWidgets('Not from a restaurant and Correct say what was kept', (
       tester,
     ) async {
@@ -1398,6 +1597,61 @@ void main() {
       expect(saved['total_fat_g'], 23);
       expect(fieldText(tester, 'editorCalories'), '480');
       semantics.dispose();
+    });
+
+    testWidgets('Change size on numbers in use: the total follows the size '
+        'chosen, and the AI estimate still comes back', (tester) async {
+      final applied = acceptAssistSuggestion(
+        suggestedFriesSizes(kcal: 330),
+        now: assistFixtureNow,
+      )!;
+      final (dao, assist) = await open(tester, applied);
+      final button = find.byKey(const Key('assistChangeSize0'));
+      Future<void> choose(int size) async {
+        await tester.ensureVisible(button);
+        await tester.tap(button);
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(Key('assistSize0-$size')));
+        await tester.pumpAndSettle();
+      }
+
+      Future<void> confirm() async {
+        await tester.tap(find.byKey(const Key('assistAcceptConfirmOk')));
+        await tester.pumpAndSettle();
+      }
+
+      // The one in use, confirmed: nothing to write.
+      await choose(1);
+      await confirm();
+      expect(assist.acts, isEmpty);
+
+      await choose(2);
+      expect(find.text("This meal's total will be 480 kcal."), findsOneWidget);
+      await confirm();
+      expect(assist.acts.single.action, AssistUserAction.changeSize);
+      expect(dao.meals.first.analysis['total_calories'], 480);
+      expect(fieldText(tester, 'editorCalories'), '480');
+
+      await tester.ensureVisible(find.byKey(const Key('assistUseEstimate')));
+      await tester.tap(find.byKey(const Key('assistUseEstimate')));
+      await tester.pumpAndSettle();
+      expect(dao.meals.first.analysis['total_calories'], 330);
+    });
+
+    testWidgets('no Change size where the chain lists one size, or on a meal '
+        'stored without the others', (tester) async {
+      final button = find.text('Change size');
+      await open(tester, appliedBigMac());
+      expect(button, findsNothing);
+      final old = acceptAssistSuggestion(
+        suggestedFriesSizes(),
+        now: assistFixtureNow,
+      )!;
+      (((old['assist'] as Map)['matches'] as List).single as Map)
+          .remove('sizes');
+      await open(tester, old);
+      expect(find.byKey(const Key('assistUseEstimate')), findsOneWidget);
+      expect(button, findsNothing);
     });
 
     testWidgets('two cartons offered as one Large: the size chosen counts '
@@ -1835,6 +2089,13 @@ void main() {
         );
         await tester.tap(find.byKey(const Key('assistLookUp')));
         await tester.pumpAndSettle();
+        // Without a chain, the user is asked for it first.
+        final which = find.text('Which restaurant?');
+        expect(which, code == AssistSkip.noBrand ? findsOneWidget : findsNothing);
+        if (code == AssistSkip.noBrand) {
+          Navigator.pop(tester.element(which));
+          await tester.pumpAndSettle();
+        }
         expect(find.byKey(const Key('assistLookupSnack')), findsOneWidget);
         expect(find.text(text), findsOneWidget);
       });
@@ -2036,6 +2297,8 @@ void main() {
 
       (_, assist) = await open(tester, bigMacAnalysis(brand: ''));
       await tester.tap(find.byKey(const Key('assistLookUp')));
+      await tester.pumpAndSettle();
+      Navigator.pop(tester.element(find.text('Which restaurant?')));
       await tester.pumpAndSettle();
       expect(
         find.text(

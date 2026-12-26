@@ -103,6 +103,7 @@ import '../../core/coerce.dart'
         addCalendarDays,
         finiteAnalysis,
         isFoodTruthy,
+        mealCalorieMismatch,
         normalizeImageHash,
         safeNumber;
 import '../../core/cjk_spacing.dart' show joinCjkSpaces;
@@ -114,7 +115,13 @@ import '../../core/meal_correction.dart';
 import '../../core/name_portion.dart' show readNamePortion, splitNamePortion;
 import '../../core/near_copy.dart' show NearCopyPhoto;
 import '../../core/restaurant_assist_logic.dart'
-    show acceptAssistSuggestion, dropAssistClaims, normalizeSourceUrl;
+    show
+        AssistSize,
+        acceptAssistSuggestion,
+        changeAssistSize,
+        dropAssistClaims,
+        normalizeSourceUrl;
+import '../../services/assist/clients/lookup_client.dart' show LookupRecipient;
 import '../../services/assist/meal_assist.dart'
     show
         AssistActionResult,
@@ -960,6 +967,44 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// True when the totals are owned by the item rows. With no items the
   /// totals stay hand-editable — that is the manual-entry path.
   bool get _totalsDerived => _draft.items.isNotEmpty;
+
+  /// What the foods in the form add up to, when that is far from the total
+  /// in it ([mealCalorieMismatch]): the AI answered so, and until a number
+  /// is edited the totals do not follow the foods. Else null.
+  String? get _foodsApart {
+    num? kcal(TextEditingController field) =>
+        parseNumberField(field.text,
+                label: 'x', max: maxMealCalories, calories: true)
+            .value;
+    if (mealCalorieMismatch({
+          'total_calories': kcal(_cal),
+          'food_items': [
+            for (final row in _itemCtrls) {'estimated_calories': kcal(row.cal)},
+          ],
+        }) ==
+        null) {
+      return null;
+    }
+    return _sumsOf([for (final row in _itemCtrls) row.texts]).calories;
+  }
+
+  /// The button beside [_foodsApart]: the totals follow the foods from now
+  /// on, as after any edit of a number; saved with Save. A macro that some
+  /// food has no number for keeps its total.
+  void _useFoodsSum() {
+    if (_formLocked || _foodsApart == null) return;
+    final sums = _sumsOf([for (final row in _itemCtrls) row.texts]);
+    for (final f in LinkField.values) {
+      if (_itemCtrls.every((row) => row[f].text.trim().isNotEmpty)) {
+        _write(_totalField(f), sums[f]);
+      }
+    }
+    _write(_cal, sums.calories);
+    _renewLinkEdit();
+    setState(() {});
+    _announce(
+        context.l10n.kcalAmount(formatKcal(num.tryParse(_cal.text) ?? 0)));
+  }
 
   /// Push the item sum into the total fields. Silent on the no-item path,
   /// and guarded against the listener loop (_cal's own listener fires
@@ -2247,7 +2292,10 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// One of the source card's answers, written at once against the stored
   /// text the form shows. 'Wrong restaurant' then asks which chain it was
   /// and looks that one up (mode on).
-  Future<void> _assistAct(AssistUserAction action) async {
+  ///
+  /// [sizeOf]: 'Change size' was tapped at that food, by its place in the
+  /// meal ([AssistItemView.index]); the sizes to choose from come up first.
+  Future<void> _assistAct(AssistUserAction action, {int? sizeOf}) async {
     final meal = _meal;
     final act = widget.assist?.act;
     if (meal == null || act == null) return;
@@ -2263,11 +2311,18 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     // food on the card: the published numbers may not be what was eaten, so
     // the user sees the new total and confirms first.
     var sizes = const <int, int>{};
-    if (action == AssistUserAction.acceptSuggestion &&
-        view.acceptNeedsConfirm) {
-      final chosen = await _confirmAccept(meal, view);
+    if (sizeOf != null ||
+        action == AssistUserAction.acceptSuggestion &&
+            view.acceptNeedsConfirm) {
+      final chosen = await _confirmAccept(meal, view, sizeOf: sizeOf);
       if (chosen == null) return;
       sizes = chosen;
+      // The size in use, chosen again.
+      if (action == AssistUserAction.changeSize &&
+          view.items.every(
+              (i) => sizes[i.index] == null || sizes[i.index] == i.size)) {
+        return;
+      }
     }
     if (!mounted || !identical(meal, _meal)) return;
     setState(() => _assistBusy = true);
@@ -2292,6 +2347,16 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     }
     await _refreshBasis();
     if (!mounted) return;
+    if (result.status == AssistActionStatus.done &&
+        (action == AssistUserAction.acceptSuggestion ||
+            action == AssistUserAction.changeSize)) {
+      // The numbers change in place, as after a lookup that used them.
+      if (_lookupWroteLine(
+              meal.analysis, (_meal ?? meal).analysis, meal.id)
+          case final line?) {
+        _announce(line);
+      }
+    }
     if (result.status == AssistActionStatus.nothing &&
         action == AssistUserAction.acceptSuggestion) {
       // Never a silent no-op: the button shows only where accepting
@@ -2301,7 +2366,15 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     }
     if (result.status == AssistActionStatus.done) {
       if (action == AssistUserAction.notFromRestaurant) {
-        _say(l.assistNotRestaurantDone, key: const Key('assistDoneSnack'));
+        if (result.undo case final undo?) {
+          _sayTakenAway(l.assistNotRestaurantDone, undo);
+        } else {
+          _say(l.assistNotRestaurantDone, key: const Key('assistDoneSnack'));
+        }
+      } else if (action == AssistUserAction.useEstimate) {
+        if (result.undo case final undo?) {
+          _sayTakenAway(_takenAwayLine(meal.analysis), undo);
+        }
       } else if ((action == AssistUserAction.correct ||
               action == AssistUserAction.acceptSuggestion) &&
           result.placeLearned) {
@@ -2315,7 +2388,96 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         widget.assist?.lookupNow != null &&
         _pickSendable()) {
       final pick = await showChainPickerSheet(context, exclude: view.chainKey);
-      if (pick != null && mounted) await _lookUp(chainKey: pick);
+      if (!mounted) return;
+      if (pick != null) return _lookUp(chainKey: pick);
+    }
+    // No other chain: a slip of the finger costs no new search.
+    if (action == AssistUserAction.wrongRestaurant) {
+      if (result.undo case final undo?) {
+        _sayTakenAway(_takenAwayLine(meal.analysis), undo);
+      }
+    }
+  }
+
+  /// What an answer that took the result on [before] away changed in the
+  /// meal the form shows now.
+  String _takenAwayLine(Map<String, dynamic> before) {
+    final l = context.l10n;
+    if (AssistView.of(before).kind != AssistViewKind.applied) {
+      return l.assistSuggestionRemoved;
+    }
+    final from = formatKcal(safeNumber(before['total_calories']));
+    final to = formatKcal(safeNumber((_meal?.analysis)?['total_calories']));
+    return from == to ? l.assistEstimateBackSame : l.assistEstimateBack(from, to);
+  }
+
+  /// Says [text] with an Undo that takes the answer back, as after "your
+  /// usual numbers" (usual_offer_card.dart). It outlives this screen.
+  void _sayTakenAway(String text, Future<bool> Function() undo) {
+    final l = context.l10n;
+    final messenger = ScaffoldMessenger.of(context);
+    showUsualSnack(
+      messenger,
+      SnackBar(
+        key: const Key('assistDoneSnack'),
+        duration: kUsualUndoSnackDuration,
+        persist: usualUndoPersists(messenger),
+        // Beside the largest text, Undo left it room for half a word.
+        actionOverflowThreshold: isLargeText(context) ? 0 : null,
+        content: unitText(l, text),
+        action: SnackBarAction(
+          label: l.assistUndo,
+          onPressed: () async {
+            final undone = await undo();
+            if (!undone) {
+              if (!messenger.mounted) return;
+              showUsualSnack(
+                messenger,
+                SnackBar(
+                  key: const Key('assistUndoStale'),
+                  content: Text(l.usualUndoStale),
+                ),
+              );
+            }
+            if (mounted && !_popped) await _refreshBasis();
+          },
+        ),
+      ),
+    );
+  }
+
+  /// 'Choose the restaurant' on the card of a lookup that found nothing.
+  Future<void> _pickRestaurant() async {
+    final meal = _meal;
+    if (meal == null || _lookingUp || _assistBusy || _eatenInPartSaid(meal)) {
+      return;
+    }
+    final pick = await showChainPickerSheet(context);
+    if (pick != null && mounted) await _lookUp(chainKey: pick);
+  }
+
+  /// Published numbers are one whole serving: on a meal eaten in part a
+  /// lookup can only be refused (decideAssist), and its answer would take
+  /// the place of a suggestion the whole meal can still use. The tap says
+  /// why, and nothing is sent.
+  bool _eatenInPartSaid(Meal meal) {
+    if (!eatenInPart(meal.analysis)) return false;
+    final l = context.l10n;
+    _say(
+        cutByEatenShare(meal.analysis)
+            ? l.assistWhyShare
+            : l.assistWhyLeftover,
+        key: const Key('assistLookupSnack'));
+    return true;
+  }
+
+  /// Lookups go to the owner's own server now.
+  bool _lookupsOwnServer() {
+    try {
+      return widget.assist!.lookupSupport().recipient ==
+          LookupRecipient.claudePlan;
+    } catch (_) {
+      return false;
     }
   }
 
@@ -2336,20 +2498,30 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// several), the sizes to choose from where there is a choice
   /// ([AssistItemView.choices]), and the meal's total after it. The chosen
   /// sizes ([acceptAssistSuggestion]) to go on, null to leave the meal.
-  Future<Map<int, int>?> _confirmAccept(Meal meal, AssistView view) {
+  ///
+  /// [sizeOf]: 'Change size' at that food, which then lists its sizes too;
+  /// on numbers in use, nothing else is asked.
+  Future<Map<int, int>?> _confirmAccept(Meal meal, AssistView view,
+      {int? sizeOf}) {
     final l = context.l10n;
     final text = Theme.of(context).textTheme;
     final clock = widget.now ?? DateTime.now;
+    final applied = view.kind == AssistViewKind.applied;
+    Map<int, AssistSize> choicesOf(AssistItemView item) =>
+        item.index == sizeOf ? item.otherSizes : item.choices;
     final sizes = {
       for (final item in view.items)
-        if (item.choices.isNotEmpty) item.index: item.offered,
+        if (choicesOf(item).isNotEmpty)
+          item.index: item.index == sizeOf ? item.size : item.offered,
     };
     num? total() {
-      final after = acceptAssistSuggestion(
-        meal.analysis,
-        now: clock(),
-        sizes: sizes,
-      );
+      final after = applied
+          ? changeAssistSize(meal.analysis, now: clock(), sizes: sizes)
+          : acceptAssistSuggestion(
+              meal.analysis,
+              now: clock(),
+              sizes: sizes,
+            );
       final kcal = after?['total_calories'];
       return kcal is num ? kcal : null;
     }
@@ -2365,7 +2537,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
           // nothing), and at the largest one on a 320 pt phone the confirm
           // button was below the screen.
           scrollable: true,
-          title: Text(l.assistAcceptTitle),
+          title:
+              Text(sizeOf == null ? l.assistAcceptTitle : l.assistChangeSize),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -2373,23 +2546,24 @@ class _MealEditorScreenState extends State<MealEditorScreen>
               for (final why in view.whyLines(l)) Text(why),
               for (final item in view.items)
                 if (view.confirmLines(l, item) case final lines
-                    when item.calories != null && lines.isNotEmpty) ...[
-                  if (view.items.length > 1)
+                    when item.calories != null &&
+                        (lines.isNotEmpty || item.index == sizeOf)) ...[
+                  if (view.items.length > 1 || item.index == sizeOf)
                     Padding(
                       padding: const EdgeInsets.only(top: 8),
                       child: Text(item.menuItem, style: text.titleSmall),
                     ),
                   for (final why in lines) Text(why),
-                  if (item.choices.isNotEmpty)
+                  if (choicesOf(item).isNotEmpty)
                     RadioGroup<int>(
                       groupValue: sizes[item.index],
                       onChanged: (size) => setSizes(
-                        () => sizes[item.index] = size ?? item.offered,
+                        () => sizes[item.index] = size ?? sizes[item.index]!,
                       ),
                       child: Column(
                         children: [
                           for (final MapEntry(key: place, value: size)
-                              in item.choices.entries)
+                              in choicesOf(item).entries)
                             RadioListTile<int>(
                               key: Key('assistSize${item.index}-$place'),
                               value: place,
@@ -2418,7 +2592,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
             FilledButton(
                 key: const Key('assistAcceptConfirmOk'),
                 onPressed: () => Navigator.of(ctx).pop(sizes),
-                child: Text(l.assistUsePublished)),
+                child: Text(
+                    applied ? l.assistChangeSize : l.assistUsePublished)),
           ],
         ),
       ),
@@ -2455,18 +2630,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       _say(l.assistEditFirst, key: const Key('assistEditFirstSnack'));
       return;
     }
-    // Published numbers are one whole serving: on a meal eaten in part a
-    // lookup can only be refused (decideAssist), and its answer would take
-    // the place of a suggestion the whole meal can still use. The tap says
-    // why, and nothing is sent.
-    if (eatenInPart(meal.analysis)) {
-      _say(
-          cutByEatenShare(meal.analysis)
-              ? l.assistWhyShare
-              : l.assistWhyLeftover,
-          key: const Key('assistLookupSnack'));
-      return;
-    }
+    if (_eatenInPartSaid(meal)) return;
     final choice = await restaurantManualLookupChoice(context,
         settings: settings, controls: assist);
     if (choice == null || !mounted) return;
@@ -2537,8 +2701,21 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       await _refreshBasis();
       return;
     }
+    // No chain to ask about: the user may know which one it was.
+    if (chainKey == null &&
+        !AssistView.of(before).hasSource &&
+        lookupFoundNoChain(run) &&
+        _pickSendable()) {
+      final pick =
+          await showChainPickerSheet(context, why: l.assistPickerNoneFound);
+      if (!mounted) return;
+      if (pick != null) return _lookUp(chainKey: pick);
+    }
     final message = manualLookupMessage(l, run,
-        fresh: f, beforeKind: beforeKind, before: before);
+        fresh: f,
+        beforeKind: beforeKind,
+        before: before,
+        ownServer: _lookupsOwnServer());
     if (message != null) {
       _say(message, key: const Key('assistLookupSnack'));
     }
@@ -2610,12 +2787,21 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       onAccept: answer(AssistUserAction.acceptSuggestion),
       onWrongRestaurant: answer(AssistUserAction.wrongRestaurant),
       onNotRestaurant: answer(AssistUserAction.notFromRestaurant),
+      onChangeSize: act == null
+          ? null
+          : (item) => _assistAct(
+              view.kind == AssistViewKind.applied
+                  ? AssistUserAction.changeSize
+                  : AssistUserAction.acceptSuggestion,
+              sizeOf: item.index),
       // Correct teaches the spot, so only where the place step named the
       // chain there: a printed brand says nothing about where it was eaten.
       onCorrect: canLearn && view.namedByPlace
           ? answer(AssistUserAction.correct)
           : null,
       onLookUp: canLookUp ? () => _lookUp() : null,
+      onPickRestaurant:
+          canLookUp && _pickSendable() ? _pickRestaurant : null,
       // On a block decided on a saved lookup answer (the card shows it
       // only there): a fresh lookup.
       onSearchAgain: canLookUp ? () => _lookUp(fresh: true) : null,
@@ -3807,6 +3993,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                 label: 'Calories', max: maxMealCalories, calories: true)
             .value ??
         0;
+    final foodsApart = _foodsApart;
     final assistCard = _assistSection();
     _shownDirty = _dirty;
     _shownUnsaved = _unsaved;
@@ -4052,13 +4239,35 @@ class _MealEditorScreenState extends State<MealEditorScreen>
               children: [
                 Text(context.l10n.editorItemsHeader,
                     style: theme.textTheme.titleSmall),
-                if (_totalsDerived)
+                if (_totalsDerived && foodsApart == null)
                   Text(context.l10n.editorTotalsDerivedHint,
                       key: const Key('totalsDerivedHint'),
                       style: theme.textTheme.bodySmall
                           ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
               ],
             ),
+            if (foodsApart != null) ...[
+              const SizedBox(height: 4),
+              unitText(
+                  context.l10n,
+                  context.l10n.editorFoodsApart(
+                      '~${context.l10n.kcalAmount(formatKcal(num.parse(foodsApart)))}',
+                      '~${context.l10n.kcalAmount(formatKcal(kcalNow))}'),
+                  key: const Key('foodsApart'),
+                  style: theme.textTheme.bodyMedium),
+              Align(
+                alignment: AlignmentDirectional.centerStart,
+                child: TextButton(
+                  key: const Key('foodsApartUse'),
+                  onPressed: locked ? null : _useFoodsSum,
+                  style: TextButton.styleFrom(padding: EdgeInsets.zero),
+                  child: unitText(
+                      context.l10n,
+                      context.l10n.editorFoodsApartUse(
+                          '~${context.l10n.kcalAmount(formatKcal(num.parse(foodsApart)))}')),
+                ),
+              ),
+            ],
             // The row itself goes to the buttons, not its place in the list:
             // a second tap inside one frame finds the row gone and does
             // nothing, where the place would name the row after it.

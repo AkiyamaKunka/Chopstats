@@ -190,7 +190,9 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       // The analyzer seam folds parse + transport failures into null
       // (contract: textIntent never throws); spec §4 step 4 wording,
       // except for the causes a retry cannot fix.
-      return [NlReply(_textFailure(reply.error))];
+      return [
+        NlReply(reply.notJson ? _l.mealNoteUnusable : _textFailure(reply.error))
+      ];
     }
     return executeParsed(result, userText, meals, now: sentAt);
   }
@@ -355,7 +357,9 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     final result = reply.json;
     if (result == null) {
       return DescribeOutcome(
-          error: _textFailure(reply.error),
+          error: reply.notJson
+              ? _l.describedUnusable
+              : _textFailure(reply.error),
           passing: _mayPass(reply),
           quotaPaused: settings.isQuotaPaused &&
               classifyAnalysisError(reply.error) ==

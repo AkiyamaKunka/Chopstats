@@ -245,6 +245,63 @@ void main() {
     expect(notes.single, same(out));
   });
 
+  group('a total the answer left out', () {
+    Future<Map<String, dynamic>> saved(Map<String, dynamic> answer) async {
+      final dao = FakeDao();
+      final out = await PhotoPipeline(
+              dao: dao,
+              analyzer: FakeAnalyzer()
+                ..nextPhotoOutcome = AnalysisOutcome(
+                    analysis: {
+                      'is_food': true,
+                      'meal_description': 'Beef noodles and egg',
+                      ...answer,
+                    },
+                    isFood: true,
+                    wall: Duration.zero))
+          .process(_photo());
+      expect(out.kind, PhotoOutcomeKind.saved);
+      return dao.meals.single.analysis;
+    }
+
+    Map<String, Object?> food(String name, Object? kcal, Object? protein) =>
+        {'name': name, 'estimated_calories': kcal, 'protein_g': protein};
+
+    test('is the sum of its foods; so is a 0 over foods that have some',
+        () async {
+      for (final total in [null, 0]) {
+        final meal = await saved({
+          'total_calories': total,
+          'food_items': [food('Noodles', 520, 24.5), food('Egg', 80, 6)],
+        });
+        expect(meal['total_calories'], 600, reason: '$total');
+        expect(meal['total_protein_g'], 30.5, reason: '$total');
+        expect(meal['total_fat_g'], isNull, reason: 'no food has any');
+      }
+    });
+
+    test('is never the sum of only some of them, and one it gave stays',
+        () async {
+      expect(
+          (await saved({
+            'food_items': [food('Noodles', 520, 24), food('Egg', null, 6)],
+          }))['total_calories'],
+          isNull);
+      expect(
+          (await saved({
+            'total_calories': 450,
+            'food_items': [food('Noodles', 520, 24), food('Egg', 80, 6)],
+          }))['total_calories'],
+          450);
+      expect(
+          (await saved({
+            'total_calories': 0,
+            'food_items': [food('Water', 0, 0)],
+          }))['total_calories'],
+          0);
+    });
+  });
+
   // Design G2a: how the photo was taken — the intake's reading of its own
   // bytes — lands in analysis.capture before the save; never a coordinate,
   // never the model's word for it.

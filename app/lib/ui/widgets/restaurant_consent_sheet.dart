@@ -161,21 +161,34 @@ class RestaurantConsentSheet extends StatelessWidget {
               ),
             ),
             const SizedBox(height: 8),
-            FilledButton(
-              key: const Key('restaurantConsentUseLocation'),
-              onPressed: locationOffered
-                  ? () => Navigator.pop(
-                      context, RestaurantConsentChoice.useLocation)
-                  : null,
-              child: Text(l.restaurantConsentUseLocation),
-            ),
-            const SizedBox(height: 8),
-            FilledButton.tonal(
-              key: const Key('restaurantConsentBrandOnly'),
-              onPressed: () =>
-                  Navigator.pop(context, RestaurantConsentChoice.brandOnly),
-              child: Text(l.restaurantConsentBrandOnlyButton),
-            ),
+            if (locationSupported) ...[
+              FilledButton(
+                key: const Key('restaurantConsentUseLocation'),
+                onPressed: locationOffered
+                    ? () => Navigator.pop(
+                        context, RestaurantConsentChoice.useLocation)
+                    : null,
+                child: Text(l.restaurantConsentUseLocation),
+              ),
+              const SizedBox(height: 8),
+              FilledButton.tonal(
+                key: const Key('restaurantConsentBrandOnly'),
+                onPressed: () =>
+                    Navigator.pop(context, RestaurantConsentChoice.brandOnly),
+                child: Text(l.restaurantConsentBrandOnlyButton),
+              ),
+            ] else
+              // Android reads no photo location, so there is nothing to
+              // choose between: the bullets say what is sent, and this is
+              // the yes to it.
+              FilledButton(
+                key: const Key('restaurantConsentBrandOnly'),
+                onPressed: () =>
+                    Navigator.pop(context, RestaurantConsentChoice.brandOnly),
+                child: Text(kind == RestaurantConsentKind.manual
+                    ? l.assistLookUp
+                    : l.restaurantConsentTurnOn),
+              ),
             const SizedBox(height: 4),
             TextButton(
               key: const Key('restaurantConsentDecline'),

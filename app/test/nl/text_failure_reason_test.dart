@@ -336,17 +336,21 @@ void main() {
       }
     });
 
-    // Only a note in Edit meal calls such an answer unusable
-    // (meal_correction_executor_test): here spec §4 step 4 stands.
-    test('an answer in prose keeps the spec §4 step 4 wording', () async {
+    // The AI did answer: "Error contacting AI" sent the user to look for a
+    // connection problem (a note in Edit meal: meal_correction_executor_test).
+    test('an answer in prose is one that cannot be used, not a failure to '
+        'reach the AI', () async {
       analyzer
         ..next = null
         ..nextError = null
         ..nextNotJson = true;
-      expect((await zh().handleText('x')).single.text, '❌ 联系 AI 失败，请重试。');
-      expect((await zh().describeMeal('一碗米饭')).error, '❌ 联系 AI 失败，请重试。');
+      expect((await zh().handleText('x')).single.text,
+          '❌ AI 的回答无法使用，所以没有修改。请换个说法再试。');
+      expect((await zh().describeMeal('一碗米饭')).error,
+          'AI 的回答无法使用。请重试，或换个说法。');
       expect((await en().handleText('x')).single.text,
-          '❌ Error contacting AI. Please try again.');
+          "❌ The AI's answer could not be used, so nothing changed. Try "
+          'saying it another way.');
     });
 
     // The line of described meals sends the same words again by itself then
@@ -371,7 +375,12 @@ void main() {
           ..nextError = error
           ..nextNotJson = notJson;
         final out = await en().describeMeal('eggs');
-        expect(out.error, '❌ Error contacting AI. Please try again.');
+        expect(
+            out.error,
+            notJson
+                ? "The AI's answer could not be used. Try again, or say it "
+                    'another way.'
+                : '❌ Error contacting AI. Please try again.');
         expect(out.passing, passes, reason: '$error');
       }
     });

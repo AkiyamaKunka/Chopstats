@@ -135,7 +135,10 @@ AnalysisErrorKind classifyAnalysisError(String? error) {
       e.contains('model not found')) {
     return AnalysisErrorKind.badModel;
   }
-  if (e.contains("couldn't understand") || e.contains('unusable analysis')) {
+  if (e.contains("couldn't understand") ||
+      e.contains('unusable analysis') ||
+      // JSON, but not the answer's: said in English, whatever the language.
+      e.contains('unexpected response shape')) {
     return AnalysisErrorKind.badResponse;
   }
   if (e.contains('decode failed') || e.contains('could not process this photo')) {

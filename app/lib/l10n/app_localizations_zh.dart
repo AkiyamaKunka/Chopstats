@@ -315,19 +315,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String lighterModelOffer(String model) {
-    return '更轻量的模型 $model 有单独的每日上限，改用它现在就能继续。';
-  }
-
-  @override
-  String get lighterModelUse => '改用轻量模型';
-
-  @override
-  String lighterModelInUse(String model) {
-    return '已改用 $model。想改回时，到「设置 › AI 服务 › API Key」里选择模型。';
-  }
-
-  @override
   String get settingsAiFooter => '照片由你选择的服务分析。它的 Key 保存在这台手机上，只发送给该服务。';
 
   @override
@@ -337,33 +324,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsSectionPhotos => '照片';
 
   @override
-  String settingsPhotosFooterOff(String provider, int days) {
-    return '自动记录新的食物照片。开启后，新照片（不论是不是食物）都会发送给 $provider；打开时还会发送最近 $days 天的照片。';
-  }
-
-  @override
-  String settingsPhotosFooterOnIos(String provider) {
-    return '新照片（不论是不是食物）都会发送给 $provider。你打开动筷日记时会检查，iOS 给它后台时间时也会检查。';
-  }
-
-  @override
-  String settingsPhotosFooterOnAndroid(String provider) {
-    return '新照片（不论是不是食物）都会发送给 $provider。你打开动筷日记时会检查，Android 允许时也会在后台检查。';
-  }
-
-  @override
-  String settingsPhotosFooterOnOpen(String provider) {
-    return '新照片（不论是不是食物）都会发送给 $provider。你打开动筷日记时会检查。';
-  }
-
-  @override
   String get settingsRowWatch => '监控相册';
 
   @override
   String get settingsRowWatchGlasses => '包括 Meta 眼镜拍的照片';
-
-  @override
-  String get settingsNearCopiesFooter => '3 分钟内拍的两张几乎相同的照片，通常只发送一张。';
 
   @override
   String get settingsRowSkipNearCopies => '跳过几乎相同的照片';
@@ -494,9 +458,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsRowCoverage => '照片覆盖检查';
-
-  @override
-  String get settingsRowCoverageHint => '查找没有记录下来的照片';
 
   @override
   String get settingsRowDailySummary => '每日总结';
@@ -692,68 +653,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get apiKeyHide => '隐藏 Key';
 
   @override
-  String apiKeyGet(String provider) {
-    return '获取 $provider API Key';
-  }
-
-  @override
-  String apiKeyHowTo(String site, String provider) {
-    return '会在浏览器中打开 $site。登录后创建一个 Key 并复制，再回到这里点「粘贴」。之后会向 $provider 检查 Key 是否有效，不会发送饮食数据。';
-  }
-
-  @override
-  String get apiKeyPaste => '粘贴';
-
-  @override
-  String get apiKeyPasteNew => '粘贴新的 Key';
-
-  @override
-  String get apiKeyPasteNothing => '没有找到可以粘贴的 API Key';
-
-  @override
-  String apiKeyPasteNothingFix(String site) {
-    return '请先在 $site 复制 Key，再点「粘贴」。';
-  }
-
-  @override
-  String apiKeyOfOther(String provider) {
-    return '这是 $provider 的 Key';
-  }
-
-  @override
-  String apiKeyOfOtherNotSaved(String provider) {
-    return '它不能用于 $provider，所以没有保存。';
-  }
-
-  @override
-  String apiKeySwitchTo(String provider) {
-    return '改用 $provider';
-  }
-
-  @override
-  String get apiKeyChecking => '正在检查 Key…';
-
-  @override
-  String get apiKeyWorks => 'Key 有效';
-
-  @override
-  String get apiKeyWorksNext => '现在可以用照片或文字描述来记录了。';
-
-  @override
-  String apiKeyRefused(String provider) {
-    return '$provider 不接受这个 Key';
-  }
-
-  @override
-  String get apiKeyRefusedFix => '请重新完整复制 Key，或者新建一个，再粘贴进来。';
-
-  @override
-  String get apiKeySavedNotChecked => 'Key 已保存，但没能检查是否有效。';
-
-  @override
-  String get apiKeyPickModel => '请在下面换一个模型。';
-
-  @override
   String get apiKeyFooterDefault => '输入即保存。安全存储在本机。';
 
   @override
@@ -768,10 +667,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get apiKeyFooterQwen => '新账户每个模型约有 100 万免费 tokens。安全存储在本机。';
-
-  @override
-  String get apiKeyFooterQwenMainland =>
-      '从 bailian.console.aliyun.com（阿里云百炼 → API-KEY）获取。新账户每个模型约有 100 万免费 tokens。安全存储在本机。';
 
   @override
   String get apiKeyFooterDoubao =>
@@ -1237,9 +1132,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get goalFooter => '每天发一条通知，总结当天吃了多少，并与你的目标比较；没有设置目标时，与你平常的一天比较。';
 
   @override
-  String get summaryOffFooter => '每天发一条通知，总结当天吃了多少。';
-
-  @override
   String get goalFieldLabel => '千卡 / 天';
 
   @override
@@ -1512,27 +1404,6 @@ class AppLocalizationsZh extends AppLocalizations {
   ) {
     return '照片：列出 $listed，读取 $read，处理完 $processed，记录 $logged，留待之后 $later';
   }
-
-  @override
-  String diagBgRunLoggedCount(int count) {
-    return '已记录 $count 张照片';
-  }
-
-  @override
-  String diagBgRunLaterCount(int count) {
-    return '$count 张留到下次扫描';
-  }
-
-  @override
-  String diagBgRunNoneLogged(int count) {
-    return '检查了 $count 张照片，没有新记录';
-  }
-
-  @override
-  String get diagBgRunNoNewPhotos => '没有新照片';
-
-  @override
-  String get diagBgRunsIntroShort => 'App 关闭时，最近几次扫描做了什么，最新的在前。';
 
   @override
   String diagBgRunAlreadyLogged(int count) {
@@ -1829,15 +1700,6 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String outcomeQuotaPausedLighterMsg(
-    String model,
-    String time,
-    String lighter,
-  ) {
-    return '$model 今天的额度已用完（$time 恢复），这张照片没有发送。更轻量的模型 $lighter 有单独的每日上限：改用它就能马上分析这张照片，也可以先手动记录这一餐。';
-  }
-
-  @override
   String get outcomeQuotaPausedPickMsgNoTime =>
       '分析已暂停 —— 今天的额度已用完，这张照片没有发送。可以先手动记录这一餐，或稍后再选这张照片。想提前恢复：为 Key 开通付费或提高额度后点「测试当前服务」，或换一个 Key 或服务（设置 › AI 服务）。';
 
@@ -1882,22 +1744,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String describeOnDay(String day) {
     return '会记在$day。';
-  }
-
-  @override
-  String get describeOnToday => '会记在今天。';
-
-  @override
-  String get describeDayLabel => '这一餐记在';
-
-  @override
-  String describeYesterday(String date) {
-    return '昨天 $date';
-  }
-
-  @override
-  String describeDayTime(String day, String time) {
-    return '$day $time';
   }
 
   @override
@@ -2014,10 +1860,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get errBadModel => '服务不接受这个模型 —— 请在设置里检查模型名。';
 
   @override
-  String get errModelNotFree =>
-      'Google 没有为这个模型提供免费额度。请在设置里换一个模型，或在 Google AI Studio 开通付费。';
-
-  @override
   String get errBadModelDoubao =>
       '豆包找不到这个模型 —— 方舟需要模型列表里带版本号的完整 ID，并要先在火山引擎控制台的「开通管理」里开通。';
 
@@ -2039,11 +1881,6 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String errQuotaPausedText(String time) {
     return 'Gemini 今天的额度已用完，暂停到$time。想现在继续，可以在设置里更换模型、Key 或服务。';
-  }
-
-  @override
-  String describedQuotaPausedLighter(String time, String model) {
-    return 'Gemini 今天的额度已用完，暂停到$time。更轻量的模型 $model 有单独的每日上限，改用它现在就能继续。';
   }
 
   @override
@@ -2215,6 +2052,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorTotalsDerivedHint => '总计随下面的食物变化';
 
   @override
+  String editorFoodsApart(String sum, String total) {
+    return '下面的食物合计 $sum，不是 $total。';
+  }
+
+  @override
+  String editorFoodsApartUse(String sum) {
+    return '改用 $sum';
+  }
+
+  @override
   String get editorAddItem => '添加食物';
 
   @override
@@ -2281,9 +2128,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get editorErrDate => '日期必须是真实存在的 YYYY-MM-DD 日期。';
-
-  @override
-  String get editorTimeTitle => '时间';
 
   @override
   String get editorErrTime => '时间格式应类似 07:30 PM。';
@@ -3034,9 +2878,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get restaurantModeSheetTitle => '查询餐厅营养';
 
   @override
-  String get restaurantRowPaused => '已暂停';
-
-  @override
   String get restaurantModeOff => '关闭';
 
   @override
@@ -3048,6 +2889,10 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get restaurantModeHelper =>
       '当 AI 对餐厅餐的估算没有把握，或者比较有把握但杯子、袋子或小票上印有连锁品牌时，动筷日记会查看该连锁店是否公布了营养信息。只查询在美国吃的餐。';
+
+  @override
+  String get restaurantModeHelperAlways =>
+      '每张餐厅或外卖的照片，以及杯子或袋子上有连锁品牌的其他照片，动筷日记都会查询该连锁店公布的营养信息。只查询在美国吃的餐。';
 
   @override
   String get settingsRowRestaurantLocation => '使用照片位置';
@@ -3082,11 +2927,8 @@ class AppLocalizationsZh extends AppLocalizations {
       '查询会发送给 OpenRouter（再由它转交给你所选模型的厂商）及其搜索合作方 Exa。';
 
   @override
-  String get restaurantWorksWith => '可用于 Claude、OpenRouter，或你自己服务器上的 Claude。';
-
-  @override
   String restaurantUnsupported(String provider) {
-    return '$provider 暂不支持此功能。';
+    return '$provider 暂不支持此功能。使用 Anthropic 或 OpenRouter 的 API Key，或你自己服务器上的 Claude 时可用。';
   }
 
   @override
@@ -3151,12 +2993,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String restaurantConsentSent(String recipient) {
-    return '如果附近的餐厅，或杯子、袋子、小票上印的品牌，是动筷日记认识的连锁店（例如 Chipotle），该连锁店的名称、食物名称和份量、国家代码 US（只查询在美国吃的餐）以及回复语言，会发送给$recipient，用于在网上查找该连锁店公布的营养信息。手机的时区不在美国时，不会进行任何查询。在附近找到的连锁店会显示你当时在它附近。照片本身、拍摄位置、城市、街道和距离都不会发送。';
+    return '如果附近的餐厅，或杯子、袋子、小票上印的品牌，是动筷日记认识的连锁店（例如 Chipotle），或者你自己选了一家连锁店，该连锁店的名称、食物名称和份量、国家代码 US（只查询在美国吃的餐）以及回复语言，会发送给$recipient，用于在网上查找该连锁店公布的营养信息。手机的时区不在美国时，不会进行任何查询。在附近找到的连锁店会显示你当时在它附近。照片本身、拍摄位置、城市、街道和距离都不会发送。';
   }
 
   @override
   String restaurantConsentSentAndroid(String recipient) {
-    return '在 Android 上，动筷日记不会读取照片的拍摄位置，而是按手机的时区和地区设置判断这一餐是否在美国吃的。如果杯子、袋子或小票上印的品牌是动筷日记认识的连锁店（例如 Chipotle），该连锁店的名称、食物名称和份量、国家代码 US（只查询在美国吃的餐）以及回复语言，会发送给$recipient，用于在网上查找该连锁店公布的营养信息。照片本身不会为此发送。';
+    return '在 Android 上，动筷日记不会读取照片的拍摄位置，而是按手机的时区和地区设置判断这一餐是否在美国吃的。如果杯子、袋子或小票上印的品牌是动筷日记认识的连锁店（例如 Chipotle），或者你自己选了一家连锁店，该连锁店的名称、食物名称和份量、国家代码 US（只查询在美国吃的餐）以及回复语言，会发送给$recipient，用于在网上查找该连锁店公布的营养信息。照片本身不会为此发送。';
   }
 
   @override
@@ -3189,6 +3031,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get restaurantConsentUseLocation => '使用位置';
+
+  @override
+  String get restaurantConsentTurnOn => '打开';
 
   @override
   String get restaurantConsentBrandOnlyButton => '仅按品牌';
@@ -3252,6 +3097,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get assistCorrect => '没错';
 
   @override
+  String get assistPickRestaurant => '选择餐厅';
+
+  @override
+  String get assistChangeSize => '换份量';
+
+  @override
+  String assistItemEstimate(String amount) {
+    return 'AI 估算：$amount';
+  }
+
+  @override
   String get assistUsePublished => '采用公布数值';
 
   @override
@@ -3276,7 +3132,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get assistPickerSearch => '搜索连锁店';
 
   @override
-  String get assistPickerNone => '没有匹配的连锁店。';
+  String get assistPickerNoneFound => '没有找到这一餐对应的连锁店。如果它来自某家连锁店，请在这里选择。';
+
+  @override
+  String assistPickerNone(int count) {
+    return '没有匹配的连锁店。这里列出了 $count 家美国连锁店；如果是其他餐厅，请保留 AI 估算，或自己输入数值。';
+  }
 
   @override
   String get assistLookingUp => '正在查询餐厅营养…';
@@ -3302,7 +3163,28 @@ class AppLocalizationsZh extends AppLocalizations {
   String get assistLookupFailed => '查询没有完成，请稍后再试。';
 
   @override
+  String get assistLookupUploadKey => '你的服务器没有接受上传密钥，请在设置里检查。';
+
+  @override
+  String get assistLookupSearchOff =>
+      '你的 Anthropic 账户关闭了网页搜索，所以无法查询。请在 Claude 控制台里打开，然后再试。';
+
+  @override
+  String get assistLookupNoConnection => '查询时连不上网络，请检查网络后再试。';
+
+  @override
   String get assistNotRestaurantDone => '好的，已记下：不是餐厅的。';
+
+  @override
+  String assistEstimateBack(String before, String after) {
+    return '已改回 AI 估算：$before → $after 千卡';
+  }
+
+  @override
+  String get assistEstimateBackSame => '已改回 AI 估算。';
+
+  @override
+  String get assistSuggestionRemoved => '已去掉这条建议，数值没有改动。';
 
   @override
   String assistCorrectDone(String brand) {
@@ -3614,10 +3496,6 @@ class AppLocalizationsZh extends AppLocalizations {
       '现在没有任何内容复制到 iCloud 云盘，所以重新安装动筷日记后，或者在没有从这台 iPhone 的备份恢复或传输数据的新 iPhone 上，你的餐食都不会回来。在那之前，请先导出一个文件，之后再导入。API Key 绝不会包含在内，开发者也收不到任何内容。';
 
   @override
-  String get backupICloudFooterQuota =>
-      '你的餐食现在传不到 iCloud，所以重新安装动筷日记后，或者在没有从这台 iPhone 的备份恢复或传输数据的新 iPhone 上，可能找不回来。请清出一些 iCloud 储存空间，或者在那之前先导出一个文件，之后再导入。API Key 绝不会包含在内，开发者也收不到任何内容。';
-
-  @override
   String get backupAndroidFooter =>
       'Android 自带的备份可以把饮食记录保存在你的 Google 账户里，但不包括 API Key 和服务器上传密钥：在新手机上需要重新输入。在 Android 9 及以上版本上，这份备份会用手机的屏幕锁定（PIN 码、图案或密码）进行端到端加密；没有设置屏幕锁定时，或在 Android 8.1 及更早的版本上，饮食记录不会被备份。换手机时，请用「导出数据」→「保存到设备…」存一个文件，再在新手机上导入。导入会合并：已有的餐不会被改动。';
 
@@ -3781,9 +3659,6 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get backupDone => '已备份。';
-
-  @override
-  String get backupDoneUploading => '已存入 iCloud 云盘。上传完成前，请让这台 iPhone 保持联网。';
 
   @override
   String get backupActionFailed => '没有成功，请稍后再试。';
@@ -4769,4 +4644,183 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get diagGlassesNoneMainland => '过去 14 天里没有智能眼镜照片。';
+
+  @override
+  String lighterModelOffer(String model) {
+    return '更轻量的模型 $model 有单独的每日上限，改用它现在就能继续。';
+  }
+
+  @override
+  String get lighterModelUse => '改用轻量模型';
+
+  @override
+  String lighterModelInUse(String model) {
+    return '已改用 $model。想改回时，到「设置 › AI 服务 › API Key」里选择模型。';
+  }
+
+  @override
+  String settingsPhotosFooterOff(String provider, int days) {
+    return '自动记录新的食物照片。开启后，新照片（不论是不是食物）都会发送给 $provider；打开时还会发送最近 $days 天的照片。';
+  }
+
+  @override
+  String settingsPhotosFooterOnIos(String provider) {
+    return '新照片（不论是不是食物）都会发送给 $provider。你打开动筷日记时会检查，iOS 给它后台时间时也会检查。';
+  }
+
+  @override
+  String settingsPhotosFooterOnAndroid(String provider) {
+    return '新照片（不论是不是食物）都会发送给 $provider。你打开动筷日记时会检查，Android 允许时也会在后台检查。';
+  }
+
+  @override
+  String settingsPhotosFooterOnOpen(String provider) {
+    return '新照片（不论是不是食物）都会发送给 $provider。你打开动筷日记时会检查。';
+  }
+
+  @override
+  String get settingsNearCopiesFooter => '3 分钟内拍的两张几乎相同的照片，通常只发送一张。';
+
+  @override
+  String get settingsRowCoverageHint => '查找没有记录下来的照片';
+
+  @override
+  String apiKeyGet(String provider) {
+    return '获取 $provider API Key';
+  }
+
+  @override
+  String apiKeyHowTo(String site, String provider) {
+    return '会在浏览器中打开 $site。登录后创建一个 Key 并复制，再回到这里点「粘贴」。之后会向 $provider 检查 Key 是否有效，不会发送饮食数据。';
+  }
+
+  @override
+  String get apiKeyPaste => '粘贴';
+
+  @override
+  String get apiKeyPasteNew => '粘贴新的 Key';
+
+  @override
+  String get apiKeyPasteNothing => '没有找到可以粘贴的 API Key';
+
+  @override
+  String apiKeyPasteNothingFix(String site) {
+    return '请先在 $site 复制 Key，再点「粘贴」。';
+  }
+
+  @override
+  String apiKeyOfOther(String provider) {
+    return '这是 $provider 的 Key';
+  }
+
+  @override
+  String apiKeyOfOtherNotSaved(String provider) {
+    return '它不能用于 $provider，所以没有保存。';
+  }
+
+  @override
+  String apiKeySwitchTo(String provider) {
+    return '改用 $provider';
+  }
+
+  @override
+  String get apiKeyChecking => '正在检查 Key…';
+
+  @override
+  String get apiKeyWorks => 'Key 有效';
+
+  @override
+  String get apiKeyWorksNext => '现在可以用照片或文字描述来记录了。';
+
+  @override
+  String apiKeyRefused(String provider) {
+    return '$provider 不接受这个 Key';
+  }
+
+  @override
+  String get apiKeyRefusedFix => '请重新完整复制 Key，或者新建一个，再粘贴进来。';
+
+  @override
+  String get apiKeySavedNotChecked => 'Key 已保存，但没能检查是否有效。';
+
+  @override
+  String get apiKeyPickModel => '请在下面换一个模型。';
+
+  @override
+  String get apiKeyFooterQwenMainland =>
+      '从 bailian.console.aliyun.com（阿里云百炼 → API-KEY）获取。新账户每个模型约有 100 万免费 tokens。安全存储在本机。';
+
+  @override
+  String get summaryOffFooter => '每天发一条通知，总结当天吃了多少。';
+
+  @override
+  String diagBgRunLoggedCount(int count) {
+    return '已记录 $count 张照片';
+  }
+
+  @override
+  String diagBgRunLaterCount(int count) {
+    return '$count 张留到下次扫描';
+  }
+
+  @override
+  String diagBgRunNoneLogged(int count) {
+    return '检查了 $count 张照片，没有新记录';
+  }
+
+  @override
+  String get diagBgRunNoNewPhotos => '没有新照片';
+
+  @override
+  String get diagBgRunsIntroShort => 'App 关闭时，最近几次扫描做了什么，最新的在前。';
+
+  @override
+  String outcomeQuotaPausedLighterMsg(
+    String model,
+    String time,
+    String lighter,
+  ) {
+    return '$model 今天的额度已用完（$time 恢复），这张照片没有发送。更轻量的模型 $lighter 有单独的每日上限：改用它就能马上分析这张照片，也可以先手动记录这一餐。';
+  }
+
+  @override
+  String get describeOnToday => '会记在今天。';
+
+  @override
+  String get describeDayLabel => '这一餐记在';
+
+  @override
+  String describeYesterday(String date) {
+    return '昨天 $date';
+  }
+
+  @override
+  String describeDayTime(String day, String time) {
+    return '$day $time';
+  }
+
+  @override
+  String get errModelNotFree =>
+      'Google 没有为这个模型提供免费额度。请在设置里换一个模型，或在 Google AI Studio 开通付费。';
+
+  @override
+  String describedQuotaPausedLighter(String time, String model) {
+    return 'Gemini 今天的额度已用完，暂停到$time。更轻量的模型 $model 有单独的每日上限，改用它现在就能继续。';
+  }
+
+  @override
+  String get editorTimeTitle => '时间';
+
+  @override
+  String get restaurantRowPaused => '已暂停';
+
+  @override
+  String get restaurantWorksWith => '可用于 Claude、OpenRouter，或你自己服务器上的 Claude。';
+
+  @override
+  String get backupICloudFooterQuota =>
+      '你的餐食现在传不到 iCloud，所以重新安装动筷日记后，或者在没有从这台 iPhone 的备份恢复或传输数据的新 iPhone 上，可能找不回来。请清出一些 iCloud 储存空间，或者在那之前先导出一个文件，之后再导入。API Key 绝不会包含在内，开发者也收不到任何内容。';
+
+  @override
+  String get backupDoneUploading => '已存入 iCloud 云盘。上传完成前，请让这台 iPhone 保持联网。';
 }
