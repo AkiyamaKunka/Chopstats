@@ -1126,7 +1126,7 @@ void main() {
         (
           Locale('zh'),
           '清除保存的查询结果？',
-          '筷拍会忘记查到的餐厅营养信息和还在等待的查询。',
+          '动筷日记会忘记查到的餐厅营养信息和还在等待的查询。',
           '已清除保存的查询结果。',
         ),
       ]) {
@@ -1404,7 +1404,7 @@ void main() {
         Locale('zh'),
         '比较有把握但杯子、袋子或小票上印有连锁品牌',
         '当 AI 对餐厅餐的估算没有把握，或者比较有把握但杯子、袋子或小票上印有连锁品牌时，'
-            '筷拍会查看该连锁店是否公布了营养信息。只查询在美国吃的餐。',
+            '动筷日记会查看该连锁店是否公布了营养信息。只查询在美国吃的餐。',
         '不确定时',
       ),
     ]) {
@@ -1758,10 +1758,10 @@ void main() {
       await open(tester);
       expect(
           // No space between two Chinese characters (core/cjk_spacing.dart).
-          find.text('筷拍不再把照片、餐食文字和餐厅营养查询发送给你服务器上的 Claude，'
+          find.text('动筷日记不再把照片、餐食文字和餐厅营养查询发送给你服务器上的 Claude，'
               '「监控相册」和餐厅营养查询都会关闭，未完成的查询会被取消。'
               '已记录的餐食仍保存在这台手机上。再向你服务器上的 Claude '
-              '发送任何内容之前，筷拍会再次征求你的同意。'),
+              '发送任何内容之前，动筷日记会再次征求你的同意。'),
           findsOneWidget);
       await confirm(tester);
       expect(settings.restaurantAssist, 'off');
@@ -1998,7 +1998,7 @@ void main() {
       expect(inSheet('照片本身、拍摄位置、城市、街道和距离都不会发送'), findsOneWidget);
       expect(inSheet('只会通过 https 发送到你的服务器。'), findsOneWidget);
       expect(inSheet('地址是 http'), findsNothing);
-      expect(inSheet('筷拍只会建议连锁店公布的数值'), findsOneWidget);
+      expect(inSheet('动筷日记只会建议连锁店公布的数值'), findsOneWidget);
       expect(find.text('使用位置'), findsOneWidget);
       expect(find.text('仅按品牌'), findsOneWidget);
       expect(find.text('暂不'), findsOneWidget);

@@ -95,7 +95,7 @@ void main() {
           'Chopstats does not give medical advice. For decisions about your '
           'health or diet, consult a healthcare professional.');
       expect(zh.settingsHealthReminder,
-          '筷拍不提供医疗建议。涉及健康或饮食的决定，请咨询医疗专业人士。');
+          '动筷日记不提供医疗建议。涉及健康或饮食的决定，请咨询医疗专业人士。');
     });
 
     for (final platform in ['android', 'ios']) {

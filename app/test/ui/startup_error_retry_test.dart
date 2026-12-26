@@ -37,13 +37,13 @@ void main() {
     addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     await tester.pumpWidget(StartupErrorApp(
         error: 'PlatformException(-25308)', onRetry: () async {}));
-    expect(find.text('筷拍无法启动。'), findsOneWidget);
+    expect(find.text('动筷日记无法启动。'), findsOneWidget);
     expect(find.text('重试'), findsOneWidget);
     expect(find.text('PlatformException(-25308)'), findsOneWidget);
     expect(find.textContaining('CalorieTracker'), findsNothing);
     expect(find.text('Retry'), findsNothing);
     // The task's title, which Android's Recents shows (RECENTS-1).
-    expect(tester.widget<Title>(find.byType(Title)).title, '筷拍');
+    expect(tester.widget<Title>(find.byType(Title)).title, '动筷日记');
   });
 
   // What main.dart's start makes of its failures.
@@ -58,7 +58,7 @@ void main() {
     ),
     (
       'zh',
-      '手机存储空间已满，筷拍打不开饮食记录。记录还在这台手机上。请清理一些空间，然后点「重试」。',
+      '手机存储空间已满，动筷日记打不开饮食记录。记录还在这台手机上。请清理一些空间，然后点「重试」。',
     ),
   ]) {
     testWidgets('[$lang] a full phone: what is wrong and what to do, never '

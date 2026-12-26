@@ -32,7 +32,7 @@ licences allow it, and nothing is downloaded:
 - Roboto (Apache-2.0) for Latin text, from the Flutter SDK's own copy
   (<flutter>/bin/cache/artifacts/material_fonts/, found from `flutter` on
   PATH, $FLUTTER_ROOT, or --latin-font-dir);
-- Noto Sans SC (SIL Open Font License 1.1) for 筷拍 and the Chinese
+- Noto Sans SC (SIL Open Font License 1.1) for 动筷日记 and the Chinese
   tagline: NotoSansSC-Regular and NotoSansSC-Bold (.otf or .ttf) in
   --cjk-font-dir, ~/Library/Fonts or /Library/Fonts. The script stops,
   naming the font, if they are missing.
@@ -81,6 +81,7 @@ PARTS = {
 INK = (0x22, 0x19, 0x15)
 INK_2 = (0x5C, 0x4E, 0x47)
 CLAY = (0xB2, 0x5D, 0x3A)
+ZH_NAME = "动筷日记"
 TAGLINE = {
     "en-US": "Snap a meal. Get the numbers.",
     "zh-CN": "拍下这一餐，热量一目了然",
@@ -255,7 +256,7 @@ def feature_graphic(foreground: Image.Image, lang: str, fonts: dict[str, Path]) 
         gap = round(size * 0.22) * s
         name_w = (probe.textlength("Chopstats", font=name) + gap
                   + probe.textlength("·", font=name) + gap
-                  + probe.textlength("筷拍", font=zh_name))
+                  + probe.textlength(ZH_NAME, font=zh_name))
         tag_w = probe.textlength(TAGLINE[lang], font=tag)
         if x + max(name_w, tag_w) <= w - margin:
             break
@@ -270,7 +271,7 @@ def feature_graphic(foreground: Image.Image, lang: str, fonts: dict[str, Path]) 
     x2 = x + draw.textlength("Chopstats", font=name) + gap
     draw.text((x2, base), "·", font=name, fill=CLAY, anchor="ls")
     x3 = x2 + draw.textlength("·", font=name) + gap
-    draw.text((x3, base), "筷拍", font=zh_name, fill=INK, anchor="ls")
+    draw.text((x3, base), ZH_NAME, font=zh_name, fill=INK, anchor="ls")
     draw.text((x, base + round(size * 0.95) * s), TAGLINE[lang], font=tag,
               fill=INK_2, anchor="ls")
     return img.resize((1024, 500), Image.LANCZOS)

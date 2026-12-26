@@ -928,7 +928,7 @@ void main() {
     }
   });
 
-  // Android shows the channel name under 设置 › 应用 › 筷拍 › 通知 and in a
+  // Android shows the channel name under 设置 › 应用 › 动筷日记 › 通知 and in a
   // card's long-press menu; it was a compile-time English constant, the one
   // English line in a Chinese install (API 35 zh-CN emulator, 2026-10-11).
   test('the Android channel is named in the app language on every post',

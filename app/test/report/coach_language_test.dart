@@ -153,7 +153,7 @@ void main() {
   });
 
   test('the Android channel names follow the app language too', () {
-    // 设置 › 应用 › 筷拍 › 通知 showed "Reports & meals" under a Chinese app.
+    // 设置 › 应用 › 动筷日记 › 通知 showed "Reports & meals" under a Chinese app.
     // Two channels since the Play push: the summary's, and the meal cards'.
     final zh = notificationChannelFor('zh');
     expect(zh.name, '每日总结');

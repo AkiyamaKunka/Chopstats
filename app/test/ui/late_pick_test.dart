@@ -64,13 +64,13 @@ void main() {
         LatePick.photo,
         'Android closed Chopstats while you were choosing. '
             'Choose the photo again.',
-        '选择时系统关闭了筷拍。请重新选择照片。',
+        '选择时系统关闭了动筷日记。请重新选择照片。',
       ),
       (
         LatePick.file,
         'Android closed Chopstats while you were choosing. '
             'Choose the file again.',
-        '选择时系统关闭了筷拍。请重新选择文件。',
+        '选择时系统关闭了动筷日记。请重新选择文件。',
       ),
     ]) {
       for (final (language, line) in [('en', en), ('zh', zh)]) {

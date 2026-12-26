@@ -1,4 +1,4 @@
-# Releasing Chopstats · 筷拍
+# Releasing Chopstats · 动筷日记
 
 How the app gets from a git tag to TestFlight / the App Store and to Google
 Play, and everything the owner has to do once by hand before that works.
@@ -39,7 +39,7 @@ Identifiers that must match everywhere:
 | App Group (both targets) | `group.dev.calorietracker.calorieTracker` |
 | Apple team in `Runner.xcodeproj` today | `WLQB3YB22M` — the paid Apple Developer Program (Individual) since 2026-10-29; the Team ID did not change on enrolment (§ 1.2), so the keychain and the dev build carry over |
 | Android package / application id | `dev.calorietracker.calorie_tracker` (permanent once the Play app record exists: Create app asks for it, § 6.1) |
-| Display name | `Chopstats` (Info.plist `CFBundleDisplayName` and en `InfoPlist.strings`, both targets; 筷拍 under zh-Hans); store name `Chopstats · 筷拍` (owner decision R-F9, 2026-10-29; formerly BiteWise) |
+| Display name | `Chopstats` (Info.plist `CFBundleDisplayName` and en `InfoPlist.strings`, both targets; 动筷日记 under zh-Hans); store names: `app/ios/store/metadata/*/name.txt`. Until 1.11.0 the Chinese name was 筷拍 and the store name `Chopstats · 筷拍` (owner decision R-F9, 2026-10-29; formerly BiteWise); what changes on the day of the new name: § 12 |
 | Version | `app/pubspec.yaml` `version: X.Y.Z+N` → `CFBundleShortVersionString` / `versionName` = `X.Y.Z`; the build number is stamped by CI (§ 5). What is out so far: § 6.6, *Releases so far* |
 
 ---
@@ -74,7 +74,10 @@ steps 1 and 2 on 2026-10-29 (the recommended answer each time) and they are
    `scripts/provision_phone.sh` use it), the bundle ids, the App Group, the
    GitHub repository name, and the certificate/profile labels in § 1.6 and
    `ExportOptions.plist` (internal names nobody else sees). Pinned by
-   `app/test/release_decisions_test.dart`.
+   `app/test/release_decisions_test.dart`. **Since then:** on 2026-12-25
+   the owner chose **动筷日记** as the Chinese name in place of 筷拍. In
+   mainland China the store page, the app and its filing carry one name
+   (§ 7), so nothing is added to it on the Chinese pages.
 2. **The open product questions** — **DONE 2026-10-29**:
    - *Own-server row* (R-F5) — **A, neutral.** The connection type that
      said "Subscription" is **Your own server** / 你自己的服务器, with a
@@ -293,7 +296,7 @@ the upload with ITMS-90078 (see § 9).
 
 <https://appstoreconnect.apple.com> → My Apps → + → New App:
 
-- Platform iOS; Name `Chopstats · 筷拍` (30 chars max; the name is global,
+- Platform iOS; Name `Chopstats · 动筷日记` (30 chars max; the name is global,
   pick another if taken — and see owner step 1 about the existing
   *Bitewise: AI Calorie Tracker*); Primary language **English (U.S.)** (the
   listing is US-only), with Chinese (Simplified) as an optional
@@ -445,7 +448,7 @@ All done; this is what each one is and where it lives.
    A grant from before — the one-time seed included, so your own install
    too — is version 1: the photo pipeline keeps sending only that day's
    meals for it, and on a launch or a return to the app the shell asks
-   once, "What Chopstats sends has changed" / 筷拍发送的内容有更新 (a line
+   once, "What Chopstats sends has changed" / 动筷日记发送的内容有更新 (a line
    saying what is new, then the camera-roll notice while the watcher is
    on, then the full consent text; never over the setup-link or
    shared-photo question or any other dialog or screen, and a setup link
@@ -643,7 +646,7 @@ Fitness, and the Runner manifest would need
 **The answers, click by click** (App Store Connect as of 2026-10; the
 console moves things around, so match the wording, not the position):
 
-1. App Store Connect → **Apps** → *Chopstats · 筷拍* → sidebar → **App
+1. App Store Connect → **Apps** → *Chopstats* → sidebar → **App
    Privacy**.
 2. **Privacy Policy** → *Edit* → Privacy Policy URL
    `https://github.com/AkiyamaKunka/Chopstats/blob/main/docs/PRIVACY.md`;
@@ -761,7 +764,9 @@ step. Revisit if the app is ever published with a developer-run service.
   the reviewer. No provider marks in the name, subtitle or keywords; no
   Android, APK or Telegram mentions; no accuracy claims about the calorie
   numbers.
-- **Screenshots**: App Store Connect → Screenshot specifications has the
+- **Screenshots**: the zh-Hans pictures still name the app 筷拍 in the
+  captions of `03` and `08`; make them again before they are used (§ 12).
+  App Store Connect → Screenshot specifications has the
   current list (re-read 2026-11-25; on 2026-10-25 it read the other way
   round). For an app that runs on iPhone the **medium** Dynamic Island set
   is required: "At least one screenshot for iPhone with Dynamic Island
@@ -1173,7 +1178,7 @@ live next to the app in
    read 2026-11-13). § 6.6 has the steps.
 5. **Create app**
    (<https://support.google.com/googleplay/android-developer/answer/9859152>,
-   read 2026-11-13): app name `Chopstats · 筷拍` (14 of 30 characters);
+   read 2026-11-13): app name `Chopstats · 动筷日记` (16 of 30 characters);
    package name `dev.calorietracker.calorie_tracker` (Create app asks for
    it now, and it is permanent: it can never be deleted or reused);
    default language English (United States); App; Free; the contact
@@ -1392,6 +1397,8 @@ and the GitHub APK*). That release is the last row of § 6.6's table; its
 run is its build number less `BUILD_NUMBER_OFFSET` (200), and that run's
 artifact, `android-X.Y.Z-2xx`, holds the bundle: the same build number and
 signer as the GitHub APK, but the Play build, without Watch Camera Roll.
+It has to be a version with the new Chinese name (§ 12): 1.11.0 and earlier
+call themselves 筷拍 on Chinese phones, and the Play texts say 动筷日记.
 
 1. Actions › Release › that run. Its plan summary gives the row's version
    as build name, and its build number. Never upload a Mac hand build: it
@@ -1409,8 +1416,8 @@ signer as the GitHub APK, but the Play build, without Watch Camera Roll.
    `app/android/whatsnew/` as they are at that release's tag, or the
    first-release note, which may suit a first release better than a list
    of changes (`git show v1.8.0:app/android/whatsnew/whatsnew-en-US`, and
-   `whatsnew-zh-CN`), *Save* › *Review* › *Roll out*, and add testers by
-   email list.
+   `whatsnew-zh-CN`, which still says 筷拍: write 动筷日记 there), *Save* ›
+   *Review* › *Roll out*, and add testers by email list.
 
 The Play Developer API cannot create an app's first release (the
 `upload-google-play` action says to upload one by hand first), and until
@@ -1562,7 +1569,9 @@ read 2026-11-13):
   alpha, at most 1,024 KB) and the feature graphic, which Play requires
   before publishing: `feature-graphic.png` for en-US and
   `feature-graphic-zh-CN.png` (1,024 × 500, 24-bit PNG, no alpha). It
-  checks both itself (`--verify`), and so does the test.
+  checks both itself (`--verify`), and so does the test. Both feature
+  graphics still show the old Chinese name, 筷拍: run the script again, with
+  the Noto Sans SC files it asks for, before the first upload.
 - **Screenshots:** `app/android/store/screenshots/en-US/` and `zh-CN/`,
   portrait shots (9:16, 1,080 × 1,920, 24-bit PNG, no alpha) from the
   Play build's release APK on an emulator, with demo data only, as
@@ -1821,7 +1830,8 @@ Do now:
    safety's "encrypted in transit: Yes" is true only for builds with
    `kRequireHttpsServer = true`; step 9 checks it.
 6. Store listing: paste the en-US and zh-CN title, short and full
-   descriptions; upload `icon-512.png` and the feature graphics.
+   descriptions; draw the feature graphics again (they still show 筷拍,
+   § 6.5), then upload them and `icon-512.png`.
 
 Only after the Play build (§ 6.3) is merged and the QA step has captured
 the screenshots:
@@ -2379,8 +2389,30 @@ names the app's controls as `app_en.arb` spells them, that its export list
 names every table an export holds, and that its iCloud Backup bullet says
 the backup copies everything an export holds.
 
-Nothing waits now: what 1.11.0 changed in *Describe a meal* went onto the
-page on the day it was live. The iPhone app's Settings › **Help &
+**Waiting now: the Chinese name.** Until 1.11.0 the app and the store say
+筷拍; `main` says 动筷日记. On the day the first version with the new name is
+live:
+
+- `docs/SUPPORT.md`: the heading; the first sentence of *中文* begins
+  「动筷日记（1.11.0 及更早版本叫「筷拍」）是一款 iPhone 应用」, as in the
+  privacy policy; the Qwen line needs no name (「1.9.0 和更早的版本」,
+  「应用会自动换成可用的模型」).
+- `README.md` and `README.zh-CN.md`: the headings, the first slide's alt
+  text, and 筷拍 in the Chinese text and in its maintainer notes.
+- The slides: `brand` and `title` in `docs/readme/src/render.py`, 筷拍 in
+  `deck.json`, then render both languages, and the social preview card
+  `docs/readme/social-preview.png` (`social.json`, with its own command in
+  `docs/readme/src/README.md`), which shows `title` too.
+- GitHub: the repository's description, and the new card under Settings ›
+  Social preview.
+
+Before that version goes to App Review: its Chinese store page has the name
+alone, the Chinese *What's New* texts (App Store and Android) say that 筷拍
+is now called 动筷日记, and the pictures of
+`app/ios/store/screenshots-marketing/zh-Hans/` have to be made again (the
+captions of `03` and `08` name the app, in `frames.json`).
+
+The iPhone app's Settings › **Help &
 Feedback** opens this page too, at its Chinese part when the app is in
 Chinese, so keep the heading *中文*. The
 string `mealNoteRemoveLabel` stayed for this page alone while it described

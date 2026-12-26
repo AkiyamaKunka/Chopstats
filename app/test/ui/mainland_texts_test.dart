@@ -331,7 +331,7 @@ void main() {
 
   test('where to allow the app the network: the same place in each text', () {
     for (final (lang, place, name) in [
-      ('zh', 'iPhone「设置 › App › 筷拍」', '「无线数据」'),
+      ('zh', 'iPhone「设置 › App › 动筷日记」', '「无线数据」'),
       ('en', 'iPhone Settings › Apps › Chopstats', 'Wireless Data'),
     ]) {
       final l = _l(lang);

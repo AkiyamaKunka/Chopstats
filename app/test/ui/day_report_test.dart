@@ -166,7 +166,7 @@ void main() {
     ));
     expect(find.text('饮食记录'), findsOneWidget);
     expect(find.text('380 千卡'), findsOneWidget);
-    expect(find.text('由筷拍记录'), findsOneWidget);
+    expect(find.text('用「动筷日记」记录'), findsOneWidget);
     // Per-meal macro line uses the zh short labels, as the meal cards do.
     expect(find.text('~380 千卡 · 蛋白 20g · 碳水 50g · 脂肪 10g'), findsOneWidget);
     expect(find.textContaining('P 20g'), findsNothing);

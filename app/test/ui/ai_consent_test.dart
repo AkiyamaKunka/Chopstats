@@ -169,7 +169,7 @@ void main() {
           zh.aiConsentBody('X'),
           contains('• 你为修正餐食输入的文字，连同最近 7 天的餐食\n'
               '• 你在「编辑这一餐」里为修正一餐写的说明，连同这一餐的描述、食物、数值和'
-              '之前的说明（说明会随这一餐保存）\n\n筷拍没有自己的服务器'));
+              '之前的说明（说明会随这一餐保存）\n\n动筷日记没有自己的服务器'));
       expect(aiConsentWordingVersion, 3,
           reason: 'a change to what the text says is sent bumps the version');
     });

@@ -262,7 +262,7 @@ void main() {
             'would not come back after a reinstall, or on a new iPhone that '
             "does not get this iPhone's data from a backup or a transfer."));
     expect(zh.backupICloudFooterOff,
-        startsWith('现在没有任何内容复制到 iCloud 云盘，所以重新安装筷拍后，'
+        startsWith('现在没有任何内容复制到 iCloud 云盘，所以重新安装动筷日记后，'
             '或者在没有从这台 iPhone 的备份恢复或传输数据的新 iPhone 上，'
             '你的餐食都不会回来。'));
     // Still points to an export first (backup_settings_test).

@@ -31,7 +31,7 @@ void main() {
     expect(find.text('设置'), findsOneWidget);
     expect(find.text('Today'), findsNothing);
     // The task's title, which Android's Recents shows (RECENTS-1).
-    expect(tester.widget<Title>(find.byType(Title)).title, '筷拍');
+    expect(tester.widget<Title>(find.byType(Title)).title, '动筷日记');
   });
 
   testWidgets('History day labels speak the app language '
@@ -103,7 +103,7 @@ void main() {
     expect(settings.appLanguage, 'zh');
     expect(find.text('今天'), findsOneWidget); // tab label, live
     expect(find.text('Today'), findsNothing);
-    expect(tester.widget<Title>(find.byType(Title)).title, '筷拍',
+    expect(tester.widget<Title>(find.byType(Title)).title, '动筷日记',
         reason: "the task's title follows, live (RECENTS-1)");
 
     // And back — the switch is symmetric, not a one-way door.
@@ -117,7 +117,7 @@ void main() {
     expect(tester.widget<Title>(find.byType(Title)).title, 'Chopstats');
   });
 
-  testWidgets('a Traditional-Chinese phone gets the Chinese app, titled 筷拍',
+  testWidgets('a Traditional-Chinese phone gets the Chinese app, titled 动筷日记',
       (tester) async {
     // Flutter gives zh-Hant-TW the app's one Chinese (Locale('zh')).
     tester.platformDispatcher.localesTestValue = const [
@@ -128,7 +128,7 @@ void main() {
     await tester.pumpWidget(CalorieTrackerApp(services: makeServices()));
     await tester.pumpAndSettle();
     expect(find.text('今天'), findsWidgets);
-    expect(tester.widget<Title>(find.byType(Title)).title, '筷拍');
+    expect(tester.widget<Title>(find.byType(Title)).title, '动筷日记');
   });
 
   // Android's Recents names the app "<launcher label> <task title>" when
@@ -136,8 +136,8 @@ void main() {
   // title the app's language (appTitleFor), so they must agree in every
   // language res/ names. Android does not give a Traditional-script phone
   // (zh-Hant: Taiwan, Hong Kong, Macau) values-zh, while Flutter gives it
-  // the app's Chinese: without values-b+zh+Hant, Recents read "Chopstats
-  // 筷拍" there (RECENTS-TW-1, 2026-11-24).
+  // the app's Chinese: without values-b+zh+Hant, Recents read both
+  // names there (RECENTS-TW-1, 2026-11-24).
   test('every launcher label is the task title in its language', () {
     final labels = <String, String>{};
     for (final dir in Directory('android/app/src/main/res')

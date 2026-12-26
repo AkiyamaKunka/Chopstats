@@ -289,7 +289,7 @@ class ReportNotifier {
   bool _mealsOnSummaryChannel = false;
 
   /// Built per post, not const. Android shows the channel name under
-  /// 设置 › 应用 › 筷拍 › 通知 and in every card's long-press menu, and it was
+  /// 设置 › 应用 › 动筷日记 › 通知 and in every card's long-press menu, and it was
   /// a compile-time English constant — the one English line in an
   /// otherwise Chinese install (API 35 zh-CN emulator, 2026-10-11).
   /// channelAction stays createIfNotExists: with `update` the plugin creates
