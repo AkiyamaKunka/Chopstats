@@ -8586,6 +8586,12 @@ abstract class AppLocalizations {
   /// **'Log this meal on'**
   String get describeDayLabel;
 
+  /// describeDayLabel when the words describe several meals and the choice names the time of each: "Today, 8:00 AM, 12:30 PM".
+  ///
+  /// In en, this message translates to:
+  /// **'Log these meals on'**
+  String get describeDayLabelMeals;
+
   /// Beside "Today, 3:00 PM" under describeDayLabel, when the words typed name an earlier time of today ("an apple at 3 pm"): the meal gets the present time instead.
   ///
   /// In en, this message translates to:

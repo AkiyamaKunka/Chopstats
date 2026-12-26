@@ -395,6 +395,63 @@ void main() {
       expect(await sent(tester), ('2026-12-21', '08:00 AM'));
     });
 
+    testWidgets('several meals of today, told in the evening: each gets its '
+        'own time, and none one that is to come', (tester) async {
+      now = DateTime(2026, 12, 22, 18);
+      Map<String, dynamic> mealOf(int kcal) => {
+            'is_food': true,
+            'description': 'Meal of $kcal',
+            'food_items': [foodItem('Food', kcal)],
+            'total_calories': kcal,
+          };
+      DescribeOutcome meals(int count) => DescribeOutcome(
+          analysis: mealOf(300),
+          more: [for (var i = 1; i < count; i++) mealOf(500)]);
+      executor.nextDescribe = meals(3);
+      await open(tester);
+      await tester.enterText(
+          _field, 'eggs for breakfast, a burger for lunch, pizza for dinner');
+      await tester.pumpAndSettle();
+      expect(choices(tester),
+          ['Today, 8:00 AM, 12:30 PM, 6:00 PM', 'Now']);
+      expect(find.text('Log these meals on'), findsOneWidget);
+      expect(chosen(tester, 'then'), isTrue);
+      await tester.tap(_send);
+      await tester.pumpAndSettle();
+      expect([for (final meal in dao.saved) (meal.date, meal.time)], [
+        ('2026-12-22', '08:00 AM'),
+        ('2026-12-22', '12:30 PM'),
+        ('2026-12-22', '06:00 PM'),
+      ]);
+
+      // Now, for all of them.
+      dao.saved.clear();
+      executor.nextDescribe = meals(2);
+      await open(tester);
+      await tester.enterText(_field, '中午吃了面，晚上吃了火锅');
+      await tester.pumpAndSettle();
+      expect(choices(tester), ['Today, 12:30 PM, 6:00 PM', 'Now']);
+      await tester.tap(_choice('now'));
+      await tester.pumpAndSettle();
+      await tester.tap(_send);
+      await tester.pumpAndSettle();
+      expect([for (final meal in dao.saved) meal.time],
+          ['06:00 PM', '06:00 PM']);
+    });
+
+    testWidgets('dinner told after midnight: the evening before is offered',
+        (tester) async {
+      now = DateTime(2027, 1, 1, 0, 30);
+      await open(tester);
+      await tester.enterText(_field, '晚饭吃了火锅');
+      await tester.pumpAndSettle();
+      expect(choices(tester), ['Yesterday, Dec 31, 2026, 7:00 PM', 'Today']);
+      expect(chosen(tester, '2027-01-01'), isTrue);
+      await tester.tap(_choice('2026-12-31'));
+      await tester.pumpAndSettle();
+      expect(await sent(tester), ('2026-12-31', '07:00 PM'));
+    });
+
     testWidgets('a time that may not be the meal\'s is only offered',
         (tester) async {
       await open(tester);

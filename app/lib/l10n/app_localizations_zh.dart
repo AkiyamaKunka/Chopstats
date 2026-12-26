@@ -5494,6 +5494,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get describeDayLabel => '这一餐记在';
 
   @override
+  String get describeDayLabelMeals => '这几餐分别记在';
+
+  @override
   String get describeNow => '现在';
 
   @override

@@ -6241,6 +6241,9 @@ class AppLocalizationsEn extends AppLocalizations {
   String get describeDayLabel => 'Log this meal on';
 
   @override
+  String get describeDayLabelMeals => 'Log these meals on';
+
+  @override
   String get describeNow => 'Now';
 
   @override

@@ -3,7 +3,8 @@
 // is moved without need is worse than one that stays on the page's own day:
 // the second half is what must NOT move one, and the days of the middle part
 // are only offered.
-import 'package:calorie_tracker/core/meal_when.dart';
+import 'package:calorie_tracker/core/meal_when.dart' as when show mealTimes;
+import 'package:calorie_tracker/core/meal_when.dart' hide mealTimes;
 import 'package:flutter_test/flutter_test.dart';
 
 /// Wednesday 23 December 2026, 3:04 PM.
@@ -482,8 +483,7 @@ void main() {
       'two burritos at 3',
       '2 slices at 3, a coke',
       'coffee 1:15 ratio',
-      'soup at 8', // morning or evening?
-      'eggs for breakfast, a burger for lunch',
+      'five dumplings at 8',
       'dinner rolls with butter',
       'lunch meat and cheese',
       '午餐肉炒饭',
@@ -504,8 +504,209 @@ void main() {
     }
   });
 
+  test('a clock without morning or evening is the one that has been', () {
+    for (final (words, now, minute, sure) in [
+      ('8点吃了鸡蛋', _now, _at(8), true),
+      ('coffee at 11', DateTime(2026, 12, 23, 21, 30), _at(11), false),
+      ('10:30 toast', DateTime(2026, 12, 23, 21, 30), _at(10, 30), false),
+      ('a coffee at 2', _now, _at(14), false),
+    ]) {
+      final said = mealWhen(words, now);
+      expect((said.earlier, said.earlierSure, said.earlierClock),
+          (minute, sure, true), reason: words);
+    }
+    final evening = DateTime(2026, 12, 23, 21, 30);
+    for (final words in ['8点吃了鸡蛋', 'soup at 8', '2 coffees at 11',
+      r'soup for $5 at 11', '11块钱的面']) {
+      expect(mealWhen(words, evening).earlier, isNull, reason: words);
+    }
+  });
+
+  test('tonight at 8 is 8 PM', () {
+    final late = DateTime(2026, 12, 23, 21, 30);
+    for (final (words, minute) in [
+      ('Tonight at 8 I had pho', _at(20)),
+      ('had pho tonight at 8', _at(20)),
+      ('tonight at 8 pho', _at(20)),
+      ('pho at 7 tonight', _at(19)),
+      ('tonight 8:30 pho', _at(20, 30)),
+      ('今晚8点吃了火锅', _at(20)),
+    ]) {
+      expect(mealWhen(words, late),
+          MealWhen(minute: minute, earlier: minute, earlierClock: true),
+          reason: words);
+    }
+    for (final words in ['pho tonight', 'tonight we had pho at 5 Guys']) {
+      expect(mealWhen(words, late).earlier, isNull, reason: words);
+    }
+  });
+
+  test('lunch that was just eaten may be a late one', () {
+    for (final words in ['just had lunch: soup', '刚吃完午饭，一碗面',
+      'soup for lunch, just now an apple', '中午吃了面，刚才吃了苹果',
+      'a full English breakfast', '全日早餐一份']) {
+      final said = mealWhen(words, _now);
+      expect(said.earlier, isNotNull, reason: words);
+      expect(said.earlierSure, isFalse, reason: words);
+    }
+    // A greeting, and the name of a shop.
+    expect(mealWhen('早上好奶茶一杯', _now), const MealWhen());
+  });
+
+  test('days with a name', () {
+    final on = DateTime(2027, 1, 2, 12);
+    for (final (words, day, minute) in [
+      ('Christmas Eve we had fish', '2026-12-24', null),
+      ('fish on Christmas Eve', '2026-12-24', null),
+      ('Christmas Day lunch: goose', '2026-12-25', _at(12, 30)),
+      ('on Christmas we had goose', '2026-12-25', null),
+      ('Boxing Day: cold ham', '2026-12-26', null),
+      ("New Year's Eve: a slice of cake", '2026-12-31', null),
+      ('NYE dinner: duck', '2026-12-31', _at(19)),
+      ('New Year’s Day brunch: eggs', '2027-01-01', _at(10, 30)),
+      ('平安夜吃了火鸡', '2026-12-24', _at(19)),
+      ('平安夜8点半吃了火鸡', '2026-12-24', _at(20, 30)),
+      ('圣诞节中午吃了火鸡', '2026-12-25', _at(12, 30)),
+      ('圣诞当天吃了火鸡', '2026-12-25', null),
+      ('圣诞前夜吃了火鸡', '2026-12-24', null),
+      ('跨年那天吃了火锅', '2026-12-31', null),
+      ('1/1 dinner: cake', '2027-01-01', _at(19)),
+      ('1/1晚饭吃了面', '2027-01-01', _at(19)),
+      ('跨年夜吃了火锅', '2026-12-31', _at(19)),
+      ('元旦早上喝了粥', '2027-01-01', _at(8)),
+      ('12.24晚上火锅', '2026-12-24', _at(19)),
+      ('12.31：火锅', '2026-12-31', null),
+      ('1.1吃了火锅', '2027-01-01', null),
+    ]) {
+      expect(mealWhen(words, on), MealWhen(day: day, minute: minute),
+          reason: words);
+    }
+    // Offered only.
+    for (final (words, day) in [
+      ('Christmas dinner: turkey', '2026-12-25'),
+      ('Christmas Eve cookies', '2026-12-24'),
+      ('chocolates I got for Christmas', '2026-12-25'),
+      ('圣诞节火鸡', '2026-12-25'),
+      ('圣诞夜火锅', '2026-12-24'),
+      ('圣诞晚餐：火鸡', '2026-12-25'),
+      ('跨年夜的蛋糕', '2026-12-31'),
+      ('12.24 ramen', '2026-12-24'),
+    ]) {
+      final said = mealWhen(words, on);
+      expect((said.day, said.sure), (day, false), reason: words);
+    }
+    for (final words in ['Christmas cookies', '2 Christmas cookies',
+      'Christmas pudding', 'a slice of Christmas cake', 'Merry Christmas, cake',
+      'last Christmas goose', 'the day after Christmas: soup',
+      'New Year dumplings', 'Christmas Eve fish, Christmas Day goose',
+      '圣诞姜饼', '圣诞节姜饼', '圣诞节限定拿铁', '圣诞老人巧克力', '圣诞快乐',
+      '元旦快乐，蛋糕', '圣诞节后第二天吃了面', '1.5 bowls of rice', '2.5碗饭',
+      '12.25元的拉面', '12.24 oz steak', 'lunch 12.24', '11.30 ramen',
+      '12.5 pieces']) {
+      expect(mealWhen(words, on).day, isNull, reason: words);
+    }
+    // The day itself, and before it: nothing is taken from the time.
+    expect(mealWhen('Christmas lunch: goose', DateTime(2026, 12, 25, 21)),
+        const MealWhen(minute: 750, earlier: 750));
+    expect(mealWhen('Christmas lunch: goose', DateTime(2026, 12, 19, 21)),
+        const MealWhen(minute: 750, earlier: 750));
+    // With another name of the day.
+    final after = DateTime(2026, 12, 26, 12);
+    expect(mealWhen('yesterday we had Christmas dinner', after),
+        const MealWhen(day: '2026-12-25', counted: true, minute: 19 * 60));
+    expect(dayOf('昨天平安夜吃了火鸡', now: after), '2026-12-25');
+    expect(dayOf('Christmas Eve fish, yesterday goose', now: after), isNull);
+  });
+
+  test('after midnight, a time to come may be one of the day before', () {
+    final late = DateTime(2027, 1, 1, 0, 30);
+    for (final (words, minute) in [
+      ('ramen at 8 pm', _at(20)),
+      ('晚饭吃了火锅', _at(19)),
+      ('today I had soup for lunch', _at(12, 30)),
+      ('午饭吃了面，晚饭吃了火锅', null),
+    ]) {
+      expect(mealWhen(words, late),
+          MealWhen(day: '2026-12-31', sure: false, counted: true, minute: minute),
+          reason: words);
+    }
+    for (final words in ['ramen', 'breakfast: eggs', '12点吃了面', //
+      'cake at 11:55 am tomorrow', '刚刚吃了面']) {
+      expect(dayOf(words, now: late), isNull, reason: words);
+    }
+    expect(dayOf('ramen at 8 pm', now: DateTime(2027, 1, 1, 4)), isNull);
+  });
+
+  test('a date in January can be one day only', () {
+    final on = DateTime(2027, 1, 6, 21, 30);
+    for (final words in ['1/4 dinner: ramen', '1/4晚饭吃了面']) {
+      final said = mealWhen(words, on);
+      expect((said.day, said.sure), ('2027-01-04', false), reason: words);
+    }
+    for (final words in ['1/4 pizza', '1/4 cup of rice', 'pizza, 1/2 dinner']) {
+      expect(mealWhen(words, on).day, isNull, reason: words);
+    }
+    // It may be either: nothing is said, of today neither.
+    expect(mealWhen('12/11 dinner: ramen', DateTime(2026, 12, 23, 22)),
+        const MealWhen(minute: 19 * 60));
+  });
+
+  test('what may be one meal, or two at one clock, is only offered', () {
+    final evening = DateTime(2026, 12, 23, 21, 30);
+    for (final words in ['lunch leftovers for dinner', '早饭和午饭一起吃的，一碗面',
+      'a smoothie between breakfast and lunch', '午饭吃了面，下午三点喝了奶茶',
+      'sushi for lunch, then at 3 a coffee', 'soup for lunch, dinner at 7']) {
+      final said = mealWhen(words, evening);
+      expect(said.earlier, isNotNull, reason: words);
+      expect(said.earlierSure, isFalse, reason: words);
+    }
+    for (final words in ['breakfast: eggs, at 9:30', 'lunch late at 3']) {
+      expect(mealWhen(words, evening).earlierSure, isTrue, reason: words);
+    }
+  });
+
+  test('this morning, and yesterday: which one is not told', () {
+    for (final words in ['早上吃了包子，昨晚吃了火锅',
+      'in the morning I had oats, last night pizza']) {
+      expect(mealWhen(words, _now).sure, isFalse, reason: words);
+    }
+  });
+
+  List<int> mealTimes(String words) =>
+      when.mealTimes(words, day: _tue, at: _now);
+
   test('the times of several meals', () {
     const usual = [8 * 60, 12 * 60 + 30, 19 * 60];
+    for (final (words, times) in [
+      ('昨天中午吃了面，晚上吃了火锅', [_at(12, 30), _at(19)]),
+      ('中午吃了面今晚吃了火锅', [_at(12, 30), _at(19)]),
+      ('午饭吃了面，晚上吃了火锅', [_at(12, 30), _at(19)]),
+      ('早上两个包子，中午一碗面', [_at(8), _at(12, 30)]),
+      ('昨晚吃了火锅，半夜吃了泡面', [_at(19), _at(22, 30)]),
+      ('昨天中午吃了面，昨天晚上吃了火锅', [_at(12, 30), _at(19)]),
+      ('eggs for breakfast, pizza tonight', [_at(8), _at(19)]),
+      ('this morning I had oats, soup for lunch', [_at(8), _at(12, 30)]),
+      // One meal.
+      ('早上吃的早饭', <int>[]),
+      ('晚上吃了夜宵', <int>[]),
+      ('breakfast this morning: eggs', <int>[]),
+      ('a long morning at work, soup for lunch', <int>[]),
+      ('早上跑步，午饭吃了面', <int>[]),
+      ('中午没吃，晚上吃了面', <int>[]),
+      ('昨天早饭8点吃的包子，午饭面条', <int>[]),
+    ]) {
+      expect(mealTimes(words), times, reason: words);
+    }
+    expect(mealWhen('昨天中午吃了面，昨天晚上吃了火锅', _now),
+        const MealWhen(day: _tue, counted: true));
+    // One time for both would be wrong for one.
+    expect(mealWhen('昨天午饭吃了面，晚上吃了火锅', _now).minute, isNull);
+    expect(mealWhen('昨天午饭吃了面，晚上吃了火锅', _now).day, _tue);
+    // Today: from the first one on, and none is still to come.
+    const today = 'eggs for breakfast, soup for lunch, pizza for dinner';
+    expect(mealWhen(today, _now), const MealWhen(earlier: 8 * 60));
+    expect(when.mealTimes(today, day: '2026-12-23', at: _now),
+        [_at(8), _at(12, 30), _at(15, 4)]);
     for (final words in [
       'Yesterday: eggs for breakfast, a burger for lunch, pizza for dinner',
       '昨天早饭豆浆油条，午饭牛肉面，晚饭火锅',
@@ -519,6 +720,35 @@ void main() {
       "yesterday: last night's dinner for lunch"]) {
       expect(mealTimes(words), isEmpty, reason: words);
     }
+  });
+
+  test('several meals with a clock each', () {
+    for (final (words, times) in [
+      ('breakfast at 8 am, lunch at 1 pm', [_at(8), _at(13)]),
+      ('eggs at 8 am, soup at 1 pm', [_at(8), _at(13)]),
+      ('lunch at 1 and dinner at 7', [_at(13), _at(19)]),
+      ('早饭8点吃的包子，晚饭7点吃的面', [_at(8), _at(19)]),
+      ('lunch at 1, tonight at 8 pizza', [_at(13), _at(20)]),
+      ('早上8点吃了包子，中午12点半吃了面，晚上七点吃了火锅',
+          [_at(8), _at(12, 30), _at(19)]),
+      ('昨天早上9点吃了包子，下午三点喝了奶茶', [_at(9), _at(15)]),
+      ('9:00 AM toast\n2:30 PM soup', [_at(9), _at(14, 30)]),
+      // Not every one, a span, or in another order.
+      ('breakfast at 8 am, soup for lunch, tea at 5 pm', <int>[]),
+      ('soup between 1 pm and 2 pm', <int>[]),
+      ('nuts from 1 pm, until 5 pm', <int>[]),
+      ('下午1点到3点吃了瓜子', <int>[]),
+      ('lunch at 1 pm, breakfast at 8 am', <int>[]),
+      ('eggs at 8, soup at 9', <int>[]),
+      ('soup at 1 pm 2 pm', <int>[]),
+      ('soup at 1 pm and 2 pm', <int>[]),
+    ]) {
+      expect(mealTimes(words), times, reason: words);
+    }
+    expect(mealWhen('早上8点吃了包子，中午12点吃了面', _now),
+        const MealWhen(earlier: 8 * 60, earlierClock: true));
+    expect(mealWhen('yesterday: breakfast at 8 am, lunch at 1 pm', _now),
+        const MealWhen(day: _tue, counted: true));
   });
 
   test('after midnight, tonight is the evening before', () {
