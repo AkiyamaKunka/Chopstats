@@ -1,6 +1,6 @@
 # Chopstats · 动筷日记 — Privacy Policy
 
-Effective date: 2026-12-25
+Effective date: 2026-12-26
 
 [English](#english) · [中文](#中文)
 
