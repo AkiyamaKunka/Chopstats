@@ -46,7 +46,7 @@ void main() {
     expect(summaryIn('zh', eaten: 180, meals: 1).body,
         contains('没记上的餐'));
     expect(summaryIn('zh', meals: 0).title, '今天：没有记录');
-    expect(summaryIn('zh', goal: 0).body, contains('已记录'));
+    expect(summaryIn('zh', goal: 0).body, startsWith('记录 3 天后'));
     for (final s in [
       summaryIn('zh', eaten: 1600),
       summaryIn('zh', eaten: 180, meals: 1),

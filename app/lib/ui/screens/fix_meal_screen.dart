@@ -19,6 +19,8 @@ import '../ai_setup.dart';
 import '../app_formats.dart';
 import '../format.dart';
 import '../meal_in_use.dart';
+import '../meal_moved.dart';
+import '../meal_reveal.dart' show MealReveal;
 import '../nl_presenter.dart';
 import '../overflow_scroll_physics.dart';
 import '../own_route.dart' show IgnoresOpeningTap;
@@ -169,6 +171,15 @@ class _FixMealScreenState extends State<FixMealScreen> with IgnoresOpeningTap {
     s.thumbs?.evict(meal.id);
     // Reloads the list here too.
     signalMealsChanged();
+    if (!mounted) return;
+    // Its new date can take it off the list.
+    final reveals = s.mealReveals;
+    await tellIfMoved(context, s.dao, meal,
+        now: DateTime.now(),
+        // The way there closes this page, and asks first with words typed.
+        onShowMeal: reveals == null || _typed
+            ? null
+            : (id) => reveals.request(MealReveal(id)));
   }
 
   /// The page where the missing key goes. What was typed stays.
@@ -308,6 +319,7 @@ class _FixMealScreenState extends State<FixMealScreen> with IgnoresOpeningTap {
     final cut = lines == null ? null : TextOverflow.ellipsis;
     return GroupedSection(
       header: l.fixPickHeader,
+      footer: l.fixOlderNote,
       separatorInset: AppSpace.gutter,
       children: [
         for (final m in meals)
@@ -361,6 +373,17 @@ class _FixMealScreenState extends State<FixMealScreen> with IgnoresOpeningTap {
     );
   }
 
+  /// How much under the text cursor stays in view with the keyboard up: the
+  /// rest of the field, the tip and the button, which were behind the keyboard
+  /// under the meals. Not at large text, where they do not fit above it.
+  double _underField(BuildContext context) => isLargeText(context)
+      ? 20
+      : MediaQuery.textScalerOf(context).scale(44 + 36) + // 2 lines of each
+            AppSpace.s8 * 2 +
+            AppSpace.s16 +
+            kMinInteractiveDimension +
+            AppSpace.s12;
+
   /// The field, its button and what came of the requests.
   Widget _say({required bool listed}) {
     final theme = Theme.of(context);
@@ -381,6 +404,7 @@ class _FixMealScreenState extends State<FixMealScreen> with IgnoresOpeningTap {
           // Scrolls inside itself only once its text runs past its
           // lines; until then a drag from it scrolls the page (iOS).
           scrollPhysics: const OverflowScrollPhysics(),
+          scrollPadding: EdgeInsets.fromLTRB(20, 20, 20, _underField(context)),
           // Over the meals the keyboard would cover them.
           autofocus: widget.services == null,
           enabled: !_sending,

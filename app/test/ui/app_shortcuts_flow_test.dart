@@ -500,6 +500,44 @@ void main() {
     });
   }
 
+  testWidgets("the mainland edition's first notice, held back by an open page, "
+      'comes before the next page', (tester) async {
+    debugMainlandEditionOverride = false;
+    addTearDown(() => debugMainlandEditionOverride = null);
+    SharedPreferences.setMockInitialValues({});
+    final prefs = await SharedPreferences.getInstance();
+    final settings = FakeSettings(keys: {'qwen': ''})..provider = 'qwen';
+    final shortcuts = AppShortcuts();
+    await tester.pumpWidget(CalorieTrackerApp(
+        services: UiServices(
+      dao: _dao(),
+      analyzer: FakeAnalyzer(),
+      executor: FakeExecutor(),
+      settings: settings,
+      settingsChanges: settings,
+      picker: FakePicker(),
+      requestPhotoPermission: () async => true,
+      mainlandNotice: mainlandNotice(prefs, setUpKept: () => false),
+      mealReveals: MealReveals(),
+      appShortcuts: shortcuts,
+    )));
+    await _frames(tester);
+    shortcuts.request(AppShortcut.photos);
+    await _frames(tester);
+    _expectOnly(tester, AppShortcut.photos);
+    debugMainlandEditionOverride = true;
+    await settings.update();
+    await _frames(tester);
+    expect(find.byKey(const Key('mainlandNotice')), findsNothing);
+    shortcuts.request(AppShortcut.text);
+    await _frames(tester);
+    expect(find.byKey(const Key('mainlandNotice')), findsOneWidget);
+    _expectNoPage();
+    await tester.tap(find.byKey(const Key('mainlandNoticeOk')));
+    await _frames(tester);
+    _expectOnly(tester, AppShortcut.text);
+  });
+
   testWidgets('Describe a meal opened for another day is not the one the '
       'shortcut means: it closes, and today\'s opens', (tester) async {
     final app = _App();

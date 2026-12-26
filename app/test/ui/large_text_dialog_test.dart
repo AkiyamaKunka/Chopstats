@@ -30,6 +30,9 @@ bool _hittable(WidgetTester tester, Finder f) {
   return result.path.any((e) => e.target == box);
 }
 
+/// What [text] says, drawn as plain text or as a span (unit_text.dart).
+String _said(Text text) => text.data ?? text.textSpan!.toPlainText();
+
 void main() {
   setUpAll(loadIphoneFonts);
 
@@ -256,7 +259,7 @@ void main() {
       final body = find.descendant(
           of: find.byType(AlertDialog),
           matching: find.byWidgetPredicate(
-              (w) => w is Text && (w.data ?? '').length > 120));
+              (w) => w is Text && _said(w).length > 120));
       final scrollable = find.descendant(
           of: find.byType(AlertDialog), matching: find.byType(Scrollable));
       await tester.dragUntilVisible(
@@ -299,7 +302,7 @@ void main() {
       final body = find.descendant(
           of: dialog,
           matching: find.byWidgetPredicate(
-              (w) => w is Text && (w.data ?? '').length > 400));
+              (w) => w is Text && _said(w).length > 400));
       final scrollable =
           find.descendant(of: dialog, matching: find.byType(Scrollable));
       await tester.dragUntilVisible(

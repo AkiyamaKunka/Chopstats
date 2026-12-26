@@ -8,10 +8,11 @@
 /// thread, so it is read once the sheet has finished opening, and both join
 /// then, together. No row that is in sight moves for them, or a finger on its
 /// way to one would log a food: they go above the others, with as many foods
-/// as the sheet has room to grow by, two, one or none. The photos take the
-/// place of the second food where there is no room for both, and are left out
-/// where not even one food fits with them. At large text the foods are the
-/// last section instead, without the photos, and the sheet keeps its height.
+/// as the sheet has room to grow by, two, one or none. Where there is no room
+/// for both, the foods give way to the photos: My usual foods has a row of its
+/// own in the sheet. The foods stand alone where not even the photos fit. At
+/// large text the foods are the last section instead, without the photos, and
+/// the sheet keeps its height.
 ///
 /// With nothing usual at this hour and no photo just taken, or lists that
 /// cannot be read, the sheet stays as it opened; My usual foods has the rest
@@ -180,7 +181,7 @@ class _UsualNowRowsState extends State<UsualNowRows> {
       if (photos.isNotEmpty) ...[
         for (var n = meals.length; n > 0; n--)
           (meals: meals.sublist(0, n), photos: photos),
-        if (meals.isEmpty) (meals: meals, photos: photos),
+        (meals: const [], photos: photos),
       ],
       for (var n = meals.length; n > 0; n--)
         (meals: meals.sublist(0, n), photos: const []),

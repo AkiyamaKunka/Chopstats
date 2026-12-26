@@ -2657,11 +2657,14 @@ void main() {
     num kcal() => dao.meals.single.analysis['total_calories'] as num;
 
     Future<void> open(WidgetTester tester, UiServices services,
-        {List<int>? told}) async {
+        {List<int>? told, Locale? locale}) async {
       tester.view.physicalSize = const Size(800, 2400);
       tester.view.devicePixelRatio = 1.0;
       addTearDown(tester.view.reset);
       await tester.pumpWidget(MaterialApp(
+        locale: locale,
+        localizationsDelegates: AppLocalizations.localizationsDelegates,
+        supportedLocales: AppLocalizations.supportedLocales,
         home: Builder(
           builder: (context) => Scaffold(
             body: TextButton(
@@ -2707,7 +2710,7 @@ void main() {
                 settings: FakeSettings()..aiConsent = {},
                 grantPhotoPermission: false),
             told: told);
-        for (final share in ['0.25', '0.5', '0.75']) {
+        for (final share in ['0.25', '${1 / 3}', '0.5', '0.75']) {
           expect(ate(share), findsOneWidget);
         }
         expect(ate('1.0'), findsNothing, reason: 'it is all of it now');
@@ -2723,6 +2726,31 @@ void main() {
         await tester.pumpAndSettle();
         expect(kcal(), 900);
         expect(dao.meals.single.analysis.containsKey('leftover'), isFalse);
+      });
+    }
+
+    for (final (locale, first, second) in [
+      ('en', 'Leftovers deducted. Total: 900 → 450 kcal',
+          'Leftovers updated. Total: 450 → 675 kcal'),
+      // No space after a Chinese full stop.
+      ('zh', '已扣除剩菜。总计：900 → 450 千卡', '剩菜扣除已更新。总计：450 → 675 千卡'),
+    ]) {
+      testWidgets('$locale: the message says it and the new total',
+          (tester) async {
+        dao.put(_meal(1, '13:34', 900));
+        await open(tester,
+            makeServices(dao: dao, analyzer: analyzer, picker: picker),
+            locale: Locale(locale));
+        await tester.tap(ate('0.5'));
+        await tester.pumpAndSettle();
+        expect(find.text(first), findsOneWidget);
+        await tester.tap(find.text('open'));
+        await tester.pumpAndSettle();
+        await tester.tap(find.byKey(const Key('leftoverMeal-1')));
+        await tester.pumpAndSettle();
+        await tester.tap(ate('0.75'));
+        await tester.pumpAndSettle();
+        expect(find.text(second), findsOneWidget);
       });
     }
 

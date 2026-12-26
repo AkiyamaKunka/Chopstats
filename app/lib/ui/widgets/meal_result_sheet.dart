@@ -533,12 +533,20 @@ class _MealNumbers extends StatelessWidget {
         children: [
           // Under the name where it would leave that a few letters a line.
           if (isLargeText(context) || beside > room * 0.45) ...[
-            name,
-            const SizedBox(height: AppSpace.s4),
+            // Over it at the largest text: a name of three foods alone filled
+            // the screen as the sheet opened.
+            if (!isLargeText(context)) ...[
+              name,
+              const SizedBox(height: AppSpace.s4),
+            ],
             FittedBox(
                 fit: BoxFit.scaleDown,
                 alignment: AlignmentDirectional.centerStart,
                 child: total),
+            if (isLargeText(context)) ...[
+              const SizedBox(height: AppSpace.s4),
+              name,
+            ],
           ] else
             Row(
               crossAxisAlignment: CrossAxisAlignment.baseline,

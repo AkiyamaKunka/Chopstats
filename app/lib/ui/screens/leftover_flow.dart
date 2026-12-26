@@ -513,7 +513,9 @@ class _LeftoverScreenState extends State<LeftoverScreen>
       } catch (_) {}
       final was = safeNumber(before.meal.analysis['total_calories']);
       final now = safeNumber(after['total_calories']);
-      final said = '${now < was ? l.leftoverApplied : l.leftoverUpdated} '
+      // No space after a Chinese full stop.
+      final gap = l.localeName.startsWith('zh') ? '' : ' ';
+      final said = '${now < was ? l.leftoverApplied : l.leftoverUpdated}$gap'
           '${l.mealNoteTotalChange(formatKcal(was), formatKcal(now))}';
       final left = !mounted || _popped;
       if (left) {
@@ -1021,7 +1023,7 @@ class _LeftoverScreenState extends State<LeftoverScreen>
     return '$day · ~${l.kcalAmount(formatKcal(safeCal(m)))}';
   }
 
-  /// ¼, ½ and ¾, and All to take a share back: the one in use is filled.
+  /// ¼, ⅓, ½ and ¾, and All to take a share back: the one in use is filled.
   Widget _shareButtons(double? inUse) {
     final l = context.l10n;
     final height = AppSpace.tapHeightOf(context);
@@ -1067,7 +1069,7 @@ class _LeftoverScreenState extends State<LeftoverScreen>
       minimumSize: Size(0, height),
       padding: const EdgeInsets.symmetric(horizontal: AppSpace.s4),
     );
-    // Four of them beside each other at the largest text size.
+    // Five of them beside each other at the largest text size.
     final label = FittedBox(
         fit: BoxFit.scaleDown, child: Text(text, maxLines: 1, softWrap: false));
     return selected

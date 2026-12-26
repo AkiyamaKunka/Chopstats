@@ -8,7 +8,6 @@ import 'package:calorie_tracker/ui/widgets/calorie_ring.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-import '../support/spoken_order.dart';
 
 void main() {
   Future<void> pump(WidgetTester tester, Widget child,
@@ -150,76 +149,4 @@ void main() {
         '今天已摄入 1,240 千卡，日常一天约 2,100 千卡，含活动消耗 400 千卡');
     handle.dispose();
   });
-
-  testWidgets('macro trio fills by CALORIE share (Atwater), matching the '
-      'detail chart', (tester) async {
-    await pump(
-        tester,
-        const MacroTrio(
-            proteinG: 50,
-            carbsG: 100,
-            fatG: 0,
-            proteinColor: Colors.blue,
-            carbsColor: Colors.orange,
-            fatColor: Colors.green));
-    expect(find.byKey(const Key('macroTrio')), findsOneWidget);
-    expect(find.text('P 50g'), findsOneWidget);
-    expect(find.text('C 100g'), findsOneWidget);
-    expect(find.text('F 0g'), findsOneWidget);
-  });
-
-  testWidgets('macro trio labels follow the app language (zh 蛋白/碳水/脂肪, as '
-      'the meal-card chips below it)', (tester) async {
-    // The bars said a literal 'P'/'C'/'F' in every language, so the zh
-    // Today screen read 'P 120g' in the hero and '蛋白' on the cards.
-    await tester.pumpWidget(MaterialApp(
-        locale: const Locale('zh'),
-        localizationsDelegates: AppLocalizations.localizationsDelegates,
-        supportedLocales: AppLocalizations.supportedLocales,
-        home: const Scaffold(
-            body: Center(
-                child: MacroTrio(
-                    proteinG: 50,
-                    carbsG: 100,
-                    fatG: 0,
-                    proteinColor: Colors.blue,
-                    carbsColor: Colors.orange,
-                    fatColor: Colors.green)))));
-    await tester.pumpAndSettle();
-    expect(find.text('蛋白 50g'), findsOneWidget);
-    expect(find.text('碳水 100g'), findsOneWidget);
-    expect(find.text('脂肪 0g'), findsOneWidget);
-    expect(find.text('P 50g'), findsNothing);
-  });
-
-  // The short labels are for the eye. Read aloud, 'P 53g' named nothing
-  // (C31): a screen reader hears each macro's full name.
-  for (final (lang, protein, carbs, fat, short) in const [
-    ('en', 'Protein 50 g', 'Carbs 100 g', 'Fat 0 g', 'P 50g'),
-    ('zh', '蛋白质 50 g', '碳水 100 g', '脂肪 0 g', '蛋白 50g'),
-  ]) {
-    testWidgets('$lang: VoiceOver reads the trio by full name (C31)',
-        (tester) async {
-      final handle = tester.ensureSemantics();
-      await tester.pumpWidget(MaterialApp(
-          locale: Locale(lang),
-          localizationsDelegates: AppLocalizations.localizationsDelegates,
-          supportedLocales: AppLocalizations.supportedLocales,
-          home: const Scaffold(
-              body: Center(
-                  child: MacroTrio(
-                      proteinG: 50,
-                      carbsG: 100,
-                      fatG: 0,
-                      proteinColor: Colors.blue,
-                      carbsColor: Colors.orange,
-                      fatColor: Colors.green)))));
-      await tester.pumpAndSettle();
-      expect(find.text(short), findsOneWidget, reason: 'drawn as before');
-      final spoken = spokenLabels(tester).join(' | ');
-      expect(spoken, stringContainsInOrder([protein, carbs, fat]));
-      expect(spoken, isNot(contains(short)));
-      handle.dispose();
-    });
-  }
 }

@@ -32,9 +32,6 @@
       }
     }
   },
-  "rowTypical": "Typical",
-  "rowBurn": "Burn",
-  "rowEaten": "Eaten",
   "ringKcalToday": "kcal today",
   "ringSemantics": "{kcal} kcal eaten today",
   "@ringSemantics": {
@@ -97,11 +94,11 @@
       }
     }
   },
-  "todayTypicalLater": "After 2 days of meals, the ring compares today with your typical day.",
+  "todayTypicalLater": "After 3 days of meals, the ring compares today with your typical day.",
   "@todayTypicalLater": {
-    "description": "Today, in the place of todayTypicalLine while fewer than 2 of the last 7 days have meals: why the ring is empty."
+    "description": "Today, in the place of todayTypicalLine while fewer than 3 of the last 7 days have meals: why the ring is empty."
   },
-  "todayPickedChecking": "{total, plural, =1{Analyzing the photo you picked} other{Analyzing the photos you picked: {current} of {total}}}",
+  "todayPickedChecking": "{total, plural, =1{Analyzing the photo you picked} other{Analyzing your photos: {current} of {total}}}",
   "@todayPickedChecking": {
     "description": "Today, the first line of the row under the totals while photos picked in Recent photos are analyzed and that screen was left. current is the one being analyzed, from 1. No full stop: todayPickedNote is the line under it. The form for one photo is also what a screen reader calls the row.",
     "placeholders": {
@@ -129,6 +126,10 @@
   "todayEmptyHintWatching": "Tap \"Log\" below to add one from a photo, a description or by hand.",
   "@todayEmptyHintWatching": {
     "description": "todayEmptyHint while Watch Camera Roll is on: without the advice to turn it on. Uses fabLog."
+  },
+  "todayEmptyHintWatchOn": "\"Watch Camera Roll\" is on: new food photos log themselves. You can also tap \"Log\" below to add a meal.",
+  "@todayEmptyHintWatchOn": {
+    "description": "todayEmptyHint once Watch Camera Roll is on, as long as there is no meal of the last 7 days: what the user turned on works from here. Uses settingsRowWatch and fabLog."
   },
   "todayEmptyHintNoAi": "Set up an AI service once, and it estimates meals from a photo or a description. Or tap \"Log\" below to enter one by hand.",
   "@todayEmptyHintNoAi": {
@@ -377,7 +378,7 @@
   },
   "bodyAsOf": "as of {date}",
   "@bodyAsOf": {
-    "description": "One shared footnote under the Body measurements when every row was measured on the same day; {date} is a short localized date such as 'Oct 28'.",
+    "description": "One shared footnote under the Body measurements when every row was measured on the same day; {date} is a short localized date such as 'Oct 28'. For today and yesterday tabToday or bodyYesterday stands alone in its place.",
     "placeholders": {
       "date": {
         "type": "String"
@@ -386,7 +387,7 @@
   },
   "bodyAsOfSince": "{date}, change since {since}",
   "@bodyAsOfSince": {
-    "description": "Body: bodyAsOf when every change beside the measurements also counts from one day, {since}. Both are short dates such as 'Oct 28'.",
+    "description": "Body: bodyAsOf when every change beside the measurements also counts from one day, {since}. Both are short dates such as 'Oct 28'; {date} can also be tabToday or bodyYesterday.",
     "placeholders": {
       "date": {
         "type": "String"
@@ -504,6 +505,23 @@
   "bodyRangeChange": "{direction, select, up{Up {change} since {date}} down{Down {change} since {date}} other{No change since {date}}}",
   "@bodyRangeChange": {
     "description": "Body: over a chart (of the weight, or of the waist, chest or hip), the change from the first value it draws to the last; date is the first one's day. A plain fact: neither direction is praised.",
+    "placeholders": {
+      "direction": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String",
+        "example": "4.2 kg"
+      },
+      "date": {
+        "type": "String",
+        "example": "Sep 23"
+      }
+    }
+  },
+  "bodyRangeAverage": "{direction, select, up{7-day average up {change} since {date}} down{7-day average down {change} since {date}} other{7-day average unchanged since {date}}}",
+  "@bodyRangeAverage": {
+    "description": "Body: bodyRangeChange when the weight chart's line is the 7-day average (bodyAverageLabel): the change between the two ends of that line. Some days after the last weigh-in a dash of the line stands before it.",
     "placeholders": {
       "direction": {
         "type": "String"
@@ -636,7 +654,7 @@
   "cancel": "Cancel",
   "delete": "Delete",
   "settingsWelcomeTitle": "Set up AI to start logging",
-  "settingsWelcomeBody": "Pick a provider, get its API key and paste it. You see at once whether the key works.\nThen turn on Watch Camera Roll and new food photos log themselves.",
+  "settingsWelcomeBody": "An AI service reads your food photos. You need its API key, a kind of password from its website. For Google Gemini, a Google account is enough to start free in most countries.\nThen turn on Watch Camera Roll and new food photos log themselves.",
   "settingsSectionAi": "AI",
   "settingsAiFooterPaused": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the model, key or provider on the AI Provider page.",
   "providerQuotaPaused": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.",
@@ -653,23 +671,23 @@
   "settingsRowAiProvider": "AI Provider",
   "settingsSectionPhotos": "Photos",
   "settingsRowWatch": "Watch Camera Roll",
-  "settingsRowWatchGlasses": "Meta glasses photos",
+  "settingsRowWatchGlasses": "Meta Glasses Photos",
   "@settingsRowWatchGlasses": {
     "description": "Settings > Photos switch under Watch Camera Roll (design G3): whether the automatic scan logs photos taken with Meta glasses (recognized by file name, album or EXIF). Off: they are not offered; photos added on purpose still are. Kept short: the title shares its line with the switch, and 'Include Meta glasses photos' was cut at 390 pt (row_fit_layout_test)."
   },
-  "settingsRowMealCards": "Meal alerts",
+  "settingsRowMealCards": "Notify When Logged",
   "@settingsRowMealCards": {
     "description": "Settings > Photos switch under Watch Camera Roll, shown while that is on: a notification for each meal logged automatically (mealCardSavedTitle). On by default. The daily summary has its own switch. Kept short: the title shares its line with the switch, and 'notifications' broke inside the word at the largest text size."
   },
   "mealCardsOffHint": "Notifications are off, so there are no meal alerts.",
   "@mealCardsOffHint": {
-    "description": "Settings > Photos: red hint under Meal alerts while that is on, the daily summary is off and the phone does not allow the app's notifications. Followed by the openSystemSettings button."
+    "description": "Settings > Photos: red hint under Notify When Logged while that is on, the daily summary is off and the phone does not allow the app's notifications. Followed by the openSystemSettings button."
   },
   "mealCardsAllowHint": "To get meal alerts, allow notifications.",
   "@mealCardsAllowHint": {
     "description": "As mealCardsOffHint, in grey, while the app has not asked for the permission. Followed by the notificationsAllowAction button."
   },
-  "settingsRowSkipNearCopies": "Skip near-copy photos",
+  "settingsRowSkipNearCopies": "Skip Near-Copy Photos",
   "@settingsRowSkipNearCopies": {
     "description": "Settings > Photos switch under Meta glasses photos (the near-copy rule, on by default): an automatic photo that looks the same as one taken within 3 minutes of it, which already has a verdict, is not sent or logged; Edit meal shows it under that meal (editorSimilarPhotos). Off: every photo is sent as before. Photos added on purpose are never skipped. Kept short: the title shares its line with the switch, and 'Skip near-copies of a photo' was cut at 375 and 390 pt (row_fit_layout_test)."
   },
@@ -858,7 +876,7 @@
       }
     }
   },
-  "settingsRowBackgroundScan": "Background scan",
+  "settingsRowBackgroundScan": "Background Scan",
   "backgroundScanNever": "Not run yet",
   "backgroundScanDisabled": "Off",
   "backgroundScanRestricted": "Restricted",
@@ -987,15 +1005,15 @@
     }
   },
   "apiKeyFooterDefault": "The key saves as you type. Stored securely on this phone.",
-  "apiKeyFooterGemini": "Gemini has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Google's terms: you must be 18 or older; in the European Economic Area, the UK and Switzerland, apps may use only the paid tier. Stored securely on this phone.",
-  "apiKeyFooterOpenai": "Pay as you go. Stored securely on this phone.",
-  "apiKeyFooterAnthropic": "Pay as you go. Stored securely on this phone.",
-  "apiKeyFooterQwen": "New accounts get ~1M free tokens per model. Stored securely on this phone.",
-  "apiKeyFooterDoubao": "After creating the key, activate the models you want to use there. 500k free tokens per model. Stored securely on this phone.",
-  "apiKeyFooterGlm": "Real-name verification is required. The default flash model is free. Stored securely on this phone.",
-  "apiKeyFooterDeepseek": "Pay as you go. Stored securely on this phone.",
-  "apiKeyFooterXai": "Pay as you go. Stored securely on this phone.",
-  "apiKeyFooterOpenrouter": "One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this phone.",
+  "apiKeyFooterGemini": "Gemini has a free tier with a limited number of photos a day. On it, Google may use what you send to improve its AI and let people review it. Turning on billing in Google AI Studio lifts the limit and avoids this; do it before photos are logged automatically. In the European Economic Area, the UK and Switzerland, Google requires billing to be on. You must be 18 or older.",
+  "apiKeyFooterOpenai": "Pay as you go.",
+  "apiKeyFooterAnthropic": "Pay as you go.",
+  "apiKeyFooterQwen": "New accounts get ~1M free tokens per model.",
+  "apiKeyFooterDoubao": "After creating the key, activate the models you want to use there. 500k free tokens per model.",
+  "apiKeyFooterGlm": "Real-name verification is required. The default flash model is free.",
+  "apiKeyFooterDeepseek": "Pay as you go.",
+  "apiKeyFooterXai": "Pay as you go.",
+  "apiKeyFooterOpenrouter": "One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free.",
   "modelHeader": "Model",
   "modelCustomRow": "Custom — type a model name…",
   "modelCustomLabel": "Custom model name",
@@ -1143,7 +1161,7 @@
   },
   "pickedPhotosMoreNote": "Tap more photos if you like, or go back. The result is shown when it is ready.",
   "@pickedPhotosMoreNote": {
-    "description": "Log › From recent photos: in the bar at the bottom, under 'Checking photos: 1 of 1', while the first photo that was tapped is analyzed. More photos can be tapped meanwhile. Otherwise as analyzingLeaveNote."
+    "description": "Log › From recent photos: in the bar at the bottom, under todayPickedChecking, while the first photo that was tapped is analyzed. More photos can be tapped meanwhile. Otherwise as analyzingLeaveNote."
   },
   "reportTitle": "Daily intake",
   "reportMeals": "{count, plural, =1{1 meal} other{{count} meals}}",
@@ -1156,6 +1174,15 @@
     }
   },
   "reportNoMeals": "No meals logged.",
+  "reportTypicalLine": "Typical day: ~{kcal} kcal",
+  "@reportTypicalLine": {
+    "description": "The shared picture of a day, the small line under its totals: the median day of the 7 before it, which the ring compares the day with. Another person reads it, so not 'your'.",
+    "placeholders": {
+      "kcal": {
+        "type": "String"
+      }
+    }
+  },
   "reportFooter": "Logged with Chopstats",
   "historyDayPattern": "EEEE, MMM d",
   "@historyDayPattern": {
@@ -1204,7 +1231,7 @@
   "leftoverPickPhoto": "Pick the photo of what's left over — the meal's calories shrink to what you ate.",
   "leftoverShareHeader": "How much did you eat?",
   "@leftoverShareHeader": {
-    "description": "Leftovers, once the meal is chosen: the heading over ¼, ½ and ¾ (and mealCheckAteAll for a meal that has a share already). A tap on one cuts the meal to that share, with no photo and no AI."
+    "description": "Leftovers, once the meal is chosen: the heading over ¼, ⅓, ½ and ¾ (and mealCheckAteAll for a meal that has a share already). A tap on one cuts the meal to that share, with no photo and no AI."
   },
   "leftoverOrPhoto": "Or pick a photo of what's left, and the AI estimates it.",
   "@leftoverOrPhoto": {
@@ -1315,7 +1342,7 @@
   "@coachPartial": {
     "description": "Last line of the daily summary when less than half of the goal or of the typical day is logged. A question, not a judgment."
   },
-  "coachNoReference": "Logged and counted. A few more days and I can tell you how this compares to your usual.",
+  "coachNoReference": "After 3 days of meals, the summary also shows your typical day.",
   "coachDetail": "{meals, plural, =1{1 meal} other{{meals} meals}} · {protein} g protein",
   "@coachDetail": {
     "placeholders": {
@@ -1448,6 +1475,14 @@
   "diagOutOfCredit": "The key works, but the account cannot pay right now.",
   "diagDailyQuotaUsed": "The key works, but today's quota is used up.",
   "diagFixTopUp": "Add credit, turn on billing or raise the spending limit at the provider. On a free tier, wait for the daily limit to reset.",
+  "diagFixTopUpGlm": "Add credit in the GLM console, or choose the free model glm-4.6v-flash.",
+  "@diagFixTopUpGlm": {
+    "description": "diagFixTopUp for GLM (Zhipu), which has a free model and no free amount a day."
+  },
+  "diagFixTopUpConsole": "Add credit in the provider's console, then try again.",
+  "@diagFixTopUpConsole": {
+    "description": "diagFixTopUp for services without a free amount a day (Doubao, DeepSeek)."
+  },
   "diagRateLimited": "The key works, but the provider is rate-limiting right now.",
   "diagFixWaitRateLimit": "Wait a minute and re-run; photos are kept and retried automatically meanwhile.",
   "diagKeyNotChecked": "The key could not be checked: no usable answer came from the provider.",
@@ -1808,6 +1843,39 @@
       }
     }
   },
+  "pickedPhotosMealsEarlier": "{count, plural, =1{1 meal logged on an earlier day} other{{count} meals logged on earlier days}}",
+  "@pickedPhotosMealsEarlier": {
+    "description": "pickedPhotosMeals when none of the meals is on Today: a photo's meal goes to the day the photo was taken. No full stop.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "pickedPhotosMealsSomeEarlier": "{earlier, plural, =1{{count} meals logged, 1 of them on an earlier day} other{{count} meals logged, {earlier} of them on earlier days}}",
+  "@pickedPhotosMealsSomeEarlier": {
+    "description": "pickedPhotosMeals when some of the meals are not on Today. No full stop.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      },
+      "earlier": {
+        "type": "int"
+      }
+    }
+  },
+  "pickedPhotosSaid": "{checked} {came}",
+  "@pickedPhotosSaid": {
+    "description": "The message about several photos picked together once their page was closed. checked: todayScanDone, a full sentence. came: the line of pickedPhotosMeals.",
+    "placeholders": {
+      "checked": {
+        "type": "String"
+      },
+      "came": {
+        "type": "String"
+      }
+    }
+  },
   "pickedPhotosLeftovers": "{count, plural, =1{1 with leftovers} other{{count} with leftovers}}",
   "@pickedPhotosLeftovers": {
     "description": "How many of the photos picked together showed leftovers, which changed an earlier meal. One part of the line of pickedPhotosMeals.",
@@ -1895,7 +1963,15 @@
   "outcomeFailed": "Analysis failed",
   "outcomeNotSetUp": "AI isn't set up yet",
   "@outcomeNotSetUp": {
-    "description": "Title of the picked-photo result dialog when no API key (or no server address/upload key) is set, instead of outcomeFailed: nothing was analyzed, so nothing failed. The body (errNoApiKey / errNoServerKey) says where to add it."
+    "description": "Title of the picked-photo result dialog when no API key (or no server address/upload key) is set, instead of outcomeFailed: nothing was analyzed, so nothing failed. The body (pickedNoAiYet / errNoServerKey) says what to do."
+  },
+  "pickedNoAiYet": "Set up an AI service once, and it estimates this photo and the ones after it.",
+  "@pickedNoAiYet": {
+    "description": "Log › From recent photos, no API key set: the text under outcomeNotSetUp, and in the bar under the photos, for a photo that was picked. The button beside it is setUpAi; once the user is back with a key, the same photo is analyzed."
+  },
+  "pickedNotSentYet": "This photo has not been sent yet.",
+  "@pickedNotSentYet": {
+    "description": "Log › From recent photos: in the bar under the photos, once an AI service has been set up for a photo that was picked before, but the user has not allowed sending photos to it. The button beside it is retry, which asks again."
   },
   "outcomeCheckServer": "Check your server address",
   "@outcomeCheckServer": {
@@ -1956,6 +2032,18 @@
   "describedFailed": "Not estimated yet.",
   "@describedFailed": {
     "description": "Row of a description that could not be estimated, when the app has no reason to show for it."
+  },
+  "describedUnreachable": "Could not reach the AI service (network or service issue). Your text is kept.",
+  "@describedUnreachable": {
+    "description": "Row of a description that did not get through to the AI. The button Retry is under it."
+  },
+  "describedServerUnreachable": "Could not reach your server. Your text is kept.",
+  "@describedServerUnreachable": {
+    "description": "describedUnreachable when the user's own server is in use."
+  },
+  "describedBusy": "The AI is busy right now. Your text is kept.",
+  "@describedBusy": {
+    "description": "Row of a description that the AI service, or the user's own server, had no time for. As describedUnreachable otherwise."
   },
   "describedUnusable": "The AI's answer could not be used. Try again, or say it another way.",
   "describedEdit": "Edit text",
@@ -2097,6 +2185,14 @@
   "errBadModelOpenRouter": "OpenRouter cannot find this model — use the full slug from openrouter.ai/models (vendor/model) and pick a model that accepts images.",
   "errBilling": "The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider's console, then you can analyze this photo again.",
   "errBillingText": "The provider account is out of credit or at a spending limit. Add credit or raise the limit in the provider's console.",
+  "errBillingQwen": "Your Alibaba Cloud balance or free tokens are used up. Add credit in the Alibaba Cloud console. If Model Studio is set to stop when the free amount is used up, turn that off. Then you can analyze this photo again.",
+  "@errBillingQwen": {
+    "description": "errBilling for Qwen (Alibaba Cloud Model Studio, 百炼): its free amount is a number of tokens for each model that does not come back, and an account can be set to use that amount only."
+  },
+  "errBillingQwenText": "Your Alibaba Cloud balance or free tokens are used up. Add credit in the Alibaba Cloud console. If Model Studio is set to stop when the free amount is used up, turn that off and try again.",
+  "@errBillingQwenText": {
+    "description": "errBillingQwen for a request without a photo."
+  },
   "errQuotaPausedText": "Gemini's daily limit was reached, so requests are paused until {time}. To go on now, change the model, key or provider in Settings.",
   "@errQuotaPausedText": {
     "description": "A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that met Gemini's daily limit and so started the pause, in place of nlErrorContactingAi. It was sent, so this must not say that nothing was sent: nlQuotaPaused says that of the requests after it. Also the row of every described meal that waits for the limit to end, sent or not. {time} names the day and the clock, such as Tomorrow 2:05 AM.",
@@ -2242,6 +2338,24 @@
       }
     }
   },
+  "todayScanPausedKey": "The AI service rejected your API key. Your photos are kept and are logged once a key works. Next try: {time}.",
+  "@todayScanPausedKey": {
+    "description": "On Today, under autoScanPausedTitle or todayScanWaiting, over a button to AI Provider: why Watch Camera Roll logs nothing. autoScanPausedKey is the long text Settings shows. time is like Today 9:30 PM.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "todayScanPausedLimit": "Today's limit of your AI service is used up. Your photos are kept. Next try: {time}.",
+  "@todayScanPausedLimit": {
+    "description": "On Today, under autoScanPausedTitle or todayScanWaiting: the AI service's daily limit is used up, and only time ends that. Settings says it with autoScanWaiting. time is like Tomorrow 1:14 AM.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "todayScanUnchecked": "{count, plural, =1{1 photo taken before {date} is not checked yet.} other{Up to {count} photos taken before {date} are not checked yet.}}",
   "@todayScanUnchecked": {
     "description": "Today, the status row when photos had to wait longer than the lookback window (a refused key, no network, the app not opened) and are not sent by themselves, because there are many or the user has changed the AI service since. date is a short date (Dec 16 / 12月16日): the photos from that day on are checked as usual. Up to: a few of the {count} may have been checked and were not food. The Photo Coverage button (settingsRowCoverage) follows.",
@@ -2321,7 +2435,11 @@
   "@fixPickHeader": {
     "description": "Fix a meal: the header over the newest meals of the last 7 days. A tap opens Edit meal."
   },
-  "fixSayHeader": "Or type it, and the AI changes it",
+  "fixOlderNote": "Older meals are in History.",
+  "@fixOlderNote": {
+    "description": "Fix a meal: under the newest six meals of fixPickHeader, where the others are. History is the tab (tabHistory)."
+  },
+  "fixSayHeader": "Or write what to change, and the AI does it",
   "@fixSayHeader": {
     "description": "Fix a meal: the heading over the field, under the meals of fixPickHeader."
   },
@@ -2570,7 +2688,7 @@
     }
   },
   "covPhotoUnreadable": "That photo is no longer readable.",
-  "covTitle": "Photo coverage",
+  "covTitle": "Photo Coverage",
   "covIntro": "Checks every photo of the last {days, plural, =1{day} other{{days} days}} against your log. The check itself sends nothing to the AI.",
   "@covIntro": {
     "placeholders": {
@@ -3119,6 +3237,14 @@
       }
     }
   },
+  "autoScanPausedServerKey": "Watch Camera Roll is paused: your server did not accept the upload key. Photos are kept — changing the key in AI Provider, or a passing Test This Provider, resumes it now (next try: {time}).",
+  "@autoScanPausedServerKey": {
+    "placeholders": {
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "autoScanPausedModelMissing": "Watch Camera Roll is paused: the selected model cannot be used. Photos are kept — choosing another model in AI Provider, or a passing Test This Provider, resumes it now (next try: {time}).",
   "@autoScanPausedModelMissing": {
     "description": "The Settings footer line and the background run's notice while the automatic scan is paused because the AI provider does not have the selected model: a wrong name, one it switched off, or one it does not offer this account yet. Another model, key or provider in AI Provider lifts the pause, as does Test This Provider when it passes: its key check asks the model. autoScanPausedModel is the same for the user's own server, where that check never runs the model.",
@@ -3173,33 +3299,37 @@
   },
   "autoScanNoticeKey": "The AI service rejected your API key. Change it in Settings › AI Provider. Your photos are kept.",
   "@autoScanNoticeKey": {
-    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept. autoScanPausedKey is the long text the app itself shows."
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept. autoScanPausedKey is the long text in Settings, todayScanPausedKey Today's."
+  },
+  "autoScanNoticeServerKey": "Your server did not accept the upload key. Check it in Settings › AI Provider. Your photos are kept.",
+  "@autoScanNoticeServerKey": {
+    "description": "As autoScanNoticeKey, for the user's own server, which has an upload key and no API key (serverUploadKeyLabel)."
   },
   "autoScanNoticeKeyUnsendable": "Your saved API key has a character that can't be sent. Paste the key again in Settings › AI Provider. Your photos are kept.",
   "@autoScanNoticeKeyUnsendable": {
-    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept."
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle, and Today's line for the same. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept."
   },
   "autoScanNoticeRegion": "{provider} is not available from this network. Once it is, run Test This Provider in Settings › AI Provider. Your photos are kept.",
   "@autoScanNoticeRegion": {
-    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept.",
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle, and Today's line for the same. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept.",
     "placeholders": {
       "provider": {
         "type": "String"
       }
     }
   },
-  "autoScanNoticeBilling": "Your {provider} account is out of credit or at its spending limit. Your photos are kept and are logged once that is settled.",
+  "autoScanNoticeBilling": "Your {provider} account is out of credit or at its limit. Add credit or raise the limit on the provider's website. Your photos are kept.",
   "@autoScanNoticeBilling": {
-    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept.",
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle, and Today's line for the same. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept.",
     "placeholders": {
       "provider": {
         "type": "String"
       }
     }
   },
-  "autoScanNoticeAccount": "{provider} does not let your account use the service yet. Its console says why. Your photos are kept.",
+  "autoScanNoticeAccount": "{provider} does not let your account use the service yet. Sign in on the provider's website to see why. Your photos are kept.",
   "@autoScanNoticeAccount": {
-    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept.",
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle, and Today's line for the same. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept.",
     "placeholders": {
       "provider": {
         "type": "String"
@@ -3208,15 +3338,15 @@
   },
   "autoScanNoticeModel": "The selected model can't be used. Choose another in Settings › AI Provider. Your photos are kept.",
   "@autoScanNoticeModel": {
-    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept."
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle, and Today's line for the same. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept."
   },
   "autoScanNoticeServer": "Your server can't run its AI. Your photos are kept and are logged once it can again.",
   "@autoScanNoticeServer": {
-    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept."
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle, and Today's line for the same. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept."
   },
   "autoScanNoticeProfile": "Your dietary profile is too long for your server. Shorten it in Settings › Dietary Profile. Your photos are kept.",
   "@autoScanNoticeProfile": {
-    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept."
+    "description": "Body of the notification posted once when a background scan stops logging photos, under autoScanPausedTitle, and Today's line for the same. Short enough for a lock screen (about four lines): the reason, what to do, and that the photos are kept."
   },
   "autoScanPausedTitle": "Automatic logging is paused",
   "watcherLimitedAccess": "Only selected photos are shared, so new food photos won't be seen automatically. Allow access to all photos for automatic logging.",
@@ -3226,7 +3356,7 @@
   },
   "fixAction": "Fix",
   "importDialogTitle": "Import exported data",
-  "importDialogBody": "Choose an exported file, or paste its contents. New meals are added. Meals already here stay as they are, except that numbers you corrected replace an estimate you never changed.",
+  "importDialogBody": "Choose an exported file, or paste its contents. New meals are added, and meals already on this phone stay. If you corrected a meal in the file but not on this phone, your corrected numbers are used.",
   "@importDialogBody": {
     "description": "Body of the Import Data dialog, above its Choose File… button (the way for a full export with pictures, tens of MB), Import from clipboard and a field for a small paste."
   },
@@ -3325,7 +3455,7 @@
       }
     }
   },
-  "importMealsKept": "{count, plural, =1{1 meal was} other{{count} meals were}} already here.",
+  "importMealsKept": "{count, plural, =1{1 meal was} other{{count} meals were}} already on this phone.",
   "@importMealsKept": {
     "description": "After importDoneParts: meals of the file that this phone had already.",
     "placeholders": {
@@ -3335,7 +3465,7 @@
       }
     }
   },
-  "importMealsCorrected": "{count, plural, =1{1 meal here now has} other{{count} meals here now have}} the numbers you had corrected.",
+  "importMealsCorrected": "{count, plural, =1{1 meal on this phone now has} other{{count} meals on this phone now have}} your corrected numbers.",
   "@importMealsCorrected": {
     "description": "After an import or an iCloud restore: this phone had logged the same meals again with the AI's estimate, which nobody had changed; they now have the numbers the user corrected on the other phone.",
     "placeholders": {
@@ -3642,7 +3772,7 @@
   "@assistUndo": {
     "description": "The action on assistAppliedSnack: puts the AI estimate back."
   },
-  "settingsSectionRestaurant": "Restaurant nutrition",
+  "settingsSectionRestaurant": "Restaurant Nutrition",
   "@settingsSectionRestaurant": {
     "description": "Settings group header for the restaurant assist (design R7a)."
   },
@@ -5222,7 +5352,7 @@
   "@todayEmptyHintPlay": {
     "description": "Google Play build: todayEmptyHint without Watch Camera Roll, which the Play version does not have. Uses fabLog."
   },
-  "settingsWelcomeBodyPlay": "Pick a provider, get its API key and paste it. You see at once whether the key works.\nThen tap \"Log\" on Today to add a meal from a photo, or share a food photo to Chopstats from your gallery app.",
+  "settingsWelcomeBodyPlay": "An AI service reads your food photos. You need its API key, a kind of password from its website. For Google Gemini, a Google account is enough to start free in most countries.\nThen tap \"Log\" on Today to add a meal from a photo, or share a food photo to Chopstats from your gallery app.",
   "@settingsWelcomeBodyPlay": {
     "description": "Google Play build: settingsWelcomeBody without Watch Camera Roll, which the Play version does not have. Uses tabToday and fabLog."
   },
@@ -5304,7 +5434,7 @@
       }
     }
   },
-  "watchGlassesAndroidNote": "On Android, the Meta glasses photos switch starts off: these photos can't be checked for food on the phone first, so each one would go to the AI service unchecked.",
+  "watchGlassesAndroidNote": "On Android, the Meta Glasses Photos switch starts off: these photos can't be checked for food on the phone first, so each one would go to the AI service unchecked.",
   "@watchGlassesAndroidNote": {
     "description": "Last line of the Settings › Photos footer, Android only (owner decision 8, 2026-11-20): why the 'Meta glasses photos' switch (settingsRowWatchGlasses) is off until the user turns it on there. An iPhone checks each glasses photo for food on the phone before sending it; Android has no such check. 'starts off' stays true after the user turns it on. Not shown in the Google Play build, which has no Photos section."
   },
@@ -6148,7 +6278,7 @@
   },
   "autoScanWaiting": "Watch Camera Roll is waiting ({reason}). Photos are kept; next try: {time}.",
   "@autoScanWaiting": {
-    "description": "The Settings footer line while the automatic scan leaves its photos waiting for some minutes, after the AI service could not take a few of them in a row (a rate limit, no connection, a busy server). Also there, and on Today under todayScanWaiting, while Gemini's daily limit pauses the scan (reasonQuotaPaused). reason is one of the short reason* lines Today's row shows for the same photos; time is like Today 9:30 PM.",
+    "description": "The Settings footer line while the automatic scan leaves its photos waiting for some minutes, after the AI service could not take a few of them in a row (a rate limit, no connection, a busy server). Also there while Gemini's daily limit pauses the scan (reasonQuotaPaused; Today says that with todayScanPausedLimit). reason is one of the short reason* lines Today's row shows for the same photos; time is like Today 9:30 PM.",
     "placeholders": {
       "reason": {
         "type": "String"
@@ -6168,15 +6298,15 @@
   },
   "mealCheckAte": "I ate",
   "@mealCheckAte": {
-    "description": "Quick check: the label of the first row. Its segments are ¼, ½, ¾ (drawn as they are in both languages) and mealCheckAteAll. Read aloud before the answer: 'I ate, half' (mealCheckShareSpoken)."
+    "description": "Quick check: the label of the first row. Its segments are ¼, ⅓, ½, ¾ (drawn as they are in both languages) and mealCheckAteAll. Read aloud before the answer: 'I ate, half' (mealCheckShareSpoken)."
   },
   "mealCheckAteAll": "All",
   "@mealCheckAteAll": {
-    "description": "Quick check: the last segment of the mealCheckAte row, the whole meal. It stands in a quarter of a phone's width: one short word."
+    "description": "Quick check: the last segment of the mealCheckAte row, the whole meal. It stands in a fifth of a phone's width: one short word."
   },
-  "mealCheckShareSpoken": "{share, select, quarter{a quarter} half{half} threeQuarters{three quarters} other{all}}",
+  "mealCheckShareSpoken": "{share, select, quarter{a quarter} third{a third} half{half} threeQuarters{three quarters} other{all}}",
   "@mealCheckShareSpoken": {
-    "description": "A share of the meal in words, where a screen reader would meet the sign: ¼, ½, ¾ or mealCheckAteAll. It follows mealCheckAte ('I ate, half').",
+    "description": "A share of the meal in words, where a screen reader would meet the sign: ¼, ⅓, ½, ¾ or mealCheckAteAll. It follows mealCheckAte ('I ate, half').",
     "placeholders": {
       "share": {
         "type": "String",
@@ -6190,7 +6320,7 @@
   },
   "mealCheckOilNone": "None",
   "@mealCheckOilNone": {
-    "description": "Quick check, a segment of the mealCheckOil row: no oil or sauce went in. It stands in a quarter of a phone's width: one short word."
+    "description": "Quick check, a segment of the mealCheckOil row: no oil or sauce went in. It stands in a fifth of a phone's width: one short word."
   },
   "mealCheckOilLight": "Light",
   "@mealCheckOilLight": {
@@ -6256,7 +6386,7 @@
   },
   "mealCardAte": "Ate {share}",
   "@mealCardAte": {
-    "description": "A meal card's chip when the user said they ate a part of the meal: {share} is ¼, ½ or ¾ (read aloud with mealCheckShareSpoken). The numbers on the card are that part's. In Edit meal, the same of one food, under its portion; after a leftovers photo it follows leftoverApplied, with {share} an estimate such as ~60%.",
+    "description": "A meal card's chip when the user said they ate a part of the meal: {share} is ¼, ⅓, ½ or ¾ (read aloud with mealCheckShareSpoken). The numbers on the card are that part's. In Edit meal, the same of one food, under its portion; after a leftovers photo it follows leftoverApplied, with {share} an estimate such as ~60%.",
     "placeholders": {
       "share": {
         "type": "String",
@@ -6266,7 +6396,7 @@
   },
   "foodPortionAte": "{portion}, ate {share}",
   "@foodPortionAte": {
-    "description": "The sheet after a photo, a food's second line, when only a part of it was eaten: the amount that was served, then the part its calories are for. {share} is ¼, ½ or ¾ as in mealCardAte (read aloud with mealCheckShareSpoken), or an estimate such as ~60% after a leftovers photo.",
+    "description": "The sheet after a photo, a food's second line, when only a part of it was eaten: the amount that was served, then the part its calories are for. {share} is ¼, ⅓, ½ or ¾ as in mealCardAte (read aloud with mealCheckShareSpoken), or an estimate such as ~60% after a leftovers photo.",
     "placeholders": {
       "portion": {
         "type": "String",
@@ -6377,7 +6507,7 @@
   },
   "diagFixTopUpMainland": "Add credit in the Alibaba Cloud console. If Model Studio is set to stop when the free amount is used up, turn that off and try again.",
   "@diagFixTopUpMainland": {
-    "description": "The edition for mainland China: diagFixTopUp for its one AI service, Alibaba Cloud's Model Studio (百炼), where an account can be set to use its free amount only."
+    "description": "diagFixTopUp for Qwen, in every edition: Alibaba Cloud's Model Studio (百炼), where an account can be set to use its free amount only."
   },
   "diagFixNetworkMainland": "Check your network connection, and turn on Wireless Data in iPhone Settings › Apps › Chopstats. Then try again.",
   "@diagFixNetworkMainland": {
@@ -6415,7 +6545,7 @@
   "@aiNumbersMainland": {
     "description": "The mainland edition's mark on numbers from the AI: under the totals on Today and in the day picture, under a meal's totals in the editor, and as the notice in an exported file. The Chinese has to contain AI生成 without a space."
   },
-  "settingsRowWatchGlassesMainland": "Smart glasses photos",
+  "settingsRowWatchGlassesMainland": "Smart Glasses Photos",
   "@settingsRowWatchGlassesMainland": {
     "description": "The edition for mainland China: settingsRowWatchGlasses without the maker's name, as on the first screen of a new user. The switch does what it does everywhere. As short as that one, which shares its line with the switch."
   },
@@ -6440,7 +6570,7 @@
   "@diagGlassesNoneMainland": {
     "description": "The edition for mainland China: diagGlassesNone without the maker's name."
   },
-  "lighterModelOffer": "The lighter model {model} has its own daily limit. Switch to it to go on now; it stays in use until you change it back.",
+  "lighterModelOffer": "Gemini's simpler model {model} has its own daily limit, so you can go on now. Its estimates can be rougher. It stays in use until you change it back.",
   "@lighterModelOffer": {
     "description": "Under a text that says that Gemini's daily limit pauses the analyses (the banner on the AI Provider page, Today's row of waiting photos), over the button lighterModelUse. Google counts each model's requests on its own. {model} is a model's name, e.g. gemini-3.5-flash-lite.",
     "placeholders": {
@@ -6449,7 +6579,7 @@
       }
     }
   },
-  "lighterModelUse": "Use lighter model",
+  "lighterModelUse": "Use simpler model",
   "@lighterModelUse": {
     "description": "Button under a text that names the lighter model: the app uses it from now on, and goes on with what waits. Without the name, which breaks in the middle at the largest text sizes."
   },
@@ -6474,7 +6604,7 @@
       }
     }
   },
-  "settingsPhotosFooterOnIos": "New photos are sent to {provider}, food or not. They are checked when you open Chopstats, or when iOS gives it a short turn in the background.",
+  "settingsPhotosFooterOnIos": "New photos are sent to {provider}, food or not. They are checked when you open Chopstats, and now and then in the background; iOS decides when.",
   "@settingsPhotosFooterOnIos": {
     "description": "Photos section footer while Watch Camera Roll is on, iPhone.",
     "placeholders": {
@@ -6564,7 +6694,7 @@
       }
     }
   },
-  "apiKeyNotOfThisFix": "Choose its service in the list above, then paste it again. It was not saved or sent.",
+  "apiKeyNotOfThisFix": "Choose its service in the list on this page, then paste it again. It was not saved or sent.",
   "apiKeyNotAllowed": "Key saved. It is checked once you allow sending to {provider}.",
   "@apiKeyNotAllowed": {
     "description": "Under the key field after Not now to the question whether data may go to the service, over the button apiKeyCheck, which asks again.",
@@ -6601,6 +6731,14 @@
   "apiKeyRefusedFix": "Copy the whole key again, or create a new one, and paste it.",
   "apiKeySavedNotChecked": "The key is saved, but it could not be checked.",
   "apiKeyPickModel": "Pick another model below.",
+  "apiKeyModelNotActivated": "The key works, but this model is not activated yet.",
+  "@apiKeyModelNotActivated": {
+    "description": "Under the key field: the account has to turn the model on in the console of the service (Doubao)."
+  },
+  "apiKeyActivateDoubao": "Activate it on the model activation page of the Volcengine console, then tap Retry.",
+  "@apiKeyActivateDoubao": {
+    "description": "What to do about apiKeyModelNotActivated. The button is retry."
+  },
   "apiKeyFooterQwenMainland": "From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.",
   "summaryOffFooter": "A notification each day with what you ate.",
   "diagBgRunLoggedCount": "{count, plural, =1{1 photo logged} other{{count} photos logged}}",
@@ -6638,7 +6776,7 @@
   "@diagBgRunsIntroShort": {
     "description": "Settings › Photos › Background scan, under 'Recent background scans' (the test page shows diagBgRunsIntro, with more detail)."
   },
-  "outcomeQuotaPausedLighterMsg": "The daily limit of {model} is used up until {time}, so this photo was not sent. The lighter model {lighter} has its own daily limit: switch to it to analyze the photo now (it stays in use until you change it back), or log this meal yourself.",
+  "outcomeQuotaPausedLighterMsg": "The daily limit of {model} is used up until {time}, so this photo was not sent. The simpler model {lighter} has its own limit: use it to analyze the photo now, or log this meal yourself. Its estimates can be rougher, and it stays in use until you change it back.",
   "@outcomeQuotaPausedLighterMsg": {
     "description": "outcomeQuotaPausedPickMsg while the app can offer Gemini's lighter model, over the buttons lighterModelUse and logManually. {model} and {lighter} are model names (gemini-3.8-flash, gemini-3.5-flash-lite); {time} is when the pause lifts (dayTimeLabel, e.g. 'Tomorrow 12:05 AM').",
     "placeholders": {
@@ -6663,6 +6801,10 @@
   "describeDayLabel": "Log this meal on",
   "@describeDayLabel": {
     "description": "On the Describe page, over two choices, once the words typed name another day (\"yesterday I had ramen\"): that day, which is chosen, and today or the day of the page."
+  },
+  "describeNow": "Now",
+  "@describeNow": {
+    "description": "Beside \"Today, 3:00 PM\" under describeDayLabel, when the words typed name an earlier time of today (\"an apple at 3 pm\"): the meal gets the present time instead."
   },
   "describeYesterday": "Yesterday, {date}",
   "@describeYesterday": {
@@ -6689,7 +6831,7 @@
   "@errModelNotFree": {
     "description": "The failure line for a photo or a chat message when Gemini refuses the selected model because the free tier does not have it (the pro model): waiting does not help, nothing was used up."
   },
-  "describedQuotaPausedLighter": "Gemini's daily limit was reached, so requests are paused until {time}. The lighter model {model} has its own daily limit: switch to it to go on now. It stays in use until you change it back.",
+  "describedQuotaPausedLighter": "Gemini's daily limit was reached, so requests are paused until {time}. The simpler model {model} has its own limit: use it to go on now. Its estimates can be rougher, and it stays in use until you change it back.",
   "@describedQuotaPausedLighter": {
     "description": "errQuotaPausedText in the row of a described meal, while the app can offer Gemini's lighter model, over the buttons lighterModelUse and describedEdit. {time} as there; {model} is a model's name, e.g. gemini-3.5-flash-lite.",
     "placeholders": {

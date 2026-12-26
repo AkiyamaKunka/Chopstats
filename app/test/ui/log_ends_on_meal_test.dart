@@ -353,6 +353,9 @@ void main() {
             items: [foodItem('Dinner', 600)]));
         await w.start(tester);
         await _log(tester, 'addUsual');
+        // Below the meals since yesterday, one more than in the other tests.
+        await tester.dragUntilVisible(find.text('Oatmeal'),
+            find.byType(UsualFoodsScreen), const Offset(0, -150));
         await _tap(tester, find.text('Oatmeal'));
         // As on a phone, where the database takes a frame or two.
         w.dao.readTakes = const Duration(milliseconds: 60);

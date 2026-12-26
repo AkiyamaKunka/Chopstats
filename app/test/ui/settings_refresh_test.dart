@@ -148,6 +148,42 @@ void main() {
     }
   });
 
+  // 'Allow notif / ications'.
+  for (final lang in const ['en', 'zh']) {
+    for (final width in const [320.0, 375.0, 390.0]) {
+      testWidgets('$lang at $width pt, the largest text: the notifications '
+          'button breaks no word', (tester) async {
+        await pumpApp(
+          tester,
+          Scaffold(
+            body: SettingsScreen(
+              settings: FakeSettings(apiKey: 'k'),
+              analyzer: FakeAnalyzer(),
+              dao: FakeDao(),
+              requestPhotoPermission: () async => true,
+              notificationsEnabled: () async => false,
+              openSystemSettings: () async {},
+            ),
+          ),
+          size: Size(width, 844),
+          locale: Locale(lang),
+          scale: _ax5,
+        );
+        final button = find.byKey(const Key('notificationsOffOpenSettings'));
+        await _scrollTo(tester, button);
+        final label = tester.renderObject<RenderParagraph>(
+          find.descendant(of: button, matching: find.byType(RichText)),
+        );
+        expect(
+          label.size.width,
+          greaterThanOrEqualTo(label.getMinIntrinsicWidth(double.infinity)),
+          reason: '${label.size.width} for "${label.text.toPlainText()}"',
+        );
+        expect(tester.takeException(), isNull);
+      }, skip: !haveIphoneFonts);
+    }
+  }
+
   group('fields inside grouped cells draw no outline', () {
     InputDecoration decorationOf(WidgetTester tester, Key key) => tester
         .widget<InputDecorator>(
@@ -299,7 +335,7 @@ void main() {
       for (final body in [en.settingsWelcomeBody, en.settingsWelcomeBodyPlay]) {
         expect(body, isNot(contains('below')));
         expect(body, isNot(contains('Test This Provider')));
-        expect(body, contains('whether the key works'));
+        expect(body, contains('a kind of password'));
       }
       for (final body in [zh.settingsWelcomeBody, zh.settingsWelcomeBodyPlay]) {
         expect(body, isNot(contains('下方')));

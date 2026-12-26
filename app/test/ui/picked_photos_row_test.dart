@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
+import 'package:calorie_tracker/services/photo/system_photo_picker.dart';
 import 'package:calorie_tracker/ui/app.dart' show HomeShell;
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/picked_photo_queue.dart';
@@ -17,6 +18,22 @@ import '../support/app_theme_harness.dart';
 import 'fakes.dart';
 
 const _row = Key('pickedPhotosRow');
+
+/// The phone's own picker, for an app that may not see all photos.
+class _PhonePicker implements SystemPhotoPicker {
+  @override
+  Future<bool> hasBroadAccess() async => false;
+
+  @override
+  Future<SystemPick> pick({int max = 1, bool forLog = false}) async =>
+      SystemPick(SystemPickStatus.ok, photos: [
+        IntakePhoto(Uint8List(0), '', 'p.jpg', deliberate: true),
+      ]);
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) =>
+      super.noSuchMethod(invocation);
+}
 
 void main() {
   late List<Completer<PhotoOutcome>> turns;
@@ -62,9 +79,9 @@ void main() {
     (
       'en',
       'Analyzing the photo you picked',
-      'Analyzing the photos you picked: 2 of 3'
+      'Analyzing your photos: 2 of 3'
     ),
-    ('zh', '正在分析你选的照片', '正在分析你选的照片：第 2 张，共 3 张'),
+    ('zh', '正在分析你选的照片', '正在分析照片：第 2 张，共 3 张'),
   ]) {
     testWidgets('$lang: it comes with the photos, counts them and goes with '
         'the last', (tester) async {
@@ -104,6 +121,49 @@ void main() {
     expect(find.byType(AddPhotoScreen), findsOneWidget);
     turns.last.complete(const PhotoOutcome(PhotoOutcomeKind.skipped, ''));
     await some(tester);
+  });
+
+  testWidgets('a photo of the phone\'s own picker has a row too, which is no '
+      'button', (tester) async {
+    final verdict = Completer<PhotoOutcome>();
+    final services = makeServices(
+        settings: settings,
+        pickedPhotos: line,
+        processPhoto: (_) => verdict.future);
+    await pumpApp(tester, HomeShell(services: services));
+    final nav = Navigator.of(tester.element(find.byType(HomeShell)));
+    unawaited(nav.push(MaterialPageRoute<void>(
+        builder: (_) =>
+            AddPhotoScreen(services: services, systemPicker: _PhonePicker()))));
+    await some(tester);
+    nav.pop();
+    await some(tester);
+    expect(find.text('Analyzing the photo you picked'), findsOneWidget);
+    expect(find.byKey(const Key('todayEmpty')), findsNothing);
+    // Its page would open the picker a second time.
+    await tester.tap(find.byKey(_row));
+    await some(tester);
+    expect(find.byType(AddPhotoScreen), findsNothing);
+
+    verdict.complete(const PhotoOutcome(PhotoOutcomeKind.skipped, ''));
+    await some(tester);
+    expect(find.byKey(_row), findsNothing);
+    expect(find.byKey(const Key('todayEmpty')), findsOneWidget);
+  });
+
+  testWidgets('the count is not broken over two lines', (tester) async {
+    await pumpShell(tester);
+    pick(3);
+    await some(tester);
+    final drawn = tester
+        .widget<Text>(find.byKey(const Key('pickedPhotosRowText')))
+        .textSpan!
+        .toPlainText(includeSemanticsLabels: false);
+    expect(drawn, 'Analyzing your photos: 1\u00A0of\u00A03');
+    while (line.checking) {
+      turns.last.complete(const PhotoOutcome(PhotoOutcomeKind.skipped, ''));
+      await some(tester);
+    }
   });
 
   testWidgets('a screen reader hears one name, and the count as its value',

@@ -59,25 +59,23 @@ void main() {
       'Chinese adds the VPN hint', (tester) async {
     await _pump(tester, const Locale('en'), 'gemini', key: 'k');
     expect(
-        find.text('Gemini has a free tier, but it allows only a limited '
-            'number of photos a day, and on it Google may use what you send '
-            'to improve its AI and let people review it. Turning on billing '
-            'in AI Studio lifts the limit and avoids this — worth doing '
-            "before photos are logged automatically. Google's terms: you "
-            'must be 18 or older; in the European Economic Area, the UK and '
-            'Switzerland, apps may use only the paid tier. Stored securely '
-            'on this phone.'),
+        find.text('Gemini has a free tier with a limited number of photos a '
+            'day. On it, Google may use what you send to improve its AI and '
+            'let people review it. Turning on billing in Google AI Studio '
+            'lifts the limit and avoids this; do it before photos are logged '
+            'automatically. In the European Economic Area, the UK and '
+            'Switzerland, Google requires billing to be on. You must be 18 '
+            'or older.'),
         findsOneWidget);
     await _pump(tester, const Locale('zh'), 'gemini', key: 'k');
-    final zh = tester.widget<Text>(find.textContaining('Google 的条款')).data!;
-    expect(zh, startsWith('Gemini 有免费额度，中国大陆需 VPN。'));
+    final zh = tester.widget<Text>(find.textContaining('18 岁')).data!;
+    expect(zh, contains('中国大陆需 VPN'));
     for (final word in [
       '改进',
       '人工',
       '开通付费',
       '18 岁',
       '欧洲经济区、英国和瑞士',
-      '。安全存储在本机。',
     ]) {
       expect(zh, contains(word));
     }

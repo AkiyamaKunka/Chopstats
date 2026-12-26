@@ -446,13 +446,33 @@ void main() {
         (20, 10, true),
         (20, 11, false),
       ]) {
-        expect(WeightTrendPainter.drawsAverage(days(known, not)), drawn,
+        expect(
+            WeightTrendPainter.drawsAverage(
+                daily(known + not), days(known, not)),
+            drawn,
             reason: '$known known, $not not');
       }
     });
 
-    test('goes through the averages, with a gap where there is none; the '
-        'weigh-ins stay as dots', () {
+    test('needs to reach the latest weigh-in and to cover half the time', () {
+      bool drawn(List<int> backs, bool Function(int back) known) =>
+          WeightTrendPainter.drawsAverage(
+              log(backs), [for (final b in backs) known(b) ? 78 : null]);
+      final days = [for (var b = 59; b >= 0; b--) b];
+      // Back after three weeks, and after one.
+      expect(drawn([for (final b in days) b + 21, 0], (b) => b > 0), isFalse);
+      expect(drawn([for (final b in days) b + 7, 0], (b) => b > 0), isTrue);
+      // One weigh-in long before does not count; a year of monthly ones
+      // would be dots that nothing joins.
+      expect(drawn([90, ...days], (b) => b < 60), isTrue);
+      expect(
+          drawn([for (var b = 420; b >= 90; b -= 30) b, ...days],
+              (b) => b < 60),
+          isFalse);
+    });
+
+    test('goes from one average to the next in one piece, over a day '
+        'without one too; the weigh-ins stay as dots', () {
       final entries = [
         for (var i = 0; i < 12; i++)
           WeightEntry(isoDate(DateTime.utc(2026, 10, 1 + i)), 78 + i % 2,
@@ -468,7 +488,8 @@ void main() {
         textDirection: TextDirection.ltr,
       ).paint(canvas, const Size(300, 150));
       final runs = canvas.paths.single.computeMetrics().toList();
-      expect(runs, hasLength(2));
+      expect(runs, hasLength(1),
+          reason: 'three weigh-ins a week with one missed were scraps');
       expect(canvas.paths.single.getBounds().height, 0,
           reason: 'the average is level where the scale jumps');
       expect(canvas.dots, hasLength(2),

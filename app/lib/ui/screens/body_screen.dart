@@ -967,6 +967,10 @@ String _withUnit(double v, bool imperial) =>
 bool _isYesterday(String date, DateTime now) =>
     date == isoDate(addCalendarDays(now, -1));
 
+/// Whether [date] is called 'Today' or 'Yesterday' ([_dayName]).
+bool _isNear(String date, DateTime now) =>
+    date == isoDate(now) || _isYesterday(date, now);
+
 /// 'Today', 'Yesterday', else the short date.
 String _dayName(BuildContext context, String date, DateTime now) =>
     date == isoDate(now)
@@ -1061,12 +1065,23 @@ class _Charted {
     // Over every weigh-in, so that the average is there from the first day
     // shown: the days before it count too.
     double? averageOn(int i) {
-      final from =
-          isoDate(addCalendarDays(DateTime.parse(weights[i].date), -6));
-      return _mean([
-        for (var j = i; j >= 0 && weights[j].date.compareTo(from) >= 0; j--)
-          weights[j].kg,
-      ]);
+      double? upTo(DateTime day) {
+        final from = isoDate(addCalendarDays(day, -6));
+        return _mean([
+          for (var j = i; j >= 0 && weights[j].date.compareTo(from) >= 0; j--)
+            weights[j].kg,
+        ]);
+      }
+
+      // The latest is the card's own number where it has one: that counts
+      // up to today, and the line ended in another some days after a
+      // weigh-in.
+      final own = DateTime.parse(weights[i].date);
+      final today = i == weights.length - 1 &&
+              weights[i].date.compareTo(isoDate(now)) < 0
+          ? upTo(now)
+          : null;
+      return today ?? upTo(own);
     }
 
     return _Charted._(long, range, shown, [
@@ -1081,6 +1096,9 @@ class _Charted {
   final HistoryRange range;
   final List<WeightEntry> shown;
   final List<double?> averages;
+
+  /// The chart's line is the average.
+  bool get drawsAverage => WeightTrendPainter.drawsAverage(shown, averages);
 }
 
 class _WeightCard extends StatelessWidget {
@@ -1129,9 +1147,8 @@ class _WeightCard extends StatelessWidget {
             ?.copyWith(color: colors.secondaryLabel));
     final caption = theme.textTheme.bodySmall
         ?.copyWith(color: colors.secondaryLabel);
-    final near = latest.date == isoDate(now) || _isYesterday(latest.date, now);
     final date = Text(
-        near
+        _isNear(latest.date, now)
             ? _dayName(context, latest.date, now)
             : l.bodyOnDate(short(latest.date)),
         key: const Key('bodyWeightDate'),
@@ -1187,8 +1204,7 @@ class _WeightCard extends StatelessWidget {
                 key: const Key('bodyWeightAverageChange'),
                 style: caption),
         ],
-        drawn: weights.length > 1 &&
-            WeightTrendPainter.drawsAverage(charted.averages),
+        drawn: weights.length > 1 && charted.drawsAverage,
       );
     }
     return GroupedCard(
@@ -1219,6 +1235,7 @@ class _WeightCard extends StatelessWidget {
             const SizedBox(height: AppSpace.s16),
             _WeightChart(
               charted: charted,
+              named: week != null,
               imperial: imperial,
               now: now,
               onChosen: onRange,
@@ -1325,9 +1342,6 @@ class _WeightAndAverage extends StatelessWidget {
   /// dash of that line before it.
   final bool drawn;
 
-  static const double _dash = 14;
-  static const double _dashGap = 5;
-
   @override
   Widget build(BuildContext context) {
     final large = isLargeText(context);
@@ -1341,7 +1355,7 @@ class _WeightAndAverage extends StatelessWidget {
       ]);
       final right = widest([
         width(average),
-        width(averageLines.first) + (drawn ? _dash + _dashGap : 0),
+        width(averageLines.first) + (drawn ? _AverageDash.space : 0),
         for (final line in averageLines.skip(1)) width(line),
       ]);
       final beside =
@@ -1385,17 +1399,7 @@ class _WeightAndAverage extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (drawn) ...[
-                Container(
-                  key: const Key('bodyAverageDash'),
-                  width: _dash,
-                  height: 3,
-                  decoration: BoxDecoration(
-                      color: context.colors.accent,
-                      borderRadius: BorderRadius.circular(1.5)),
-                ),
-                const SizedBox(width: _dashGap),
-              ],
+              if (drawn) const _AverageDash(),
               Flexible(child: averageLines.first),
             ],
           ),
@@ -1416,18 +1420,47 @@ class _WeightAndAverage extends StatelessWidget {
   }
 }
 
+/// A dash of the chart's line, before the name of what the line is.
+class _AverageDash extends StatelessWidget {
+  const _AverageDash();
+
+  static const double _width = 14;
+  static const double _gap = 5;
+
+  /// What it takes from the width of the name's line.
+  static const double space = _width + _gap;
+
+  @override
+  Widget build(BuildContext context) => Padding(
+        padding: const EdgeInsetsDirectional.only(end: _gap),
+        child: Container(
+          key: const Key('bodyAverageDash'),
+          width: _width,
+          height: 3,
+          decoration: BoxDecoration(
+              color: context.colors.accent,
+              borderRadius: BorderRadius.circular(1.5)),
+        ),
+      );
+}
+
 /// The weigh-ins as a line. Once the log is longer than 30 days a control
 /// above it says how far back the line goes: over a year on one phone's
 /// width, the last week is 5 pt wide.
 class _WeightChart extends StatelessWidget {
   const _WeightChart(
       {required this.charted,
+      required this.named,
       required this.imperial,
       required this.now,
       required this.onChosen});
 
   /// Of a log with at least two weigh-ins.
   final _Charted charted;
+
+  /// The card names the average, with a dash of its line. Else, some days
+  /// after the last weigh-in, the dash stands over the chart.
+  final bool named;
   final bool imperial;
   final DateTime now;
   final ValueChanged<HistoryRange> onChosen;
@@ -1446,13 +1479,21 @@ class _WeightChart extends StatelessWidget {
     String printed(double kg) =>
         _withUnit(weightForDisplay(kg, imperial), imperial);
     final acrossStyle = Theme.of(context)
-        .textTheme
-        .bodyMedium
-        ?.copyWith(color: colors.label);
-    final across = shown.isEmpty
+            .textTheme
+            .bodyMedium
+            ?.copyWith(color: colors.label) ??
+        const TextStyle();
+    // Of the line drawn: a heavy day at one end of a week turned the
+    // weigh-ins' change against the average's.
+    final average = charted.drawsAverage;
+    final ends = [
+      for (final (i, w) in shown.indexed)
+        if (average ? averages[i] : w.kg case final kg?) (w, kg),
+    ];
+    final across = ends.isEmpty
         ? 0.0
-        : _asPrinted(weightForDisplay(shown.last.kg, imperial)) -
-            _asPrinted(weightForDisplay(shown.first.kg, imperial));
+        : _asPrinted(weightForDisplay(ends.last.$2, imperial)) -
+            _asPrinted(weightForDisplay(ends.first.$2, imperial));
     String most(double Function(double, double) of) =>
         printed([for (final w in shown) w.kg].reduce(of));
     return Column(
@@ -1484,7 +1525,7 @@ class _WeightChart extends StatelessWidget {
               constraints: BoxConstraints(
                   minHeight: height +
                       WeightTrendPainter.labelBand(
-                          acrossStyle ?? const TextStyle(),
+                          acrossStyle,
                           MediaQuery.textScalerOf(context))),
               child: Center(
                 child: Text(
@@ -1500,23 +1541,33 @@ class _WeightChart extends StatelessWidget {
             ),
           )
         else ...[
-          // The weight at the chart's two ends, as printed: over three years
+          // The change between the line's two ends, as printed: over three years
           // the first of them stood nowhere but at the end of the list. Not
           // when that one is the weigh-in the card compares with already,
           // unless the line would come and go with the ranges.
           if (long || shown.length > 2) ...[
             Semantics(
               container: true,
-              child: SizedBox(
-                width: double.infinity,
-                child: unitText(
-                    l,
-                    l.bodyRangeChange(
-                        _way(across),
-                        _withUnit(across.abs(), imperial),
-                        short(shown.first)),
-                    key: const Key('bodyRangeChange'),
-                    style: acrossStyle),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (average && !named)
+                    SizedBox(
+                      height: WeightTrendPainter.lineHeight(
+                          acrossStyle, MediaQuery.textScalerOf(context)),
+                      child: const Center(child: _AverageDash()),
+                    ),
+                  Expanded(
+                    child: unitText(
+                        l,
+                        (average ? l.bodyRangeAverage : l.bodyRangeChange)(
+                            _way(across),
+                            _withUnit(across.abs(), imperial),
+                            short(ends.first.$1)),
+                        key: const Key('bodyRangeChange'),
+                        style: acrossStyle),
+                  ),
+                ],
               ),
             ),
             const SizedBox(height: AppSpace.s4),
@@ -1524,14 +1575,14 @@ class _WeightChart extends StatelessWidget {
           Semantics(
             container: true,
             image: true,
-            label: WeightTrendPainter.drawsAverage(averages)
+            label: average
                 ? l.bodyChartSemanticsAverage(
                     short(shown.first),
                     short(shown.last),
                     most(math.max),
                     most(math.min),
-                    printed(averages.nonNulls.first),
-                    printed(averages.nonNulls.last))
+                    printed(ends.first.$2),
+                    printed(ends.last.$2))
                 : l.bodyChartSemantics(short(shown.first), short(shown.last),
                     most(math.max), most(math.min)),
             child: TrendChart(
@@ -1689,6 +1740,7 @@ class _MeasurementsCard extends StatelessWidget {
       for (final m in metrics)
         if (m.previous != null) m.previous!.$1,
     };
+    final since = shared != null && earlier.length == 1 ? earlier.single : null;
     String short(String iso) => AppFormats.shortDate(context, iso, now: now);
     const side = EdgeInsets.symmetric(horizontal: AppSpace.cardPadding);
     return GroupedCard(
@@ -1704,7 +1756,8 @@ class _MeasurementsCard extends StatelessWidget {
             child: _CardTitle(l.bodyMeasurementsHeader),
           ),
           const SizedBox(height: AppSpace.s4),
-          _rows(context, metrics, showDate: shared == null),
+          _rows(context, metrics,
+              showDate: shared == null, showSince: since == null),
           if (shared != null) ...[
             const SizedBox(height: AppSpace.s4),
             // A stop of its own, after the rows it speaks of.
@@ -1713,9 +1766,12 @@ class _MeasurementsCard extends StatelessWidget {
               child: Padding(
                 padding: side,
                 child: Text(
-                    earlier.length == 1
-                        ? l.bodyAsOfSince(short(shared), short(earlier.single))
-                        : l.bodyAsOf(short(shared)),
+                    since != null
+                        ? l.bodyAsOfSince(
+                            _dayName(context, shared, now), short(since))
+                        : _isNear(shared, now)
+                            ? _dayName(context, shared, now)
+                            : l.bodyAsOf(short(shared)),
                     key: const Key('bodyMeasurementsAsOf'),
                     style: theme.textTheme.bodySmall
                         ?.copyWith(color: context.colors.secondaryLabel)),
@@ -1732,9 +1788,10 @@ class _MeasurementsCard extends StatelessWidget {
   /// name over its value, date and change. A date is never cut: '2025年1…'
   /// for a day of last year read as one of this year.
   Widget _rows(BuildContext context, List<_Metric> metrics,
-      {required bool showDate}) {
+      {required bool showDate, required bool showSince}) {
     final texts = [
-      for (final m in metrics) _texts(context, m, showDate: showDate),
+      for (final m in metrics)
+        _texts(context, m, showDate: showDate, showSince: showSince),
     ];
     // Two values make a line to look at ([GirthHistoryPage]).
     final chevrons = metrics.any((m) => m.previous != null);
@@ -1748,7 +1805,8 @@ class _MeasurementsCard extends StatelessWidget {
               math.max(_nameWidth, width(t.name) + AppSpace.s8) +
                   width(t.value) +
                   (t.date == null ? 0 : AppSpace.s8 + width(t.date!)) +
-                  (t.change == null ? 0 : AppSpace.s8 + width(t.change!)) >
+                  (t.change == null ? 0 : AppSpace.s8 + width(t.change!)) +
+                  (t.since == null ? 0 : AppSpace.s8 + width(t.since!)) >
               room);
       return Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1765,10 +1823,11 @@ class _MeasurementsCard extends StatelessWidget {
   static const double _chevron = 20;
   static const double _chevronWidth = _chevron + 6;
 
-  /// What [m]'s row says; [date] and [change] where it has them.
-  ({Text name, Text value, Text? date, Text? change}) _texts(
+  /// What [m]'s row says; [date], [change] and [since], the day it counts
+  /// from, where it has them.
+  ({Text name, Text value, Text? date, Text? change, Text? since}) _texts(
       BuildContext context, _Metric m,
-      {required bool showDate}) {
+      {required bool showDate, required bool showSince}) {
     final theme = Theme.of(context);
     final colors = context.colors;
     final l = context.l10n;
@@ -1796,8 +1855,10 @@ class _MeasurementsCard extends StatelessWidget {
       date: latest == null || !showDate
           ? null
           : Text(
-              l.bodyOnDate(
-                  AppFormats.shortDate(context, latest.$1, now: now)),
+              _isNear(latest.$1, now)
+                  ? _dayName(context, latest.$1, now)
+                  : l.bodyOnDate(
+                      AppFormats.shortDate(context, latest.$1, now: now)),
               style: small),
       change: change == 0
           ? null
@@ -1806,14 +1867,20 @@ class _MeasurementsCard extends StatelessWidget {
                   l.bodyChangeSpoken(change > 0 ? 'up' : 'down', amount),
               style: small?.copyWith(
                   fontFeatures: const [FontFeature.tabularFigures()])),
+      since: change == 0 || !showSince
+          ? null
+          : Text(
+              l.bodySince(
+                  AppFormats.shortDate(context, previous!.$1, now: now)),
+              style: small),
     );
   }
 
   Widget _row(BuildContext context, _Metric m,
-      ({Text name, Text value, Text? date, Text? change}) texts,
+      ({Text name, Text value, Text? date, Text? change, Text? since}) texts,
       {required bool stacked, required bool chevrons}) {
     final opens = m.previous != null;
-    final (:name, :value, :date, :change) = texts;
+    final (:name, :value, :date, :change, :since) = texts;
     final Widget content = stacked
         ? Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -1823,7 +1890,7 @@ class _MeasurementsCard extends StatelessWidget {
               Wrap(
                 spacing: AppSpace.s8,
                 crossAxisAlignment: WrapCrossAlignment.center,
-                children: [value, ?date, ?change],
+                children: [value, ?date, ?change, ?since],
               ),
             ],
           )
@@ -1841,6 +1908,7 @@ class _MeasurementsCard extends StatelessWidget {
             if (date != null) ...[const SizedBox(width: AppSpace.s8), date],
             const Spacer(),
             ?change,
+            if (since != null) ...[const SizedBox(width: AppSpace.s8), since],
           ]);
     final row = ConstrainedBox(
       constraints: BoxConstraints(
@@ -1895,11 +1963,18 @@ class _CardTitle extends StatelessWidget {
         container: true,
         header: true,
         headingLevel: sectionHeadingLevel,
-        child: Text(text,
-            style: Theme.of(context)
-                .textTheme
-                .titleSmall
-                ?.copyWith(color: context.colors.secondaryLabel)),
+        // One word, on one line: at the largest text 'Measurements' broke
+        // inside itself.
+        child: FittedBox(
+          fit: BoxFit.scaleDown,
+          alignment: AlignmentDirectional.centerStart,
+          child: Text(text,
+              maxLines: 1,
+              style: Theme.of(context)
+                  .textTheme
+                  .titleSmall
+                  ?.copyWith(color: context.colors.secondaryLabel)),
+        ),
       );
 }
 

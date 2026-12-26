@@ -195,6 +195,8 @@ void main() {
       ('yesterday at 8 ramen', _tue, null), // morning or evening?
       ('yesterday around 8 dumplings', _tue, null),
       ('昨晚我们三人点了一桌菜', _tue, _at(19)),
+      ('last night I had a kebab, forgot to log it today', _tue, _at(19)),
+      ('昨晚吃了烤肉，今天补记', _tue, _at(19)),
     ]) {
       test(words, () {
         expect(dayOf(words), day);
@@ -232,6 +234,15 @@ void main() {
       ('昨天做多了，中午接着吃红烧肉', _tue, _at(12, 30)),
       ('昨天朋友送了一盒巧克力，吃了三颗', _tue, null),
       ('昨晚睡得晚，一杯咖啡', _tue, _at(19)),
+      // A weekday in the middle of the sentence.
+      ('had sushi Friday night with friends', _fri, _at(19)),
+      ('pancakes Saturday morning', _sat, _at(8)),
+      ('burger Saturday lunch', _sat, _at(12, 30)),
+      ('last night I had leftover pizza', _tue, _at(19)),
+      ('yesterday lunch: a sandwich I bought at the station', _tue,
+          _at(12, 30)),
+      ('昨晚打包的炒饭吃了一半', _tue, _at(19)),
+      ('昨晚买了一份炒饭吃了', _tue, _at(19)),
     ]) {
       test(words, () {
         expect(mealWhen(words, _now),
@@ -364,6 +375,8 @@ void main() {
       'a TGI Friday’s burger',
       'Ruby Tuesday salad bar',
       'Good Friday fish',
+      'Good Friday lunch, fish',
+      'every Saturday morning pancakes',
       'Sun Chips and a coke',
       'pasta with sun-dried tomatoes',
       'sat down for a plate of pasta',
@@ -408,11 +421,125 @@ void main() {
 
   test('the time of day, whatever the day', () {
     expect(mealWhen('breakfast: two eggs', _now),
-        const MealWhen(minute: 8 * 60));
-    expect(mealWhen('晚饭一碗面', _now), const MealWhen(minute: 19 * 60));
+        const MealWhen(minute: 8 * 60, earlier: 8 * 60));
+    expect(mealWhen('晚饭一碗面', _now),
+        const MealWhen(minute: 19 * 60, earlier: 19 * 60));
     expect(mealWhen('leftover pizza for lunch', _now),
-        const MealWhen(minute: 12 * 60 + 30));
+        const MealWhen(minute: 12 * 60 + 30, earlier: 12 * 60 + 30));
     expect(mealWhen('a bagel', _now), const MealWhen());
+  });
+
+  group('a time earlier on the day', () {
+    for (final (words, minute) in <(String, int)>[
+      ('An apple at 3 pm', _at(15)),
+      ('I had a bagel for breakfast at 8 am', _at(8)),
+      ('Dumplings for lunch', _at(12, 30)),
+      ('15:00 an apple', _at(15)),
+      ('a wrap for lunch at 1', _at(13)),
+      ("soup at 1 o'clock", _at(13)),
+      ('this morning: porridge', _at(8)),
+      ("Burger for lunch, didn't finish the fries", _at(12, 30)),
+      ('下午三点吃了一个苹果', _at(15)),
+      ('下午三点半两个包子', _at(15, 30)),
+      ('早上七点半喝了一碗皮蛋瘦肉粥', _at(7, 30)),
+      ('早饭两个包子', _at(8)),
+      ('今天中午吃了面', _at(12, 30)),
+      ('中午吃了一碗拉面', _at(12, 30)),
+      ('今早两个包子', _at(8)),
+      ('三点吃了个苹果', _at(15)),
+      ('午饭没吃完，半碗面', _at(12, 30)),
+    ]) {
+      test(words, () {
+        final said = mealWhen(words, _now);
+        expect(said.earlier, minute);
+        expect(said.earlierSure, isTrue);
+        expect(said.day, isNull);
+        // A usual time is a guess, a clock is none.
+        final clock = RegExp(r'[0-9]|点').hasMatch(words);
+        expect(said.earlierClock, clock);
+      });
+    }
+
+    for (final (words, minute) in <(String, int)>[
+      ('skipped breakfast, a big burger', _at(8)),
+      ('an apple after lunch', _at(12, 30)),
+      ('post-lunch espresso', _at(12, 30)),
+      ('fasted until 2 pm, then two eggs', _at(14)),
+      ('a breakfast burrito', _at(8)),
+      ('没吃早饭，吃了一个汉堡', _at(8)),
+      ('午饭后吃了一个苹果', _at(12, 30)),
+      ('早上跑步，一根香蕉', _at(8)),
+    ]) {
+      test('may not be that of the meal: $words', () {
+        final said = mealWhen(words, _now);
+        expect(said.earlier, minute);
+        expect(said.earlierSure, isFalse);
+      });
+    }
+
+    for (final words in [
+      'a bagel',
+      'two burritos at 3',
+      '2 slices at 3, a coke',
+      'coffee 1:15 ratio',
+      'soup at 8', // morning or evening?
+      'eggs for breakfast, a burger for lunch',
+      'dinner rolls with butter',
+      'lunch meat and cheese',
+      '午餐肉炒饭',
+      '蛋白质三点五克',
+      '水果三点二元',
+      '吃了一点米饭',
+      'ramen tonight',
+      '今晚吃了火锅',
+      // Of another day, or of many.
+      'the same lunch as yesterday',
+      'leftovers of last night at 3 pm, and yesterday',
+      'every day a banana for breakfast',
+      'pasta yesterday, today soup for lunch',
+      'yesterday an apple at 3 pm',
+      '昨天午饭吃了面',
+    ]) {
+      test('none: $words', () => expect(mealWhen(words, _now).earlier, isNull));
+    }
+  });
+
+  test('the times of several meals', () {
+    const usual = [8 * 60, 12 * 60 + 30, 19 * 60];
+    for (final words in [
+      'Yesterday: eggs for breakfast, a burger for lunch, pizza for dinner',
+      '昨天早饭豆浆油条，午饭牛肉面，晚饭火锅',
+    ]) {
+      expect(mealTimes(words), usual, reason: words);
+    }
+    for (final words in ['ramen for dinner', 'a bagel', '',
+      'yesterday: eggs for breakfast at 9 am, soup for lunch',
+      'yesterday: skipped breakfast, soup for lunch, pizza for dinner',
+      'yesterday I had breakfast for dinner', '昨天把早饭当午饭吃了',
+      "yesterday: last night's dinner for lunch"]) {
+      expect(mealTimes(words), isEmpty, reason: words);
+    }
+  });
+
+  test('after midnight, tonight is the evening before', () {
+    final late = DateTime(2026, 12, 23, 0, 20);
+    for (final (words, minute) in [
+      ('hot pot tonight', _at(19)),
+      ('Tonight we had hot pot', _at(19)),
+      ('this evening: hot pot', _at(19)),
+      ('tonight at 9 pm, hot pot', _at(21)),
+      ('今晚吃了火锅', _at(19)),
+      ('今天晚上八点吃了火锅', _at(20)),
+      ('今晚夜宵吃了烧烤', _at(22, 30)),
+    ]) {
+      expect(mealWhen(words, late),
+          MealWhen(day: _tue, counted: true, minute: minute), reason: words);
+    }
+    for (final words in ['tonight at 0:10, noodles', '今晚十二点吃了泡面', //
+      '今天凌晨吃了泡面', 'today I had toast, tonight hot pot', 'hot pot']) {
+      expect(dayOf(words, now: late), isNull, reason: words);
+    }
+    expect(dayOf('hot pot tonight', now: DateTime(2026, 12, 23, 4)), isNull);
   });
 
   test('over the turn of a month and of a year, and when the clock changes',

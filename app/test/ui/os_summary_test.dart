@@ -192,6 +192,39 @@ void main() {
   // on, the photos of that day may still wait for a scan: the card said
   // 'Snap your next meal and it lands here automatically' to somebody who
   // had, and it had not. It says to open the app, which logs them.
+  // The version before armed a card for every evening. Nobody told a user
+  // with no meal for days that the summary now waits for the next one.
+  for (final android in [false, true]) {
+    test('${android ? 'Android' : 'iPhone'}: the card an older version armed '
+        'for tonight still comes, once, and says when the next one does',
+        () async {
+      final s = await settingsAt();
+      final nov20 = DateTime(2026, 11, 20, 12);
+      for (var k = 0; k < (android ? 8 : 1); k++) {
+        final slot = DateTime(2026, 11, 20 + k, 21, 30);
+        os.pending[_id + k] = os.card('Today: 0 kcal', 'old', slot);
+      }
+      Future<void> arm(DateTime at) => armOsDailySummary(
+          dao: dao,
+          settings: s,
+          notifier: notifier,
+          now: () => at,
+          android: android);
+      await arm(nov20);
+      await arm(nov20.add(const Duration(hours: 1)));
+      expect(os.pending.keys, [_id]);
+      expect(os.pending[_id]!.when, DateTime(2026, 11, 20, 21, 30));
+      expect(os.pending[_id]!.body,
+          contains('The next summary comes after your next meal.'));
+      expect(notifier.summaryWaitsForMeal, isFalse);
+      os.deliverDue(DateTime(2026, 11, 20, 22));
+      await arm(DateTime(2026, 11, 20, 22));
+      expect(os.pending, isEmpty);
+      expect(os.shown, isEmpty);
+      expect(notifier.summaryWaitsForMeal, isTrue);
+    });
+  }
+
   group('the empty-day card follows Watch Camera Roll', () {
     Future<AppSettings> watching(bool? on, String language,
         {String reportTime = '21:30'}) async {

@@ -68,6 +68,18 @@ void main() {
     expect(answers, [null]);
   }, variant: ios);
 
+  // Flutter's own texts for the wheel write '09'.
+  testWidgets('iPhone, English on a 12-hour phone: the hour is 9, not 09',
+      (tester) async {
+    await open(tester);
+    expect(find.descendant(of: wheel, matching: find.text('9')),
+        findsOneWidget);
+    expect(find.descendant(of: wheel, matching: find.text('09')),
+        findsNothing);
+    expect(tester.getCenter(find.text('PM')).dx,
+        greaterThan(tester.getCenter(find.text('00').first).dx));
+  }, variant: ios);
+
   testWidgets('iPhone, Chinese: 24 hours, as the app writes its times',
       (tester) async {
     await open(tester, lang: 'zh');

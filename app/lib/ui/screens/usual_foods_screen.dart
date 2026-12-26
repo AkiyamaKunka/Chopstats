@@ -303,6 +303,7 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen>
         if (!_hidden.contains(m.key)) m,
     ];
     final recent = list.recent;
+    final menus = around.isNotEmpty || more.isNotEmpty;
     final day = _dayName();
     final hiddenRow = _hiddenCount > 0
         ? GroupedSection(children: [
@@ -354,6 +355,7 @@ class _UsualFoodsScreenState extends State<UsualFoodsScreen>
                 onTap: () => _log(m),
                 // The meals since yesterday leave the list by themselves.
                 onHide: identical(meals, recent) ? null : () => _hide(m),
+                menuColumn: menus,
               ),
           ],
         );
@@ -394,6 +396,7 @@ class _UsualRow extends StatelessWidget {
     required this.last,
     required this.onTap,
     required this.onHide,
+    required this.menuColumn,
   });
 
   final UsualMeal meal;
@@ -403,6 +406,10 @@ class _UsualRow extends StatelessWidget {
   final VoidCallback onTap;
   final VoidCallback? onHide;
 
+  /// Whether other rows of the page have a ⋯: a row without one keeps its
+  /// place free, so that every + stands in one column.
+  final bool menuColumn;
+
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
@@ -411,7 +418,11 @@ class _UsualRow extends StatelessWidget {
     final n = meal.numbers;
     // Each macro as the chat and the meal cards print it (nlMacroAmount):
     // 'P: 10g', '蛋白 10g' (no ASCII colon after a Chinese label).
-    final numbers = '~${l.kcalAmount(formatKcal(n.kcal))} · '
+    // Chinese does not fit on one line beside the + and the ⋯ of a phone,
+    // and wrapped before the last macro ('· 脂肪 21g'): the macros go under
+    // the calories.
+    final between = l.localeName.startsWith('zh') ? '\n' : ' · ';
+    final numbers = '~${l.kcalAmount(formatKcal(n.kcal))}$between'
         '${l.nlMacroAmount(l.macroProteinShort, formatGrams(n.p))} · '
         '${l.nlMacroAmount(l.macroCarbsShort, formatGrams(n.c))} · '
         '${l.nlMacroAmount(l.macroFatShort, formatGrams(n.f))}';
@@ -420,6 +431,11 @@ class _UsualRow extends StatelessWidget {
     // Read aloud, 'P: 10g' named nothing (C31).
     final spoken = '~${l.kcalAmount(formatKcal(n.kcal))} · '
         '${usualMacrosSpoken(l, n, grams: formatGrams)}';
+    // At large text the check and ⋯ go under the words, as History's day
+    // value and the Hidden foods row's Show again do: beside them they
+    // took 20 to 34 pt from a 256-pt column on a 320-pt phone, and at AX5
+    // 'Avocado', 'Spaghetti' and 'Pepperoni' broke inside the word.
+    final stacked = isLargeText(context);
     final actions = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -451,14 +467,11 @@ class _UsualRow extends StatelessWidget {
                 child: Text(l.usualHide),
               ),
             ],
-          ),
+          )
+        else if (menuColumn && !stacked)
+          const SizedBox(width: kMinInteractiveDimension),
       ],
     );
-    // At large text the check and ⋯ go under the words, as History's day
-    // value and the Hidden foods row's Show again do: beside them they
-    // took 20 to 34 pt from a 256-pt column on a 320-pt phone, and at AX5
-    // 'Avocado', 'Spaghetti' and 'Pepperoni' broke inside the word.
-    final stacked = isLargeText(context);
     return GroupedRow.custom(
       onTap: onTap,
       enabled: enabled,

@@ -356,7 +356,8 @@ void main() {
       expect(
           find.descendant(
               of: row,
-              matching: find.text('~${l.kcalAmount('360')} · '
+              matching: find.text('~${l.kcalAmount('360')}'
+                  '${l.localeName == 'zh' ? '\n' : ' · '}'
                   '${l.nlMacroAmount(l.macroProteinShort, '12')} · '
                   '${l.nlMacroAmount(l.macroCarbsShort, '53')} · '
                   '${l.nlMacroAmount(l.macroFatShort, '9.4')}')),

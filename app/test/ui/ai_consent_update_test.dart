@@ -66,10 +66,13 @@ Future<void> _leaveAndReturn(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-String _bodyOf(WidgetTester tester, Finder dialog) =>
-    // The dialog's content: title and text scroll together now (A1), so
-    // the scroll view holds both.
-    (tester.widget<AlertDialog>(dialog).content! as Text).data!;
+String _bodyOf(WidgetTester tester, Finder dialog) {
+  // The dialog's content: title and text scroll together now (A1), so
+  // the scroll view holds both. In Chinese a span that keeps '7 天' on one
+  // line (unit_text.dart); a screen reader gets the text as it is written.
+  final body = tester.widget<AlertDialog>(dialog).content! as Text;
+  return body.data ?? body.textSpan!.toPlainText();
+}
 
 Uri _link(String backend) =>
     Uri.parse('bitewise://setup?server=https%3A%2F%2F10.0.0.7'

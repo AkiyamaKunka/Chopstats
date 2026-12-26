@@ -77,6 +77,9 @@ double? portionTimes(String from, String to) {
   return y.value / x.value;
 }
 
+/// Whether two amounts are counted in one unit: "2 slices" and "1 slice".
+bool sameUnit(NamePortion a, NamePortion b) => _unit(a) == _unit(b);
+
 String _unit(NamePortion p) {
   final unit = assistSingular(p.unit.toLowerCase());
   return unit == 'pc' ? 'piece' : unit;

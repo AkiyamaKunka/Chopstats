@@ -1,12 +1,13 @@
 /// Why the automatic scan (Watch Camera Roll) sends nothing until something
-/// changes, what to do about it and when it is next tried: one sentence, the
-/// same in Settings' Photos group and on Today's row of waiting photos.
+/// changes, what to do about it and when it is next tried: in full in
+/// Settings' Photos group, short on Today's photo row.
 library;
 
 import '../core/server_transport.dart'
     show serverAddressRefused, serverAddressUnusable;
 import '../l10n/app_localizations.dart';
-import 'outcome_text.dart' show autoScanPausedLine, dayTimeLabel;
+import 'outcome_text.dart'
+    show autoScanPausedLine, autoScanPausedNotice, dayTimeLabel;
 import 'services.dart' show SettingsStore, serverKeyForOtherAddress;
 
 /// Null while nothing holds the scan, and without a key, which both screens
@@ -36,18 +37,41 @@ String? autoScanPausedText(AppLocalizations l, SettingsStore s) {
       serverBackend: s.serverBackend);
 }
 
+/// [autoScanPausedText] in the few words Today's row has room for: its title
+/// has said that logging is paused, and its button leads to the fix.
+String? autoScanPausedShort(AppLocalizations l, SettingsStore s) {
+  final full = autoScanPausedText(l, s);
+  if (full == null || _nothingCanBeSent(s)) return full;
+  final limit = s.isQuotaPaused ? s.quotaPauseUntil : null;
+  if (limit != null) return l.todayScanPausedLimit(dayTimeLabel(l, limit));
+  final until = s.autoScanBlockedUntil;
+  // The own server's key is not an API key: its notice says which it is.
+  if (s.autoScanBlockedKind == 'rejectedKey' &&
+      s.provider != 'server' &&
+      until != null) {
+    return l.todayScanPausedKey(dayTimeLabel(l, until));
+  }
+  return autoScanPausedNotice(l,
+          kind: s.autoScanBlockedKind,
+          provider: s.provider,
+          serverBackend: s.serverBackend) ??
+      full;
+}
+
+/// The own server's address or key keeps the scan from sending anything.
+bool _nothingCanBeSent(SettingsStore s) =>
+    s.provider == 'server' &&
+        (serverAddressRefused(s.serverBaseUrl) ||
+            serverAddressUnusable(s.serverBaseUrl)) ||
+    serverKeyForOtherAddress(s);
+
 /// Where the user ends the pause [autoScanPausedText] tells of; [none] where
 /// it ends by itself (the daily limit). A dietary profile that is too long
 /// is shortened on its own page.
 enum AutoScanFix { none, provider, dietaryProfile }
 
 AutoScanFix autoScanPausedFix(SettingsStore s) {
-  if (s.provider == 'server' &&
-      (serverAddressRefused(s.serverBaseUrl) ||
-          serverAddressUnusable(s.serverBaseUrl))) {
-    return AutoScanFix.provider;
-  }
-  if (serverKeyForOtherAddress(s)) return AutoScanFix.provider;
+  if (_nothingCanBeSent(s)) return AutoScanFix.provider;
   if (s.isQuotaPaused && s.quotaPauseUntil != null) return AutoScanFix.none;
   if (s.autoScanBlockedUntil == null) return AutoScanFix.none;
   return s.autoScanBlockedKind == 'profileTooLong'

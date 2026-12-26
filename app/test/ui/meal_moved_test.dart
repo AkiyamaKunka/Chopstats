@@ -7,6 +7,7 @@ import 'package:calorie_tracker/ui/app.dart';
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/meal_reveal.dart';
 import 'package:calorie_tracker/ui/screens/day_detail_screen.dart';
+import 'package:calorie_tracker/ui/screens/fix_meal_screen.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/services.dart';
 import 'package:flutter/material.dart';
@@ -131,6 +132,25 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(DayDetailScreen), findsNothing);
     expect(find.byKey(const ValueKey('meal1')), findsOneWidget);
+  });
+
+  testWidgets('from Fix or delete a meal, whose list it can leave: it says '
+      'so, and View closes the page', (tester) async {
+    await openApp(tester);
+    await tester.tap(find.byType(FloatingActionButton));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('addFixMeal')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const Key('fixMeal-1')));
+    await tester.pumpAndSettle();
+    await _moveTo(tester, _ago(9));
+    expect(find.byType(FixMealScreen), findsOneWidget);
+    expect(_snack, findsOneWidget);
+    await tester.tap(find.text('View'));
+    await tester.pumpAndSettle();
+    expect(find.byType(FixMealScreen), findsNothing);
+    expect(tester.widget<DayDetailScreen>(find.byType(DayDetailScreen)).date,
+        _ago(9));
   });
 
   testWidgets('nothing is said when the day stays, or the meal is deleted',

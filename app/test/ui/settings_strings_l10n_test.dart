@@ -60,12 +60,12 @@ const _en = (
   fix: 'Fix',
   dialogTitle: 'Import exported data',
   dialogBody: 'Choose an exported file, or paste its contents. New meals are '
-      'added. Meals already here stay as they are, except that numbers you '
-      'corrected replace an estimate you never changed.',
+      'added, and meals already on this phone stay. If you corrected a meal '
+      'in the file but not on this phone, your corrected numbers are used.',
   cancel: 'Cancel',
   importBtn: 'Import',
   imported: 'Imported 1 meal.',
-  importedKept: 'Imported 2 meals. 1 meal was already here.',
+  importedKept: 'Imported 2 meals. 1 meal was already on this phone.',
   nothingNew: 'Nothing new to import — everything in that file is already '
       'here.',
   notJson: "Chopstats can't read this. Choose the file that Export Data saved; "
@@ -84,12 +84,13 @@ const _zh = (
       '请允许访问所有照片，才能自动记录。',
   fix: '去修复',
   dialogTitle: '导入数据',
-  dialogBody: '选择导出的文件，或粘贴文件的内容。文件里的新餐会加进来，'
-      '这里已有的餐保持不变；只有你没改过的估算，会换成你在文件里改过的数字。',
+  dialogBody: '选择导出的文件，或粘贴文件的内容。新的餐会加进来，'
+      '这台手机上已有的餐会保留。如果某一餐你在文件里改过、在这台手机上没改过，'
+      '就采用你改过的数字。',
   cancel: '取消',
   importBtn: '导入',
   imported: '已导入 1 餐。',
-  importedKept: '已导入 2 餐。有 1 餐这里原来就有。',
+  importedKept: '已导入 2 餐。另有 1 餐这台手机上已经有了。',
   nothingNew: '没有可导入的新内容 —— 那个文件里的记录这里都已经有了。',
   notJson: '动筷日记无法读取这些内容。请选择「导出数据」保存的文件；如果是粘贴的，请粘贴完整。',
   importFailed: '导入失败，请再试一次。',
@@ -259,11 +260,11 @@ void main() {
     // AppSettings.defaultWatchGlasses (app_settings_test).
     group('[$tag] the Meta glasses photos switch', () {
       final title =
-          tag == 'zh' ? '包括 Meta 眼镜拍的照片' : 'Meta glasses photos';
+          tag == 'zh' ? '包括 Meta 眼镜拍的照片' : 'Meta Glasses Photos';
       final note = tag == 'zh'
           ? '在 Android 上，「包括 Meta 眼镜拍的照片」默认关闭：这些照片无法先在'
               '手机上检查有没有食物，打开后每一张都会不经检查就发送给 AI 服务。'
-          : 'On Android, the Meta glasses photos switch starts off: these '
+          : 'On Android, the Meta Glasses Photos switch starts off: these '
               "photos can't be checked for food on the phone first, so each "
               'one would go to the AI service unchecked.';
 
@@ -303,7 +304,8 @@ void main() {
               settings: FakeSettings(watcherEnabled: on, watchGlasses: on));
           final footer = find.textContaining(note);
           expect(footer, findsOneWidget, reason: 'switch on: $on');
-          final text = tester.widget<Text>(footer).data!;
+          final widget = tester.widget<Text>(footer);
+          final text = widget.data ?? widget.textSpan!.toPlainText();
           expect(text, endsWith(note), reason: 'the last line');
           expect(
               tester.getTopLeft(footer).dy,
@@ -425,9 +427,9 @@ void main() {
         en.importNothingNew, zh.importNothingNew);
     // Corrected numbers are news, on their own too.
     says(const ImportSummary({}, {'meals': 5}, mealsCorrected: 1),
-        '1 meal here now has the numbers you had corrected. '
-            '4 meals were already here.',
-        '这里有 1 餐换成了你改过的数字。有 4 餐这里原来就有。');
+        '1 meal on this phone now has your corrected numbers. '
+            '4 meals were already on this phone.',
+        '这台手机上有 1 餐换成了你改过的数字。另有 4 餐这台手机上已经有了。');
     // Corrected on both phones: not "everything is already here".
     says(
         combineImportSummaries(const [
@@ -435,8 +437,8 @@ void main() {
           ImportSummary({}, {'meals': 1}, mealsDiffer: 1),
         ]),
         "2 meals have different numbers in the file. This phone's numbers "
-            'were kept. 4 meals were already here.',
-        '有 2 餐在文件里的数字不一样，保留了这台手机上的数字。有 4 餐这里原来就有。');
+            'were kept. 4 meals were already on this phone.',
+        '有 2 餐在文件里的数字不一样，保留了这台手机上的数字。另有 4 餐这台手机上已经有了。');
   });
 
   test('nothing is called already here that was left out or not read', () {
@@ -450,6 +452,6 @@ void main() {
         const ImportSummary({'photo_ingestions': 3}, {'meals': 25},
             refused: {'meals': 25, 'photo_ingestions': 4}));
     expect(newer, startsWith('25 records in the file could not be read'));
-    expect(newer, isNot(contains('already here')));
+    expect(newer, isNot(contains('already on this phone')));
   });
 }

@@ -4,7 +4,7 @@
 /// 2026-07-31).
 library;
 
-import 'dart:async' show Timer, unawaited;
+import 'dart:async' show FutureOr, Timer, unawaited;
 
 import 'package:flutter/foundation.dart' show ValueListenable;
 import 'package:flutter/material.dart';
@@ -120,9 +120,10 @@ class TodayScreen extends StatefulWidget {
   final Future<void> Function()? onRetryScan;
 
   /// That row's way to AI Provider, while a pause that is ended there holds
-  /// the scan; and its way to full photo access, while the app cannot see
-  /// every photo. Null shows no button.
-  final VoidCallback? onOpenAiProvider;
+  /// the scan, and that of a described meal it has to be put right for
+  /// (completes when the user is back); and its way to full photo access,
+  /// while the app cannot see every photo. Null shows no button.
+  final FutureOr<void> Function()? onOpenAiProvider;
 
   /// Opens the dietary profile, where one that is too long for the service
   /// is shortened.
@@ -546,6 +547,19 @@ class TodayScreenState extends State<TodayScreen>
     if (mounted) await reload();
   }
 
+  /// Use lighter model on the row of a described meal: the photos that the
+  /// same limit holds go on too.
+  Future<void> _useLighterForDescribed(String model) async {
+    final settings = widget.settings;
+    if (settings == null) return;
+    final scan = widget.scanStatus;
+    final held = scan != null &&
+        !scan.canRetry &&
+        (scan.paused || scan.waitingCount > 0);
+    await useLighterModel(context, settings, model);
+    if (held && scan.canRetry) unawaited(_retryScan());
+  }
+
   /// The 'updated' dots; none when the assist cannot say (never fails
   /// the list).
   Future<Set<int>> _readUnseen() async {
@@ -650,7 +664,7 @@ class TodayScreenState extends State<TodayScreen>
         // Read with the list, before the first await: the roll's reload can
         // land while the photos are read, and the image then had the new
         // day's typical day (a window holding the day drawn) and burn.
-        typicalKcal: typicalDayKcal(_priorDayTotals),
+        typicalKcal: typicalDayToShow(_priorDayTotals),
         burnKcal: _burnOfDay?.activeCalories ?? 0);
     if (mounted) setState(() => _sharing = false);
   }
@@ -719,7 +733,7 @@ class TodayScreenState extends State<TodayScreen>
                 onShowUnchecked: widget.onShowUncheckedPhotos,
                 pausedText: switch (widget.settings) {
                   null => null,
-                  final settings => (l) => autoScanPausedText(l, settings),
+                  final settings => (l) => autoScanPausedShort(l, settings),
                 },
                 lighterModel: switch (widget.settings) {
                   null => null,
@@ -727,8 +741,10 @@ class TodayScreenState extends State<TodayScreen>
                 },
                 onUseLighter: switch (widget.settings) {
                   null => null,
-                  final settings => (model) =>
-                      useLighterModel(context, settings, model),
+                  final settings => (model) async {
+                      await useLighterModel(context, settings, model);
+                      widget.described?.retryHeld();
+                    },
                 },
                 pausedFix: switch (widget.settings) {
                   null => null,
@@ -750,7 +766,11 @@ class TodayScreenState extends State<TodayScreen>
             RestoringRow(progress: restoring),
           if (widget.described case final line?)
             DescribedMealsRows(
-                line: line, onShow: _showDescribed, now: widget.now),
+                line: line,
+                onShow: _showDescribed,
+                onUseLighter: _useLighterForDescribed,
+                onOpenAiProvider: widget.onOpenAiProvider,
+                now: widget.now),
           if (widget.picked case final line?)
             PickedPhotosRow(line: line, onShow: widget.onShowPicked),
         ]),
@@ -824,9 +844,11 @@ class TodayScreenState extends State<TodayScreen>
             // (core/app_channel.dart).
             : !photoLibraryInBuild
                 ? l.todayEmptyHintPlay
-                : watching || !first
+                : !first
                     ? l.todayEmptyHintWatching
-                    : l.todayEmptyHint,
+                    : watching
+                        ? l.todayEmptyHintWatchOn
+                        : l.todayEmptyHint,
         actionLabel: noAi
             ? l.setUpAi
             : photoLibraryInBuild && !watching && first
@@ -844,7 +866,7 @@ class TodayScreenState extends State<TodayScreen>
       builder: (_, _) {
         // A meal is on its way, with a row of its own.
         if (line != null && line.hasOn(isoDate(_now())) ||
-            picked != null && picked.checking) {
+            picked != null && (picked.checking || picked.checkingOutside)) {
           return const SizedBox.shrink();
         }
         if (settings == null) return hint();
@@ -867,7 +889,7 @@ class TodayScreenState extends State<TodayScreen>
     final palette = MacroPalette.of(context);
     final l = context.l10n;
     final totals = todayTotals(foodMeals); // Σ safeNumber, spec §5.1
-    final typical = typicalDayKcal(_priorDayTotals);
+    final typical = typicalDayToShow(_priorDayTotals);
     final garmin = _burnOfDay;
     final burn = garmin?.activeCalories ?? 0;
     final footnote = theme.textTheme.bodySmall

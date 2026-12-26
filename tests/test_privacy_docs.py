@@ -522,7 +522,7 @@ def test_policy_usual_foods_and_saved_answers():
         in en_phone
     assert ("在不保存地点的 Android 上，%s会删除保存的查询结果和还在等待的查询。"
             % row_zh) in zh_phone
-    assert ("(Settings › Restaurant nutrition; on Android %s)" % row_en) \
+    assert ("(Settings › Restaurant Nutrition; on Android %s)" % row_en) \
         in en_delete
     assert "learned and its saved answers" in en_delete
     assert ("（设置 › 餐厅营养；Android 上是%s）" % row_zh) in zh_delete
@@ -862,7 +862,7 @@ def test_policy_says_near_copies_are_sent_once_and_what_is_kept_for_them():
     assert "nearCopyKeep" in prune[:prune.index("]);")]
 
     ena, zha = _arb("en"), _arb("zh")
-    assert ena["settingsRowSkipNearCopies"] == "Skip near-copy photos"
+    assert ena["settingsRowSkipNearCopies"] == "Skip Near-Copy Photos"
     assert zha["settingsRowSkipNearCopies"] == "跳过几乎相同的照片"
     assert ena["editorSimilarLogSeparately"] == "Log as a separate meal"
     assert zha["editorSimilarLogSeparately"] == "单独记为一餐"

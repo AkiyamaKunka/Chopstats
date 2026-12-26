@@ -258,6 +258,24 @@ void main() {
   });
 
   group('a request that fails', () {
+    testWidgets('of another day, named meal by meal: each at its usual time',
+        (tester) async {
+      const words = 'yesterday: eggs for breakfast, a burger for lunch';
+      ai.answers[words] = [
+        _meal('Eggs', 200, [('Burger', 600)]),
+        // More meals than the words name: the time they were sent with.
+        _meal('Eggs', 200, [('Burger', 600), ('Coke', 90)]),
+      ];
+      final line = open();
+      line.add(words, day: '2026-12-21', time: '08:00 AM');
+      await tester.pumpAndSettle();
+      expect([for (final meal in dao.saved) (meal.date, meal.time)],
+          [('2026-12-21', '08:00 AM'), ('2026-12-21', '12:30 PM')]);
+      line.add(words, day: '2026-12-21', time: '08:00 AM');
+      await tester.pumpAndSettle();
+      expect({for (final meal in dao.saved.skip(2)) meal.time}, {'08:00 AM'});
+    });
+
     testWidgets('for the network goes out again by itself, twice',
         (tester) async {
       ai.answers['eggs'] = [_offline, _offline, _meal('Eggs', 200)];
@@ -361,6 +379,38 @@ void main() {
       settings.isQuotaPaused = true;
       expect(reason(entry), _noFood.error);
       expect(store.line.single['paused'], isNull);
+    });
+
+    testWidgets('for the daily limit, or the key: they all go on together '
+        'once that is put right', (tester) async {
+      const badKey = DescribeOutcome(
+          error: '❌ The provider rejected the API key.',
+          help: DescribeHelp.settings);
+      settings
+        ..isQuotaPaused = true
+        ..quotaPauseUntil = DateTime(2026, 12, 23, 2, 5);
+      ai.answers
+        ..['eggs'] = [_dayLimit]
+        ..['salad'] = [badKey]
+        ..['a rock'] = [_noFood];
+      open()
+        ..add('eggs')
+        ..add('salad')
+        ..add('a rock');
+      await drawn(tester);
+      // Also after a restart.
+      final line = await start(tester);
+      expect([for (final e in line.entries) e.help],
+          [DescribeHelp.again, DescribeHelp.settings, DescribeHelp.again]);
+      expect(ai.describedTexts, ['eggs', 'salad', 'a rock']);
+
+      ai.describedTexts.clear();
+      settings.isQuotaPaused = false;
+      line.retryHeld();
+      await drawn(tester);
+      expect(ai.describedTexts, ['eggs', 'salad']);
+      expect(line.entries.single.text, 'a rock');
+      expect(dao.meals, hasLength(2));
     });
 
     testWidgets('after a minute of nothing is not sent again by itself: the '

@@ -245,7 +245,9 @@ void main() {
       await tester.pumpAndSettle();
       final tile = tester.widget<ListTile>(find.descendant(
           of: _photo('a2'), matching: find.byType(ListTile)));
-      expect((tile.title! as Text).data, matches(taken));
+      final title = tile.title! as Text;
+      // As it is read: Chinese draws it with its date held together.
+      expect(title.data ?? title.textSpan!.toPlainText(), matches(taken));
       expect(find.textContaining('IMG_2'), findsNothing);
     });
   }
@@ -570,9 +572,12 @@ void main() {
 
   /// The line on the page that says why the last run stopped.
   Finder stopNote() => find.byKey(const Key('coverageStopped'));
-  String stopNoteText(WidgetTester tester) => tester
-      .widget<Text>(find.descendant(of: stopNote(), matching: find.byType(Text)))
-      .data!;
+  String stopNoteText(WidgetTester tester) {
+    final note = tester.widget<Text>(
+        find.descendant(of: stopNote(), matching: find.byType(Text)));
+    // In Chinese a span that keeps '3 张' on one line (unit_text.dart).
+    return note.data ?? note.textSpan!.toPlainText();
+  }
 
   Future<void> stopOnNetworkFailure(WidgetTester tester, Locale locale) async {
     library.assets = [
@@ -1412,8 +1417,9 @@ void main() {
         '1 Meta glasses photo (switched off in Settings › Photos)');
     expect(en.covGlassesOffCount(3),
         '3 Meta glasses photos (switched off in Settings › Photos)');
-    // The switch's own label.
-    expect(en.covGlassesOffCount(3), contains(en.settingsRowWatchGlasses));
+    // The switch's own label, without its capitals.
+    expect(en.covGlassesOffCount(3).toLowerCase(),
+        contains(en.settingsRowWatchGlasses.toLowerCase()));
     expect(zh.covGlassesOffCount(2), '2 张 Meta 眼镜照片（已在 设置 › 照片 里关闭）');
     expect(zh.covGlassesOffCount(2), contains(zh.settingsSectionPhotos));
   });

@@ -1156,7 +1156,7 @@ void main() {
           final row = find.byKey(ValueKey('usualRow:${oatmeal.key}'));
           expect(row, findsOneWidget);
           // No ASCII colon after a Chinese label (nlMacroAmount).
-          expect(find.text('~1,320 ${lang == 'zh' ? '千卡' : 'kcal'} · '
+          expect(find.text('~1,320 ${lang == 'zh' ? '千卡\n' : 'kcal · '}'
               '${lang == 'zh' ? '蛋白 ' : 'P: '}10g · '
               '${lang == 'zh' ? '碳水 ' : 'C: '}155g · '
               '${lang == 'zh' ? '脂肪 ' : 'F: '}6g'), findsOneWidget);

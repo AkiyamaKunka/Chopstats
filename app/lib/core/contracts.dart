@@ -839,6 +839,19 @@ class NlReply {
       this.applied = false});
 }
 
+/// What helps with a description that could not be estimated.
+enum DescribeHelp {
+  /// Sending it again may.
+  again,
+
+  /// The key, the model, the account or the AI service has to be put right
+  /// first.
+  settings,
+
+  /// Other words: the same ones would be answered the same.
+  words,
+}
+
 /// Result of describing a meal in free text: the food analyses the reply
 /// holds (coerced, NOT yet saved), else [error] for display.
 class DescribeOutcome {
@@ -847,7 +860,8 @@ class DescribeOutcome {
       this.more = const [],
       this.error,
       this.passing = false,
-      this.quotaPaused = false});
+      this.quotaPaused = false,
+      this.help = DescribeHelp.again});
 
   /// The meal; the first one when the text described several.
   final Map<String, dynamic>? analysis;
@@ -868,6 +882,9 @@ class DescribeOutcome {
   /// Refused for Gemini's daily limit. [error] names the end of the pause as
   /// of this moment ("tomorrow"): what shows it later words it again.
   final bool quotaPaused;
+
+  /// What the user can do about [error].
+  final DescribeHelp help;
 
   bool get ok => analysis != null;
   List<Map<String, dynamic>> get meals => [?analysis, ...more];

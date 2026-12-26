@@ -67,7 +67,7 @@ import '../l10n/app_localizations.dart';
 import '../l10n/app_localizations_en.dart';
 // item_portion.dart and meal_link_logic.dart read the form's numbers by this file's rules
 // ([parseNumberField]): the two libraries import each other.
-import 'item_portion.dart' show largestPortion;
+import 'item_portion.dart' show largestPortion, sameUnit;
 import 'meal_link_logic.dart' show shareLackingTotals;
 
 // The stored meal clock's codec lives in core; the editor's importers still
@@ -307,6 +307,24 @@ class MealItemDraft {
   /// loaded, or as a note's answer gave it. Null for a row Add item made,
   /// whose numbers are the user's.
   final String? cameAs;
+
+  /// [cameAs] at the amount the AI gave the food, where the user gave it
+  /// another one since, in the Portion field alone, and saved the meal: the
+  /// name the item keeps (`ai_name`). [cameAs] for every other row.
+  late final String? loggedAs = _loggedAs();
+
+  String? _loggedAs() {
+    final was = cameAs, food = stored, mark = food?['user'];
+    if (was == null || mark is! Map || mark['by'] != kMarkByPortion) return was;
+    final ai = mark['ai_name'];
+    if (ai is! String || !usualMarkValid(food, null)) return was;
+    final then = readNamePortion(ai), now = readNamePortion(was);
+    final same = !then.implied &&
+        !now.implied &&
+        sameUnit(then, now) &&
+        splitNamePortion(ai).food == splitNamePortion(was).food;
+    return same ? ai : was;
+  }
 
   /// The stored item this row was loaded from; null for a row the user
   /// added.

@@ -21,7 +21,8 @@ class MealDayChoice extends StatelessWidget {
     required this.onSelected,
   });
 
-  /// The days ('YYYY-MM-DD') in their order, each as it is shown.
+  /// The days ('YYYY-MM-DD') in their order, each as it is shown; or two times
+  /// of one day, under names of the page's own.
   final List<({String day, String label})> days;
 
   /// The one the meal goes on.

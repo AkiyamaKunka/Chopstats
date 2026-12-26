@@ -16,7 +16,10 @@
 /// another day.
 library;
 
+import 'dart:async';
+
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show SemanticsService;
 
 import '../../core/contracts.dart';
 import '../../core/shared_generated.dart';
@@ -24,7 +27,7 @@ import '../l10n.dart';
 import '../large_text.dart';
 import '../meal_edit_logic.dart' show normalizeTypedNumber;
 import '../theme/tokens.dart';
-import '../unit_text.dart' show unitText;
+import '../unit_text.dart' show drawnUnits, unitText;
 import '../units.dart';
 import '../widgets/discard_guard.dart';
 import '../widgets/grouped.dart' show GroupedCard, GroupedRow, cellColor;
@@ -182,6 +185,44 @@ class _LogBodySheetState extends State<LogBodySheet> {
     for (final c in [_weight, _waist, _chest, _hip]) {
       c.addListener(_watchTyped);
     }
+    _weightSeen = _weight.text;
+    _weight.addListener(_tellNote);
+  }
+
+  /// The Weight field's text as last seen: its listener also hears the
+  /// cursor move.
+  late String _weightSeen;
+
+  /// Runs from the last digit typed until [_sayNote].
+  Timer? _noteTimer;
+
+  /// Whether the weight's note is a live region now: how TalkBack, which
+  /// takes no announcements, is told it.
+  final ValueNotifier<bool> _noteLive = ValueNotifier(false);
+
+  /// A screen reader stays on the field while a weight is typed, so it is
+  /// told the note under it: a second after the last digit, not at each.
+  void _tellNote() {
+    if (_weight.text == _weightSeen) return;
+    _weightSeen = _weight.text;
+    _noteTimer?.cancel();
+    _noteLive.value = false;
+    _noteTimer = Timer(const Duration(seconds: 1), _sayNote);
+  }
+
+  void _sayNote() {
+    // Saving, or the sheet has gone or stands under a question.
+    if (!mounted || _busy) return;
+    if (!(ModalRoute.of(context)?.isCurrent ?? true)) return;
+    final kg = _parseWeight().$1;
+    final note = kg == null ? null : widget.weightNote?.call(kg);
+    if (note == null) return;
+    if (MediaQuery.maybeSupportsAnnounceOf(context) ?? false) {
+      unawaited(SemanticsService.sendAnnouncement(
+          View.of(context), note, Directionality.of(context)));
+    } else {
+      _noteLive.value = true;
+    }
   }
 
   /// Whether the last build held back for typed values: a field edit that
@@ -219,6 +260,8 @@ class _LogBodySheetState extends State<LogBodySheet> {
 
   @override
   void dispose() {
+    _noteTimer?.cancel();
+    _noteLive.dispose();
     _weight.dispose();
     _waist.dispose();
     _chest.dispose();
@@ -423,21 +466,41 @@ class _LogBodySheetState extends State<LogBodySheet> {
         ),
       );
 
+  TextStyle? _noteStyle(BuildContext context) => Theme.of(context)
+      .textTheme
+      .bodySmall
+      ?.copyWith(color: context.colors.secondaryLabel);
+
   /// [LogBodySheet.weightNote], as the number is typed. Null at a first
   /// weigh-in, which has nothing to be compared with.
   Widget? _note(BuildContext context) {
     final note = widget.weightNote;
     if (note == null || note(null) == null) return null;
-    return ValueListenableBuilder(
-      valueListenable: _weight,
-      builder: (context, _, _) => unitText(
-          context.l10n, note(_parseWeight().$1) ?? '',
-          key: const Key('bodySheetWeightNote'),
-          style: Theme.of(context)
-              .textTheme
-              .bodySmall
-              ?.copyWith(color: context.colors.secondaryLabel)),
+    return ListenableBuilder(
+      listenable: Listenable.merge([_weight, _noteLive]),
+      builder: (context, _) => Semantics(
+        container: true,
+        liveRegion: _noteLive.value,
+        child: unitText(context.l10n, note(_parseWeight().$1) ?? '',
+            key: const Key('bodySheetWeightNote'),
+            style: _noteStyle(context)),
+      ),
     );
+  }
+
+  /// What stays in view under the typed weight at accessibility sizes, in a
+  /// field [width] wide: its note, which the number pad covered.
+  double _downToNote(BuildContext context, double width) {
+    final note = widget.weightNote?.call(_parseWeight().$1);
+    if (note == null) return 20;
+    // The theme's padding inside the field (14 pt at either side, 12 under
+    // the number), the framework's 4 over the note, and 12 to the pad.
+    return textHeight(
+            context, drawnUnits(context.l10n, note), _noteStyle(context),
+            width: width - 28) +
+        12 +
+        4 +
+        12;
   }
 
   /// How many of the girth fields stand beside each other in [width]: all
@@ -495,11 +558,11 @@ class _LogBodySheetState extends State<LogBodySheet> {
     // is too far down to show with the first of them. The number is no
     // larger there: it is large already, and has to fit beside its unit.
     final note = _note(context);
-    Widget weight({required bool plain}) => _field(
+    Widget weight({required bool plain, double below = _downToSave}) => _field(
         _weight, 'bodyWeightField', l.bodyFieldWeight,
         weightUnitLabel(widget.imperial),
         autofocus: _startTyping,
-        below: large ? 20 : _downToSave,
+        below: below,
         style: plain
             ? null
             : context.nums.value.copyWith(
@@ -566,7 +629,16 @@ class _LogBodySheetState extends State<LogBodySheet> {
               return Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  weight(plain: large),
+                  if (large)
+                    // Its note has more lines or fewer as it is typed.
+                    ValueListenableBuilder(
+                      valueListenable: _weight,
+                      builder: (context, _, _) => weight(
+                          plain: true,
+                          below: _downToNote(context, constraints.maxWidth)),
+                    )
+                  else
+                    weight(plain: false),
                   const SizedBox(height: AppSpace.s16),
                   hint,
                   const SizedBox(height: AppSpace.s8),

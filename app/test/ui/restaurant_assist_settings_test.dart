@@ -271,7 +271,7 @@ void main() {
       final settings = _planSettings();
       final c = _Controls(_plan);
       await pump(tester, settings, c);
-      expect(find.text('Restaurant nutrition'), findsWidgets);
+      expect(find.text('Restaurant Nutrition'), findsWidgets);
       expect(
           find.descendant(
               of: find.byKey(const Key('restaurantModeRow')),
@@ -764,7 +764,9 @@ void main() {
         expect(find.byType(RestaurantAssistSection, skipOffstage: false),
             findsNothing,
             reason: 'its page is not open');
-        await tester.tap(find.byKey(Key(opener)));
+        // By its top: the card can be longer than the screen in this size.
+        await tester.tapAt(
+            tester.getTopLeft(find.byKey(Key(opener))) + const Offset(60, 30));
         await tester.pumpAndSettle();
         expect(
             find.byType(opener == 'firstRunCard'

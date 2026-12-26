@@ -40,7 +40,7 @@ class DescribeDraft {
   /// `day` and `time`, the day ('YYYY-MM-DD') and the clock ('07:15 PM') the
   /// words are for when they name none, `begun`, the local time they were
   /// begun, and `setBack`, the day the user did not want: the one they name,
-  /// or that of the page.
+  /// or that of the page; or which of two times of one day was chosen.
   static const document = 'describe_draft';
   static const documentVersion = 1;
 
@@ -93,7 +93,9 @@ class DescribeDraft {
           text: text,
           day: string('day'),
           time: string('time'),
-          begun: DateTime.tryParse(string('begun') ?? ''),
+          // An earlier version did not say when: they were kept at `at`.
+          begun: DateTime.tryParse(string('begun') ?? string('at') ?? '')
+              ?.toLocal(),
           setBack: string('setBack'),
         );
       }

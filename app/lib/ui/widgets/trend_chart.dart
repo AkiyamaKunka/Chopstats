@@ -7,7 +7,6 @@ import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../core/coerce.dart' show isoDate;
 import '../../core/contracts.dart' show WeightEntry;
-import '../app_formats.dart';
 import '../l10n.dart';
 import '../large_text.dart';
 import '../theme/tokens.dart';
@@ -61,19 +60,23 @@ class _TrendChartState extends State<TrendChart> {
   /// lifts, until that day is tapped again or another range is chosen.
   String? _picked;
 
-  /// The finger went down on the day already pointed at.
-  bool _again = false;
-
   @override
   void didUpdateWidget(TrendChart old) {
     super.didUpdateWidget(old);
     if (old.range != widget.range) _picked = null;
   }
 
-  void _pointAt(WeightTrendPainter chart, double dx, double width) {
+  /// Points at the day under [dx]; where [again] puts away the day already
+  /// pointed at, a tap on it does.
+  void _pointAt(WeightTrendPainter chart, double dx, double width,
+      {bool again = false}) {
     final i = chart.entryAt(dx, width);
     final day = i == null ? null : chart.entries[i].date;
-    if (day == null || day == _picked) return;
+    if (day == null) return;
+    if (day == _picked) {
+      if (again) setState(() => _picked = null);
+      return;
+    }
     HapticFeedback.selectionClick();
     setState(() => _picked = day);
   }
@@ -87,14 +90,10 @@ class _TrendChartState extends State<TrendChart> {
       return GestureDetector(
         excludeFromSemantics: true,
         behavior: HitTestBehavior.opaque,
-        onTapDown: (details) {
-          final before = _picked;
-          _pointAt(chart, details.localPosition.dx, width);
-          _again = before != null && before == _picked;
-        },
-        onTapUp: (_) {
-          if (_again) setState(() => _picked = null);
-        },
+        // Not on the way down: a finger that rests here for a moment and
+        // then scrolls the page would have pointed at a day.
+        onTapUp: (details) =>
+            _pointAt(chart, details.localPosition.dx, width, again: true),
         onHorizontalDragStart: (details) =>
             _pointAt(chart, details.localPosition.dx, width),
         onHorizontalDragUpdate: (details) =>
@@ -118,32 +117,29 @@ class DayName extends StatelessWidget {
   final String date;
   final DateTime now;
 
+  /// The weekday an English date begins with, and its first three letters.
+  static final RegExp _englishWeekday = RegExp(r'^([A-Z][a-z]{2})[a-z]*day,');
+
   @override
   Widget build(BuildContext context) {
     final colors = context.colors;
     final style =
         Theme.of(context).textTheme.bodyLarge?.copyWith(color: colors.label);
     const strong = TextStyle(fontWeight: FontWeight.w600);
-    final text = context.friendlyDay(date, now: now);
+    var text = context.friendlyDay(date, now: now);
+    // At the largest sizes 'Wednesday' alone is wider than the row, and
+    // broke inside the word: every weekday is short then, as in History.
+    if (isLargeText(context)) {
+      text = text.replaceFirstMapped(_englishWeekday, (day) => '${day[1]},');
+    }
     if (date == isoDate(now)) return Text(text, style: style?.merge(strong));
     final comma = text.indexOf(', ');
     if (comma < 0) return unitText(context.l10n, text, style: style);
-    final weekday = text.substring(0, comma);
-    final named = Text.rich(TextSpan(style: style, children: [
-      TextSpan(text: weekday, style: strong),
+    return Text.rich(TextSpan(style: style, children: [
+      TextSpan(text: text.substring(0, comma), style: strong),
       TextSpan(
           text: text.substring(comma),
           style: TextStyle(color: colors.secondaryLabel)),
     ]));
-    if (!isLargeText(context)) return named;
-    // At the largest sizes 'Wednesday' alone is wider than the row, and
-    // broke inside the word: the date stands without it then.
-    return LayoutBuilder(
-        builder: (context, constraints) =>
-            textWidth(context, weekday, style?.merge(strong)) <=
-                    constraints.maxWidth
-                ? named
-                : Text(AppFormats.shortDate(context, date, now: now),
-                    style: style));
   }
 }

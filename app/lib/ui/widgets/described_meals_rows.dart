@@ -6,7 +6,9 @@
 ///  * Not estimated: the words and the reason, with Retry, Edit text and an
 ///    x. It stays until the user does something about it. While the daily
 ///    limit of a Gemini model holds it, the lighter model stands in the
-///    place of Retry (lighter_model.dart): Retry could send nothing.
+///    place of Retry (lighter_model.dart): Retry could send nothing. After a
+///    refusal of the key, the model or the account, Fix (it opens AI Provider)
+///    stands before Retry; where only other words help, Edit text does.
 ///  * Logged: "Meal logged: Beef noodle soup — ~650 kcal" in the place of the
 ///    words, for [DescribedMeals.loggedFor]; a tap goes to the meal. Its card
 ///    is in the list by then, and the row goes.
@@ -18,7 +20,7 @@
 /// the row does once the user goes to it. The words are not part of it.
 library;
 
-import 'dart:async' show Timer, unawaited;
+import 'dart:async' show FutureOr, Timer, unawaited;
 
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/material.dart';
@@ -33,6 +35,7 @@ import '../lighter_model.dart';
 import '../screens/add_flow.dart' show editDescription;
 import '../screens/day_detail_screen.dart' show dayTitle;
 import '../../core/coerce.dart' show otherDay;
+import '../../core/contracts.dart' show DescribeHelp;
 import '../theme/tokens.dart';
 import '../unit_text.dart';
 import 'grouped.dart' show GroupedCard, kGroupInset;
@@ -47,6 +50,8 @@ class DescribedMealsRows extends StatefulWidget {
     required this.line,
     required this.onShow,
     this.day,
+    this.onUseLighter,
+    this.onOpenAiProvider,
     this.margin = const EdgeInsets.fromLTRB(kGroupInset, 8, kGroupInset, 0),
     this.now,
   });
@@ -59,6 +64,13 @@ class DescribedMealsRows extends StatefulWidget {
   /// The rows of this day only ('YYYY-MM-DD'), on its own page. Null shows
   /// every one, and names the day of those for another day than today.
   final String? day;
+
+  /// Puts the lighter model in use. Null: [useLighterModel] alone.
+  final Future<void> Function(String model)? onUseLighter;
+
+  /// Opens AI Provider, and completes when the user is back. Null shows no
+  /// button for it.
+  final FutureOr<void> Function()? onOpenAiProvider;
 
   /// Around each row's cell.
   final EdgeInsets margin;
@@ -115,6 +127,8 @@ class _DescribedMealsRowsState extends State<DescribedMealsRows> {
                         onShow: widget.onShow,
                         onTapped: _onTapped,
                         namesDay: day == null,
+                        onUseLighter: widget.onUseLighter,
+                        onOpenAiProvider: widget.onOpenAiProvider,
                         margin: widget.margin,
                         now: widget.now ?? DateTime.now,
                       ),
@@ -145,6 +159,8 @@ class _DescribedRow extends StatefulWidget {
     required this.onShow,
     required this.onTapped,
     required this.namesDay,
+    required this.onUseLighter,
+    required this.onOpenAiProvider,
     required this.margin,
     required this.now,
   });
@@ -156,6 +172,8 @@ class _DescribedRow extends StatefulWidget {
   /// Retry or the x was tapped, and the rows are about to be shorter.
   final VoidCallback onTapped;
   final bool namesDay;
+  final Future<void> Function(String model)? onUseLighter;
+  final FutureOr<void> Function()? onOpenAiProvider;
   final EdgeInsets margin;
   final DateTime Function() now;
 
@@ -232,18 +250,27 @@ class _DescribedRowState extends State<_DescribedRow> {
   /// The AI may be another one than the user allowed when they described the
   /// meal: asked again, as before every send (App Store 5.1.2(i)).
   ///
-  /// [lighter]: the model to send it with, put in use first.
-  Future<void> _retry([String? lighter]) async {
+  /// [lighter]: the model to send it with, put in use first. With it, or
+  /// once AI Provider was [changed], the others that waited for the same go
+  /// on too.
+  Future<void> _retry({String? lighter, bool changed = false}) async {
     if (_askingConsent) return;
     _askingConsent = true;
     final settings = widget.line.settings;
     final allowed = await ensureAiConsent(context, settings);
     if (allowed && lighter != null && mounted) {
-      await useLighterModel(context, settings, lighter);
+      final use = widget.onUseLighter;
+      await (use == null
+          ? useLighterModel(context, settings, lighter)
+          : use(lighter));
     }
     _askingConsent = false;
     if (!allowed) return;
-    widget.line.retry(widget.entry);
+    if (lighter != null || changed) {
+      widget.line.retryHeld();
+    } else {
+      widget.line.retry(widget.entry);
+    }
     if (!mounted) return;
     widget.onTapped();
     // The button stood under the reason, which is gone in the next frame: in
@@ -251,6 +278,27 @@ class _DescribedRowState extends State<_DescribedRow> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(_bringIntoView());
     });
+  }
+
+  /// The key, the model or the AI service is put right there. Back without a
+  /// change, nothing is sent: it would be refused the same.
+  Future<void> _openAiProvider() async {
+    final settings = widget.line.settings;
+    Object now() => (
+          settings.provider,
+          settings.apiKey,
+          settings.model,
+          settings.serverBaseUrl,
+          settings.serverBackend,
+          settings.serverModel,
+        );
+    final before = now();
+    await widget.onOpenAiProvider!();
+    if (mounted &&
+        widget.entry.state == DescribedState.failed &&
+        now() != before) {
+      await _retry(changed: true);
+    }
   }
 
   void _remove() {
@@ -271,6 +319,16 @@ class _DescribedRowState extends State<_DescribedRow> {
         ));
   }
 
+  static Widget _button(
+          {required Key key,
+          required bool filled,
+          required VoidCallback onPressed,
+          required String label}) =>
+      filled
+          ? FilledButton.tonal(
+              key: key, onPressed: onPressed, child: Text(label))
+          : TextButton(key: key, onPressed: onPressed, child: Text(label));
+
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
@@ -285,6 +343,14 @@ class _DescribedRowState extends State<_DescribedRow> {
     final failed = entry.state == DescribedState.failed;
     final day = widget.namesDay && !logged ? otherDay(entry.day, now) : null;
     final lighter = failed ? widget.line.lighterFor(entry) : null;
+    final edit = _button(
+        key: const Key('describedEdit'),
+        filled: entry.help == DescribeHelp.words,
+        onPressed: () =>
+            editDescription(context, widget.line, entry, now: widget.now),
+        label: l.describedEdit);
+    final fix = entry.help == DescribeHelp.settings &&
+        widget.onOpenAiProvider != null;
 
     final line = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -361,25 +427,27 @@ class _DescribedRowState extends State<_DescribedRow> {
                   spacing: AppSpace.s8,
                   runSpacing: AppSpace.s8,
                   children: [
-                    if (lighter == null)
+                    if (fix)
                       FilledButton.tonal(
-                        key: const Key('describedRetry'),
-                        onPressed: _retry,
-                        child: Text(l.retry),
-                      )
+                        // Short: "AI Provider" is cut at the largest text.
+                        key: const Key('describedFix'),
+                        onPressed: _openAiProvider,
+                        child: Text(l.fixAction),
+                      ),
+                    if (entry.help == DescribeHelp.words) edit,
+                    if (lighter == null)
+                      _button(
+                          key: const Key('describedRetry'),
+                          filled: !fix && entry.help != DescribeHelp.words,
+                          onPressed: _retry,
+                          label: l.retry)
                     else
                       FilledButton.tonal(
                         key: const Key('describedUseLighter'),
-                        onPressed: () => _retry(lighter),
+                        onPressed: () => _retry(lighter: lighter),
                         child: Text(l.lighterModelUse),
                       ),
-                    TextButton(
-                      key: const Key('describedEdit'),
-                      onPressed: () => editDescription(
-                          context, widget.line, entry,
-                          now: widget.now),
-                      child: Text(l.describedEdit),
-                    ),
+                    if (entry.help != DescribeHelp.words) edit,
                   ],
                 ),
               ],

@@ -7,12 +7,13 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 
 import '../../core/contracts.dart';
-import '../format.dart' show mealDescription;
+import '../format.dart' show displayTotalCalories, mealDescription;
 import '../l10n.dart';
 import '../meal_in_use.dart';
 import '../meal_thumbs.dart';
 import '../refresh_signal.dart';
 import '../theme/app_theme.dart';
+import '../unit_text.dart';
 import '../write_failure_text.dart';
 import 'grouped.dart' show GroupedCard, kCellRadius;
 
@@ -98,6 +99,12 @@ class SwipeToDeleteMeal extends StatelessWidget {
               Text(mealDescription(meal.analysis, fallback: l.nlUnnamedMeal),
                   style: TextStyle(
                       color: ctx.colors.label, fontWeight: FontWeight.w600)),
+              // Which one, of two with the same name. The day is the page's.
+              unitText(
+                  l,
+                  '${context.clock(meal.time)} · '
+                  '~${l.kcalAmount(displayTotalCalories(meal.analysis))}',
+                  key: const Key('deleteMealWhich')),
               const SizedBox(height: AppSpace.s8),
               Text(l.editorDeleteBody),
             ],

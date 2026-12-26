@@ -107,4 +107,100 @@ void main() {
       expect(tester.takeException(), isNull);
     }
   });
+
+  // Typing scrolls the line being typed into view, not what stands under it.
+  group('at the largest text size the line shows over the number pad while '
+      'typing:', () {
+    for (final (name, size, pad) in const [
+      ('375x667', Size(375, 667), 260.0),
+      ('320x568', Size(320, 568), 216.0),
+      ('390x844', Size(390, 844), 336.0),
+    ]) {
+      for (final (lang, before) in const [
+        ('en', '2026-12-20'),
+        ('en', '2026-11-24'),
+        ('zh', '2026-11-24'),
+      ]) {
+        testWidgets('$name $lang, last on $before', (tester) async {
+          await open(tester, {before: 72.5},
+              size: size, lang: lang, scale: 53 / 17);
+          final field = find.byKey(const Key('bodyWeightField'));
+          await tester.tap(field);
+          for (var i = 1; i <= 5; i++) {
+            tester.view.viewInsets = FakeViewPadding(bottom: pad * i / 5);
+            await tester.pump(const Duration(milliseconds: 50));
+          }
+          await tester.pumpAndSettle();
+          for (final weight in const ['82.1', '8', '72.5']) {
+            await type(tester, weight);
+            expect(tester.getRect(note).bottom,
+                lessThanOrEqualTo(size.height - pad),
+                reason: '"$weight": ${says(tester)}');
+            final typed = tester.getRect(
+                find.descendant(of: field, matching: find.byType(EditableText)));
+            expect(typed.top, greaterThanOrEqualTo(0));
+          }
+        }, skip: !haveIphoneFonts);
+      }
+    }
+  });
+
+  group('a screen reader hears it once the number stands:', () {
+    void announces(WidgetTester tester, bool announces) {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          FakeAccessibilityFeatures(
+              accessibleNavigation: true, supportsAnnounce: announces);
+      addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+    }
+
+    List<String> said(WidgetTester tester) =>
+        [for (final a in tester.takeAnnouncements()) a.message];
+    Future<void> second(WidgetTester tester) =>
+        tester.pump(const Duration(seconds: 1));
+
+    testWidgets('iPhone', (tester) async {
+      announces(tester, true);
+      await open(tester, {'2026-12-20': 72.5});
+      await second(tester);
+      expect(said(tester), isEmpty, reason: 'nothing typed');
+      for (final typed in const ['82', '82.', '82.1']) {
+        await type(tester, typed);
+      }
+      expect(said(tester), isEmpty, reason: 'not on every key');
+      await second(tester);
+      expect(said(tester), ['9.6 kg more than yesterday']);
+      await second(tester);
+      expect(said(tester), isEmpty, reason: 'once');
+      for (final none in const ['8', '']) {
+        await type(tester, none);
+        await second(tester);
+        expect(said(tester), isEmpty, reason: '"$none" is no weight');
+      }
+      // Saved within the second: the sheet has gone.
+      await type(tester, '72.1');
+      await tester.tap(find.byKey(const Key('bodySheetSave')));
+      await tester.pumpAndSettle();
+      await second(tester);
+      expect(said(tester), isEmpty);
+    });
+
+    testWidgets('Android, which takes no announcements', (tester) async {
+      announces(tester, false);
+      final semantics = tester.ensureSemantics();
+      await open(tester, {'2026-12-20': 72.5});
+      bool live() => tester.getSemantics(note).flagsCollection.isLiveRegion;
+      await second(tester);
+      expect(live(), isFalse);
+      await type(tester, '82.1');
+      expect(live(), isFalse);
+      await second(tester);
+      expect(live(), isTrue);
+      expect(tester.getSemantics(note).label, '9.6 kg more than yesterday');
+      await type(tester, '82');
+      expect(live(), isFalse, reason: 'silent again while typing');
+      expect(said(tester), isEmpty);
+      semantics.dispose();
+    });
+  });
 }

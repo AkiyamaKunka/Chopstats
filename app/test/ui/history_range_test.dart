@@ -6,11 +6,12 @@
 import 'dart:async';
 import 'dart:ui' show Tristate;
 
-import 'package:calorie_tracker/core/coerce.dart' show isoDate;
+import 'package:calorie_tracker/core/coerce.dart' show addCalendarDays, isoDate;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/ui/app.dart';
 import 'package:calorie_tracker/ui/screens/history_screen.dart';
 import 'package:calorie_tracker/ui/widgets/grouped.dart';
+import 'package:calorie_tracker/ui/widgets/history_body.dart';
 import 'package:calorie_tracker/ui/widgets/macro_chart.dart';
 import 'package:calorie_tracker/ui/widgets/states.dart';
 import 'package:flutter/material.dart';
@@ -27,7 +28,11 @@ import 'theme_contrast_test.dart' show contrast;
 final _now = DateTime(2026, 12, 21, 15);
 
 Meal _meal(String date, num kcal,
-        {num protein = 0, num carbs = 0, num fat = 0, bool food = true}) =>
+        {num protein = 0,
+        num carbs = 0,
+        num fat = 0,
+        bool food = true,
+        String name = 'Lunch'}) =>
     Meal(
       id: 0,
       date: date,
@@ -37,7 +42,7 @@ Meal _meal(String date, num kcal,
       imageHash: 'h$date$kcal',
       analysis: {
         'is_food': food,
-        'meal_description': 'Lunch',
+        'meal_description': name,
         'total_calories': kcal,
         'total_protein_g': protein,
         'total_carbs_g': carbs,
@@ -623,6 +628,55 @@ void main() {
     expect(tester.getSemantics(_day('2026-12-20')).label,
         contains('Lunch · Lunch'));
     handle.dispose();
+  });
+
+  testWidgets('a line of a day\'s foods never begins with the dot between two',
+      (tester) async {
+    await _pumpHistory(tester, _Dao([
+      for (var i = 0; i < 28; i++)
+        for (final (n, name) in [
+          'Chicken soup ${'n' * i}',
+          'Flat white',
+          'Rice',
+        ].indexed)
+          _meal(isoDate(addCalendarDays(_now, -i)), 500 + n, name: name),
+    ]), size: const Size(390, 5000));
+    await _pick(tester, 30);
+    var dots = 0;
+    for (final text in tester.renderObjectList<RenderParagraph>(find.descendant(
+        of: find.byType(SliverHistoryBody),
+        matching: find.byType(RichText)))) {
+      final drawn = text.text.toPlainText(includeSemanticsLabels: false);
+      if (!drawn.contains('Flat white')) continue;
+      for (final dot in '·'.allMatches(drawn)) {
+        final box = text.getBoxesForSelection(TextSelection(
+            baseOffset: dot.start, extentOffset: dot.end));
+        if (box.isEmpty) continue;
+        dots++;
+        expect(box.first.left, greaterThan(1), reason: drawn);
+      }
+    }
+    expect(dots, greaterThan(28));
+  });
+
+  testWidgets('a scrolled page does not paint the chart again', (tester) async {
+    await _pumpHistory(tester, _Dao(_daily(30)), size: const Size(390, 844));
+    final chart =
+        tester.renderObject(find.byKey(const Key('calorieTrendChart')));
+    var paints = 0;
+    debugOnProfilePaint = (object) {
+      if (object == chart) paints++;
+    };
+    addTearDown(() => debugOnProfilePaint = null);
+    final finger = await tester.startGesture(const Offset(195, 700));
+    for (var i = 0; i < 5; i++) {
+      await finger.moveBy(const Offset(0, -20));
+      await tester.pump(const Duration(milliseconds: 16));
+    }
+    await finger.up();
+    await tester.pumpAndSettle();
+    debugOnProfilePaint = null;
+    expect(paints, 0);
   });
 
   group('the calendar', () {

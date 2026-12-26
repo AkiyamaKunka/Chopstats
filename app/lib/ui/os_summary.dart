@@ -322,13 +322,18 @@ Future<void> _armOnce({
       for (var d = 1; d <= kSummaryQuietAfterDays; d++)
         if (withMeals.contains(isoDate(addCalendarDays(day, -d)))) d,
     ].firstOrNull;
-    if (since == null) continue;
+    // One the phone already holds for the next slot still comes: an older
+    // version armed every evening, and nobody told this user that the
+    // summary now waits for a meal. It is the last, and says so.
+    if (since == null && !(k == 0 && pending.any((c) => c.slot == slot))) {
+      continue;
+    }
     final card = emptyDaySummary(
       day: day,
       strings: strings,
       forYesterday: forYesterday,
       onDay: onDay,
-      last: since == kSummaryQuietAfterDays,
+      last: since == null || since == kSummaryQuietAfterDays,
     );
     cards.add((id: id, slot: slot, day: day, card: card));
   }

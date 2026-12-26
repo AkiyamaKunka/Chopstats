@@ -193,14 +193,14 @@ void main() {
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('confirmBulkAction')));
       await tester.pumpAndSettle();
-      final note = tester
-          .widget<Text>(
-            find.descendant(
-              of: find.byKey(const Key('coverageStopped')),
-              matching: find.byType(Text),
-            ),
-          )
-          .data!;
+      final line = tester.widget<Text>(
+        find.descendant(
+          of: find.byKey(const Key('coverageStopped')),
+          matching: find.byType(Text),
+        ),
+      );
+      // In Chinese a span that keeps '3 张' on one line (unit_text.dart).
+      final note = line.data ?? line.textSpan!.toPlainText();
       expect(note, startsWith(l.covStoppedLast(l.covProgLogging, 1, 1, '')));
       if (lang == 'en') {
         expect(note, contains('rejected the API key'));

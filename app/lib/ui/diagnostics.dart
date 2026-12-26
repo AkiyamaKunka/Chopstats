@@ -45,7 +45,8 @@ import 'outcome_text.dart'
         accountBlockedText,
         isBadServerAddress,
         isModelNotFree,
-        serverNotReadyText;
+        serverNotReadyText,
+        topUpFix;
 import 'provider_names.dart';
 import 'services.dart';
 
@@ -275,9 +276,7 @@ class ProviderDiagnostics {
             : DiagResult(
                 l.diagStageAuth, DiagStatus.warn, l.diagOutOfCredit,
                 detail: probe.message,
-                fix: mainlandEdition
-                    ? l.diagFixTopUpMainland
-                    : l.diagFixTopUp);
+                fix: topUpFix(l, provider));
       case KeyProbeResult.rateLimited:
         // The own server's check reached no verdict on the key (the proxy
         // in front of a stopped server answered 502, no answer in time, a

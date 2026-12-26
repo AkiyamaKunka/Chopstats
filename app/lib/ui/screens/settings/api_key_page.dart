@@ -108,6 +108,11 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   /// The key field was edited, and the edit is not over yet.
   bool _keyEdited = false;
 
+  /// The key that needs no check: the one saved when the page was opened, or
+  /// one that was found to work. Neither it nor a part of it, on the way to
+  /// deleting it, is sent to the service.
+  String _knownKey = '';
+
   /// The key a pasted one took the place of, while this page is open: a
   /// service shows a key only once, so it can be put back when the new one is
   /// refused.
@@ -127,6 +132,16 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   /// Whether the page was last drawn as the mainland edition's, which lists
   /// its own services only.
   bool _drawnForMainland = mainlandEdition;
+
+  /// Whether the key comes before the list of services: for who has none yet,
+  /// the button, Paste and what to do are then on the first screen of a small
+  /// phone. In Chinese the list stays first, because the first service in it
+  /// needs a VPN in mainland China. Settled once: the page does not change
+  /// its order under a finger.
+  late final bool _keyFirst = _apiActive &&
+      !mainlandEdition &&
+      widget.settings.apiKey.isEmpty &&
+      Localizations.localeOf(context).languageCode != 'zh';
 
   bool get _apiActive => widget.settings.provider != 'server';
 
@@ -149,7 +164,8 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   void _showProvider() {
     final settings = widget.settings;
     _shownFor = settings.provider;
-    _keyController.text = _keyText = _apiActive ? settings.apiKey : '';
+    _keyController.text =
+        _keyText = _knownKey = _apiActive ? settings.apiKey : '';
     _keyEdited = false;
     _replacedKey = null;
     _forgetCheck();
@@ -223,16 +239,22 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     return now.length - start - end;
   }
 
+  /// Whether [text] is what is left of [key] after characters were deleted,
+  /// or all of it.
+  static bool _isPartOf(String key, String text) {
+    var found = 0;
+    for (var i = 0; i < key.length && found < text.length; i++) {
+      if (key[i] == text[found]) found++;
+    }
+    return found == text.length;
+  }
+
   /// The key field was edited, by typing or by the keyboard's own Paste,
   /// which brings along what was copied around the key.
   void _onKeyEdited(String provider, String value) {
     final pasted = _newCharacters(_keyText, value) >= apiKeyMinLength;
     _keyText = value;
     _keyEdited = true;
-    if (_drawnForMainland) {
-      unawaited(_saveKey(provider, value));
-      return;
-    }
     final clean = pasted ? apiKeyFromPaste(value) : null;
     final key = clean ?? value.trim();
     if (clean != null && clean != value) {
@@ -240,6 +262,11 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
       _keyController.value = TextEditingValue(
           text: clean,
           selection: TextSelection.collapsed(offset: clean.length));
+    }
+    // One service: no check, and no word about another one's key.
+    if (_drawnForMainland) {
+      unawaited(_saveKey(provider, key));
+      return;
     }
     final others = isKeyOfAnother(key, provider);
     if (clean != null && !others) _keepReplacedKey(key);
@@ -274,9 +301,13 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     _keyEdited = false;
     if (_othersKey != null) return;
     await _saveKey(provider, _keyController.text);
-    if (!mounted) return;
+    if (!mounted ||
+        !edited ||
+        _isPartOf(_knownKey, _keyController.text.trim())) {
+      return;
+    }
     if (done || !aiConsentNeeded(widget.settings)) return _check(provider);
-    if (!edited || !_checkable(provider, _keyController.text.trim())) return;
+    if (!_checkable(provider, _keyController.text.trim())) return;
     // The question comes over the page, so the keyboard goes first, and the
     // tap that ended the edit does its own work: it may leave the page, open
     // a menu or choose another service.
@@ -410,6 +441,7 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     if (!mounted || run != _checkRun) return;
     if (answer.result == KeyProbeResult.ok) {
       _replacedKey = null;
+      _knownKey = key;
       // As in Test This Provider: photos that waited for a working key go on.
       try {
         await settings.credentialsProven(reachedGeneration: true);
@@ -426,14 +458,14 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   static const _checkDeadline = Duration(seconds: 20);
 
   /// Another model is in use: what was said, or is being asked, is about the
-  /// one before, unless it is about the key or the account alone.
+  /// one before, unless it is about the key or the account alone. Doubao and
+  /// Qwen turn an account away for one model (not activated, not open to the
+  /// key), Google for all.
   void _checkNewModel(String provider) {
     final stale = switch (_answer?.result) {
       null => _checking,
-      KeyProbeResult.rejected ||
-      KeyProbeResult.regionBlocked ||
-      KeyProbeResult.accountBlocked =>
-        false,
+      KeyProbeResult.rejected || KeyProbeResult.regionBlocked => false,
+      KeyProbeResult.accountBlocked => provider != 'gemini',
       _ => true,
     };
     if (stale) unawaited(_check(provider, again: true));
@@ -610,7 +642,8 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     if (_drawnForMainland || site == null || _keyController.text.isNotEmpty) {
       return about;
     }
-    return '${joinCjkSpaces(l.apiKeyHowTo(site, providerLabel(provider)))}'
+    final shown = addressText(context, site);
+    return '${joinCjkSpaces(l.apiKeyHowTo(shown, providerLabel(provider)))}'
         '\n\n$about';
   }
 
@@ -829,46 +862,52 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     // heard no item selected (C36), where every other choice list says it.
     Widget choice(String value, Widget child) =>
         Semantics(selected: value == model ? true : null, child: child);
+    final providers = GroupedSection(
+      header: context.l10n.apiProviderHeader,
+      footer: mainland
+          ? context.l10n.apiProviderFooterMainland
+          : context.l10n.apiProviderFooter,
+      separatorInset: AppSpace.separatorInset,
+      children: [
+        for (final (id, name, note) in kApiKeyChoices)
+          if (!mainland || mainlandProviders.contains(id))
+            GroupedRow(
+              key: Key('providerChoice-$id'),
+              title: name,
+              // The notes tell the services apart by VPN and price.
+              value: mainland ? null : noteLabel(context.l10n, note),
+              selected: settings.provider == id,
+              showChevron: false,
+              trailing: settings.provider == id
+                  ? Icon(Icons.check_rounded,
+                      size: 20, color: context.colors.accent)
+                  // At the largest sizes a long name needs the room.
+                  : isLargeText(context)
+                      ? null
+                      : const SizedBox(width: 20),
+              onTap: () => _selectProvider(id),
+            ),
+      ],
+    );
+    Widget keySection() => GroupedSection(
+          header: context.l10n.apiKeyHeader,
+          footer: _keyFooter(context),
+          separatorInset: AppSpace.separatorInset,
+          children: [
+            if (!mainland) _getKeyButton(context, provider),
+            _keyField(context, provider),
+            if (_pasteBelow(context)) _pasteRow(context, provider),
+            if (_keyStatus(context, provider) case final status?)
+              KeyedSubtree(key: _statusPlace, child: status),
+          ],
+        );
     return GroupedPage(
       title: context.l10n.apiPageTitle,
       children: [
-        GroupedSection(
-          header: context.l10n.apiProviderHeader,
-          footer: mainland
-              ? context.l10n.apiProviderFooterMainland
-              : context.l10n.apiProviderFooter,
-          separatorInset: AppSpace.separatorInset,
-          children: [
-            for (final (id, name, note) in kApiKeyChoices)
-              if (!mainland || mainlandProviders.contains(id))
-                GroupedRow(
-                  key: Key('providerChoice-$id'),
-                  title: name,
-                  // The notes tell the services apart by VPN and price.
-                  value: mainland ? null : noteLabel(context.l10n, note),
-                  selected: settings.provider == id,
-                  showChevron: false,
-                  trailing: settings.provider == id
-                      ? Icon(Icons.check_rounded,
-                          size: 20, color: context.colors.accent)
-                      : const SizedBox(width: 20),
-                  onTap: () => _selectProvider(id),
-                ),
-          ],
-        ),
+        if (_keyFirst && _apiActive) keySection(),
+        providers,
         if (_apiActive) ...[
-          GroupedSection(
-            header: context.l10n.apiKeyHeader,
-            footer: _keyFooter(context),
-            separatorInset: AppSpace.separatorInset,
-            children: [
-              if (!mainland) _getKeyButton(context, provider),
-              _keyField(context, provider),
-              if (_pasteBelow(context)) _pasteRow(context, provider),
-              if (_keyStatus(context, provider) case final status?)
-                KeyedSubtree(key: _statusPlace, child: status),
-            ],
-          ),
+          if (!_keyFirst) keySection(),
           GroupedSection(
             header: context.l10n.modelHeader,
             footer: _customModel ? _modelHelperText(context) : null,

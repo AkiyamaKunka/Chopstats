@@ -133,7 +133,7 @@ void main() {
             child: DayReportCard(
                 date: _today, meals: [ReportMeal(meal: _bowl())])),
         size: const Size(420, 1600));
-    for (final text in ['P 48g', 'C 59g', 'F 9.4g']) {
+    for (final text in ['48 g', '59 g', '9.4 g']) {
       expect(find.text(text), findsOneWidget, reason: text);
     }
     expect(find.text('~514 kcal · P 48g · C 59g · F 9.4g'), findsOneWidget);

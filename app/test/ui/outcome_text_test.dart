@@ -585,6 +585,23 @@ void main() {
     expect(outcomeBody(en, o), isNot(contains('analyzed again after')));
   });
 
+  // Its free amount does not come back, and an account can be set to stop
+  // there: money alone does not help then.
+  test('Qwen without money or free tokens: the switch is named', () {
+    const line =
+        'Provider balance or credits exhausted — check your Qwen billing.';
+    final o = PhotoOutcome(PhotoOutcomeKind.failed, line,
+        retryable: true,
+        errorKind: classifyAnalysisError(line),
+        detail: line);
+    expect(o.errorKind, AnalysisErrorKind.billing);
+    expect(outcomeBody(zh, o), zh.errBillingQwen);
+    expect(outcomeBody(zh, o), contains('「免费额度用完即停」'));
+    expect(outcomeBody(en, o), en.errBillingQwen);
+    expect(billingText(en, line, photo: false), en.errBillingQwenText);
+    expect(billingText(en, null, photo: false), en.errBillingText);
+  });
+
   test('Doubao / OpenRouter model errors keep their provider remedy', () {
     PhotoOutcome o(String line) => PhotoOutcome(PhotoOutcomeKind.failed, line,
         errorKind: classifyAnalysisError(line), detail: line);
@@ -1025,6 +1042,34 @@ void main() {
     expect(line(en, 'rejectedKey'), startsWith('Watch Camera Roll is paused:'));
     expect(line(en, 'rejectedKey'), contains('in AI Provider,'));
     expect(line(en, 'regionBlocked'), contains('Log › From recent photos'));
+  });
+
+  // The own server has an upload key and no API key.
+  test('a refused key of the own server is called its upload key', () {
+    final until = DateTime(2026, 10, 12, 15);
+    for (final l in [en, zh]) {
+      for (final provider in ['gemini', 'server']) {
+        final own = provider == 'server';
+        final texts = [
+          autoScanPausedLine(l,
+              kind: 'rejectedKey',
+              until: until,
+              provider: provider,
+              serverBackend: 'claude',
+              now: DateTime(2026, 10, 12, 9))!,
+          autoScanPausedNotice(l,
+              kind: 'rejectedKey',
+              provider: provider,
+              serverBackend: 'claude')!,
+        ];
+        for (final text in texts) {
+          expect(text, contains(l == zh ? 'AI 服务' : 'AI Provider'));
+          expect(text.contains('API'), !own, reason: text);
+          expect(text.contains(l == zh ? '上传密钥' : 'upload key'), own,
+              reason: text);
+        }
+      }
+    }
   });
 
   // r171 C22: paused for a dietary profile too long for the own server.

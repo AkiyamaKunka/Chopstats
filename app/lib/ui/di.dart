@@ -91,6 +91,7 @@ import 'meal_thumbs.dart';
 import 'phone_region.dart';
 import 'photo_pipeline.dart';
 import 'picked_photo_queue.dart';
+import 'picked_tally.dart' show pickedLineSaid;
 import 'play_channel.dart';
 import 'refresh_signal.dart';
 import 'restaurant_assist_controls.dart';
@@ -680,6 +681,13 @@ class AppServices {
             hashPhoto: (bytes) => compute(originalBytesMd5, bytes)),
         settings: store,
         announce: announcePicked,
+        announceLine: notify == null
+            ? null
+            : pickedLineAnnouncer(
+                l10n: () => localizationsFor(settings.appLanguage),
+                notify: notify,
+                reveals: mealReveals,
+                notifyView: notifyView),
         store: LocalNoBackupStore.platform(),
         keepAlive: keepAlive);
     // The meals described in words, estimated and logged one after another
@@ -1089,6 +1097,27 @@ void Function(PhotoOutcome o) outcomeAnnouncer({
         return;
       }
       notify(line);
+    };
+
+/// The message for several photos picked together whose screen was closed
+/// ([PickedPhotoQueue.announceLine]): one for all of them, with a View to the
+/// last meal logged, offered as that of [outcomeAnnouncer].
+@visibleForTesting
+void Function(PickedPhotoQueue line) pickedLineAnnouncer({
+  required AppLocalizations Function() l10n,
+  required void Function(String message) notify,
+  required MealReveals reveals,
+  void Function(String message, String action, void Function() onAction,
+          bool Function() available, Listenable changes)?
+      notifyView,
+}) =>
+    (line) {
+      final l = l10n();
+      final said = pickedLineSaid(l, line);
+      final meal = line.lastMeal;
+      if (notifyView == null || meal == null) return notify(said);
+      notifyView(said, l.mealViewAction, () => reveals.request(meal),
+          () => reveals.canShowNow, reveals.availability);
     };
 
 /// Descriptions that fail within this time are said once: as long as the

@@ -938,6 +938,13 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (!_canCloseToTabs(logSheetToo: true) || _typingNow(describe: false)) {
       return;
     }
+    // It waits for the shell: first of all, it is told there.
+    if (s.mainlandNotice?.pending() ?? false) {
+      Navigator.of(context).popUntil((route) => route.isFirst);
+      _tellMainlandNoticeWhenIdle();
+      _consentUpdateAnswered().then((_) => _openShortcutWhenOnTop()).ignore();
+      return;
+    }
     shortcuts.take();
     // A way to log that closes here, with a meal logged in it, does not send
     // the app to that meal.
@@ -1639,6 +1646,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               backgroundSchedule: s.backgroundSchedule,
               changes: s.settingsChanges,
               turnOnWatch: _turnOnWatch,
+              // Back to where its button was, unless the user has gone on.
+              onWatchTurnedOn: () {
+                if (_index == 3) setState(() => _index = 0);
+              },
               onProviderPageClosed: _onAiSetUpClosed,
               onFirstKeyWorks: _onFirstKeyWorks,
               restaurantAssist: s.restaurantAssist,

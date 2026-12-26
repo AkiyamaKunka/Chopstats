@@ -92,6 +92,8 @@ void main() {
     expect(_row(4), findsOneWidget);
     expect(_row(3), findsNothing);
     expect(keyboard(tester), isFalse);
+    expect(find.text(_en.fixOlderNote), findsOneWidget,
+        reason: 'the list ends, and says where the others are');
     // The list does what the long text explained.
     expect(find.text(_en.fixIntro), findsNothing);
     expect(find.text(_en.fixNamingTip), findsOneWidget);
@@ -150,10 +152,37 @@ void main() {
     expect(tester.widget<FilledButton>(_send).enabled, isTrue);
   });
 
+  for (final (size, keyboard) in const [
+    (Size(390, 844), 336.0),
+    (Size(375, 667), 260.0),
+    (Size(320, 568), 253.0),
+  ]) {
+    testWidgets('$size: a tap on the field under the meals keeps the button '
+        'above the keyboard', (tester) async {
+      for (var i = 1; i <= 6; i++) {
+        dao.seed(_meal(i, i, '11:0$i AM', 'Soup $i', 300));
+      }
+      await pump(tester, size: size);
+      await tester.ensureVisible(_field);
+      await tester.pumpAndSettle();
+      await tester.tap(_field);
+      await tester.pump();
+      tester.view.viewInsets =
+          FakeViewPadding(bottom: keyboard * tester.view.devicePixelRatio);
+      addTearDown(tester.view.resetViewInsets);
+      await tester.pumpAndSettle();
+      expect(tester.getBottomLeft(_send).dy,
+          lessThanOrEqualTo(size.height - keyboard));
+      expect(tester.getTopLeft(_field).dy,
+          greaterThanOrEqualTo(tester.getBottomLeft(find.byType(AppBar)).dy));
+    }, skip: !haveIphoneFonts);
+  }
+
   testWidgets('no meals: the field with the keyboard up and the whole help',
       (tester) async {
     await pump(tester);
     expect(find.text(_en.fixPickHeader), findsNothing);
+    expect(find.text(_en.fixOlderNote), findsNothing);
     expect(find.text(_en.fixIntro), findsOneWidget);
     expect(keyboard(tester), isTrue);
   });

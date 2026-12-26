@@ -265,6 +265,48 @@ void main() {
       expect(_text(tester, 'editorCalories'), '570');
     });
 
+    testWidgets('undone after only the description was typed: a total the '
+        'foods do not add up to is back too', (tester) async {
+      final meal = checkMeal(date: _day);
+      await _open(tester,
+          meal: Meal(
+              id: 7,
+              date: meal.date,
+              time: meal.time,
+              timestamp: meal.timestamp,
+              source: meal.source,
+              imageHash: meal.imageHash,
+              analysis: {...meal.analysis, 'total_calories': 1000}));
+      final before = _form(tester);
+      await _tap(tester, 'itemToggle1');
+      await _tap(tester, 'removeItem1');
+      await tester.enterText(_key('editorDescription'), 'Dinner');
+      await _wait(tester);
+      await _tap(tester, 'itemRemovedUndo');
+      expect(_form(tester), before);
+      expect(_text(tester, 'editorCalories'), '1000');
+      expect(_text(tester, 'editorDescription'), 'Dinner');
+    });
+
+    testWidgets('undone in the middle of a number of another food: its grams '
+        'are those of the number typed, not of its first digit',
+        (tester) async {
+      await _open(tester);
+      final before = _form(tester);
+      await _tap(tester, 'itemToggle0');
+      await _tap(tester, 'itemToggle1');
+      await _tap(tester, 'itemCal0');
+      await _type(tester, 'itemCal0', '4');
+      await _tap(tester, 'removeItem1');
+      await _wait(tester);
+      await _tap(tester, 'itemRemovedUndo');
+      await tester.enterText(_key('itemCal0'), '470');
+      await tester.pump();
+      expect(_text(tester, 'itemPro0'), '26');
+      expect(_text(tester, 'itemFat0'), '36');
+      expect(_form(tester), before);
+    });
+
     testWidgets('each food removed takes the place of the last; an empty row '
         'says nothing', (tester) async {
       await _open(tester);
@@ -319,6 +361,109 @@ void main() {
       expect(selected(tester), isEmpty);
     });
 
+    for (final (name, tap, then) in [
+      ('Pizza (2 slices)', '×½', 'Pizza (1 slice)'),
+      ('Cooked rice (1 cup)', '×2', 'Cooked rice (2 cups)'),
+    ]) {
+      testWidgets('$name $tap stays there, and ×1 is the way back',
+          (tester) async {
+        await _open(tester,
+            meal: checkMeal(
+                date: _day, items: [porkItem, checkedItem(name, 560)]));
+        final before = _form(tester);
+        await _tap(tester, 'itemToggle1');
+        await times(tester, tap);
+        expect(_text(tester, 'itemName1'), then);
+        expect(selected(tester), {tap == '×2' ? 2.0 : 0.5});
+        await times(tester, '×1');
+        expect(_form(tester), before);
+      });
+    }
+
+    testWidgets('never writes an amount the field does not take',
+        (tester) async {
+      final (dao, _) = await _open(tester,
+          meal: checkMeal(
+              date: _day,
+              items: [porkItem, checkedItem('Butter (~7.5 g)', 54)]));
+      await _tap(tester, 'itemToggle1');
+      await times(tester, '×¾');
+      expect(_text(tester, 'itemPortion1'), '5.63');
+      expect(_text(tester, 'itemName1'), 'Butter (~5.63 g)');
+      expect(_text(tester, 'itemCal1'), '41');
+      await _tap(tester, 'saveMealButton');
+      expect(_key('editorErrors'), findsNothing);
+      expect((dao.byId(7).analysis['food_items'] as List)[1]['name'],
+          'Butter (~5.63 g)');
+    });
+
+    testWidgets('is still the one in use once saved: on the page that stays '
+        'open, and when the meal is opened again', (tester) async {
+      final (dao, _) = await _open(tester);
+      await _tap(tester, 'itemToggle1');
+      await times(tester, '×½');
+      await _tap(tester, 'mealCheckSaveFirst');
+      expect(_text(tester, 'itemPortion1'), '90');
+      expect(selected(tester), {0.5});
+
+      final saved = dao.byId(7);
+      await tester.pumpWidget(const SizedBox());
+      await _open(tester, meal: saved);
+      await _tap(tester, 'itemToggle1');
+      expect(selected(tester), {0.5});
+      await times(tester, '×1');
+      expect(_text(tester, 'itemName1'), 'Steamed rice (~180 g)');
+      expect(_text(tester, 'itemCal1'), '230');
+      expect(_text(tester, 'editorCalories'), '700');
+    });
+
+    testWidgets('of a food given another name, once saved, is one of the '
+        'amount it was saved with', (tester) async {
+      final (dao, _) = await _open(tester);
+      await _tap(tester, 'itemToggle1');
+      await times(tester, '×½');
+      await tester.enterText(_key('itemName1'), 'Pasta (~90 g)');
+      await _wait(tester);
+      await _tap(tester, 'saveMealButton');
+      final saved = dao.byId(7);
+      await tester.pumpWidget(const SizedBox());
+      await _open(tester, meal: saved);
+      await _tap(tester, 'itemToggle1');
+      expect(selected(tester), {1.0});
+    });
+
+    testWidgets('tells a screen reader the calories it gives', (tester) async {
+      await _open(tester);
+      await _tap(tester, 'itemToggle1');
+      tester.takeAnnouncements();
+      await times(tester, '×½');
+      expect([for (final a in tester.takeAnnouncements()) a.message],
+          ['115 kcal']);
+    });
+
+    for (final size in [const Size(375, 667), const Size(320, 568)]) {
+      testWidgets('is there at the largest text too, on more lines '
+          '(${size.width.round()} pt)', (tester) async {
+        await _open(tester, size: size, scale: 53 / 17, openItem: 1);
+        for (final (by, kcal) in [
+          ('×½', '115'),
+          ('×¾', '173'),
+          ('×1½', '345'),
+          ('×2', '460'),
+          ('×1', '230'),
+        ]) {
+          final button = find.descendant(
+              of: _key('itemPortionTimes1'), matching: find.text(by));
+          await tester.ensureVisible(button);
+          await tester.pumpAndSettle();
+          expect(button.hitTestable(), findsOneWidget, reason: by);
+          await times(tester, by);
+          expect(_text(tester, 'itemCal1'), kcal, reason: by);
+        }
+        expect(tester.takeException(), isNull);
+      }, skip: !haveIphoneFonts);
+    }
+
     testWidgets('is not there for a food that states no amount, one added by '
         'hand, and one of which a part was eaten', (tester) async {
       await _open(tester,
@@ -356,6 +501,20 @@ void main() {
     });
   });
 
+  testWidgets('a new meal shows no total until it has a number',
+      (tester) async {
+    await _open(tester, newMeal: true);
+    expect(_key('editorTotalLine'), findsNothing);
+    expect(find.text(_en.macroNoBreakdown), findsNothing);
+    await tester.enterText(_key('editorCalories'), '300');
+    await tester.pumpAndSettle();
+    expect(_key('editorTotalLine'), findsOneWidget);
+    await tester.enterText(_key('editorCalories'), '');
+    await tester.enterText(_key('editorProtein'), '20');
+    await tester.pumpAndSettle();
+    expect(_key('editorTotalLine'), findsOneWidget);
+  });
+
   group('a food added with no numbers', () {
     Future<void> add(WidgetTester tester, String name) async {
       await _tap(tester, 'addItemRow');
@@ -378,6 +537,25 @@ void main() {
       await tester.pump();
       expect(_key('itemNoNumbers2'), findsNothing);
       expect(_key('itemEstimate2'), findsNothing);
+    });
+
+    testWidgets('or a food under another name keeps Save now away: stored '
+        'from there, the row would say nothing more', (tester) async {
+      final (dao, _) = await _open(tester);
+      await add(tester, 'Fried egg');
+      expect(_key('mealCheckEditFirst'), findsOneWidget);
+      expect(_key('mealCheckSaveFirst'), findsNothing);
+      await tester.enterText(_key('itemCal2'), '90');
+      await tester.pumpAndSettle();
+      expect(_key('mealCheckSaveFirst'), findsOneWidget);
+
+      await tester.enterText(_key('itemName1'), 'Pasta (~180 g)');
+      await _wait(tester);
+      expect(_key('mealCheckSaveFirst'), findsNothing);
+      expect(_key('itemOldNumbers1'), findsOneWidget);
+      await _tap(tester, 'saveMealButton');
+      expect(dao.byId(7).analysis['total_calories'], 790,
+          reason: 'Save is there as ever');
     });
 
     testWidgets('Correct with AI fills that food and no other, with Undo',

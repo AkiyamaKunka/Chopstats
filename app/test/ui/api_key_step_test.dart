@@ -18,6 +18,7 @@ import 'package:calorie_tracker/ui/screens/settings/provider_page.dart'
     show kApiKeyChoices, kKnownModels, modelChoiceLabel;
 import 'package:calorie_tracker/ui/theme/tokens.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -191,6 +192,56 @@ void main() {
     },
         skip: !haveIphoneFonts,
         variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+  });
+
+  group('what comes first', () {
+    double top(WidgetTester tester, Finder what) => tester.getTopLeft(what).dy;
+    final list = find.byKey(const Key('providerChoice-gemini'));
+
+    testWidgets('without a key: the button, the field and what to do are on '
+        'the first screen of a small phone', (tester) async {
+      final p = _Page();
+      await p.open(tester, size: const Size(375, 667));
+      expect(_get.hitTestable(), findsOneWidget);
+      expect(_paste.hitTestable(), findsOneWidget);
+      expect(find.textContaining(apiKeySites['gemini']!).hitTestable(),
+          findsOneWidget);
+      expect(top(tester, _get), lessThan(top(tester, list)));
+      // Nothing changes its place when the key is there.
+      await _type(tester, _gemini);
+      await tester.pump();
+      expect(top(tester, _get), lessThan(top(tester, list)));
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(p.asked, hasLength(1));
+    });
+
+    testWidgets('with a key, and in Chinese, the list of services',
+        (tester) async {
+      for (final (settings, locale) in [
+        (_fresh()..keysByProvider['gemini'] = _gemini, const Locale('en')),
+        (_fresh(), const Locale('zh')),
+      ]) {
+        await tester.pumpWidget(const SizedBox());
+        await _Page(settings: settings)
+            .open(tester, locale: locale, size: const Size(390, 1600));
+        expect(top(tester, list), lessThan(top(tester, _get)));
+      }
+    });
+
+    for (final lang in ['en', 'zh']) {
+      testWidgets('$lang, the largest text: no name of a service breaks '
+          'inside a word', (tester) async {
+        await _Page().open(tester,
+            locale: Locale(lang), size: const Size(375, 5000), scale: 53 / 17);
+        final name = find.descendant(
+            of: find.byKey(const Key('providerChoice-openrouter')),
+            matching: find.text('OpenRouter'));
+        final text = tester.renderObject<RenderParagraph>(name);
+        expect(text.getMaxIntrinsicWidth(double.infinity),
+            lessThanOrEqualTo(text.constraints.maxWidth));
+      }, skip: !haveIphoneFonts);
+    }
   });
 
   group('Paste', () {
@@ -472,6 +523,56 @@ void main() {
       expect(_status, findsNothing);
     });
 
+    testWidgets('a saved key: a look into the field sends nothing, nor does '
+        'deleting it; a new key is asked about', (tester) async {
+      final p = _Page(settings: _fresh()..keysByProvider['gemini'] = _gemini);
+      await p.open(tester);
+      Future<void> leave() async {
+        await tester.tapAt(const Offset(195, 20));
+        await tester.pump(const Duration(seconds: 1));
+        await tester.pumpAndSettle();
+      }
+
+      await tester.showKeyboard(_field);
+      await leave();
+      await tester.showKeyboard(_field);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(p.asked, isEmpty);
+      // Backspace from the end, then a piece out of the middle.
+      for (final left in [
+        for (var i = 1; i <= 6; i++) _gemini.substring(0, _gemini.length - i),
+        _gemini.substring(0, 10) + _gemini.substring(14, 33),
+      ]) {
+        await tester.showKeyboard(_field);
+        await tester.enterText(_field, left);
+        await tester.pump(const Duration(milliseconds: 1200));
+        await leave();
+        expect(p.settings.apiKey, left);
+      }
+      expect(p.asked, isEmpty);
+      await tester.showKeyboard(_field);
+      await _type(tester, _geminiOther);
+      await leave();
+      expect(p.asked, [('gemini', _geminiOther)]);
+    });
+
+    testWidgets('a key typed here with a character too many is asked about '
+        'again without it', (tester) async {
+      final p = _Page(answer: const KeyProbe(KeyProbeResult.rejected));
+      await p.open(tester);
+      await _type(tester, '${_gemini}x');
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      p.answer = const KeyProbe(KeyProbeResult.ok);
+      await tester.showKeyboard(_field);
+      await tester.enterText(_field, _gemini);
+      await tester.testTextInput.receiveAction(TextInputAction.done);
+      await tester.pumpAndSettle();
+      expect(p.asked.map((a) => a.$2), ['${_gemini}x', _gemini]);
+      expect(find.text(_en.apiKeyWorks), findsOneWidget);
+    });
+
     testWidgets("the keyboard's own Paste is cleaned as well",
         (tester) async {
       final p = _Page();
@@ -693,6 +794,27 @@ void main() {
       });
     }
 
+    testWidgets('Qwen: a model that is not open to the key, then another one: '
+        'that one is asked about', (tester) async {
+      _Clipboard(tester).text = _shared;
+      final p = _Page(
+          settings: _fresh(provider: 'qwen'),
+          answer: const KeyProbe(KeyProbeResult.accountBlocked,
+              message: 'Qwen does not let this account use the model yet: '
+                  "activate it in the provider's console."));
+      await p.open(tester, size: const Size(390, 1600));
+      await _tap(tester, _paste);
+      expect(find.text(_en.errBadModelQwen), findsOneWidget);
+      p.answer = const KeyProbe(KeyProbeResult.ok);
+      await _tap(tester, find.byKey(const Key('modelPicker')));
+      final (_, other) =
+          kKnownModels['qwen']!.firstWhere((m) => m.$1 != p.settings.model);
+      await tester.tap(find.text(modelChoiceLabel(_en, other)).last);
+      await tester.pumpAndSettle();
+      expect(p.asked, hasLength(2));
+      expect(find.text(_en.apiKeyWorks), findsOneWidget);
+    });
+
     testWidgets('a key already saved is not asked about by opening the page',
         (tester) async {
       final p = _Page(settings: _fresh()..keysByProvider['gemini'] = _gemini);
@@ -831,6 +953,26 @@ void main() {
     expectSaid(say(KeyProbeResult.outOfCredit, message: 'no credit'),
         KeyNews.wait, _en.diagOutOfCredit,
         detail: _en.diagFixTopUp, step: KeyStep.retry);
+    // What helps is not the same everywhere: a free amount that never comes
+    // back, a free model, or money only.
+    for (final (provider, fix) in [
+      ('qwen', _en.diagFixTopUpMainland),
+      ('glm', _en.diagFixTopUpGlm),
+      ('doubao', _en.diagFixTopUpConsole),
+      ('deepseek', _en.diagFixTopUpConsole),
+      ('openai', _en.diagFixTopUp),
+    ]) {
+      expectSaid(
+          say(KeyProbeResult.outOfCredit,
+              message: 'no credit', provider: provider),
+          KeyNews.wait,
+          _en.diagOutOfCredit,
+          detail: fix,
+          step: KeyStep.retry);
+    }
+    expectSaid(say(KeyProbeResult.accountBlocked, provider: 'doubao'),
+        KeyNews.wait, _en.apiKeyModelNotActivated,
+        detail: _en.apiKeyActivateDoubao, step: KeyStep.retry);
     expectSaid(say(KeyProbeResult.rateLimited, message: 'HTTP 429'),
         KeyNews.wait, _en.diagRateLimited,
         step: KeyStep.retry);
@@ -887,6 +1029,11 @@ void main() {
     await tester.testTextInput.receiveAction(TextInputAction.done);
     await tester.pump(const Duration(seconds: 2));
     expect(p.settings.apiKey, _claude, reason: 'no other service is named');
+    await tester.enterText(_field, '');
+    await tester.enterText(_field, 'DASHSCOPE_API_KEY=$_shared');
+    await tester.pump(const Duration(seconds: 2));
+    expect(_shown(tester), _shared, reason: 'what was copied with it is off');
+    expect(p.settings.apiKey, _shared);
     expect(_status, findsNothing);
     expect(p.asked, isEmpty);
     expect(clipboard.reads, 0);

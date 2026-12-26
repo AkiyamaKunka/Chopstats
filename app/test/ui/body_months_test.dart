@@ -5,6 +5,7 @@ import 'package:calorie_tracker/core/coerce.dart' show isoDate;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/ui/screens/body_screen.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter_test/flutter_test.dart';
 
 import '../support/app_theme_harness.dart';
@@ -154,7 +155,8 @@ void main() {
     expect(_key('bodyMonth2026-10'), findsOneWidget);
   });
 
-  testWidgets('at the largest text size no weekday breaks inside the word',
+  testWidgets('at the largest text size every weekday is short, and none '
+      'breaks inside the word',
       (tester) async {
     await pumpApp(
         tester,
@@ -165,12 +167,50 @@ void main() {
     // Dec 16 is a Wednesday, the longest; Dec 18 a Friday.
     expect(
         find.descendant(
-            of: _key('bodyDay2026-12-16'), matching: find.text('Dec 16')),
+            of: _key('bodyDay2026-12-16'), matching: find.text('Wed, Dec 16')),
         findsOneWidget);
     expect(
         find.descendant(
             of: _key('bodyDay2026-12-18'),
-            matching: find.text('Friday, Dec 18')),
+            matching: find.text('Fri, Dec 18')),
         findsOneWidget);
+  }, skip: !haveIphoneFonts);
+
+  testWidgets('at the largest text size no line begins with the comma after '
+      'the weekday, and Measurements stays one word', (tester) async {
+    for (var width = 375.0; width <= 430; width += 5) {
+      final dao = _dao([for (var i = 0; i < 7; i++) i]);
+      dao.measurementsByDate['2026-12-18'] =
+          const BodyMeasurements('2026-12-18', waistCm: 84);
+      await pumpApp(tester, BodyScreen(dao: dao, clock: () => _now),
+          size: Size(width, 6000), scale: 53 / 17);
+      expect(tester.takeException(), isNull);
+      for (final day in ['2026-12-16', '2026-12-18']) {
+        final text = tester.renderObject<RenderParagraph>(find
+            .descendant(of: _key('bodyDay$day'), matching: find.byType(RichText))
+            .first);
+        final comma = text.text.toPlainText().indexOf(',');
+        if (comma < 0) continue; // The date alone.
+        double top(int at) => text
+            .getBoxesForSelection(
+                TextSelection(baseOffset: at, extentOffset: at + 1))
+            .single
+            .top;
+        expect(top(comma), top(comma - 1), reason: '$day at $width');
+      }
+      final title = tester.renderObject<RenderParagraph>(find.descendant(
+          of: find.text('Measurements').first,
+          matching: find.byType(RichText),
+          matchRoot: true));
+      expect(title.didExceedMaxLines, isFalse);
+      expect(
+          title
+              .getBoxesForSelection(
+                  const TextSelection(baseOffset: 0, extentOffset: 12))
+              .map((b) => b.top)
+              .toSet(),
+          hasLength(1),
+          reason: 'at $width');
+    }
   }, skip: !haveIphoneFonts);
 }

@@ -7,10 +7,11 @@
 /// photos the app finds by itself and the meals described in words have rows
 /// here too (photo_scan_row.dart, described_meals_rows.dart).
 ///
-/// A spinner, "Analyzing the photos you picked: 2 of 3" and where the result
-/// comes; a tap opens Recent photos, which shows them in their line. What a
-/// photo came to is said in the app's snackbar, and the row goes with the
-/// last one.
+/// A spinner, "Analyzing your photos: 2 of 3" and where the result comes; a
+/// tap opens Recent photos, which shows them in their line. What a photo came
+/// to is said in the app's snackbar, and the row goes with the last one. A
+/// photo of the system picker is in no line, and nothing shows it: its row is
+/// no button, as a tap would only open the picker again.
 ///
 /// Screen readers: its name does not count, as with the photo scan's row. A
 /// live region is read out again when its name changes, and that would be
@@ -22,6 +23,7 @@ import 'package:flutter/material.dart';
 import '../l10n.dart';
 import '../picked_photo_queue.dart';
 import '../theme/tokens.dart';
+import '../unit_text.dart' show noBreakSpace;
 import 'grouped.dart' show GroupedCard, kGroupInset;
 import 'meal_parts.dart' show scaledGlyph;
 import 'small_spinner.dart';
@@ -31,14 +33,15 @@ class PickedPhotosRow extends StatelessWidget {
 
   final PickedPhotoQueue line;
 
-  /// Opens Recent photos; null: the row is no button.
+  /// Opens Recent photos, for the photos of the line; null: the row is no
+  /// button.
   final VoidCallback? onShow;
 
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: line,
         builder: (context, _) {
-          final child = line.checking
+          final child = line.checking || line.checkingOutside
               ? _row(context)
               : const SizedBox(width: double.infinity);
           // As the other rows here open and close: the meals under it slide
@@ -59,7 +62,13 @@ class PickedPhotosRow extends StatelessWidget {
     final l = context.l10n;
     final theme = Theme.of(context);
     final colors = context.colors;
-    final current = line.current, total = line.total;
+    final inLine = line.checking;
+    final onShow = inLine ? this.onShow : null;
+    final current = inLine ? line.current : 1;
+    final total = inLine ? line.total : 1;
+    final text = l.todayPickedChecking(current, total);
+    // "2 of 3" stays on one line.
+    final count = l.todayScanCheckingValue(current, total);
     return GroupedCard(
       key: const Key('pickedPhotosRow'),
       margin: const EdgeInsets.fromLTRB(kGroupInset, 8, kGroupInset, 0),
@@ -72,6 +81,7 @@ class PickedPhotosRow extends StatelessWidget {
         hint: l.todayPickedNote,
         excludeSemantics: true,
         child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             const SizedBox.square(
               dimension: 22,
@@ -86,7 +96,11 @@ class PickedPhotosRow extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(l.todayPickedChecking(current, total),
+                  Text.rich(
+                      TextSpan(
+                          text: text.replaceFirst(
+                              count, count.replaceAll(' ', noBreakSpace)),
+                          semanticsLabel: text),
                       key: const Key('pickedPhotosRowText'),
                       style: theme.textTheme.bodyMedium
                           ?.copyWith(color: colors.label)),
