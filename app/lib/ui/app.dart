@@ -446,6 +446,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       widget.routes?.addListener(_onRevealConditions);
       FocusManager.instance.addListener(_onRevealConditions);
     }
+    // A shortcut of the app icon (app_shortcuts.dart): opened when the shell
+    // can go there, tried again as a waiting meal is.
+    widget.services.appShortcuts?.attach(_openShortcutWhenOnTop);
     // The initial link goes to the engine's first shell only: a second or
     // rebuilt one gets null (UiServices.initialSetupLink, LINK-1).
     final initial = widget.services.initialSetupLink;
@@ -523,6 +526,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// The backup question being asked, so it is asked once.
   BackupPrompt? _backupAsking;
 
+  /// The backup question asked last. A shortcut of the app icon waits for one
+  /// that was not asked yet ([_tryShortcut]).
+  BackupPrompt? _backupAsked;
+
   /// iCloud Backup asks (the notice, or a restore offer): like the
   /// consent update, only over the shell itself with nothing on top, and
   /// after the consent-update question. If it could not now, it asks again
@@ -532,7 +539,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   void _onBackupPrompt() {
     final backup = widget.services.cloudBackup;
     final prompt = backup?.prompt.value;
-    if (backup == null || prompt == null || !mounted) return;
+    if (backup == null || !mounted) return;
+    if (prompt == null) return _openShortcutWhenOnTop();
     if (identical(_backupAsking, prompt)) return;
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       if (!mounted || backup.prompt.value != prompt) return;
@@ -540,7 +548,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       await _consentUpdateAnswered();
       if (!mounted || backup.prompt.value != prompt) return;
       if (Navigator.maybeOf(context)?.canPop() ?? false) return;
-      _backupAsking = prompt;
+      _backupAsking = _backupAsked = prompt;
       try {
         switch (prompt) {
           case NoticePrompt():
@@ -550,6 +558,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         }
       } finally {
         _backupAsking = null;
+        _openShortcutWhenOnTop();
       }
       // Answering one may raise the next (the notice after a restore).
       if (mounted && backup.prompt.value != null &&
@@ -805,7 +814,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// something ([_typingNow]). Without the app's [HomeShell.routes] (a
   /// test that builds the shell alone), anything open over the tabs holds
   /// it.
-  bool _canRevealNow() {
+  bool _canRevealNow() => _canCloseToTabs() && !_typingNow();
+
+  /// [_canRevealNow] but for the typing.
+  bool _canCloseToTabs() {
     if (!mounted) return false;
     final routes = widget.routes?.routes;
     if (routes == null) {
@@ -819,17 +831,21 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         }
       }
     }
-    return !_typingNow();
+    return true;
   }
 
   /// Whether a text field has the focus: the user is typing. Not in Search,
   /// whose words are nothing to lose; its field has the focus from the start,
-  /// and keeps it while the app is away.
-  static bool _typingNow() {
+  /// and keeps it while the app is away. Nor, without [describe], in Describe
+  /// a meal, whose field has it from the start too: that page holds its pop
+  /// from the first word on.
+  static bool _typingNow({bool describe = true}) {
     final focused = FocusManager.instance.primaryFocus?.context;
     if (focused == null || !focused.mounted) return false;
     return focused.findAncestorStateOfType<EditableTextState>() != null &&
-        focused.findAncestorWidgetOfExactType<MealSearchPage>() == null;
+        focused.findAncestorWidgetOfExactType<MealSearchPage>() == null &&
+        (describe ||
+            focused.findAncestorWidgetOfExactType<AddTextScreen>() == null);
   }
 
   /// A meal to show is waiting (meal_reveal.dart): shown after this frame
@@ -852,7 +868,77 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     if (!mounted || reveals == null || reveals.waiting == null) return;
     if (!_canRevealNow()) return;
     final reveal = reveals.take();
-    if (reveal != null) unawaited(_reveal(reveal));
+    if (reveal == null) return;
+    _revealing = true;
+    unawaited(_reveal(reveal).whenComplete(() {
+      _revealing = false;
+      _openShortcutWhenOnTop();
+    }));
+  }
+
+  /// Set while the shell goes to a meal ([_reveal]).
+  bool _revealing = false;
+
+  /// A shortcut of the app icon waits (app_shortcuts.dart): opened after this
+  /// frame if the shell can go there then ([_tryShortcut]).
+  void _openShortcutWhenOnTop() {
+    if (!mounted || widget.services.appShortcuts?.waiting == null) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) => _tryShortcut());
+    // A post-frame callback alone waits for SOME frame; ask for one.
+    WidgetsBinding.instance.ensureVisualUpdate();
+  }
+
+  /// Opens the page of the waiting shortcut over Today, as its row in the Log
+  /// button's sheet does ([openAddFlow]). The screens over the tabs close for
+  /// it as for a meal ([_canCloseToTabs]), and while one of them cannot, or
+  /// the user is typing, it waits as a meal does ([_onRevealConditions]).
+  ///
+  /// A page that is open already is never opened twice: it stays, with what
+  /// is typed in it, or comes back on top. What the shell asks by itself goes
+  /// first, and a meal on its way to the screen too, as it would close the
+  /// page again.
+  void _tryShortcut() {
+    final s = widget.services;
+    final shortcuts = s.appShortcuts;
+    final shortcut = shortcuts?.waiting;
+    if (!mounted || shortcuts == null || shortcut == null) return;
+    if (_revealing || (s.mealReveals?.waiting != null && _canRevealNow())) {
+      return; // tried again once the meal is shown ([_tryReveal])
+    }
+    final open = widget.routes?.routes
+        .where((route) => route.settings.arguments == shortcut)
+        .lastOrNull;
+    if (open != null && open.isCurrent) {
+      shortcuts.take();
+      return;
+    }
+    if (_mainlandNotice == null) _askConsentUpdate();
+    if (_mainlandNotice != null || _consentUpdate != null) {
+      _consentUpdateAnswered().then((_) => _openShortcutWhenOnTop()).ignore();
+      return;
+    }
+    final prompt = s.cloudBackup?.prompt.value;
+    if (prompt != null &&
+        !identical(prompt, _backupAsked) &&
+        !(Navigator.maybeOf(context)?.canPop() ?? false)) {
+      _onBackupPrompt();
+      return;
+    }
+    if (!_canCloseToTabs() || _typingNow(describe: false)) return;
+    shortcuts.take();
+    // A way to log that closes here, with a meal logged in it, does not send
+    // the app to that meal.
+    s.mealReveals?.giveWay();
+    final navigator = Navigator.of(context);
+    if (open != null) {
+      navigator.popUntil((route) => route == open);
+      return;
+    }
+    if (navigator.canPop()) navigator.popUntil((route) => route.isFirst);
+    setState(() => _index = 0);
+    _todayKey.currentState?.reload();
+    unawaited(openAddFlow(context, s,
+        shortcut: shortcut, onChanged: () async => signalMealsChanged()));
   }
 
   /// Set while [_onRevealConditions] waits for its frame.
@@ -873,6 +959,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       if (!mounted || reveals == null) return;
       reveals.availabilityChanged();
       _tryReveal();
+      _tryShortcut();
     });
     WidgetsBinding.instance.ensureVisualUpdate();
   }
@@ -942,6 +1029,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       widget.routes?.removeListener(_onRevealConditions);
       reveals.detach(_revealWhenOnTop);
     }
+    widget.services.appShortcuts?.detach(_openShortcutWhenOnTop);
     widget.services.settingsChanges
         ?.removeListener(_tellMainlandNoticeWhenIdle);
     widget.services.cloudBackup?.prompt.removeListener(_onBackupPrompt);
@@ -1552,6 +1640,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           _tellWatchRetiredWhenIdle();
           _tellMainlandNoticeWhenIdle();
           _revealWhenOnTop();
+          _openShortcutWhenOnTop();
         },
         child: shell);
     // Android: while a shared photo is on its way to a meal, or any

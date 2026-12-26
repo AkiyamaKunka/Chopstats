@@ -1377,6 +1377,53 @@ class StorefrontPluginTests: XCTestCase {
   }
 }
 
+/// The shortcuts of the app icon (Runner/ShortcutsPlugin.swift). What each
+/// opens is Dart's (test/ui/app_shortcuts_flow_test.dart).
+class ShortcutsPluginTests: XCTestCase {
+  private func take(_ plugin: ShortcutsPlugin) -> String? {
+    var reply: Any? = "unset"
+    plugin.handle(FlutterMethodCall(methodName: "take", arguments: nil)) { reply = $0 }
+    return reply as? String
+  }
+
+  func testChannelNameMatchesDart() {
+    XCTAssertEqual(ShortcutsPlugin.channelName, "dev.calorietracker/shortcuts")
+  }
+
+  func testAStartByTheIconItselfHasNothingToTake() {
+    XCTAssertNil(take(ShortcutsPlugin()))
+  }
+
+  func testAPickedShortcutIsHandedOutOnceTheNewestOnly() {
+    let plugin = ShortcutsPlugin()
+    plugin.pick(UIApplicationShortcutItem(type: "photos", localizedTitle: "Log a photo"))
+    plugin.pick(UIApplicationShortcutItem(type: "text", localizedTitle: "Describe a meal"))
+    XCTAssertEqual(take(plugin), "text")
+    XCTAssertNil(take(plugin))
+  }
+
+  func testUnknownMethodIsNotImplemented() {
+    var reply: Any? = "unset"
+    ShortcutsPlugin().handle(FlutterMethodCall(methodName: "nope", arguments: nil)) {
+      reply = $0
+    }
+    XCTAssertTrue((reply as AnyObject?) === FlutterMethodNotImplemented)
+  }
+
+  /// Hosted in the app: its own Info.plist, and the symbols of this iOS.
+  func testTheAppsShortcutsAreTheOnesDartKnowsAndHaveTheirIcons() throws {
+    let items = try XCTUnwrap(
+      Bundle.main.object(forInfoDictionaryKey: "UIApplicationShortcutItems") as? [[String: String]])
+    XCTAssertEqual(
+      items.map { $0["UIApplicationShortcutItemType"] }, ["photos", "text", "usual"])
+    for item in items {
+      let symbol = try XCTUnwrap(item["UIApplicationShortcutItemIconSymbolName"])
+      XCTAssertNotNil(UIImage(systemName: symbol), symbol)
+      XCTAssertFalse((item["UIApplicationShortcutItemTitle"] ?? "").isEmpty)
+    }
+  }
+}
+
 /// The photo change history channel (Runner/PhotoChangesPlugin.swift,
 /// design G1a): which photos were added since a saved token, whatever
 /// date they carry. Everything that decides what the caller does with its
