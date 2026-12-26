@@ -408,7 +408,25 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
 
   /// The photos on the grid, newest first: [_assets], and the older ones
   /// listed since ([_listOlder]).
-  List<RecentAsset> _photos = const [];
+  List<RecentAsset> get _photos => _shownPhotos;
+  List<RecentAsset> _shownPhotos = const [];
+
+  /// Those chosen together in the system picker stand first, however the
+  /// library is listed again.
+  set _photos(List<RecentAsset> listed) => _shownPhotos = [
+        ..._chosen,
+        for (final p in listed)
+          if (p is! ChosenPhoto) p
+      ];
+  List<ChosenPhoto> _chosen = const [];
+
+  /// Never the same twice: a line that goes on without its screen can still
+  /// have photos of an earlier one.
+  static int _chosenSoFar = 0;
+
+  /// How many photos the system picker lets the user choose at once: as many
+  /// as the share sheet of an iPhone.
+  static const int _mostChosen = 10;
 
   /// The grid begins with [_firstPhotos], and [_olderPhotos] more follow
   /// each time its end comes near, up to [_mostPhotos]: [_thumbs] keeps the
@@ -536,6 +554,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     _line
       ..removeListener(_onLine)
       ..leave(_take);
+    deleteWhenDone(_line, _chosen);
     super.dispose();
   }
 
@@ -853,8 +872,9 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     setState(() => _reading = true);
     IntakePhoto? photo;
     try {
-      photo = await widget.services.picker
-          .loadOriginal(asset)
+      photo = await (asset is ChosenPhoto
+              ? asset.read()
+              : widget.services.picker.loadOriginal(asset))
           .timeout(PickedPhotoQueue.longestRead, onTimeout: () => null);
     } catch (_) {} // unreadable
     if (!mounted) return;
@@ -865,12 +885,12 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
           .showSnackBar(messageBar(context.l10n.addPhotoUnreadable));
       return;
     }
-    await _logByHand(datedForPage(photo, widget.day));
+    await _logByHand(datedForPage(photo, widget.day), asset);
   }
 
   /// The form with [photo] on it, to type its meal. Once that is saved, true
   /// then, this screen is done too, unless photos are still in line.
-  Future<bool> _logByHand(IntakePhoto photo) async {
+  Future<bool> _logByHand(IntakePhoto photo, [RecentAsset? asset]) async {
     final saved = await Navigator.of(context).push<bool>(MaterialPageRoute(
       builder: (_) => MealEditorScreen(
         dao: widget.services.dao,
@@ -881,7 +901,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
       ),
     ));
     if (saved != true || !mounted) return false;
-    _line.remove(photo.assetId); // the one it ended at
+    _line.remove(asset?.id ?? photo.assetId); // the one it ended at
     if (!_hasUnsent) _closeThis();
     return true;
   }
@@ -1005,19 +1025,24 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     _picking = true;
     final SystemPick pick;
     try {
-      pick = await system.pick(max: 1, forLog: true);
+      pick = await system.pick(max: _mostChosen, forLog: true);
     } finally {
       _picking = false;
     }
     // Nothing else can have started meanwhile ([_busy]); checked again so
     // a second analysis can never run beside one.
-    if (!mounted || _busy) return;
+    if (!mounted || _busy) {
+      for (final copy in pick.copies) {
+        unawaited(copy.delete());
+      }
+      return;
+    }
     switch (pick.status) {
       case SystemPickStatus.unavailable:
         // No library request here: on the Play build it could only fail.
         // Over the grid the page note is not on screen: a snackbar says it.
         setState(() => _pickerUnavailable = true);
-        if (_pickerRow) {
+        if (_pickerRow || _photos.isNotEmpty) {
           ScaffoldMessenger.of(context)
               .showSnackBar(messageBar(context.l10n.addPickerUnavailable));
         }
@@ -1030,8 +1055,20 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
       case SystemPickStatus.ok:
         break;
     }
+    final unread = pick.tooBig + pick.failed;
+    if (pick.photos.length + pick.copies.length > 0 && unread > 0) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(messageBar(context.l10n.addSomePhotosUnreadable(unread)));
+    }
+    if (pick.copies.isNotEmpty) {
+      for (final photo in _showChosen(pick.copies)) {
+        _add(photo, apart: false);
+      }
+      _alone = null;
+      return;
+    }
     if (pick.photos.isEmpty) {
-      if (pick.tooBig + pick.failed > 0) {
+      if (unread > 0) {
         ScaffoldMessenger.of(context)
             .showSnackBar(messageBar(context.l10n.addPhotoUnreadable));
       } else if (leaveOnCancel) {
@@ -1040,6 +1077,32 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
       return;
     }
     await _analyze(pick.photos.first);
+  }
+
+  /// Several photos of the system picker: they stand on the grid, newest
+  /// first. Given back in the order they were chosen, in which they go into
+  /// the line, as photos tapped one after another do.
+  List<ChosenPhoto> _showChosen(List<PickedCopy> copies) {
+    // One after another: a picture is made from the whole original.
+    var before = Future<void>.value();
+    final chosen = <ChosenPhoto>[];
+    for (final copy in copies) {
+      final photo = ChosenPhoto(
+          'chosen:${_chosenSoFar++}', copy.name, copy.takenAt ?? _now,
+          read: copy.read, delete: copy.delete);
+      chosen.add(photo);
+      final picture = before.then((_) => copy.picture());
+      _thumbs[photo.id] = picture;
+      before = picture.then((_) {}, onError: (Object _) {});
+    }
+    setState(() {
+      _chosen = [
+        ...[...chosen]..sort((a, b) => b.createdAt.compareTo(a.createdAt)),
+        ..._chosen,
+      ];
+      _photos = _photos;
+    });
+    return chosen;
   }
 
   /// Closes this screen (never the route under it: maybePop leaves a lone
@@ -1080,7 +1143,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
                   Icon(Icons.photo_library_rounded, size: 48, color: muted),
                   const SizedBox(height: 12),
                   Text(
-                    context.l10n.addPickerNote,
+                    context.l10n.addPickerNoteSeveral(_mostChosen),
                     key: const Key('addPickerNote'),
                     textAlign: TextAlign.center,
                   ),
@@ -1456,7 +1519,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
     }
     if (choice == 'manual' || choice == 'undoLeftover') {
       if (photo == null) return _readAndLogByHand(asset!);
-      if (await _logByHand(photo)) return;
+      if (await _logByHand(photo, asset)) return;
     }
     if (!alone || _hasUnsent) return;
     if (outcome.kind == PhotoOutcomeKind.saved) _closeThis();
@@ -1643,7 +1706,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
                 );
               }
               final photos = _photos;
-              if (_pickerOnly || (_pickerRow && photos.isEmpty)) {
+              if ((_pickerOnly || _pickerRow) && photos.isEmpty) {
                 return _pickerPage(context);
               }
               if (_permissionDenied) {
@@ -1662,7 +1725,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
               }
               final header = <Widget>[
                 if (_limited) _limitedNote(context),
-                if (_pickerRow)
+                if (_pickerRow || _pickerOnly)
                   Padding(
                     padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
                     child: Align(

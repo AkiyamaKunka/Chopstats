@@ -9,19 +9,25 @@
 /// The AI consent is the screen's question, asked before it adds a photo or
 /// retries (ui/ai_consent.dart ensureAiConsent); the pipeline reads the
 /// answer again at each photo's turn (photo_pipeline.dart AiSendGate).
+///
+/// Which photos are in line is kept on the phone, outside its backups, so that
+/// a line the phone closed the app over goes on at the next start
+/// ([PickedPhotoQueue.resume]).
 library;
 
 import 'dart:async' show Completer, Timer, scheduleMicrotask, unawaited;
 
-import 'package:flutter/foundation.dart' show ChangeNotifier, VoidCallback;
+import 'package:flutter/foundation.dart'
+    show ChangeNotifier, VoidCallback, listEquals;
 
 import '../core/contracts.dart' show IntakePhoto;
 import '../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../services/analysis_keep_alive.dart';
+import '../services/local_store.dart' show LocalNoBackupStore, pruneByTtl;
 import '../services/photo/filename_dates.dart' show datedForPage;
 import 'meal_reveal.dart' show MealReveal, revealForMeal;
 import 'photo_pipeline.dart';
-import 'services.dart' show RecentAsset, SettingsStore;
+import 'services.dart' show ChosenPhoto, RecentAsset, SettingsStore;
 
 /// What one picked photo came to.
 class PickedPhotoAnswer {
@@ -54,16 +60,45 @@ enum PickedPhotoState {
 
 class _Picked {
   _Picked(this.asset,
-      {required this.apart, required this.day, required this.onUnreadable});
+      {required this.apart,
+      required this.day,
+      required this.onUnreadable,
+      required this.since,
+      this.sends = 0,
+      this.resumed = false});
 
   final RecentAsset asset;
   final bool apart;
   final String? day;
   final VoidCallback onUnreadable;
 
+  /// When it was picked, how many times it had its turn, and whether it comes
+  /// from a line the app was closed over.
+  final DateTime since;
+  int sends;
+  final bool resumed;
+
   /// The photo of its last turn, kept while the line stands still: Retry
   /// hands in the very same one and reads nothing again.
   IntakePhoto? photo;
+}
+
+/// Deletes the copies of [photos] once nothing needs them: at once those that
+/// are not in [line], the others as they leave it. For a screen that closes;
+/// before that, its user can ask for any of them again.
+void deleteWhenDone(PickedPhotoQueue line, Iterable<ChosenPhoto> photos) {
+  final kept = [...photos];
+  late final VoidCallback look;
+  look = () {
+    kept.removeWhere((photo) {
+      if (line.stateOf(photo.id) != null) return false;
+      unawaited(photo.delete());
+      return true;
+    });
+    if (kept.isEmpty) line.removeListener(look);
+  };
+  line.addListener(look);
+  look();
 }
 
 class PickedPhotoQueue extends ChangeNotifier {
@@ -73,7 +108,26 @@ class PickedPhotoQueue extends ChangeNotifier {
     required this.settings,
     this.announce,
     this.keepAlive,
+    this.store,
+    this._clock = DateTime.now,
   });
+
+  /// Where the line is kept; null: nowhere (tests).
+  final LocalNoBackupStore? store;
+  final DateTime Function() _clock;
+
+  /// The document: `{photos: [{id, taken, picked, apart?, day?, sends}]}`.
+  static const document = 'picked_photos';
+  static const documentVersion = 1;
+
+  /// How long a photo that waits is still checked at a start: a day, as a
+  /// shared one is (ShareIntake.strandedMaxAge). Logged later, it would come
+  /// as a surprise.
+  static const keptFor = Duration(days: 1);
+
+  /// A photo that had its turn this often without an answer is not kept any
+  /// more: the app was closed each time, perhaps by the photo itself.
+  static const maxSends = 3;
 
   final Future<IntakePhoto?> Function(RecentAsset asset) loadOriginal;
 
@@ -177,8 +231,8 @@ class PickedPhotoQueue extends ChangeNotifier {
     } else if (ended.photo != null) {
       _line.removeWhere((p) => p.asset.id == ended.asset.id);
     }
-    _line.add(
-        _Picked(asset, apart: apart, day: day, onUnreadable: onUnreadable));
+    _line.add(_Picked(asset,
+        apart: apart, day: day, onUnreadable: onUnreadable, since: _clock()));
     _goOn(again: false);
   }
 
@@ -217,6 +271,88 @@ class PickedPhotoQueue extends ChangeNotifier {
     _line.clear();
     _forget();
     notifyListeners();
+  }
+
+  /// Puts the photos of a line the phone closed the app over back in line.
+  /// For the start of the app; later calls do nothing.
+  Future<void> resume() => _resumed ??= _resume();
+  Future<void>? _resumed;
+
+  Future<void> _resume() async {
+    final store = this.store;
+    if (store == null) return;
+    final kept = (await store.read(document, version: documentVersion))['photos'];
+    if (kept is! List) return;
+    final photos = [
+      for (final p in kept)
+        if (p is Map) p.cast<String, Object?>()
+    ];
+    _written = const [('', 0)]; // whatever the line is now is written
+    if (_line.isEmpty) _forget();
+    for (final p in pruneByTtl(photos, 'picked', keptFor, now: _clock())) {
+      final id = p['id'], sends = p['sends'], day = p['day'];
+      final taken = DateTime.tryParse('${p['taken']}');
+      if (id is! String || id.isEmpty || taken == null) continue;
+      if (_placeInLine(id) >= 0) continue; // picked again already
+      if (sends is int && sends >= maxSends) continue;
+      // Behind a photo picked meanwhile: the first in line has its turn.
+      _line.add(_Picked(RecentAsset(id, '', taken.toLocal()),
+          apart: p['apart'] == true,
+          day: day is String ? day : null,
+          onUnreadable: () {}, // deleted since, most likely
+          since: DateTime.parse('${p['picked']}'),
+          sends: sends is int ? sends : 0,
+          resumed: true));
+    }
+    if (_stopped == null) {
+      _goOn(again: false);
+    } else {
+      notifyListeners();
+    }
+  }
+
+  /// What was written last, by photo and turns.
+  List<(String, int)> _written = const [];
+  Future<void> _writing = Future<void>.value();
+
+  /// Writes the line where it has changed. A photo of Android's system picker
+  /// is not in it: its copy goes with the app.
+  Future<void> _keep() {
+    final store = this.store;
+    if (store == null) return _writing;
+    return _writing = _writing.then((_) async {
+      await resume(); // or the kept line would be written over
+      final line = [
+        for (final p in _line)
+          if (p.asset is! ChosenPhoto) p
+      ];
+      final now = [for (final p in line) (p.asset.id, p.sends)];
+      if (listEquals(now, _written)) return;
+      _written = now;
+      if (line.isEmpty) {
+        await store.delete(document);
+        return;
+      }
+      await store.write(document, {
+        'photos': [
+          for (final p in line)
+            {
+              'id': p.asset.id,
+              'taken': p.asset.createdAt.toUtc().toIso8601String(),
+              'picked': p.since.toUtc().toIso8601String(),
+              if (p.apart) 'apart': true,
+              'day': ?p.day,
+              'sends': p.sends,
+            }
+        ],
+      }, version: documentVersion);
+    }).catchError((Object _) {}); // it goes on without
+  }
+
+  @override
+  void notifyListeners() {
+    super.notifyListeners();
+    unawaited(_keep());
   }
 
   void _forget() {
@@ -282,7 +418,11 @@ class PickedPhotoQueue extends ChangeNotifier {
           _came.update(answer.outcome.kind, (n) => n + 1, ifAbsent: () => 1);
           _last = answer.outcome;
           _lastMeal = revealForMeal(answer.outcome) ?? _lastMeal;
-          _tell(answer);
+          // Logged before the app was closed, and said then.
+          if (!picked.resumed ||
+              answer.outcome.kind != PhotoOutcomeKind.alreadyTracked) {
+            _tell(answer);
+          }
         }
         notifyListeners();
       }
@@ -308,6 +448,10 @@ class PickedPhotoQueue extends ChangeNotifier {
       photo = picked.photo =
           datedForPage(photo, picked.day).withCallerAnnouncing();
     }
+    // Counted before it is sent: a photo that ends the app is not sent again
+    // at every start.
+    picked.sends++;
+    if (store != null) await _keep();
     return PickedPhotoAnswer(picked.asset, await process(photo), photo: photo);
   }
 
@@ -320,7 +464,9 @@ class PickedPhotoQueue extends ChangeNotifier {
       notifyListeners();
     });
     try {
-      return await Future.any([loadOriginal(asset), unwanted.future])
+      final original =
+          asset is ChosenPhoto ? asset.read() : loadOriginal(asset);
+      return await Future.any([original, unwanted.future])
           .timeout(longestRead);
     } catch (_) {
       return null;

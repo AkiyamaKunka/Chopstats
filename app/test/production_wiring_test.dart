@@ -188,6 +188,7 @@ void main() {
           r'process: pipeline\.enqueue,\s*dao: dao,',
       r'settings: store,',
       r'announce: announcePicked,',
+      r'store: LocalNoBackupStore\.platform\(\),',
       r'keepAlive: keepAlive\)',
     ]) {
       expect(line, _wired(wire), reason: wire);
@@ -199,6 +200,8 @@ void main() {
     expect(services, _wired(r'\n\s*picker: picker,'));
     expect(services, _wired(r'announceOutcome: announcePicked,'));
     expect(services, _wired(r'pickedPhotos: pickedPhotos,'));
+    expect(init, _wired(r'unawaited\(pickedPhotos\.resume\(\)\);'),
+        reason: 'what the phone closed the app over goes on at its start');
   });
 
   // The photo grid asks its store whether it knows the photos' marks

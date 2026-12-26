@@ -680,6 +680,7 @@ class AppServices {
             hashPhoto: (bytes) => compute(originalBytesMd5, bytes)),
         settings: store,
         announce: announcePicked,
+        store: LocalNoBackupStore.platform(),
         keepAlive: keepAlive);
     // The meals described in words, estimated and logged one after another
     // while the user goes on. One line for the app: what was in it when the
@@ -1014,6 +1015,7 @@ class AppServices {
 
     Future<void> startWatching() async {
       unawaited(describedMeals.resume());
+      unawaited(pickedPhotos.resume());
       // Photos' question can wait for its answer as long as the user likes,
       // and a launch iOS makes in the background cannot even show it. The
       // job below is how most photos are logged, so it does not wait with

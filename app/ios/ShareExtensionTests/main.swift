@@ -257,6 +257,34 @@ do {
   check(refused.map(\.type) == ["file", "file", "file"], "the refused ones are no photos")
 }
 
+print("- a video among the photos")
+do {
+  let video = NSItemProvider()
+  video.registerDataRepresentation(
+    forTypeIdentifier: UTType.quickTimeMovie.identifier, visibility: .all
+  ) {
+    $0(Data([1]), nil)
+    return nil
+  }
+  let livePhoto = bytes(jpeg, .jpeg)
+  livePhoto.registerDataRepresentation(
+    forTypeIdentifier: UTType.quickTimeMovie.identifier, visibility: .all
+  ) {
+    $0(Data([1]), nil)
+    return nil
+  }
+  let link = NSItemProvider(object: NSURL(string: "https://example.com")!)
+  let shared = [bytes(png, .png), video, livePhoto, link]
+  check(shared.map(SharedPhotoReader.isPhoto) == [true, false, true, false], "the photos")
+  check(shared.map(SharedPhotoReader.isVideo) == [false, true, false, false], "the video")
+  let (reader, got) = read(shared.filter(SharedPhotoReader.isPhoto))
+  let list = handed(reader.hand(got, videos: 1, to: folder("group")))
+  check(list.map(\.type) == ["image", "image", "file"], "both photos, then the video: \(list)")
+  check(list.last?.file == "/chopstats-refused/video", "only counted: \(list)")
+  let (none, unread) = read([bytes(Data(), .png)])
+  check(none.hand(unread, videos: 1, to: folder("group")).isEmpty, "no photo to open the app for")
+}
+
 print("- nothing that can be read")
 do {
   let nothing: [(String, NSItemProvider)] = [
