@@ -508,7 +508,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get backgroundScanIosHint =>
-      'iPhone 不允许动筷日记在你拍照时启动。新照片会在你打开应用时，或 iOS 给它一小段后台时间时检查（时间由 iOS 决定，可能相隔几个小时）。每段后台时间大约 30 秒，用你自己的服务器时通常只够检查一张照片。在多任务界面上滑关闭应用后，就不会再有后台时间，直到你再次打开它。';
+      'iPhone 不允许动筷日记在你拍照时启动。新照片会在你打开应用时，或 iOS 给它一小段后台时间时检查（时间由 iOS 决定，可能相隔几个小时）。每段后台时间大约 30 秒，用你自己的服务器时通常只够检查一张照片。在多任务界面上滑关闭动筷日记后，就不会再有后台时间，直到你再次打开它。';
 
   @override
   String get backgroundScanStuck => '后台扫描卡住了 —— 打开一次动筷日记即可补上。';
@@ -4524,7 +4524,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get backgroundScanIosHintMainland =>
-      'iPhone 不允许动筷日记在你拍照时启动。新照片会在你打开应用时，或 iOS 给它一小段后台时间时检查（时间由 iOS 决定，可能相隔几个小时）。每段后台时间大约 30 秒，最多只够检查几张照片。在多任务界面上滑关闭应用后，就不会再有后台时间，直到你再次打开它。';
+      'iPhone 不允许动筷日记在你拍照时启动。新照片会在你打开应用时，或 iOS 给它一小段后台时间时检查（时间由 iOS 决定，可能相隔几个小时）。每段后台时间大约 30 秒，最多只够检查几张照片。在多任务界面上滑关闭动筷日记后，就不会再有后台时间，直到你再次打开它。';
 
   @override
   String errRegionBlockedMainland(String provider) {

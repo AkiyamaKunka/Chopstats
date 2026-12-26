@@ -296,7 +296,7 @@ the upload with ITMS-90078 (see § 9).
 
 <https://appstoreconnect.apple.com> → My Apps → + → New App:
 
-- Platform iOS; Name `Chopstats · 筷拍` (30 chars max; the name is global,
+- Platform iOS; Name `Chopstats · 动筷日记` (30 chars max; the name is global,
   pick another if taken — and see owner step 1 about the existing
   *Bitewise: AI Calorie Tracker*); Primary language **English (U.S.)** (the
   listing is US-only), with Chinese (Simplified) as an optional
@@ -764,7 +764,9 @@ step. Revisit if the app is ever published with a developer-run service.
   the reviewer. No provider marks in the name, subtitle or keywords; no
   Android, APK or Telegram mentions; no accuracy claims about the calorie
   numbers.
-- **Screenshots**: App Store Connect → Screenshot specifications has the
+- **Screenshots**: the zh-Hans pictures still name the app 筷拍 in the
+  captions of `03` and `08`; make them again before they are used (§ 12).
+  App Store Connect → Screenshot specifications has the
   current list (re-read 2026-11-25; on 2026-10-25 it read the other way
   round). For an app that runs on iPhone the **medium** Dynamic Island set
   is required: "At least one screenshot for iPhone with Dynamic Island
@@ -1395,6 +1397,8 @@ and the GitHub APK*). That release is the last row of § 6.6's table; its
 run is its build number less `BUILD_NUMBER_OFFSET` (200), and that run's
 artifact, `android-X.Y.Z-2xx`, holds the bundle: the same build number and
 signer as the GitHub APK, but the Play build, without Watch Camera Roll.
+It has to be a version with the new Chinese name (§ 12): 1.11.0 and earlier
+call themselves 筷拍 on Chinese phones, and the Play texts say 动筷日记.
 
 1. Actions › Release › that run. Its plan summary gives the row's version
    as build name, and its build number. Never upload a Mac hand build: it
@@ -1412,8 +1416,8 @@ signer as the GitHub APK, but the Play build, without Watch Camera Roll.
    `app/android/whatsnew/` as they are at that release's tag, or the
    first-release note, which may suit a first release better than a list
    of changes (`git show v1.8.0:app/android/whatsnew/whatsnew-en-US`, and
-   `whatsnew-zh-CN`), *Save* › *Review* › *Roll out*, and add testers by
-   email list.
+   `whatsnew-zh-CN`, which still says 筷拍: write 动筷日记 there), *Save* ›
+   *Review* › *Roll out*, and add testers by email list.
 
 The Play Developer API cannot create an app's first release (the
 `upload-google-play` action says to upload one by hand first), and until
@@ -1826,7 +1830,8 @@ Do now:
    safety's "encrypted in transit: Yes" is true only for builds with
    `kRequireHttpsServer = true`; step 9 checks it.
 6. Store listing: paste the en-US and zh-CN title, short and full
-   descriptions; upload `icon-512.png` and the feature graphics.
+   descriptions; draw the feature graphics again (they still show 筷拍,
+   § 6.5), then upload them and `icon-512.png`.
 
 Only after the Play build (§ 6.3) is merged and the QA step has captured
 the screenshots:
@@ -2395,13 +2400,17 @@ live:
 - `README.md` and `README.zh-CN.md`: the headings, the first slide's alt
   text, and 筷拍 in the Chinese text and in its maintainer notes.
 - The slides: `brand` and `title` in `docs/readme/src/render.py`, 筷拍 in
-  `deck.json`, then render both languages.
-- GitHub: the repository's description.
+  `deck.json`, then render both languages, and the social preview card
+  `docs/readme/social-preview.png` (`social.json`, with its own command in
+  `docs/readme/src/README.md`), which shows `title` too.
+- GitHub: the repository's description, and the new card under Settings ›
+  Social preview.
 
 Before that version goes to App Review: its Chinese store page has the name
-alone, and the pictures of `app/ios/store/screenshots-marketing/zh-Hans/`
-have to be made again (the captions of `03` and `08` name the app, in
-`frames.json`).
+alone, the Chinese *What's New* texts (App Store and Android) say that 筷拍
+is now called 动筷日记, and the pictures of
+`app/ios/store/screenshots-marketing/zh-Hans/` have to be made again (the
+captions of `03` and `08` name the app, in `frames.json`).
 
 The iPhone app's Settings › **Help &
 Feedback** opens this page too, at its Chinese part when the app is in
