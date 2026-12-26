@@ -188,7 +188,7 @@ void main() {
           expect(await asked, isFalse);
         }
       }
-    });
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     testWidgets('[$lang] the Photos footer speaks of no server',
         (tester) async {
@@ -223,11 +223,12 @@ void main() {
           const Key('helpRow'),
           const Key('versionRow'),
           if (on) const Key('aiModelRow'),
+          if (on && mainlandFilingNumber.isNotEmpty) const Key('filingRow'),
         ]);
         if (!on) continue;
-        expect(rows.last.title, l.aiModelRowMainland);
-        expect(rows.last.value, 'Qwen 通义千问');
-        expect(rows.last.onTap, isNull);
+        expect(rows[2].title, l.aiModelRowMainland);
+        expect(rows[2].value, 'Qwen 通义千问');
+        expect(rows[2].onTap, isNull);
       }
     });
 

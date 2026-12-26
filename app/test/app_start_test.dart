@@ -558,7 +558,7 @@ void main() {
     test('not asked on Android, nor before the release', () async {
       for (final (released, platform) in [
         (true, TargetPlatform.android),
-        (null, TargetPlatform.iOS),
+        (false, TargetPlatform.iOS),
       ]) {
         debugMainlandEditionReleasedOverride = released;
         debugDefaultTargetPlatformOverride = platform;

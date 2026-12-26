@@ -19,10 +19,31 @@ void main() {
     mainlandStoreAnswer = null;
   });
 
-  test('released only together with its filing number', () {
+  // docs/RELEASING.md § 7, the day it is turned on: steps 1 to 3.
+  test('released only together with its filing number, its own help and '
+      'privacy pages, and a photo permission text that is true in it', () {
     expect(mainlandEditionReleased, mainlandFilingNumber.isNotEmpty,
         reason: 'the number the mainland asks an app to show comes first, '
             'and the edition is turned on with it');
+    if (mainlandEditionReleased) {
+      expect(mainlandSite, isNotEmpty,
+          reason: 'the GitHub pages name every AI service, and a VPN');
+    }
+    expect(mainlandSite, matches(RegExp(r'^(https://.*[^/])?$')),
+        reason: "a page's name is put after it");
+    // iOS shows one text in every country. Tests of its own hold the other
+    // copies to these two.
+    for (final (lang, words) in [
+      ('en', 'restaurant lookup with photo location (not offered in every '
+          'country)'),
+      ('zh-Hans', '使用照片位置的餐厅查询（仅部分国家或地区提供）'),
+    ]) {
+      final text = File(
+              '${appRoot().path}/ios/Runner/$lang.lproj/InfoPlist.strings')
+          .readAsStringSync();
+      expect(text.contains(words), mainlandEditionReleased,
+          reason: '$lang: the edition has no such lookup');
+    }
   });
 
   test('not released: off on every phone, and the App Store is not asked', () {

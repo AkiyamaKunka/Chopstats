@@ -1944,31 +1944,39 @@ the README, not this page.
   ignores this).
 - **The day it is turned on**, all in one release:
   1. `mainlandFilingNumber`: the number as granted, with its ending; and
-     `mainlandEditionReleased = true`. A test ties the two. About then has
-     the number's row.
-  2. `mainlandSite`: a host that opens in mainland China, with `help.html`
-     and `privacy.html` on it, both naming no AI service but Qwen. While it
-     is empty, the app opens the GitHub pages, which name them all.
-  3. The privacy policy: the app asks the App Store for its country and
+     `mainlandEditionReleased = true`. About then has the number's row.
+  2. `mainlandSite`: the base address of a site that opens in mainland China
+     (`https://…`, no slash at the end), with `help.html` and `privacy.html`
+     on it, both naming no AI service but Qwen. While it is empty, the app
+     opens the GitHub pages, which name them all.
+  3. The photo permission text (`NSPhotoLibraryUsageDescription`), one for
+     every country: the edition has no restaurant lookup, so after its name
+     comes "(not offered in every country)" / 「（仅部分国家或地区提供）」, and
+     in Chinese the photos go to 「设置里的 AI 服务」, as there is nothing to
+     choose. In `Info.plist` and each `InfoPlist.strings`, the share
+     extension's too. `app/test/core/mainland_edition_test.dart` ties steps
+     1 to 3 together.
+  4. The privacy policy: the app asks the App Store for its country and
      keeps only a yes or no, on the phone. Both READMEs: they say the app is
      not on that store.
-  4. The store texts and screenshots: no AI service but Qwen, in either
+  5. The store texts and screenshots: no AI service but Qwen, in either
      language. A text is per language, not per country, so everybody gets
      these.
-  5. App Store Connect → App Compliance: the filing number. The Simplified
+  6. App Store Connect → App Compliance: the filing number. The Simplified
      Chinese app name must be the filed one, character by character. Then
      both questions. The edition has an AI service, so the first is *Yes*,
      with Qwen's registration and an agreement from Alibaba Cloud that names
      the developer; ask for that one early. With China mainland selected, no
      version goes to review, for any country, before both are answered.
-  6. Review notes: what the edition leaves out, that the App Store country
+  7. Review notes: what the edition leaves out, that the App Store country
      decides (StoreKit's `Storefront`), that AI Provider › Test This
      Provider names the edition, and how to see it: a sandbox account with
      China mainland as its country. Add a demo key for Qwen.
-  7. The same account on an iPhone, before the submission: the first launch,
-     a photo logged with a Qwen key, then another country: the earlier
-     service is back with its key.
-  8. App Availability: select China mainland. Deselecting it takes the app
+  8. The same account on an iPhone, before the submission. First, outside the
+     edition, save another service's key: without one Qwen stays the choice.
+     Then the first launch in the edition, a photo logged with a Qwen key,
+     and another country: the earlier service is back with its key.
+  9. App Availability: select China mainland. Deselecting it takes the app
      out of that store only.
 - **Google Play** is not available in mainland China at all; the friends
   there stay on the GitHub Release APK (§ 6.6).
