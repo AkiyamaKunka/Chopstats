@@ -13,6 +13,7 @@ import 'dart:math' as math;
 import '../../core/cjk_spacing.dart';
 import '../../core/coerce.dart';
 import '../../core/contracts.dart';
+import '../../core/entry_day.dart';
 import '../../core/mainland_edition.dart';
 import '../../core/meal_correction.dart'
     show
@@ -22,6 +23,7 @@ import '../../core/meal_correction.dart'
         composeMealCorrectionRequest,
         keepUserNotes,
         parseMealCorrectionReply;
+import '../../core/meal_when.dart';
 import '../../core/outcome_kind.dart';
 import '../../core/prompts.dart';
 import '../../core/restaurant_assist_logic.dart'
@@ -48,6 +50,7 @@ import '../../ui/outcome_text.dart'
         serverNotReadyText,
         serverReason,
         withNetworkAdvice;
+import '../../ui/units.dart' show distanceText, kgToLb;
 import '../settings/app_settings.dart';
 
 export '../../core/coerce.dart' show mealCalorieMismatch;
@@ -543,11 +546,12 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     // What this reply's own corrections wrote, by meal id: a second
     // correction of the same meal builds on the first (see _correction).
     final ownWrites = <int, Map<String, dynamic>>{};
+    final days = _entryDays(userText, actions, sentAt);
     var failures = 0;
-    for (final action in actions) {
+    for (final (i, action) in actions.indexed) {
       try {
-        replies.add(
-            await _dispatch(action, userText, snapshot, sentAt, ownWrites));
+        replies.add(await _dispatch(
+            action, userText, snapshot, days[i], ownWrites));
       } catch (_) {
         // One malformed action must not abort its siblings (spec §4.9).
         failures++;
@@ -564,8 +568,47 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     return replies;
   }
 
+  /// When what each of [actions] adds is logged: on the day that [text] names
+  /// for sure ("yesterday I had roast duck rice for dinner", 昨天体重72公斤), a
+  /// meal at the clock it says, else at the moment it was sent ([sentAt]).
+  ///
+  /// Of a request for several things that are not all meals, every one is of
+  /// the day it was sent: the day may be that of one of them alone ("I had
+  /// ramen yesterday. I weigh 72.3 kg").
+  static List<DateTime> _entryDays(
+      String text, List<Map> actions, DateTime sentAt) {
+    DateTime on(String? day, [int? minute]) {
+      if (day == null) return sentAt;
+      final d = DateTime.parse(day);
+      return minute == null
+          ? DateTime(d.year, d.month, d.day, sentAt.hour, sentAt.minute)
+          : DateTime(d.year, d.month, d.day, 0, minute);
+    }
+
+    if (actions.every((a) => a['intent'] == 'new_meal')) {
+      final when = mealWhen(text, sentAt);
+      final day = when.sure ? when.day : null;
+      final times = day == null || actions.length == 1
+          ? const <int>[]
+          : mealTimes(text, day: day, at: sentAt);
+      return [
+        for (var i = 0; i < actions.length; i++)
+          on(day, times.length == actions.length ? times[i] : when.minute),
+      ];
+    }
+    return [
+      for (final action in actions)
+        on(switch (action['intent']) {
+          _ when actions.length > 1 => null,
+          'log_weight' => weighInDay(text, sentAt),
+          'log_activity' => workoutDay(text, sentAt),
+          _ => null,
+        }),
+    ];
+  }
+
   Future<NlReply> _dispatch(Map action, String text, List<Meal> meals,
-      DateTime sentAt, Map<int, Map<String, dynamic>> ownWrites) {
+      DateTime at, Map<int, Map<String, dynamic>> ownWrites) {
     // Non-string / unknown intents fall back to chat (spec §4.2); switching
     // on the dynamic value cannot throw for list/map-typed intents.
     switch (action['intent']) {
@@ -574,11 +617,11 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       case 'delete':
         return _delete(text, meals, action);
       case 'new_meal':
-        return _newMeal(action, sentAt);
+        return _newMeal(action, at);
       case 'log_weight':
-        return _logWeight(text, action, sentAt);
+        return _logWeight(text, action, at);
       case 'log_activity':
-        return _logActivity(action, sentAt);
+        return _logActivity(action, at);
       default:
         return _chat(action);
     }
@@ -848,9 +891,9 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     ].join('\n');
   }
 
-  /// _nl_new_meal (spec §4.6, telegram_bot.py:4097-4109), logged at
-  /// [sentAt], when the request was sent.
-  Future<NlReply> _newMeal(Map action, DateTime sentAt) async {
+  /// _nl_new_meal (spec §4.6, telegram_bot.py:4097-4109), logged on the day
+  /// and at the clock of [at] ([_entryDays]).
+  Future<NlReply> _newMeal(Map action, DateTime at) async {
     final dynamic analysis =
         action.containsKey('analysis') ? action['analysis'] : <String, dynamic>{};
     if (analysis is! Map || !isTruthy(analysis['is_food'])) {
@@ -869,8 +912,8 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     sanitized.remove('capture');
     sanitized.remove('leftover');
     dropAssistClaims(sanitized);
-    final date = isoDate(sentAt);
-    final time = formatClock(sentAt);
+    final date = isoDate(at);
+    final time = formatClock(at);
     await dao.saveMeal(Meal(
       id: 0, // assigned by the DAO
       date: date,
@@ -884,9 +927,9 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       fileId: '',
       analysis: sanitized,
     ));
-    // The day it went to, as a correction's reply names its row's: a past
-    // day in the request ("yesterday I had…") does not move the meal, and
-    // the user has to see that.
+    // The day it went to, as a correction's reply names its row's. Nobody
+    // confirmed the day that was read from the request, or that none was
+    // ("last Tuesday: …" may be one of two), so the user has to see it.
     return NlReply(
         '${_l.nlAddedManualMeal}\n'
         '📅 $date ${_clock(time)}\n\n'
@@ -897,29 +940,36 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
   /// _nl_log_weight (spec §4.7, telegram_bot.py:4112-4128): deterministic
   /// text parse first; the model's weight_kg is only a bounded-numeric
   /// fallback (string numerics are deliberately NOT trusted). Logged for
-  /// the day of [sentAt], when the request was sent. A bare number is read
-  /// in the unit the Body tab shows (ui/units.dart useImperial: pounds only
-  /// in the English UI). Pounds are stored exactly ([storedWeightKg]); the
-  /// reply is the weight stored, in kg to one decimal, as Body shows it.
-  Future<NlReply> _logWeight(String text, Map action, DateTime sentAt) async {
-    final bareInPounds =
-        settings.units == 'imperial' && !_l.localeName.startsWith('zh');
-    var kg = parseWeightKg(text, bareInPounds: bareInPounds);
+  /// the day of [at] ([_entryDays]). A bare number is read in the unit the
+  /// Body tab shows ([_imperial]). Pounds are stored exactly
+  /// ([storedWeightKg]); the reply is the weight stored, to one decimal and
+  /// in that unit, as Body shows it.
+  Future<NlReply> _logWeight(String text, Map action, DateTime at) async {
+    var kg = parseWeightKg(text, bareInPounds: _imperial);
     if (kg == null) {
       final field = safeNumber(action['weight_kg']);
       if (field >= minWeightKg && field <= maxWeightKg) kg = _round1(field);
     }
     if (kg == null) return NlReply(_l.nlWeightUnreadable);
-    final stored = storedWeightKg(text, kg, bareInPounds: bareInPounds);
-    final date = isoDate(sentAt);
+    final stored = storedWeightKg(text, kg, bareInPounds: _imperial);
+    final date = isoDate(at);
     // Upsert-by-day (spec §2.1 body_weight: re-log overwrites).
     await dao.saveBodyWeight(date, stored);
-    return NlReply(_l.nlWeightLogged(_g(_round1(stored)), date), applied: true);
+    return NlReply(
+        _imperial
+            ? _l.nlWeightLoggedLb(_g(_round1(kgToLb(stored))), date)
+            : _l.nlWeightLogged(_g(_round1(stored)), date),
+        applied: true);
   }
 
+  /// The user's own units are pounds and miles, as on the Body tab (ui/
+  /// units.dart useImperial): only in the English UI.
+  bool get _imperial =>
+      settings.units == 'imperial' && !_l.localeName.startsWith('zh');
+
   /// _nl_log_activity (spec §4.8, telegram_bot.py:4131-4158), for the day
-  /// of [sentAt], when the request was sent.
-  Future<NlReply> _logActivity(Map action, DateTime sentAt) async {
+  /// of [at] ([_entryDays]).
+  Future<NlReply> _logActivity(Map action, DateTime at) async {
     final kcal = _clamp(safeNumber(action['active_calories']), 0, activityKcalMax);
     final steps =
         _clamp(safeNumber(action['steps']), 0, activityStepsMax).round();
@@ -927,7 +977,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     if (kcal <= 0 && steps <= 0 && km <= 0) {
       return NlReply(_l.nlActivityUnreadable);
     }
-    final date = isoDate(sentAt);
+    final date = isoDate(at);
     // Zeros store as null; steps ride in raw={"steps": n} inside the DAO.
     await dao.saveActivity(date,
         activeCalories: kcal > 0 ? kcal : null,
@@ -936,7 +986,7 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
     final bits = <String>[
       if (kcal > 0) _kcal(_comma(kcal.round())),
       if (steps > 0) _l.nlStepsAmount(_comma(steps)),
-      if (km > 0) _l.nlKmAmount(_g(km)),
+      if (km > 0) distanceText(_l, km, imperial: _imperial),
     ];
     return NlReply(_l.nlActivityLogged(bits.join(' · '), date),
         applied: true);

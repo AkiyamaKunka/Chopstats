@@ -217,7 +217,7 @@ HTTPS connection.
   reached or was busy, or Chopstats was closed before the meal was logged,
   the app sends them again by itself, at most three times in all (your own
   server, while it is busy, is asked more often); after that only when you
-  tap **Retry**, send them from **Edit text**, or tap **Use lighter model**
+  tap **Retry**, send them from **Edit text**, or tap **Use simpler model**
   or change the AI service after a tap on **Fix**. The last two send every
   description that was waiting for that.
 - *Fix or delete a meal* (for example "the noodles were roast duck rice",
@@ -553,7 +553,7 @@ date. Questions: see *Who we are* above, or open an issue at
 
 **随文字请求一起发送的内容：**
 
-- *文字描述一餐*（例如「我吃了一碗面」）：你输入的文字和今天的日期，不发送其他餐食。如果 AI 服务连接不上或正忙，或者应用在这一餐记录完成之前被关闭，应用会自动重新发送，总共最多三次（你自己的服务器正忙时，询问的次数会更多）；之后只有你点「**重试**」、在「**修改文字**」里再次提交，点「**改用轻量模型**」，或点「**去修复**」后更改了 AI 服务的设置，才会再发送；后两种操作会一并发送所有因此等待的描述。
+- *文字描述一餐*（例如「我吃了一碗面」）：你输入的文字和今天的日期，不发送其他餐食。如果 AI 服务连接不上或正忙，或者应用在这一餐记录完成之前被关闭，应用会自动重新发送，总共最多三次（你自己的服务器正忙时，询问的次数会更多）；之后只有你点「**重试**」、在「**修改文字**」里再次提交，点「**改用简单模型**」，或点「**去修复**」后更改了 AI 服务的设置，才会再发送；后两种操作会一并发送所有因此等待的描述。
 - *修改或删除某餐*（例如「那碗面其实是烧鸭饭」、「删掉午饭」、「我体重 72 公斤」或「跑 5 公里消耗了 450 千卡」；后两句会记录一次体重或一项活动）：你输入的文字、今天的日期，以及最近 7 天餐食的描述、食物、日期、时间和热量估算，便于 AI 找到你指的那一餐。
 - *在「编辑这一餐」里用一句话修正*（例如「米饭只吃了一半」或「加一个煎蛋」）：你写的说明、你以前为这一餐发送过的说明（标明已经应用，不会再次应用），以及编辑页上显示的这一餐的描述、食物和各自的热量、蛋白质、碳水、脂肪估算。不发送照片、日期或时间，也不发送其他餐食。AI 的结果会填进编辑页，你点「**保存**」之前不会保存。给一种食物改名后，点它下面的「**重新估算**」会发送同样的内容，其中的说明由应用根据新旧两个名称写成；新加的食物还没有数字时，点它下面的「**让 AI 修正**」也一样，其中的说明会写上它的名称。
 

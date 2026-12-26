@@ -765,11 +765,11 @@
   "@settingsRowMealCards": {
     "description": "Settings > Photos switch under Watch Camera Roll, shown while that is on: a notification for each meal logged automatically (mealCardSavedTitle). On by default. The daily summary has its own switch. Kept short: the title shares its line with the switch, and 'notifications' broke inside the word at the largest text size."
   },
-  "mealCardsOffHint": "Notifications are off, so there are no meal alerts.",
+  "mealCardsOffHint": "Notifications are off, so nothing tells you when a meal is logged.",
   "@mealCardsOffHint": {
     "description": "Settings > Photos: red hint under Notify When Logged while that is on, the daily summary is off and the phone does not allow the app's notifications. Followed by the openSystemSettings button."
   },
-  "mealCardsAllowHint": "To get meal alerts, allow notifications.",
+  "mealCardsAllowHint": "To be told when a meal is logged, allow notifications.",
   "@mealCardsAllowHint": {
     "description": "As mealCardsOffHint, in grey, while the app has not asked for the permission. Followed by the notificationsAllowAction button."
   },
@@ -3927,6 +3927,18 @@
       }
     }
   },
+  "nlWeightLoggedLb": "⚖️ Logged {lb} lb for {date}.",
+  "@nlWeightLoggedLb": {
+    "description": "nlWeightLogged for a user whose units are imperial; only in English.",
+    "placeholders": {
+      "lb": {
+        "type": "String"
+      },
+      "date": {
+        "type": "String"
+      }
+    }
+  },
   "nlActivityUnreadable": "🏃 I couldn't find any activity numbers to log. Try “burned 450 kcal running 5 km”.",
   "nlActivityLogged": "🏃 Logged activity: {bits} ({date}).",
   "@nlActivityLogged": {
@@ -3953,6 +3965,15 @@
   "@nlKmAmount": {
     "placeholders": {
       "km": {
+        "type": "String"
+      }
+    }
+  },
+  "nlMilesAmount": "{miles} mi",
+  "@nlMilesAmount": {
+    "description": "nlKmAmount for a user whose units are imperial; only in English.",
+    "placeholders": {
+      "miles": {
         "type": "String"
       }
     }

@@ -14,7 +14,9 @@ import '../l10n.dart';
 import '../theme/app_dialog.dart';
 import '../theme/app_theme.dart' show AppButtonStyles;
 import '../theme/tokens.dart';
+import '../services.dart' show SettingsStore;
 import '../unit_text.dart' show unitText;
+import '../units.dart' show distanceText, useImperial;
 import '../write_failure_text.dart';
 import 'grouped.dart' show GroupedCard, kGroupInset;
 
@@ -32,13 +34,12 @@ Future<List<LoggedActivity>> loggedActivities(MealsDao dao, String day) async {
 
 /// '450 kcal · 8,000 steps · 5 km': the numbers it has, as Fix a meal's
 /// answer named them.
-String activityNumbers(AppLocalizations l, LoggedActivity activity) => [
+String activityNumbers(AppLocalizations l, LoggedActivity activity,
+        {bool imperial = false}) =>
+    [
       if (activity.kcal case final kcal?) l.kcalAmount(formatKcal(kcal)),
       if (activity.steps case final steps?) l.nlStepsAmount(formatKcal(steps)),
-      if (activity.km case final km?)
-        l.nlKmAmount(km
-            .toStringAsFixed(2)
-            .replaceFirst(RegExp(r'\.?0+$'), '')),
+      if (activity.km case final km?) distanceText(l, km, imperial: imperial),
     ].join(' · ');
 
 class LoggedActivityRows extends StatelessWidget {
@@ -47,10 +48,14 @@ class LoggedActivityRows extends StatelessWidget {
     required this.dao,
     required this.activities,
     required this.onDeleted,
+    this.settings,
     this.margin = const EdgeInsets.fromLTRB(kGroupInset, 8, kGroupInset, 0),
   });
   final MealsDao dao;
   final List<LoggedActivity> activities;
+
+  /// Distances are in its units; in km without it.
+  final SettingsStore? settings;
 
   /// Reads the day again. The row is gone from it then.
   final Future<void> Function() onDeleted;
@@ -69,7 +74,9 @@ class LoggedActivityRows extends StatelessWidget {
     final l = context.l10n;
     final theme = Theme.of(context);
     final colors = context.colors;
-    final numbers = activityNumbers(l, activity);
+    final settings = this.settings;
+    final numbers = activityNumbers(l, activity,
+        imperial: settings != null && useImperial(context, settings));
     return GroupedCard(
       key: Key('activityRow${activity.id}'),
       margin: margin,

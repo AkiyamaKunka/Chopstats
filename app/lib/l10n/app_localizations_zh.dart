@@ -1428,7 +1428,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get goalNotSet => '未设置';
 
   @override
-  String get goalFooter => '每天发一条通知，总结当天吃了多少，并与你的目标比较；没有设置目标时，与你平常的一天比较。';
+  String get goalFooter => '每天发一条通知，写当天吃了多少，旁边是你的目标；没有设置目标时，是你平常一天的热量。';
 
   @override
   String get goalFieldLabel => '千卡 / 天';
@@ -3236,7 +3236,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String autoScanNoticeBilling(String provider) {
-    return '$provider 账户的余额或额度已用完。请到服务商网站充值或调高上限。照片都会保留，之后会自动记录。';
+    return '$provider 账户的余额或额度已用完。请到服务商网站充值或调高上限。照片都会保留。';
   }
 
   @override
@@ -3556,6 +3556,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String nlWeightLoggedLb(String lb, String date) {
+    return '⚖️ 已记录 $date 的体重：$lb 磅。';
+  }
+
+  @override
   String get nlActivityUnreadable => '🏃 没有找到可记录的运动数据。试试「跑了 5 公里，消耗 450 千卡」。';
 
   @override
@@ -3571,6 +3576,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String nlKmAmount(String km) {
     return '$km 公里';
+  }
+
+  @override
+  String nlMilesAmount(String miles) {
+    return '$miles 英里';
   }
 
   @override
