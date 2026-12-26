@@ -15,6 +15,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../core/coerce.dart';
@@ -60,6 +61,9 @@ class MealCard extends StatelessWidget {
   /// Quick check's chip for this meal, in the same slot when neither of the
   /// two is there.
   final Widget? checkChip;
+
+  /// [GroupedCard.actions].
+  final Map<CustomSemanticsAction, VoidCallback>? actions;
   const MealCard(
       {super.key,
       required this.meal,
@@ -69,7 +73,8 @@ class MealCard extends StatelessWidget {
       this.thumb,
       this.assistUnseen = false,
       this.usualChip,
-      this.checkChip});
+      this.checkChip,
+      this.actions});
 
   /// Around the card's cell (a reveal's ring follows the cell inside it:
   /// widgets/reveal_highlight.dart).
@@ -79,9 +84,11 @@ class MealCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final a = meal.analysis;
-    final items = safeFoodItems(a); // spec §3.5: never iterate the raw field
+    final title = mealDescription(a, fallback: context.l10n.nlUnnamedMeal);
+    final lines = mealFoodLines(context.l10n, a, title);
     final assistChip = AssistView.of(a).chipText(context.l10n);
     return GroupedCard(
+      actions: actions,
       margin: margin,
       onTap: onTap,
       child: Padding(
@@ -96,8 +103,9 @@ class MealCard extends StatelessWidget {
               leading: thumb != null && meal.imageHash.isNotEmpty
                   ? MealThumbView(thumb: thumb, isPhotoMeal: true)
                   : null,
-              title: mealDescription(a, fallback: context.l10n.nlUnnamedMeal),
+              title: title,
               titleKey: const Key('mealCardTitle'),
+              total: mealTotalText(context.l10n, a),
               time: context.clock(meal.time),
               timeKey: const Key('mealCardTime'),
               maxTitleLines: 2,
@@ -105,10 +113,10 @@ class MealCard extends StatelessWidget {
                   ? const CorrectedMark(
                       iconKey: Key('correctedBadge'), tooltip: true)
                   : null,
+              chips: (withTotal) =>
+                  MealNumberChips(a, showTotal: withTotal, showEaten: true),
               showChevron: onTap != null,
             ),
-            const SizedBox(height: 8),
-            MealNumberChips(a, showEaten: true),
             if (assistChip != null) ...[
               const SizedBox(height: 6),
               AssistChip(text: assistChip, unseen: assistUnseen),
@@ -122,20 +130,14 @@ class MealCard extends StatelessWidget {
                 const SizedBox(height: 6),
               checkChip!,
             ],
-            if (showItems && items.isNotEmpty) ...[
+            if (showItems && lines.isNotEmpty) ...[
               const SizedBox(height: 8),
-              for (final (i, item) in items.indexed)
+              for (final (i, line) in lines.indexed)
                 _FoodLine(
                   onTap: onFoodTap == null ? null : () => onFoodTap!(i),
                   child: unitText(
                     context.l10n,
-                    // Item line per §5.4; name stringified, missing → '?'.
-                    // A template, so zh gets its full-width colon (L7).
-                    '• ${context.l10n.mealItemLine(
-                      '${item['name'] ?? '?'}',
-                      context.l10n.kcalAmount(
-                          displayItemCalories(item['estimated_calories'])),
-                    )}',
+                    '• $line',
                     style: theme.textTheme.bodySmall,
                   ),
                 ),
@@ -145,6 +147,32 @@ class MealCard extends StatelessWidget {
         ),
     );
   }
+}
+
+/// What the lines of a meal's foods say (§5.4): the name, stringified and '?'
+/// when missing, and the calories, in a template, so that zh gets its
+/// full-width colon (L7).
+///
+/// The only food of a meal does not repeat what stands over it: not its
+/// calories when they are the meal's ('Latte, whole milk'), and nothing at
+/// all when its name is the meal's too.
+List<String> mealFoodLines(
+    AppLocalizations l, Map<String, dynamic> analysis, String title) {
+  // spec §3.5: never iterate the raw field
+  final items = safeFoodItems(analysis);
+  String name(Map<String, dynamic> item) => '${item['name'] ?? '?'}';
+  String kcal(Map<String, dynamic> item) =>
+      displayItemCalories(item['estimated_calories']);
+  if (items.length != 1 || kcal(items.single) != displayTotalCalories(analysis)) {
+    return [
+      for (final item in items)
+        l.mealItemLine(name(item), l.kcalAmount(kcal(item))),
+    ];
+  }
+  final only = name(items.single);
+  return only.trim().toLowerCase() == title.trim().toLowerCase()
+      ? const []
+      : [only];
 }
 
 /// The line of one food, as wide as the card's text and with no gap to the

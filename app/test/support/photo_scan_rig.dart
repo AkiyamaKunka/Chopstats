@@ -125,6 +125,7 @@ class PhotoScanRig {
   /// none stored). [lateImports]: a change-history cursor, for the
   /// late-import pass. [dao]: an earlier session's ledger and meals.
   /// [latch], [resting], [held]: the automatic scan's pause and rest.
+  /// [notify], [notifyScanned]: the pipeline's own messages.
   PhotoScanRig(
       {this.lookbackDays = 3,
       DateTime Function()? clock,
@@ -135,6 +136,8 @@ class PhotoScanRig {
       AutoScanLatch? latch,
       this.resting,
       this.held,
+      void Function(PhotoOutcome outcome)? notify,
+      void Function(PhotoOutcome saved)? notifyScanned,
       FakePhotoLibrary? library})
       : dao = dao ?? FakeDao(),
         analyzer = analyzer ?? ScriptedAnalyzer(),
@@ -153,6 +156,8 @@ class PhotoScanRig {
         dao: this.dao,
         analyzer: this.analyzer,
         latch: latch,
+        notify: notify,
+        notifyScanned: notifyScanned,
         hasher: (bytes) async => 'hash-${bytes.first}',
         thumbnailer: (_) async => null,
         scanReports: scanStatusReports(status),

@@ -94,6 +94,7 @@ import 'picked_photo_queue.dart';
 import 'play_channel.dart';
 import 'refresh_signal.dart';
 import 'restaurant_assist_controls.dart';
+import 'scan_saves.dart';
 import 'services.dart';
 import 'similar_photos.dart';
 
@@ -435,6 +436,14 @@ class AppServices {
             notify: notify,
             reveals: Platform.isAndroid ? mealReveals : null,
             notifyView: notifyView);
+    // The meals of the automatic scan: one line for all of them, once it is
+    // over (scan_saves.dart).
+    final scanSaves = notify == null
+        ? null
+        : ScanSaves(
+            status: scanStatus,
+            l10n: () => localizationsFor(settings.appLanguage),
+            say: notify);
     // A photo picked in the app whose screen was closed before its verdict:
     // the same lines, with View on both phones. The user asked for that
     // meal, and nothing else shows it.
@@ -451,9 +460,14 @@ class AppServices {
         dao: dao,
         analyzer: analyzer,
         notify: announce,
+        notifyScanned: scanSaves?.add,
         // Open screens re-query instead of showing pre-save data (the
         // signal also asks for the notification permission, below).
         onMealSaved: signalMealsChanged,
+        // The shell arms the summary at every meal saved, but nothing waits
+        // for that: the phone stops the app once the photo's own time is
+        // over.
+        afterSave: Platform.isIOS ? armOsSummary : null,
         // A rejected key / blocked region parks the automatic scan. A
         // notice of it given on screen is the only one: the background
         // run's card is for a pause said nowhere the user could see.

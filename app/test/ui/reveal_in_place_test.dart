@@ -41,6 +41,9 @@ Future<MealReveals> _today(WidgetTester tester, int meals,
   return reveals;
 }
 
+/// Two cards and the totals, all above the Log button.
+const double _tall = 1060;
+
 Finder _card(int id) => find.byKey(ValueKey('meal$id'));
 
 /// The part of the card one sees: its cell, without the space around it.
@@ -94,7 +97,7 @@ void main() {
   testWidgets('in full view on an unscrolled Today: nothing moves, and the '
       'large title stays', (tester) async {
     final handle = tester.ensureSemantics();
-    final reveals = await _today(tester, 2);
+    final reveals = await _today(tester, 2, height: _tall);
     final before = _cell(tester, 2);
     expect(before.bottom, lessThan(_logTop(tester)));
 
@@ -171,11 +174,11 @@ void main() {
   testWidgets('a keyboard still closing does not count: the card stays where '
       'it will be seen', (tester) async {
     final handle = tester.ensureSemantics();
-    final reveals = await _today(tester, 2);
+    final reveals = await _today(tester, 2, height: _tall);
     final before = _cell(tester, 2);
     tester.view.viewInsets = const FakeViewPadding(bottom: 336);
     await tester.pump();
-    expect(before.bottom, greaterThan(844 - 336 - 50),
+    expect(before.bottom, greaterThan(_tall - 336 - 50),
         reason: 'not in full view over a keyboard');
 
     reveals.request(const MealReveal(2));
@@ -193,13 +196,13 @@ void main() {
 
   testWidgets('a keyboard that stays holds the card up for a second at most',
       (tester) async {
-    final reveals = await _today(tester, 2);
+    final reveals = await _today(tester, 2, height: _tall);
     tester.view.viewInsets = const FakeViewPadding(bottom: 336);
     await tester.pump();
     reveals.request(const MealReveal(2));
     await _frames(tester, 1500);
     expect(_position(tester, 2).pixels, greaterThan(0));
-    expect(_cell(tester, 2).bottom, lessThan(844 - 336));
+    expect(_cell(tester, 2).bottom, lessThan(_tall - 336));
     tester.view.viewInsets = FakeViewPadding.zero;
     await tester.pumpAndSettle();
   });

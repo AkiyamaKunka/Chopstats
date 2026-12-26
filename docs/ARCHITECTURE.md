@@ -514,7 +514,9 @@ checked yet and why, with Retry, which starts the catch-up again. While a pause
 holds every photo (the daily limit, a refused key, an empty balance), it gives
 the sentence Settings has for it and no Retry, which could send nothing. A photo
 that is not food is a photo checked and says nothing. The row is fed by
-`app/lib/services/photo/scan_status.dart`.
+`app/lib/services/photo/scan_status.dart`. The meals of one scan are said in one
+message, once it is over (`app/lib/ui/scan_saves.dart`); a photo that failed for
+good is said at once.
 
 When the AI service cannot answer one photo it will hardly answer the next,
 and each costs its own upload, up to three times. So three automatic photos in

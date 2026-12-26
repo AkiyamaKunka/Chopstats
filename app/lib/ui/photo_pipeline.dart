@@ -605,10 +605,24 @@ class PhotoPipeline {
   /// time the automatic scan saved a photo with the app open (2026-10-08).
   final void Function(PhotoOutcome outcome)? notify;
 
+  /// Hears of a meal an AUTOMATIC photo was logged as, in place of [notify]:
+  /// the app's own engine says the meals of one scan together, once it is
+  /// over (scan_saves.dart). Null (the background run, tests): [notify].
+  final void Function(PhotoOutcome saved)? notifyScanned;
+
   /// Called after a meal row lands, so open screens can re-query. Separate
   /// from [notify] on purpose: notify also fires for failures, and only a
   /// SAVE changes what the lists should show.
   final void Function()? onMealSaved;
+
+  /// iOS, the app's own engine only (di.dart): the last thing in a photo's
+  /// [backgroundTime] when the user has left the app meanwhile and the photo
+  /// changed a meal. The daily summary iOS holds is written again with it.
+  /// The shell does so at every meal saved, but nothing waits for that: iOS
+  /// stops the app once the photo's time is handed back, and the evening's
+  /// summary then left out the dinner shared just before. Awaited, at most
+  /// [afterSaveLimit]; a throw changes nothing. Null everywhere else.
+  final Future<void> Function()? afterSave;
 
   /// Null (tests, the add flow's fallback instance) = no latch: every
   /// automatic photo reaches the analyzer.
@@ -808,7 +822,9 @@ class PhotoPipeline {
       {required this.dao,
       required this.analyzer,
       this.notify,
+      this.notifyScanned,
       this.onMealSaved,
+      this.afterSave,
       this.latch,
       this.previousDayContext,
       this.sendGate,
@@ -863,6 +879,10 @@ class PhotoPipeline {
   /// at 1.5 s and its Dart side at 3 s): past it the photo goes on
   /// unchecked.
   static const foodCheckLimit = Duration(seconds: 4);
+
+  /// How long [afterSave] may hold a photo's background time: iOS gives the
+  /// app about 30 s in all, and a photo queued behind this one needs its own.
+  static const afterSaveLimit = Duration(seconds: 3);
 
   /// How long a glasses photo's record ([glassesCheckLog]) may hold its
   /// verdict: a small local file write, but the background run's grant is
@@ -1410,7 +1430,11 @@ class PhotoPipeline {
       final time = backgroundTime;
       Future<PhotoOutcome> run() => time == null
           ? _process(photo)
-          : time.guard('photo', () => _process(photo));
+          : time.guard('photo', () async {
+              final outcome = await _process(photo);
+              await _afterSaveAway(outcome);
+              return outcome;
+            });
       final outcome = !photo.deliberate && _inBackground()
           ? _waitsForForeground
           : !photo.deliberate && _intakeIsHeld()
@@ -1433,6 +1457,20 @@ class PhotoPipeline {
     } finally {
       _running--;
     }
+  }
+
+  /// [afterSave], once the user has left the app and [outcome] changed a
+  /// meal. Contained: the meal is written, whatever becomes of this.
+  Future<void> _afterSaveAway(PhotoOutcome outcome) async {
+    final after = afterSave;
+    if (after == null || !_inBackground()) return;
+    if (outcome.kind != PhotoOutcomeKind.saved &&
+        outcome.kind != PhotoOutcomeKind.leftoverApplied) {
+      return;
+    }
+    try {
+      await after().timeout(afterSaveLimit);
+    } catch (_) {}
   }
 
   /// [held]: a verdict this photo ALREADY got, with the meal snapshot its
@@ -2039,10 +2077,11 @@ class PhotoPipeline {
     return failed;
   }
 
-  /// Says [outcome], [photo]'s verdict, on the snackbar ([notify]), unless
-  /// whoever handed the photo in shows it itself
-  /// ([IntakePhoto.callerAnnounces]). A shared photo's failure is flagged
-  /// here ([PhotoOutcome.shared]); its save and its deduction come flagged.
+  /// Says [outcome], [photo]'s verdict, on the snackbar ([notify], or
+  /// [notifyScanned] for a meal of the automatic scan), unless whoever
+  /// handed the photo in shows it itself ([IntakePhoto.callerAnnounces]). A
+  /// shared photo's failure is flagged here ([PhotoOutcome.shared]); its save
+  /// and its deduction come flagged.
   /// Contained: what it says is already written, and a throwing snackbar
   /// must not fall into the outer catch, which flipped a committed ledger
   /// row saved→failed and told the user the intake failed (pressure-test
@@ -2053,8 +2092,10 @@ class PhotoPipeline {
             outcome.kind == PhotoOutcomeKind.failed
         ? _failedAs(outcome, shared: true)
         : outcome;
+    final scanned =
+        !photo.deliberate && outcome.kind == PhotoOutcomeKind.saved;
     try {
-      notify?.call(say);
+      ((scanned ? notifyScanned : null) ?? notify)?.call(say);
     } catch (_) {}
   }
 

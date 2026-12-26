@@ -27,6 +27,7 @@ import 'package:calorie_tracker/ui/widgets/described_meals_rows.dart';
 import 'package:calorie_tracker/ui/widgets/meal_card.dart';
 import 'package:calorie_tracker/ui/widgets/reveal_highlight.dart';
 import 'package:calorie_tracker/ui/widgets/small_spinner.dart';
+import 'package:calorie_tracker/ui/widgets/swipe_to_delete_meal.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show DebugSemanticsDumpOrder;
 import 'package:flutter/semantics.dart' show SemanticsNode;
@@ -156,10 +157,7 @@ void main() {
   Set<int> ringed(WidgetTester tester) => {
         for (final e in find.byType(RevealHighlight).evaluate())
           if (tester.state<RevealHighlightState>(find.byWidget(e.widget)).lit)
-            int.parse(
-                ((e.widget as RevealHighlight).child.key! as ValueKey<String>)
-                    .value
-                    .substring('meal'.length)),
+            ((e.widget as RevealHighlight).child as SwipeToDeleteMeal).meal.id,
       };
 
   group('Today', () {

@@ -1,8 +1,8 @@
 /// The pieces one meal is drawn with, shared by Today's meal cards, Day
 /// detail's rows and the result sheet (meal_result_sheet.dart) so a meal
-/// reads the same everywhere: the header line (thumbnail, title, clock,
-/// corrected mark, chevron), the number chips, the restaurant assist's chip
-/// and the corrected mark itself.
+/// reads the same everywhere: the header (thumbnail, title, calories, clock,
+/// corrected mark), the number chips, the restaurant assist's chip and the
+/// corrected mark itself.
 library;
 
 import 'package:flutter/material.dart';
@@ -18,29 +18,39 @@ import 'glasses_badge.dart';
 import 'macro_chart.dart' show MacroPalette;
 import 'meal_check_panel.dart' show mealShareSpoken, mealShareText;
 
-/// Thumbnail, title, clock and an optional chevron in one line.
+/// What a meal is, in two lines beside its thumbnail: the name with the
+/// calories at the right edge, where the eye runs down the list, and under
+/// them the clock with the rest of the numbers ([chips]).
 ///
-/// Above 1.5x (isLargeText) the clock and [marker] move UNDER the title and
-/// the title takes every line it needs. Beside a 3x clock a meal name was
-/// cut to a few glyphs ('拿铁/咖…', 'Ch…') on the main screen (A4); Day
-/// detail already stacked this way. The thumbnail moves ABOVE the title
-/// then too: beside it, the 60-pt column left an AX5 title about 200 pt
-/// and English names broke mid-word ('Pan- / fried du / mplings').
+/// Where the calories would leave the name too little of the line (a small
+/// phone at a larger text size) they go to the chips, and the name has the
+/// line to itself.
+///
+/// Above 1.5x (isLargeText) everything stands under one another and the
+/// title takes every line it needs. Beside a 3x clock a meal name was
+/// cut to a few glyphs ('拿铁/咖…', 'Ch…') on the main screen (A4). The
+/// thumbnail moves ABOVE the title then too: beside it, the 60-pt column
+/// left an AX5 title about 200 pt and English names broke mid-word
+/// ('Pan- / fried du / mplings').
 class MealHeader extends StatelessWidget {
   const MealHeader({
     super.key,
     required this.title,
+    required this.total,
     required this.time,
     this.leading,
     this.marker,
+    this.chips,
     this.maxTitleLines,
     this.showChevron = false,
-    this.stacked,
     this.titleKey,
     this.timeKey,
   });
 
   final String title;
+
+  /// The meal's calories as they are drawn ('~255 kcal').
+  final String total;
 
   /// The meal's display clock (context.clock).
   final String time;
@@ -51,23 +61,28 @@ class MealHeader extends StatelessWidget {
   /// Shown beside the clock (the corrected mark).
   final Widget? marker;
 
+  /// The rest of the meal's numbers; with [total] among them when it is
+  /// called with true, because it does not stand beside the title.
+  final Widget Function(bool withTotal)? chips;
+
   /// The title's line limit at standard sizes (ellipsis after it); none at
   /// accessibility sizes.
   final int? maxTitleLines;
 
-  /// The disclosure chevron of a row that opens the editor.
+  /// The disclosure chevron of a row that opens the editor. At accessibility
+  /// sizes only: at the standard ones [total] has the right edge.
   final bool showChevron;
-
-  /// Clock under the title; null decides by isLargeText.
-  final bool? stacked;
   final Key? titleKey;
   final Key? timeKey;
+
+  /// The most of the title's line that [total] may take.
+  static const double _mostOfLine = 0.45;
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = AppColors.of(context);
-    final below = stacked ?? isLargeText(context);
+    final below = isLargeText(context);
     final limit = below ? null : maxTitleLines;
     final titleText = Text(
       title,
@@ -85,49 +100,108 @@ class MealHeader extends StatelessWidget {
       ),
     );
     final mark = marker;
+    final numbers = chips;
+    if (below) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (leading != null) ...[
+            leading!,
+            const SizedBox(height: AppSpace.s8),
+          ],
+          titleText,
+          const SizedBox(height: AppSpace.s2),
+          // The chevron ends the clock's line: a column of its own beside
+          // the title took the width that a long word needs.
+          Row(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(child: timeText),
+                    if (mark != null) ...[
+                      const SizedBox(width: AppSpace.s8),
+                      mark,
+                    ],
+                  ],
+                ),
+              ),
+              if (showChevron) ...[
+                const SizedBox(width: AppSpace.s4),
+                Icon(Icons.chevron_right_rounded,
+                    size: scaledGlyph(context, 20),
+                    color: colors.tertiaryLabel),
+              ],
+            ],
+          ),
+          if (numbers != null) ...[
+            const SizedBox(height: AppSpace.s8),
+            numbers(true),
+          ],
+        ],
+      );
+    }
+    final totalStyle = theme.textTheme.titleMedium?.copyWith(
+      color: colors.accent,
+      fontFeatures: const [FontFeature.tabularFigures()],
+    );
     return Row(
       children: [
-        if (leading != null && !below) ...[
+        if (leading != null) ...[
           leading!,
           const SizedBox(width: AppSpace.s12),
         ],
         Expanded(
-          child: below
-              ? Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    if (leading != null) ...[
-                      leading!,
-                      const SizedBox(height: AppSpace.s8),
+          child: LayoutBuilder(builder: (context, box) {
+            final beside = textWidth(context, total, totalStyle) <=
+                box.maxWidth * _mostOfLine;
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                if (beside)
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Expanded(child: titleText),
+                      const SizedBox(width: AppSpace.s8),
+                      Text(total,
+                          key: const Key('mealTotal'),
+                          maxLines: 1,
+                          softWrap: false,
+                          style: totalStyle),
                     ],
-                    titleText,
-                    const SizedBox(height: AppSpace.s2),
-                    Row(
-                      children: [
-                        Flexible(child: timeText),
-                        if (mark != null) ...[
-                          const SizedBox(width: AppSpace.s8),
-                          mark,
+                  )
+                else
+                  titleText,
+                const SizedBox(height: AppSpace.chipGap),
+                // The chips under the clock where the line is too short for
+                // both.
+                SizedBox(
+                  width: double.infinity,
+                  child: Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: AppSpace.s8,
+                    runSpacing: AppSpace.s4,
+                    children: [
+                      Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Flexible(child: timeText),
+                          if (mark != null) ...[
+                            const SizedBox(width: AppSpace.s8),
+                            mark,
+                          ],
                         ],
-                      ],
-                    ),
-                  ],
-                )
-              : titleText,
+                      ),
+                      if (numbers != null) numbers(!beside),
+                    ],
+                  ),
+                ),
+              ],
+            );
+          }),
         ),
-        if (!below) ...[
-          if (mark != null) ...[
-            const SizedBox(width: AppSpace.s8),
-            mark,
-          ],
-          const SizedBox(width: AppSpace.s8),
-          timeText,
-        ],
-        if (showChevron) ...[
-          const SizedBox(width: AppSpace.s4),
-          Icon(Icons.chevron_right_rounded,
-              size: scaledGlyph(context, 20), color: colors.tertiaryLabel),
-        ],
       ],
     );
   }
@@ -223,9 +297,14 @@ class MealChip extends StatelessWidget {
 /// Drawn as the chat prints a macro (nlMacroAmount): 'P: 53g' in English,
 /// '蛋白 53g' in Chinese, with no ASCII colon after the label.
 class MealNumberChips extends StatelessWidget {
-  const MealNumberChips(this.analysis, {super.key, this.showEaten = false});
+  const MealNumberChips(this.analysis,
+      {super.key, this.showTotal = true, this.showEaten = false});
 
   final Map<String, dynamic> analysis;
+
+  /// The calories first; not where they stand beside the meal's name
+  /// ([MealHeader]).
+  final bool showTotal;
 
   /// Also says which part of the meal the user ate, once they told Quick
   /// check: these are that part's numbers.
@@ -239,9 +318,8 @@ class MealNumberChips extends StatelessWidget {
       spacing: 6,
       runSpacing: 4,
       children: [
-        _chip(context,
-            '~${context.l10n.kcalAmount(displayTotalCalories(a))}',
-            emphasized: true),
+        if (showTotal)
+          _chip(context, mealTotalText(context.l10n, a), emphasized: true),
         _chip(
             context,
             context.l10n.nlMacroAmount(context.l10n.macroProteinShort,
@@ -286,6 +364,10 @@ class MealNumberChips extends StatelessWidget {
         : Semantics(label: spoken, excludeSemantics: true, child: chip);
   }
 }
+
+/// A meal's calories as every list of meals prints them ('~255 kcal').
+String mealTotalText(AppLocalizations l, Map<String, dynamic> analysis) =>
+    '~${l.kcalAmount(displayTotalCalories(analysis))}';
 
 /// The restaurant assist's chip: the chain's published numbers in use, or
 /// a suggestion to review (a tap on it, or on the whole card on Today,

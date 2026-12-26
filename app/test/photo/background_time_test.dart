@@ -3,6 +3,8 @@
 /// app killed, and a begin per retry would stretch the time iOS gave.
 library;
 
+import 'dart:async' show Completer, unawaited;
+
 import 'package:flutter/services.dart';
 import 'package:flutter/widgets.dart' show AppLifecycleState;
 import 'package:flutter_test/flutter_test.dart';
@@ -289,6 +291,77 @@ void main() {
               hasher: (b) async => 'h${b.first}')
           .process(_photo(1));
       expect(out.kind, PhotoOutcomeKind.saved);
+    });
+
+    // The daily summary iOS holds was written again without anything waiting
+    // for it, after the photo's time was handed back: iOS could stop the app
+    // first, and the evening's summary left out the dinner shared just
+    // before.
+    group('the summary after a meal logged with the user gone', () {
+      PhotoPipeline sharing(Future<void> Function() afterSave,
+              {bool away = true, bool isFood = true, FakeDao? dao}) =>
+          PhotoPipeline(
+              dao: dao ?? FakeDao(),
+              analyzer: FakeAnalyzer()
+                ..nextPhotoOutcome = AnalysisOutcome(
+                    analysis: {'is_food': isFood},
+                    isFood: isFood,
+                    wall: Duration.zero),
+              backgroundTime: const BackgroundTime(),
+              backgrounded: () => away,
+              afterSave: afterSave,
+              thumbnailer: (_) async => null,
+              hasher: (b) async => 'h${b.first}');
+      final shared = IntakePhoto(
+          Uint8List.fromList([1, 1, 1]), 'asset1', 'IMG_1.jpg',
+          deliberate: true);
+
+      test('is written inside the photo\'s time, with the meal', () async {
+        final dao = FakeDao();
+        final pipeline = sharing(dao: dao, () async {
+          native.calls.add('summary begins');
+          await Future<void>.delayed(const Duration(milliseconds: 20));
+          native.calls.add('summary with ${dao.meals.length} meal');
+        });
+        expect((await pipeline.enqueue(shared)).kind, PhotoOutcomeKind.saved);
+        expect(native.calls,
+            ['begin:photo', 'summary begins', 'summary with 1 meal', 'end:1']);
+      });
+
+      test('is left to the shell while the app is open, and for a photo that '
+          'logged nothing', () async {
+        var written = 0;
+        Future<void> write() async => written++;
+        await sharing(write, away: false).enqueue(shared);
+        final notFood =
+            await sharing(write, isFood: false).enqueue(shared);
+        expect(notFood.kind, PhotoOutcomeKind.skipped);
+        expect(written, 0);
+        expect(native.open, isEmpty);
+      });
+
+      test('that fails takes nothing from the photo', () async {
+        final out = await sharing(() async => throw StateError('no plugin'))
+            .enqueue(shared);
+        expect(out.kind, PhotoOutcomeKind.saved);
+        expect(native.calls, ['begin:photo', 'end:1']);
+      });
+
+      testWidgets('that never answers holds the time for a moment only',
+          (tester) async {
+        PhotoOutcome? out;
+        unawaited(sharing(() => Completer<void>().future)
+            .enqueue(shared)
+            .then((o) => out = o));
+        await tester.pump();
+        await tester
+            .pump(PhotoPipeline.afterSaveLimit - const Duration(milliseconds: 1));
+        expect(out, isNull);
+        expect(native.open, hasLength(1));
+        await tester.pump(const Duration(milliseconds: 2));
+        expect(out!.kind, PhotoOutcomeKind.saved);
+        expect(native.open, isEmpty);
+      });
     });
 
     test('without background time (headless run, Android) no task is begun',
