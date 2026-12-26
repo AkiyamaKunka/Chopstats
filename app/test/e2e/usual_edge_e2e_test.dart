@@ -457,7 +457,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(await phone.mealCount(), count + 1);
-    expect(find.text(l.usualLoggedSnack('Granola bar', '200')), findsOneWidget);
+    expect(find.text(l.usualLoggedSnack('Granola bar', '~200')), findsOneWidget);
     // Every row on the list can be logged again without a throw, and what
     // each log writes is a clean meal: finite numbers within the editor's
     // bounds, at most 40 foods, names at most 300 characters.
@@ -530,7 +530,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(tester.takeException(), isNull);
     expect(await phone.mealCount(), count + 1);
-    expect(find.text(l.usualLoggedSnack(food, '350')), findsOneWidget);
+    expect(find.text(l.usualLoggedSnack(food, '~350')), findsOneWidget);
     final id = await phone.lastMealId();
     final written = await phone.analysis(id);
     expect([
@@ -824,7 +824,7 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         expect(await phone.mealCount(), count + 1);
-        expect(find.text(l.usualLoggedSnack(food, '1,320')), findsOneWidget);
+        expect(find.text(l.usualLoggedSnack(food, '~1,320')), findsOneWidget);
       }, skip: !_haveIphoneFonts);
     }
   });

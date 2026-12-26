@@ -395,6 +395,29 @@ void main() {
       expect(find.byType(SnackBar), findsNothing);
     });
 
+    testWidgets('one that has waited and is not true any more is not shown, '
+        'and holds nothing up', (tester) async {
+      await tester.pumpWidget(_app());
+      var holds = true;
+      showAppSnackbar('Meal logged: Toast');
+      showAppSnackbarWithView("The meal you described wasn't logged.", 'View',
+          () {}, () => holds, _Changes(),
+          holds: () => holds);
+      showAppSnackbar('Meal logged: Tea');
+      await tester.pump();
+      expect(find.text('Meal logged: Toast'), findsOneWidget);
+      holds = false;
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(seconds: 1));
+        expect(find.textContaining("wasn't logged"), findsNothing);
+      }
+      expect(find.text('Meal logged: Tea'), findsOneWidget);
+      for (var i = 0; i < 6; i++) {
+        await tester.pump(const Duration(seconds: 1));
+      }
+      expect(find.byType(SnackBar), findsNothing);
+    });
+
     testWidgets('left off while the app could not go there: the plain '
         'message, gone after 4 s', (tester) async {
       await tester.pumpWidget(_app());

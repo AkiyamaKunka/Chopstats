@@ -584,8 +584,8 @@ void main() {
   // cuts the rest: a summary's meals and protein, and what a notice tells
   // the user to do. The big-text style holds the whole text.
   group('Android: an opened card holds its whole text', () {
-    const long = 'Logged and counted. A few more days and I can tell you how '
-        'this compares to your usual. Protein 96 g, carbs 210 g, fat 61 g.';
+    const long = 'After 3 days of meals, the summary also shows your typical '
+        'day. 3 meals today, with 96 g protein, 210 g carbs and 61 g fat.';
 
     void expectWhole(NotificationDetails? d, String body) {
       final style = d!.android!.styleInformation;
@@ -928,7 +928,7 @@ void main() {
     }
   });
 
-  // Android shows the channel name under 设置 › 应用 › 筷拍 › 通知 and in a
+  // Android shows the channel name under 设置 › 应用 › 动筷日记 › 通知 and in a
   // card's long-press menu; it was a compile-time English constant, the one
   // English line in a Chinese install (API 35 zh-CN emulator, 2026-10-11).
   test('the Android channel is named in the app language on every post',

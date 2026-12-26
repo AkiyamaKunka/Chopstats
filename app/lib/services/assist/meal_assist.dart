@@ -667,6 +667,10 @@ enum AssistUserAction {
   /// is confirmed at the photo's spot.
   acceptSuggestion,
 
+  /// 'Change size' on published numbers in use: another size the chain
+  /// publishes, chosen by the user.
+  changeSize,
+
   /// 'Wrong restaurant': reverted (or the suggestion declined), the chain
   /// blocked at the photo's spot; the editor then asks which chain it was.
   wrongRestaurant,
@@ -697,9 +701,16 @@ enum AssistActionStatus {
 /// What [MealAssist.act] did: its status, and whether the photo's spot was
 /// learned ([AssistPlacesStore]) — false wherever no location may be read.
 final class AssistActionResult {
-  const AssistActionResult(this.status, {this.placeLearned = false});
+  const AssistActionResult(this.status, {this.placeLearned = false, this.undo});
   final AssistActionStatus status;
   final bool placeLearned;
+
+  /// Takes an answer back that took a result away (Use AI estimate, Wrong
+  /// restaurant, Not from a restaurant): the meal, what the answer taught
+  /// about the spot and the saved lookup answer are as before it. False,
+  /// nothing written, when the meal changed since. Null when the answer
+  /// wrote no meal.
+  final Future<bool> Function()? undo;
 }
 
 /// Where one meal was eaten, as [MealAssist._where] found out: the meal
@@ -2719,6 +2730,10 @@ class MealAssist {
           acceptAssistSuggestion(analysis, now: _clock(), sizes: sizes),
           AssistReason.userAccepted,
         ),
+        AssistUserAction.changeSize => (
+          changeAssistSize(analysis, now: _clock(), sizes: sizes),
+          AssistReason.userSize,
+        ),
         AssistUserAction.wrongRestaurant => (
           withdrawn(AssistReason.userWrongRestaurant),
           AssistReason.userWrongRestaurant,
@@ -2749,6 +2764,16 @@ class MealAssist {
         );
         if (!ok) return const AssistActionResult(AssistActionStatus.changed);
       }
+      final takesAway = switch (action) {
+        AssistUserAction.useEstimate ||
+        AssistUserAction.wrongRestaurant ||
+        AssistUserAction.notFromRestaurant => next != null,
+        AssistUserAction.acceptSuggestion ||
+        AssistUserAction.changeSize ||
+        AssistUserAction.correct => false,
+      };
+      final written = takesAway ? await _storedAs(mealId, next!) : null;
+      AssistPlaceBefore? spot;
       final evidence = AssistEvidenceKind.fromWire(block['evidence']);
       final placeNamedIt =
           evidence == AssistEvidenceKind.location ||
@@ -2760,23 +2785,34 @@ class MealAssist {
         AssistUserAction.wrongRestaurant => chainKey != null,
         AssistUserAction.acceptSuggestion ||
         AssistUserAction.correct => chainKey != null && placeNamedIt,
-        AssistUserAction.useEstimate => false,
+        AssistUserAction.useEstimate || AssistUserAction.changeSize => false,
       };
       var learned = false;
       final store = _placesStore;
       if (teaches && store != null && canLearnPlace(meal)) {
         final cell = await _photoCell(meal);
         if (cell != null) {
+          if (written != null) {
+            spot = await store.before(
+              cell,
+              chainKey: action == AssistUserAction.wrongRestaurant
+                  ? chainKey
+                  : null,
+            );
+          }
           learned = switch (action) {
             AssistUserAction.notFromRestaurant => await store.addZone(cell),
             AssistUserAction.wrongRestaurant =>
               chainKey != null && await store.block(chainKey, cell),
             AssistUserAction.acceptSuggestion || AssistUserAction.correct =>
               chainKey != null && await store.confirm(chainKey, cell),
-            AssistUserAction.useEstimate => false,
+            AssistUserAction.useEstimate ||
+            AssistUserAction.changeSize => false,
           };
         }
       }
+      final wasDeclined =
+          written != null && await _cachedDeclined(chainKey, analysis);
       // The answer for these items at this chain: turned down, or taken.
       await _markCached(
         chainKey,
@@ -2786,6 +2822,7 @@ class MealAssist {
           AssistUserAction.wrongRestaurant ||
           AssistUserAction.notFromRestaurant => true,
           AssistUserAction.acceptSuggestion ||
+          AssistUserAction.changeSize ||
           AssistUserAction.correct => false,
         },
       );
@@ -2804,10 +2841,87 @@ class MealAssist {
         ),
       );
       if (next != null) _signal();
-      return AssistActionResult(AssistActionStatus.done, placeLearned: learned);
+      return AssistActionResult(
+        AssistActionStatus.done,
+        placeLearned: learned,
+        undo: written == null
+            ? null
+            : () => _takeBack(
+                mealId,
+                written: written,
+                analysis: analysis,
+                chainKey: chainKey,
+                wasDeclined: wasDeclined,
+                spot: learned ? spot : null,
+              ),
+      );
     } catch (_) {
       return const AssistActionResult(AssistActionStatus.nothing);
     }
+  }
+
+  /// The meal's stored text, when what is stored is [analysis] (just
+  /// written); null when something else has written since. Never throws.
+  Future<String?> _storedAs(int mealId, Map<String, dynamic> analysis) async {
+    try {
+      final snap = await _dao.mealSnapshot(mealId);
+      return snap != null &&
+              jsonEncode(snap.meal.analysis) == jsonEncode(analysis)
+          ? snap.rawAnalysis
+          : null;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  /// [AssistActionResult.undo]: [analysis] is stored again while the meal is
+  /// still the text the answer left ([written]). Never throws.
+  Future<bool> _takeBack(
+    int mealId, {
+    required String written,
+    required Map<String, dynamic> analysis,
+    required String? chainKey,
+    required bool wasDeclined,
+    required AssistPlaceBefore? spot,
+  }) async {
+    try {
+      final ok = await _dao.updateMealAnalysisIfUnchanged(
+        mealId,
+        expectedRaw: written,
+        analysis: analysis,
+      );
+      if (!ok) return false;
+      if (spot != null) await _placesStore?.putBack(spot);
+      if (!wasDeclined) {
+        await _markCached(chainKey, analysis, declined: false);
+      }
+      await _state.logDecision(
+        AssistDecisionEntry(
+          at: _clock(),
+          code: AssistReason.userUndone,
+          newKcal: safeNumber(analysis['total_calories']).round(),
+          provider: switch (analysis['assist']) {
+            final Map block => _providerCode(block['provider']),
+            _ => '',
+          },
+        ),
+      );
+      _signal();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Whether the user had turned the saved answer for [analysis] at
+  /// [chainKey] down already.
+  Future<bool> _cachedDeclined(
+    String? chainKey,
+    Map<String, dynamic> analysis,
+  ) async {
+    final key = chainKey == null ? null : _cacheKeyOf(chainKey, analysis);
+    if (key == null) return false;
+    return (await _state.cachedLookup(key))?.declined ?? false;
   }
 
   /// Whether the editor's feedback on [meal] may learn the photo's spot

@@ -14,6 +14,7 @@ import '../core/contracts.dart';
 import '../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../core/server_transport.dart' show serverKeyForOtherHost;
 import '../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
+import '../services/app_shortcuts.dart' show AppShortcuts;
 import '../services/backup/backup_coordinator.dart';
 import '../services/backup/file_pick_channel.dart' show LatePick;
 import '../services/backup/save_file_channel.dart' show SaveFileStatus;
@@ -28,6 +29,7 @@ import '../services/photo/photo_library.dart';
 import '../services/photo/scan_status.dart' show PhotoScanStatus;
 import '../services/usual/usual_foods.dart' show UsualFoods;
 import 'ai_consent.dart' show SharedPhotoConsentGate;
+import 'described_meals.dart' show DescribedMeals;
 import 'meal_in_use.dart';
 import 'meal_reveal.dart' show MealReveals;
 import 'meal_thumbs.dart';
@@ -141,6 +143,9 @@ abstract class SettingsStore {
 
   /// Hide was tapped on Body's log check (AppSettings.logCheckHidden).
   bool get logCheckHidden;
+  /// A notification for each meal logged automatically
+  /// (AppSettings.mealCards; default on).
+  bool get mealCards;
   String get dietaryProfile; // spec §1.3 photo-prompt appendix
 
   /// Base URL of the user's own server (AiProvider.server); '' when unset.
@@ -263,6 +268,7 @@ abstract class SettingsStore {
     bool? watchGlasses,
     bool? skipNearCopies,
     bool? logCheckHidden,
+    bool? mealCards,
     String? dietaryProfile,
     String? serverBaseUrl,
     String? serverBackend,
@@ -299,19 +305,39 @@ abstract class RecentPhotoPicker {
 
 /// A notice the app shell owes the user once: shown while [pending] says
 /// so, and forgotten through [shown] once dismissed. The Google Play
-/// build's word that it turned Watch Camera Roll off (play_channel.dart).
+/// build's word that it turned Watch Camera Roll off (play_channel.dart),
+/// and the mainland edition's first dialog (mainland_notice.dart).
 class OwedNotice {
-  const OwedNotice({required this.pending, required this.shown});
+  const OwedNotice({required this.pending, required this.shown, this.setUpKept});
   final bool Function() pending;
   final Future<void> Function() shown;
+
+  /// The mainland edition's only: whether an AI service the user had set up
+  /// is put aside for its own, which its dialog then says.
+  final bool Function()? setUpKept;
 }
 
 /// One camera-roll entry, bytes NOT read.
 class RecentAsset {
-  const RecentAsset(this.id, this.fileName, this.createdAt);
+  const RecentAsset(this.id, this.fileName, this.createdAt,
+      {this.isScreenshot = false});
   final String id;
   final String fileName;
   final DateTime createdAt;
+
+  /// The library marks it as a screenshot; false where it cannot say.
+  final bool isScreenshot;
+}
+
+/// One of several photos chosen in Android's system picker. It is none of the
+/// library's, so it brings its own way to be read, and a copy of its own that
+/// is [delete]d once the photo is done with.
+class ChosenPhoto extends RecentAsset {
+  const ChosenPhoto(super.id, super.fileName, super.createdAt,
+      {required this.read, required this.delete});
+
+  final Future<IntakePhoto?> Function() read;
+  final Future<void> Function() delete;
 }
 
 /// [read] for the first call only: every later call answers null without
@@ -349,7 +375,7 @@ class RecentAsset {
 /// engine's own stream, whether the process had a link before or not.
 /// iPhone only, rare, and older than this wrapper, as every shell read the
 /// plugin before it (LINK-1 review, 2026-11-23; read from app_links
-/// 7.2.2's and Flutter 3.44.2's sources, not seen on a device).
+/// 7.2.2's and Flutter 3.47.9's sources, not seen on a device).
 ///
 /// A throw from [read] fails the first call's future, which HomeShell
 /// handles, instead of escaping the call.
@@ -428,6 +454,12 @@ class UiServices {
   /// Library access for coverage thumbnails; null in tests.
   final PhotoLibrary? photoLibrary;
 
+  /// Whether the app may see every photo of the library, asked without a
+  /// prompt (null: the phone cannot say). Only then does the Log sheet show
+  /// the photos just taken. Null in a build that reads no library, and in
+  /// most tests.
+  final Future<bool?> Function()? fullPhotoAccess;
+
   /// Server-provider Claude OAuth re-connect; null hides the button.
   final Future<({String? url, String? error})> Function()? startClaudeAuth;
   final Future<String?> Function(String code)? completeClaudeAuth;
@@ -454,6 +486,14 @@ class UiServices {
   /// armed) — the Settings "next summary" row. Null probe hides the row.
   final Future<DateTime?> Function()? nextSummaryAt;
 
+  /// Whether nothing is armed because nothing was logged for some days
+  /// (os_summary.dart): the row then says the next summary comes after the
+  /// next meal.
+  final bool Function()? summaryWaitsForMeal;
+
+  /// Told when the summary was armed again: the row asks again.
+  final Listenable? summaryArms;
+
   /// When the OS last launched the background photo scan (null: never).
   final Future<DateTime?> Function()? lastBackgroundScan;
 
@@ -478,6 +518,12 @@ class UiServices {
   /// leaves. Null on Android, whose WorkManager chain needs nothing of the
   /// kind, and in tests.
   final Future<void> Function()? keepBackgroundScan;
+
+  /// iPhone: asks the App Store again which country it is of
+  /// (services/store/storefront.dart askMainlandStore). The shell calls it
+  /// each time the app comes to the foreground. Null where it is never
+  /// asked (core/mainland_edition.dart asksAppStoreCountry), and in tests.
+  final Future<void> Function()? askAppStore;
 
   /// Looks for a meal the OTHER engine (a background run) saved since the
   /// last look, and sends this engine's meals-changed signal once when
@@ -528,6 +574,11 @@ class UiServices {
   /// shows it over the first frame. Null elsewhere and in most tests.
   final OwedNotice? watchRetiredNotice;
 
+  /// The mainland edition's one dialog (mainland_notice.dart); the shell
+  /// shows it over the first frame, before anything else it asks. Null in
+  /// most tests.
+  final OwedNotice? mainlandNotice;
+
   /// Android: how an Export › Save to Device ended whose call died with an
   /// earlier engine (Android recreated the activity while the save screen
   /// was up; the copy still ran), once — the shell says "Export saved."
@@ -554,6 +605,12 @@ class UiServices {
   /// over itself (meal_reveal.dart). Null in most tests.
   final MealReveals? mealReveals;
 
+  /// The app icon's shortcuts (services/app_shortcuts.dart): the shell opens
+  /// the one that was picked, as the Log button would, only over itself.
+  /// Goes with [mealReveals], whose conditions it waits for. Null in most
+  /// tests.
+  final AppShortcuts? appShortcuts;
+
   /// What the automatic photo scan is doing now, for Today's "Checking
   /// photos" row (services/photo/scan_status.dart), and that row's Retry:
   /// the catch-up again, for photos a scan let go unchecked. Null in the
@@ -579,6 +636,11 @@ class UiServices {
   /// of its own.
   final PickedPhotoQueue? pickedPhotos;
 
+  /// The meals described in words, estimated and logged one after another
+  /// while the user goes on (described_meals.dart). The app has one such
+  /// line. Null in some tests: Describe makes a line of its own.
+  final DescribedMeals? describedMeals;
+
   const UiServices({
     required this.dao,
     required this.analyzer,
@@ -595,6 +657,7 @@ class UiServices {
     this.sharedPhotosPending,
     this.analysisKeepAlive,
     this.photoLibrary,
+    this.fullPhotoAccess,
     this.startClaudeAuth,
     this.completeClaudeAuth,
     this.serverLoginState,
@@ -606,11 +669,14 @@ class UiServices {
     this.refreshDailyNotification,
     this.notificationsEnabled,
     this.nextSummaryAt,
+    this.summaryWaitsForMeal,
+    this.summaryArms,
     this.lastBackgroundScan,
     this.backgroundRefreshEnabled,
     this.backgroundScanStuck,
     this.backgroundSchedule,
     this.keepBackgroundScan,
+    this.askAppStore,
     this.mealsChangedElsewhere,
     this.mealInUse,
     this.restaurantAssist,
@@ -618,14 +684,17 @@ class UiServices {
     this.mealChecksDone,
     this.cloudBackup,
     this.watchRetiredNotice,
+    this.mainlandNotice,
     this.lateSaveResult,
     this.latePick,
     this.describeDraft,
     this.mealReveals,
+    this.appShortcuts,
     this.photoScanStatus,
     this.retryPhotoScan,
     this.hashPhoto = _md5OffTheUiIsolate,
     this.similarPhotos,
     this.pickedPhotos,
+    this.describedMeals,
   });
 }

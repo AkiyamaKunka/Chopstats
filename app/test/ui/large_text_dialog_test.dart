@@ -30,6 +30,9 @@ bool _hittable(WidgetTester tester, Finder f) {
   return result.path.any((e) => e.target == box);
 }
 
+/// What [text] says, drawn as plain text or as a span (unit_text.dart).
+String _said(Text text) => text.data ?? text.textSpan!.toPlainText();
+
 void main() {
   setUpAll(loadIphoneFonts);
 
@@ -44,7 +47,7 @@ void main() {
     (
       Locale('zh'),
       '停止与 Google Gemini 共享照片？',
-      '筷拍将停止把你的餐食照片和文字发送给 Google Gemini。已记录的餐食仍保存在这台手机上。'
+      '动筷日记将停止把你的餐食照片和文字发送给 Google Gemini。已记录的餐食仍保存在这台手机上。'
           '自动记录会暂停，直到你重新选择 AI 服务；在你同意之前不会发送任何内容。',
     ),
   ]) {
@@ -256,7 +259,7 @@ void main() {
       final body = find.descendant(
           of: find.byType(AlertDialog),
           matching: find.byWidgetPredicate(
-              (w) => w is Text && (w.data ?? '').length > 120));
+              (w) => w is Text && _said(w).length > 120));
       final scrollable = find.descendant(
           of: find.byType(AlertDialog), matching: find.byType(Scrollable));
       await tester.dragUntilVisible(
@@ -299,7 +302,7 @@ void main() {
       final body = find.descendant(
           of: dialog,
           matching: find.byWidgetPredicate(
-              (w) => w is Text && (w.data ?? '').length > 400));
+              (w) => w is Text && _said(w).length > 400));
       final scrollable =
           find.descendant(of: dialog, matching: find.byType(Scrollable));
       await tester.dragUntilVisible(

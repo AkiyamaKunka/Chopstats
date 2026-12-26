@@ -22,7 +22,6 @@
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/ui/app.dart' show appScrollBehavior;
-import 'package:calorie_tracker/ui/screens/add_flow.dart';
 import 'package:calorie_tracker/ui/screens/fix_meal_screen.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/screens/settings/data_section.dart';
@@ -116,14 +115,9 @@ final List<_Case> _cases = [
     field: 'addTextField',
     atEnd: false,
     open: (tester) async {
-      final executor = FakeExecutor()
-        ..nextDescribe = DescribeOutcome(error: _refusal);
-      await _pump(
-          tester,
-          AddTextScreen(
-              executor: executor, dao: FakeDao(), settings: FakeSettings()),
-          size: _phone,
-          keyboard: 336);
+      final executor = FakeExecutor()..noteRefusalText = _refusal;
+      await _pump(tester, describePage(executor: executor),
+          size: _phone, keyboard: 336);
       await tester.enterText(_key('addTextField'), 'a rock');
       await tester.tap(_key('addTextSend'));
       await tester.pumpAndSettle();

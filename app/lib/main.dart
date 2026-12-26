@@ -29,9 +29,17 @@ final List<_AppSnack> _pendingSnackbars = [];
 /// One message waiting for the messenger.
 class _AppSnack {
   const _AppSnack(this.message,
-      {this.action, this.offered, this.offerChanges, this.givesWay = false});
+      {this.action,
+      this.offered,
+      this.offerChanges,
+      this.givesWay = false,
+      this.holds});
   final String message;
   final SnackBarAction? action;
+
+  /// Asked as the message is shown, which can be long after it was given:
+  /// whether it is still true. One that is not is left out. Null: always.
+  final bool Function()? holds;
 
   /// Asked as the message is shown: whether [action] is offered then. Null:
   /// always. A throw counts as no.
@@ -73,14 +81,18 @@ void showAppSnackbarWithAction(
 /// View takes longer there. A message that arrives behind it is not held
 /// back: the View goes once it has had its 8 s (a several-photo share's
 /// each View).
+///
+/// [holds]: whether the message is still true when its turn comes. One that
+/// waited behind others and no longer is, is not shown.
 void showAppSnackbarWithView(String message, String action,
         void Function() onAction, bool Function() available,
-        Listenable changes) =>
+        Listenable changes, {bool Function()? holds}) =>
     _holdSnackbar(_AppSnack(message,
         action: SnackBarAction(label: action, onPressed: onAction),
         offered: available,
         offerChanges: changes,
-        givesWay: true));
+        givesWay: true,
+        holds: holds));
 
 void _holdSnackbar(_AppSnack snack) {
   _pendingSnackbars.add(snack);
@@ -182,7 +194,9 @@ void _offerChanged(_Shown shown, {bool justShown = false}) {
   }
   if (_offeredNow(shown.snack)) return;
   if (justShown) {
-    _pendingSnackbars.insert(0, _AppSnack(shown.snack.message));
+    if (shown.snack.holds?.call() ?? true) {
+      _pendingSnackbars.insert(0, _AppSnack(shown.snack.message));
+    }
     shown.messenger.removeCurrentSnackBar();
   } else {
     shown.messenger.hideCurrentSnackBar();
@@ -252,6 +266,9 @@ bool _flushSnackbars() {
     return true;
   }
   _shown = null;
+  while (!(_pendingSnackbars.firstOrNull?.holds?.call() ?? true)) {
+    _pendingSnackbars.removeAt(0);
+  }
   if (_pendingSnackbars.isEmpty) return true;
   final usual = usualSnackClosing(messenger);
   if (usual != null) {

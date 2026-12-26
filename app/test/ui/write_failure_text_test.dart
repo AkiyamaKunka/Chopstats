@@ -221,6 +221,7 @@ void main() {
         testWidgets('of pasted text says it', (tester) async {
           await open(tester, const _Picker());
           await tester.enterText(find.byKey(const Key('importField')), _export);
+          await tester.pump();
           await tap(tester, 'importConfirm');
           expect(snackSays(), findsOneWidget);
         });

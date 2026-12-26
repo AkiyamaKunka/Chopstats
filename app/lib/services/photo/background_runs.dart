@@ -341,6 +341,13 @@ Future<List<BackgroundRunRecord>> readBackgroundRuns(
   }
 }
 
+/// Whether one of the stored [runs] may still be working at [now]: it wrote
+/// no end, and it began less than [limit] ago, the time a run is over by.
+/// One that began later than now (the clock was set back) may be too.
+bool backgroundRunMayBeAlive(List<BackgroundRunRecord> runs,
+        {required DateTime now, required Duration limit}) =>
+    runs.any((r) => r.end == null && r.start.isAfter(now.subtract(limit)));
+
 /// Whether the stored runs (newest first) say the background scan is
 /// stuck — for the Settings 后台扫描 row, which otherwise shows only the
 /// last launch time: the time kept advancing through Oct 11 and Oct 15

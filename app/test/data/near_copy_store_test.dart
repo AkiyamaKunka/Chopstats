@@ -673,7 +673,9 @@ void main() {
       test('the only shot of the plate the user picked there is the plate '
           '(${shots.length} in the file)', () async {
         final s = await dao.importJson(fileOf(shots, picked: {'copy'}));
-        expect(await plates(), {'orig': 600});
+        // With the number the user gave it there, over the estimate here.
+        expect(await plates(), {'orig': 350});
+        expect(s.mealsCorrected, 1);
         expect(s.added['meals'], 0);
         expect(s.skipped['meals'], shots.length);
       });
@@ -685,7 +687,7 @@ void main() {
       for (var time = 1; time <= 2; time++) {
         final s = await dao.importJson(
             fileOf(['copy', 'copy2'], picked: {'copy', 'copy2'}));
-        expect(await plates(), {'orig': 600, 'copy2': 350});
+        expect(await plates(), {'orig': 350, 'copy2': 350});
         expect(s.added['meals'], time == 1 ? 1 : 0);
       }
     });

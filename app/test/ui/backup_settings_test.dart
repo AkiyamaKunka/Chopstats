@@ -57,6 +57,19 @@ class _BackUpNowSpy extends BackupCoordinator {
   }
 }
 
+/// Every backup the user starts answers [answer], without writing.
+class _Answers extends BackupCoordinator {
+  _Answers({required super.dao, required super.transport, required super.prefs})
+      : super(tempDir: () async => Directory.systemTemp);
+  BackupState answer = BackupState.ok;
+  @override
+  Future<BackupState> backUpNow() async => answer;
+  @override
+  Future<BackupState> backUpAgain() async => answer;
+  @override
+  Future<BackupState> backUpAnyway() async => answer;
+}
+
 /// A pick that answers when the test says (Android answers only once the
 /// picked files are copied).
 class _SlowPicker implements FilePicker {
@@ -227,6 +240,69 @@ void main() {
     }
   });
 
+  // The copy is on this phone and cannot upload: no promise that the meals
+  // come back, and no claim that iCloud has nothing (an older one may be).
+  test('iCloud storage full, or no backup landed yet and the last one '
+      'failed: the footer promises nothing and points to an export, in '
+      'English and Chinese', () {
+    for (final l in [_en, AppLocalizationsZh()]) {
+      for (final last in [null, DateTime.now()]) {
+        expect(
+            backupFooter(l, BackupStatus(BackupState.quota, lastOkAt: last)),
+            l.backupICloudFooterQuota,
+            reason: '${l.localeName} last=$last');
+      }
+      // Failed before any backup landed: there is no copy to promise.
+      expect(backupFooter(l, const BackupStatus(BackupState.failed)),
+          l.backupICloudFooterOff);
+      expect(
+          backupFooter(
+              l, BackupStatus(BackupState.failed, lastOkAt: DateTime.now())),
+          l.backupICloudFooter);
+    }
+    expect(_en.backupICloudFooterQuota,
+        allOf(contains('not reaching iCloud'), contains('export a file')));
+    expect(AppLocalizationsZh().backupICloudFooterQuota,
+        allOf(contains('传不到 iCloud'), contains('导出')));
+  });
+
+  group('a backup the user starts is "Backed up" once iCloud has it', () {
+    for (final l in [_en, AppLocalizationsZh()]) {
+      for (final (row, state) in const [
+        ('backupNowRow', BackupState.ok),
+        ('backupAgainRow', BackupState.missing),
+        ('backupAnywayRow', BackupState.shrink),
+      ]) {
+        testWidgets('${l.localeName} $row', (tester) async {
+          final b = _Answers(dao: dao, transport: cloud, prefs: prefs);
+          addTearDown(b.stop);
+          await pump(tester, b: b, locale: Locale(l.localeName));
+          for (final (answer, said) in [
+            // Written on this iPhone; airplane mode gets as far as this.
+            (BackupState.uploading, l.backupDoneUploading),
+            (BackupState.quota, l.backupStatusQuota),
+            (BackupState.ok, l.backupDone),
+          ]) {
+            b.debugSetStatus(
+                BackupStatus(state, lastOkAt: DateTime.now(), count: 40));
+            b.answer = answer;
+            await tester.pumpAndSettle();
+            await tester.tap(find.byKey(Key(row)));
+            await tester.pumpAndSettle();
+            expect(find.widgetWithText(SnackBar, said), findsOneWidget,
+                reason: '$answer');
+            if (answer != BackupState.ok) {
+              expect(find.text(l.backupDone), findsNothing);
+            }
+            ScaffoldMessenger.of(tester.element(find.byType(DataSection)))
+                .removeCurrentSnackBar();
+            await tester.pumpAndSettle();
+          }
+        });
+      }
+    }
+  });
+
   testWidgets('no iCloud identity: the line asks to sign in AND to turn on '
       'iCloud Drive for Chopstats, in English and Chinese', (tester) async {
     // iOS gives no identity token when signed out and also while iCloud
@@ -241,7 +317,7 @@ void main() {
         allOf(contains('Sign in to iCloud'),
             contains('turn on iCloud Drive for Chopstats')));
     expect(AppLocalizationsZh().backupStatusNoAccount,
-        allOf(contains('登录 iCloud'), contains('为筷拍打开 iCloud 云盘')));
+        allOf(contains('登录 iCloud'), contains('为动筷日记打开 iCloud 云盘')));
   });
 
   testWidgets('each state shows only its own rows', (tester) async {
@@ -998,8 +1074,7 @@ void main() {
     const s = ImportSummary({'meals': 2}, {},
         thumbsAdded: 2, mealsSkippedDeleted: 1);
     final text = importSummaryText(_en, s);
-    expect(text, contains('Imported 2 meals'));
-    expect(text, contains('Added 2 pictures.'));
+    expect(text, contains('Imported 2 meals and 2 pictures.'));
     expect(text, contains('1 meal you deleted on this phone was left out.'));
     expect(importSummaryText(_en, const ImportSummary({}, {}, noMatchingMeals: true)),
         _en.importNoMatchingMeals);

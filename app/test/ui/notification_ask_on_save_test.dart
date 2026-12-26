@@ -1,5 +1,5 @@
-/// Android 13+'s notification permission after the first meal saved, by
-/// any path (review 2026-11-19, R2/R3): Describe, Enter manually, a
+/// The notification permission (Android 13+, iPhone) after the first meal
+/// saved, by any path (review 2026-11-19, R2/R3): Describe, Enter manually, a
 /// refused photo's Log manually and My usual foods save without the photo
 /// pipeline, so its hook never asked, and the daily summary — on by
 /// default — was dropped by the OS every night. Driven through the real
@@ -97,18 +97,31 @@ void main() {
     expect(requests, 1);
   }, variant: android);
 
-  testWidgets('Describe → preview → Save asks once', (tester) async {
+  testWidgets('Describe asks once, when the meal is in the log', (
+    tester,
+  ) async {
     final dao = FakeDao();
-    await boot(tester, makeServices(dao: dao, settings: FakeSettings()));
+    final answer = Completer<void>();
+    await boot(
+      tester,
+      makeServices(
+        dao: dao,
+        settings: FakeSettings(),
+        executor: FakeExecutor()..onDescribe = () => answer.future,
+      ),
+    );
     await openSheetAndTap(tester, 'addFromText');
     await tester.enterText(
       find.byKey(const Key('addTextField')),
       'beef noodle soup',
     );
     await tester.tap(find.byKey(const Key('addTextSend')));
-    await tester.pumpAndSettle();
-    expect(requests, 0, reason: 'the preview saved nothing yet');
-    await tester.tap(find.byKey(const Key('saveMealButton')));
+    for (var t = 0; t < 1000; t += 50) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    expect(find.text('Estimating…'), findsOneWidget);
+    expect(requests, 0, reason: 'nothing is logged yet');
+    answer.complete();
     await tester.pumpAndSettle();
     expect(dao.saved.single.source, MealSource.manualText);
     expect(requests, 1);
@@ -389,7 +402,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('runCoverageCheck')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('S3.jpg'));
+    await tester.tap(find.byIcon(Icons.edit_outlined));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('editorCalories')), '420');
     await tester.tap(find.byKey(const Key('saveMealButton')));
@@ -453,13 +466,16 @@ void main() {
   }, variant: android);
 
   testWidgets(
-    'iOS asks nothing (it asks at start, as before)',
+    'iOS asks at the first meal too, once',
     (tester) async {
       final dao = FakeDao();
       await boot(tester, makeServices(dao: dao, settings: FakeSettings()));
       await enterManually(tester);
       expect(dao.saved, hasLength(1));
-      expect(requests, 0);
+      expect(requests, 1);
+      await enterManually(tester);
+      expect(dao.saved, hasLength(2));
+      expect(requests, 1);
     },
     variant: TargetPlatformVariant.only(TargetPlatform.iOS),
   );

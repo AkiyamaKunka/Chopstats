@@ -467,6 +467,106 @@ void main() {
     expect(looks, 1);
   });
 
+  // Today says that the change resumes logging now, and its row goes with the
+  // pause: without this look the photos stayed unlogged until the app was
+  // left and opened again.
+  group('a pause the user ends in the open app', () {
+    late AppSettings s;
+    late int looks;
+
+    Future<void> openApp(WidgetTester tester) async {
+      s = await engine();
+      await s.setGeminiApiKey('old');
+      final started = tester.binding.clock.now();
+      final opened = now;
+      s.scanWaitClock =
+          () => opened.add(tester.binding.clock.now().difference(started));
+      looks = 0;
+      final timer = LookAgainTimer(
+          at: () => s.autoScanLookAt,
+          clock: s.scanWaitClock,
+          look: () async {
+            await s.startScanVisit();
+            looks++;
+          });
+      s.addListener(timer.sync);
+    }
+
+    final pauses = <String, Future<void> Function()>{
+      for (final kind in ['rejectedKey', 'billing', 'badModel'])
+        kind: () => s.blockAutomaticAnalysis(kind),
+      'the daily limit': () => s.setQuotaPauseUntil(
+          DateTime.now().add(const Duration(hours: 5)),
+          forProvider: AiProvider.gemini),
+    };
+    for (final MapEntry(key: what, value: pause) in pauses.entries) {
+      testWidgets('$what: the photos are looked for a minute after the last '
+          'edit, and once', (tester) async {
+        await openApp(tester);
+        await pause();
+        expect(s.canAutoAnalyze, isFalse);
+        await tester.pump(const Duration(hours: 1));
+        expect(looks, 0);
+        for (final typed in ['n', 'ne', 'new']) {
+          await s.setGeminiApiKey(typed);
+          await tester.pump(const Duration(seconds: 1));
+        }
+        expect(s.canAutoAnalyze, isTrue);
+        await tester.pump(const Duration(seconds: 58));
+        expect(looks, 0, reason: 'the key may still be typed');
+        await tester.pump(const Duration(seconds: 1));
+        expect(looks, 1);
+        await tester.pump(const Duration(hours: 1));
+        expect(looks, 1);
+      });
+
+      testWidgets('$what: at once when the new key passed its check',
+          (tester) async {
+        await openApp(tester);
+        await pause();
+        await s.setGeminiApiKey('new');
+        await s.credentialsProven(reachedGeneration: true);
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(looks, 1);
+        await tester.pump(const Duration(hours: 1));
+        expect(looks, 1);
+      });
+    }
+
+    testWidgets('a passing test alone, and a photo the user adds, lift it '
+        'and start the look at once', (tester) async {
+      await openApp(tester);
+      for (final end in <Future<void> Function()>[
+        () => s.credentialsProven(reachedGeneration: true),
+        () => autoScanLatchFor(s).clear(),
+      ]) {
+        looks = 0;
+        await s.blockAutomaticAnalysis('billing');
+        await end();
+        await tester.pump(const Duration(milliseconds: 1));
+        expect(looks, 1);
+        // Nothing paused: the next one starts nothing.
+        await end();
+        await tester.pump(const Duration(hours: 1));
+        expect(looks, 1);
+      }
+    });
+
+    testWidgets('a dietary profile the own server refused: a minute after it '
+        'was shortened', (tester) async {
+      await openApp(tester);
+      await s.setProvider(AiProvider.server);
+      await s.setServerBaseUrl('https://10.0.0.5');
+      await s.setServerApiKey('k');
+      await s.blockAutomaticAnalysis('profileTooLong');
+      await s.setDietaryProfile('short');
+      await tester.pump(const Duration(seconds: 59));
+      expect(looks, 0);
+      await tester.pump(const Duration(seconds: 1));
+      expect(looks, 1);
+    });
+  });
+
   // Why the photos were refused goes with the old sign-in: the new one can be
   // another account's, with a plan of its own.
   for (final (what, refusal) in [

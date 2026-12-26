@@ -1,0 +1,93 @@
+# GitHub does not always have a Mac. After 15 minutes without one it cancels
+# the job ("not acquired by Runner"), and the commit gets a red cross although
+# nothing was checked. This workflow starts that job again: after a minute the
+# first time, then after 20, 40, 60 and 80, because a shortage can last hours.
+#
+# Only a job no machine ever took is started again, by GitHub's own note on
+# it. A job that ran keeps its result, so a real failure stays red. When no
+# attempt gets a Mac the cross stays as well: the check has not run.
+#
+# workflow_run takes this file from main and gives it a token that can start
+# jobs, for a fork's pull request too. So it checks nothing out and runs
+# nothing that comes from the run it looks at.
+name: Mac retry
+
+on:
+  workflow_run:
+    # The workflows with a Mac job. Not Release: its Mac job sends the app to
+    # Apple, so a person starts that one again (docs/RELEASING.md § 9).
+    workflows:
+      - Layout tests
+      - Mobile build
+    types:
+      - completed
+
+permissions: {}
+
+jobs:
+  retry:
+    name: Start a job again that got no Mac
+    if: contains(fromJSON('["failure", "cancelled"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    permissions:
+      actions: write # start a job again
+      checks: read # GitHub's note on a job
+      pull-requests: read # whether the pull request is still open
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RUN_ID: ${{ github.event.workflow_run.id }}
+      RUN_URL: ${{ github.event.workflow_run.html_url }}
+      WORKFLOW_ID: ${{ github.event.workflow_run.workflow_id }}
+      EVENT: ${{ github.event.workflow_run.event }}
+      OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+      BRANCH: ${{ github.event.workflow_run.head_branch }}
+      ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+      # The even attempts ask for an Intel Mac (`runs-on` of each Mac job).
+      MAX_ATTEMPTS: 6
+    steps:
+      - name: Look for a job without a machine, and start it again
+        shell: bash
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          say() { echo "$1"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
+
+          idle=$(gh api --paginate "$repo/actions/runs/$RUN_ID/jobs?filter=latest&per_page=100" \
+            --jq '.jobs[] | select(.conclusion == "cancelled" and (.steps | length) == 0) | .id')
+          job=
+          for id in $idle; do
+            notes=$(gh api "$repo/check-runs/$id/annotations" --jq '.[].message')
+            if grep -q 'not acquired by Runner' <<< "$notes"; then job=$id; break; fi
+          done
+          if [ -z "$job" ]; then
+            say "$RUN_URL: no job was given up for want of a machine. Its result stands."
+            exit 0
+          fi
+          if (( ATTEMPT >= MAX_ATTEMPTS )); then
+            echo "::warning title=No Mac::GitHub had no Mac in $ATTEMPT attempts"
+            say "$RUN_URL: GitHub had no Mac in $ATTEMPT attempts, so nothing was checked. That says nothing about the change. Later: Re-run failed jobs on that page."
+            exit 0
+          fi
+
+          if (( ATTEMPT == 1 )); then sleep 1m; else sleep "$(( (ATTEMPT - 1) * 20 ))m"; fi
+
+          # A newer commit has its own run, which this one would stop. And
+          # somebody may have started this one by hand in the meantime.
+          newest=$(gh api -X GET "$repo/actions/workflows/$WORKFLOW_ID/runs" \
+            -f branch="$BRANCH" -f event="$EVENT" -F per_page=1 \
+            --jq '.workflow_runs[0] | "\(.id) \(.run_attempt)"')
+          if [ "$newest" != "$RUN_ID $ATTEMPT" ]; then
+            say "$RUN_URL: there is a newer run or attempt. Nothing to start."
+            exit 0
+          fi
+          if [ "$EVENT" = pull_request ]; then
+            open=$(gh api -X GET "$repo/pulls" -f state=open -f head="$OWNER:$BRANCH" --jq length)
+            if [ "$open" = 0 ]; then
+              say "$RUN_URL: the pull request is merged or closed. Nothing to start."
+              exit 0
+            fi
+          fi
+
+          gh api -X POST "$repo/actions/jobs/$job/rerun" > /dev/null
+          say "$RUN_URL: GitHub had no Mac. Attempt $(( ATTEMPT + 1 )) of $MAX_ATTEMPTS has started."

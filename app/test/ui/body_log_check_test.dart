@@ -188,7 +188,8 @@ void main() {
     expect(
         find.descendant(
             of: _weightCard,
-            matching: find.textContaining('down 1.7', findRichText: true)),
+            matching: find.textContaining(RegExp(r'^1\.7.kg less in a week'),
+                findRichText: true)),
         findsOneWidget);
     expect(_card, findsNothing);
     expect(dao.asked, isEmpty);

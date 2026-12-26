@@ -95,7 +95,7 @@ void main() {
         .color;
 
     testWidgets('iOS refused the request: the row reads "Not scheduled" in '
-        'red, and the footer says why and what happens now', (tester) async {
+        'red, and the line under it says why and what happens now', (tester) async {
       _tallView(tester);
       await tester.pumpWidget(settings(schedule: _refused()));
       await tester.pumpAndSettle();
@@ -112,13 +112,6 @@ void main() {
           'open or leave it; until then, new photos are logged when you '
           'open the app.',
         ),
-        findsOneWidget,
-      );
-      // Still under it: when iOS runs a scan it does hold a request for.
-      // (2026-11-28: the hint now says when new photos are checked, iOS's
-      // short background turn among them; settings_validation_test.)
-      expect(
-        find.textContaining('when iOS gives it a short background turn'),
         findsOneWidget,
       );
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
@@ -378,7 +371,10 @@ void main() {
             // twice: large, and in the bar once collapsed).
             expect(find.text(l.settingsRowBackgroundScan), findsWidgets);
             expect(page, findsOneWidget);
-            expect(find.text(l.diagBgStopBudget), findsOneWidget);
+            expect(
+              find.textContaining(l.diagBgRunLoggedCount(1)),
+              findsOneWidget,
+            );
             expect(
               find.text(l.diagBgRunLeftWhy(l.diagBgLeftDeadline(1))),
               findsOneWidget,
@@ -519,7 +515,7 @@ void main() {
       );
       expect(
         find.textContaining(
-          '下一次后台扫描还没有安排上：iOS 目前不接受筷拍的后台扫描申请。每次打开或离开筷拍时，筷拍都会重新申请；',
+          '下一次后台扫描还没有安排上：iOS 目前不接受动筷日记的后台扫描申请。每次打开或离开应用时，它都会重新申请；',
         ),
         findsOneWidget,
       );
@@ -531,7 +527,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       expect(
-        find.textContaining('iOS 拒绝了筷拍的申请（tooManyPendingTaskRequests）。'),
+        find.textContaining('iOS 拒绝了动筷日记的申请（tooManyPendingTaskRequests）。'),
         findsOneWidget,
       );
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
@@ -647,7 +643,7 @@ void main() {
       expect(find.text('还没有后台扫描记录。'), findsOneWidget);
       expect(
         tester.widget<Text>(line).data,
-        '下一次扫描：未安排。iOS 目前不接受筷拍的后台扫描申请。检查时间：$stamp。',
+        '下一次扫描：未安排。iOS 目前不接受动筷日记的后台扫描申请。检查时间：$stamp。',
       );
       await pump(tester, _held(), locale: const Locale('zh'));
       expect(

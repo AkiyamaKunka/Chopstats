@@ -304,6 +304,8 @@ class MainActivity : FlutterActivity() {
         val copied = safe !== intent && safe.action != null
         if (copied && !heldShares.pass(safe)) return
         super.onNewIntent(safe)
+        // A shortcut of the app icon that brought the running app up.
+        if (PickedShortcut.waits) shortcutsChannel?.invokeMethod("picked", null)
     }
 
     /// [start], delivered to the running activity, is its latest start now
@@ -830,6 +832,9 @@ class MainActivity : FlutterActivity() {
     /// (configureFlutterEngine to cleanUpFlutterEngine). Main thread only.
     private var appLanguageChannel: MethodChannel? = null
 
+    /// The app icon's shortcuts' channel, as long as appLanguageChannel.
+    private var shortcutsChannel: MethodChannel? = null
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         contentResolver.registerContentObserver(
@@ -952,6 +957,18 @@ class MainActivity : FlutterActivity() {
                     }
                 }
             }
+        // The shortcut of the app icon that was picked, once
+        // (lib/services/app_shortcuts.dart). Dart asks as it starts, for the
+        // one that started the app, and whenever onNewIntent says "picked".
+        shortcutsChannel = MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SHORTCUTS_CHANNEL)
+            .apply {
+                setMethodCallHandler { call, result ->
+                    when (call.method) {
+                        "take" -> result.success(PickedShortcut.take())
+                        else -> result.notImplemented()
+                    }
+                }
+            }
     }
 
     /// The engine is going (the activity is destroyed): the 12/24-hour
@@ -961,6 +978,7 @@ class MainActivity : FlutterActivity() {
     override fun cleanUpFlutterEngine(flutterEngine: FlutterEngine) {
         contentResolver.unregisterContentObserver(clockFormatObserver)
         appLanguageChannel = null
+        shortcutsChannel = null
         AnalysisKeepAlive.drop(applicationContext, keepAliveSession)
         super.cleanUpFlutterEngine(flutterEngine)
     }
@@ -1499,6 +1517,9 @@ class MainActivity : FlutterActivity() {
 
         /// lib/services/settings/app_language_sync.dart appLanguageChannelName.
         const val APP_LANGUAGE_CHANNEL = "dev.calorietracker/applanguage"
+
+        /// lib/services/app_shortcuts.dart appShortcutsChannelName.
+        const val SHORTCUTS_CHANNEL = "dev.calorietracker/shortcuts"
         const val PICK_REQUEST = 4207
         const val PHOTO_PICK_REQUEST = 4208
         const val SAVE_REQUEST = 4209

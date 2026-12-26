@@ -109,7 +109,7 @@ final Map<String, _Direct> _direct = {
     header: 'x-api-key',
     value: (k) => k,
     fixture: 'anthropic_found.json',
-    site: 'console.anthropic.com',
+    site: 'platform.claude.com',
   ),
   'OpenRouter': (
     make: (k, c, b) => OpenRouterLookupClient(
@@ -251,7 +251,7 @@ void main() {
     expect(budget.starts, isEmpty);
     expect(budget.spends, isEmpty);
     _expectRefused(o, 'sk-test-\u200Babc',
-        apiKeyUnsendableMessage('Anthropic', 'console.anthropic.com'));
+        apiKeyUnsendableMessage('Anthropic', 'platform.claude.com'));
   });
 
   group('the own server (Claude Plan)', () {

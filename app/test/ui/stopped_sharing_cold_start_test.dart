@@ -89,8 +89,11 @@ void main() {
       ),
     ));
     await tester.pumpAndSettle();
+    await tester.ensureVisible(find.byKey(const Key('restaurantRow')));
+    await tester.tap(find.byKey(const Key('restaurantRow')));
+    await tester.pumpAndSettle();
     expect(find.byType(RestaurantAssistSection), findsOneWidget,
-        reason: 'the group that asks is built');
+        reason: 'the page that asks is open');
   }
 
   testWidgets('sharing stopped: a cold start sends nothing to the server, '

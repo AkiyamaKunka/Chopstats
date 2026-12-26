@@ -19,6 +19,7 @@ import '../core/cjk_spacing.dart';
 import '../core/coerce.dart'
     show EstimateConfidence, isFoodTruthy, mealContextFields;
 import '../core/contracts.dart';
+import '../core/mainland_edition.dart';
 import '../core/outcome_kind.dart' show AnalysisErrorKind, classifyAnalysisError;
 import '../core/server_transport.dart'
     show
@@ -40,7 +41,13 @@ import '../services/server_http_client.dart'
 import 'assist_view.dart' show assistProviderLabel;
 import 'format.dart' show formatKcal;
 import 'outcome_text.dart'
-    show accountBlockedText, isBadServerAddress, serverNotReadyText;
+    show
+        accountBlockedText,
+        isBadServerAddress,
+        isModelNotFree,
+        serverLimitText,
+        serverNotReadyText,
+        topUpFix;
 import 'provider_names.dart';
 import 'services.dart';
 
@@ -57,7 +64,7 @@ class DiagResult {
 }
 
 /// Providers whose endpoints sit outside the mainland-China firewall.
-const Set<String> _vpnNeeded = {'gemini', 'openai', 'anthropic', 'xai'};
+const Set<String> providersBehindVpn = {'gemini', 'openai', 'anthropic', 'xai'};
 
 const Map<String, String> _probeUrls = {
   'gemini': 'https://generativelanguage.googleapis.com/',
@@ -229,11 +236,13 @@ class ProviderDiagnostics {
                 ? l.diagFixServerCertificate
                 : notHttps
                     ? l.diagFixServerNotHttps
-                    : _vpnNeeded.contains(provider)
+                    : providersBehindVpn.contains(provider)
                         ? l.diagFixVpn
                         : isServer
                             ? l.diagFixServerUnreachable
-                            : l.diagFixNetwork);
+                            : mainlandEdition
+                                ? l.diagFixNetworkMainland
+                                : l.diagFixNetwork);
         return;
       }
     }
@@ -267,7 +276,8 @@ class ProviderDiagnostics {
                 fix: keepsPhotos ? l.diagFixQuota : l.diagFixQuotaPlay)
             : DiagResult(
                 l.diagStageAuth, DiagStatus.warn, l.diagOutOfCredit,
-                detail: probe.message, fix: l.diagFixTopUp);
+                detail: probe.message,
+                fix: topUpFix(l, provider));
       case KeyProbeResult.rateLimited:
         // The own server's check reached no verdict on the key (the proxy
         // in front of a stopped server answered 502, no answer in time, a
@@ -307,16 +317,25 @@ class ProviderDiagnostics {
         // The key is fine; the text and photo stages would fail on the
         // same model id, so stop here with the one fix that helps.
         yield DiagResult(l.diagStageAuth, DiagStatus.fail,
-            l.diagModelNotFound(settings.model),
+            isModelNotFree(probe.message)
+                ? l.errModelNotFree
+                : l.diagModelNotFound(settings.model),
             detail: probe.message, fix: l.diagFixPickModel);
         return;
       case KeyProbeResult.regionBlocked:
         // Every later stage fails the same way; "re-copy the key" would
         // be the wrong fix for a key the provider never looked at.
-        yield DiagResult(l.diagStageAuth, DiagStatus.fail,
-            joinCjkSpaces(l.errRegionBlocked(providerLabel(provider))),
+        final name = providerLabel(provider);
+        yield DiagResult(
+            l.diagStageAuth,
+            DiagStatus.fail,
+            joinCjkSpaces(mainlandEdition
+                ? l.errRegionBlockedMainland(name)
+                : l.errRegionBlocked(name)),
             detail: probe.message,
-            fix: joinCjkSpaces(l.diagFixVpnRegion(providerLabel(provider))));
+            fix: mainlandEdition
+                ? l.diagFixVpnRegionMainland
+                : joinCjkSpaces(l.diagFixVpnRegion(name)));
         return;
       case KeyProbeResult.accountBlocked:
         // Nor would a new key help here: the line itself says what to do in
@@ -390,6 +409,17 @@ class ProviderDiagnostics {
           l.diagStagePhoto, DiagStatus.fail, l.diagPhotoTempFail,
           detail: l.diagQuotaPaused,
           fix: keepsPhotos ? l.diagFixQuota : l.diagFixQuotaPlay);
+    } else if (classifyAnalysisError(photo.error) ==
+        AnalysisErrorKind.serverSignIn) {
+      // Nothing passes by itself here: the fix is Connect Claude.
+      yield DiagResult(
+          l.diagStagePhoto, DiagStatus.fail, l.diagPhotoPermFail,
+          detail: photo.error, fix: l.errServerSignInText);
+    } else if (serverLimitText(l, photo.error) case final limit?) {
+      // Not photo.error: its time is written for the app to read.
+      yield DiagResult(
+          l.diagStagePhoto, DiagStatus.fail, l.diagPhotoLimit,
+          fix: limit);
     } else {
       yield DiagResult(
           l.diagStagePhoto,

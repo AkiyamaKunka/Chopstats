@@ -479,7 +479,9 @@ Response contract worth knowing:
   API failed or was overloaded, or the CLI could not start, was killed
   or ended with no result. The phone keeps that photo and offers it
   again at its next scan, and `reason` says what happened (for a
-  refused Claude sign-in, to connect Claude again); no `retry` at all —
+  refused Claude sign-in, to connect Claude again; `/api/auth_check` then
+  answers `claude_login: "none"` until a run is answered or Claude is
+  connected again); no `retry` at all —
   the chosen plan cannot run on this server: it is switched off, or its
   key or a command it needs is missing, and `reason` names which. The
   phone keeps the photo, says what is missing, and pauses its automatic
@@ -507,7 +509,11 @@ Response contract worth knowing:
   until the time the CLI named, 10 minutes at most: then one of them makes
   a real attempt, in case the window opened early. The reply carries a
   `Retry-After` header with the seconds that are left; its JSON body is
-  the usual one. The automatic scan stops at the second photo refused in a
+  the usual one, with `resets_at` (epoch seconds) and a `code` when the CLI
+  named the time and the window, as for every request the closed window
+  refuses: `plan_limit` for a limit of the whole plan, `model_limit` for
+  the weekly limit of one model, where another model may still answer. The
+  app shows which, and until when. The automatic scan stops at the second photo refused in a
   row and waits at least that long before it sends the next. Any answered
   run on that model ends it, and so does connecting Claude again. What the
   user starts always makes its run: a photo added by hand, the first photo
@@ -615,7 +621,7 @@ request, chosen by the app's Claude / GLM / Doubao selector:
 | Backend | Server `.env` | Notes |
 | --- | --- | --- |
 | Claude | `CLAUDE_ANALYZER_ENABLED=1` + `CLAUDE_CODE_OAUTH_TOKEN` (minted via `claude setup-token`) | The original path. Token renewable from the phone via the OAuth re-connect flow. |
-| GLM Coding Plan | `GLM_PLAN_KEY` | Rides `ANTHROPIC_BASE_URL` → open.bigmodel.cn. The plan endpoint is text-only, so photos go through Zhipu's official vision MCP (`@z_ai/mcp-server`, one fixed version of it). That needs Node.js 18 or newer on the server, for `npx`. |
+| GLM Coding Plan | `GLM_PLAN_KEY` | Rides `ANTHROPIC_BASE_URL` → open.bigmodel.cn. Make the key on the Coding Plan page, not on the page for standard API keys: since 2026-10-16 a new standard key is billed to the account balance. The plan endpoint is text-only, so photos go through Zhipu's official vision MCP (`@z_ai/mcp-server`, one fixed version of it). That needs Node.js 18 or newer on the server, for `npx`. |
 | Doubao Agent Plan | `DOUBAO_PLAN_KEY` | Rides the Volcengine Ark plan endpoint. |
 
 Both vendors officially support Claude Code on these plans. Vendor runs

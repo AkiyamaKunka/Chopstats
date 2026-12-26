@@ -1,5 +1,5 @@
-/// Android 13+'s notification permission, asked in context (the Play push,
-/// 2026-11-13).
+/// The notification permission of iOS and Android 13+, asked in context
+/// (Android: the Play push, 2026-11-13).
 ///
 /// It used to be asked by ReportNotifier.init at every start: a fresh
 /// install got the dialog over the setup screens, and again at the second
@@ -21,8 +21,13 @@
 /// notifications-off row opens the app's notification settings
 /// ([fixNotificationsOff]).
 ///
-/// iOS is untouched: DarwinInitializationSettings asks during
-/// ReportNotifier.init, as before.
+/// iOS asked during ReportNotifier.init: its question came over the first
+/// screen of a new install, before the app had said what for, and iOS never
+/// asks again. It has the same moments now. What differs: iOS itself shows
+/// its question once per install and answers every later request without
+/// one, so nothing is stored there — a stored answer would come to a new
+/// phone with a backup, and that phone was never asked. The flag lives as
+/// long as the app runs ([_askedThisRun]).
 library;
 
 import 'package:flutter/foundation.dart'
@@ -88,9 +93,19 @@ bool _fromAnotherInstall(
 @visibleForTesting
 Future<bool?> Function()? debugRequestNotificationPermission;
 
-/// Whether the in-context ask applies: Android, in the app's own engine.
+bool get _android => defaultTargetPlatform == TargetPlatform.android;
+bool get _ios => defaultTargetPlatform == TargetPlatform.iOS;
+
+/// Whether the in-context ask applies: a phone, in the app's own engine.
 bool get notificationPermissionInContext =>
-    defaultTargetPlatform == TargetPlatform.android && !isHeadlessEngine;
+    (_android || _ios) && !isHeadlessEngine;
+
+/// iOS: whether a request has run since the app started.
+bool _askedThisRun = false;
+
+/// Test seam: the app started again.
+@visibleForTesting
+void debugForgetNotificationAsk() => _askedThisRun = false;
 
 /// At the app engine's launch, before anything else writes preferences:
 /// an install from before this scheme counts as asked — the old build
@@ -109,7 +124,7 @@ bool get notificationPermissionInContext =>
 Future<void> settleNotificationAskAtLaunch(
     {Future<SharedPreferences> Function()? prefs,
     MethodChannel channel = backgroundRestrictionChannel}) async {
-  if (!notificationPermissionInContext) return;
+  if (!notificationPermissionInContext || _ios) return;
   try {
     final p = await (prefs ?? SharedPreferences.getInstance)();
     final times = await _installTimes(channel);
@@ -130,10 +145,11 @@ Future<void> settleNotificationAskAtLaunch(
   } catch (_) {}
 }
 
-/// Whether the app has asked already. False off Android, and when the
-/// store cannot be read.
+/// Whether the app has asked already; on iOS, since it started. False in a
+/// background run, and when the store cannot be read.
 Future<bool> notificationPermissionAsked() async {
   if (!notificationPermissionInContext) return false;
+  if (_ios) return _askedThisRun;
   try {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(notificationPermissionAskedPrefsKey) ?? false;
@@ -142,10 +158,10 @@ Future<bool> notificationPermissionAsked() async {
   }
 }
 
-/// Shows Android's notification-permission dialog if the app has never
+/// Shows the system's notification-permission dialog if the app has never
 /// asked. Returns the answer, or null when it did not ask (asked before,
-/// asking right now, not Android, a background run, or the request
-/// failed). Never throws.
+/// asking right now, a background run, or the request failed). On iOS the
+/// answer may be an earlier one, given with no dialog. Never throws.
 Future<bool?> askNotificationPermissionOnce() async =>
     (await _askOnce())?.granted;
 
@@ -153,7 +169,7 @@ Future<bool?> askNotificationPermissionOnce() async =>
 int _holds = 0;
 
 /// Holds the question after a saved meal back until [until] completes, so
-/// that Android's dialog does not cover the result the user is waiting
+/// that the system's dialog does not cover the result the user is waiting
 /// for. A question held back is not the one ask: the next meals-changed
 /// signal asks.
 Future<void> holdNotificationAsk({required Future<void> until}) async {
@@ -205,22 +221,29 @@ bool _asking = false;
 /// say) does not use up the one ask. Null when it did not ask.
 Future<({bool? granted, bool dialog})?> _askOnce() async {
   if (!notificationPermissionInContext) return null;
-  final SharedPreferences prefs;
-  try {
-    prefs = await SharedPreferences.getInstance();
-  } catch (_) {
-    return null;
+  SharedPreferences? prefs;
+  if (!_ios) {
+    try {
+      prefs = await SharedPreferences.getInstance();
+    } catch (_) {
+      return null;
+    }
   }
   // Checked and taken in one synchronous step after the read: of two
   // triggers at once, the second finds it taken.
-  if (_asking || (prefs.getBool(notificationPermissionAskedPrefsKey) ?? false)) {
-    return null;
-  }
+  final asked = prefs == null
+      ? _askedThisRun
+      : prefs.getBool(notificationPermissionAskedPrefsKey) ?? false;
+  if (_asking || asked) return null;
   _asking = true;
   try {
     final answer = await _requestWatchingForDialog();
     if (answer == null) return null;
-    await prefs.setBool(notificationPermissionAskedPrefsKey, true);
+    if (prefs == null) {
+      _askedThisRun = true;
+    } else {
+      await prefs.setBool(notificationPermissionAskedPrefsKey, true);
+    }
     return answer;
   } catch (_) {
     return null;
@@ -230,8 +253,8 @@ Future<({bool? granted, bool dialog})?> _askOnce() async {
 }
 
 /// Whether the app lost focus while the request ran — the system dialog
-/// takes it (the app goes inactive). A request Android answers without a
-/// dialog (Android 12 and older, where there is none; a denial Android no
+/// takes it (the app goes inactive). A request answered without a dialog
+/// (one iOS has asked before; Android 12 and older, where there is none; a denial Android no
 /// longer asks about; a permission already granted) leaves the app as it
 /// was.
 class _DialogWatch with WidgetsBindingObserver {
@@ -261,25 +284,30 @@ Future<({bool? granted, bool dialog})?> _requestWatchingForDialog() async {
   }
 }
 
-Future<bool?> _request() async => FlutterLocalNotificationsPlugin()
-    .resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin>()
-    ?.requestNotificationsPermission();
+Future<bool?> _request() async => _ios
+    ? FlutterLocalNotificationsPlugin()
+        .resolvePlatformSpecificImplementation<
+            IOSFlutterLocalNotificationsPlugin>()
+        ?.requestPermissions(alert: true, badge: true, sound: true)
+    : FlutterLocalNotificationsPlugin()
+        .resolvePlatformSpecificImplementation<
+            AndroidFlutterLocalNotificationsPlugin>()
+        ?.requestNotificationsPermission();
 
-/// Settings' notifications-off row on Android. Never asked: Android's
+/// Settings' notifications-off row. Never asked: the system's
 /// dialog — and when no dialog comes up (Android 12 and older, where
 /// there is none; a denial Android no longer asks about; a permission
 /// already granted with the summary's channel blocked) or the request
 /// fails, the settings page instead, so the button never does nothing.
 /// Asked already: the app's own notification settings, through
 /// MainActivity's openNotificationSettings, which answers whether a page
-/// opened. A native build without that method, or a false answer, falls
-/// back to [fallback] (App info). Never throws.
+/// opened. iOS, a native build without that method, or a false answer:
+/// back to [fallback] (App info; on iOS the app's page in
+/// system settings). Never throws.
 Future<void> fixNotificationsOff(
     {Future<void> Function()? fallback,
     MethodChannel channel = backgroundRestrictionChannel}) async {
   if (!notificationPermissionInContext) {
-    // iOS: system settings, the only remedy there.
     try {
       await fallback?.call();
     } catch (_) {}
@@ -291,8 +319,10 @@ Future<void> fixNotificationsOff(
   }
   var opened = false;
   try {
-    opened = await channel.invokeMethod<bool>('openNotificationSettings') ??
-        false;
+    if (_android) {
+      opened = await channel.invokeMethod<bool>('openNotificationSettings') ??
+          false;
+    }
   } on MissingPluginException {
     // An older native build: App info, as before.
   } on PlatformException {

@@ -4,6 +4,7 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart' show HapticFeedback;
 
 import '../../core/coerce.dart' show isoDate;
 import '../../core/history_logic.dart';
@@ -18,6 +19,52 @@ import 'macro_chart.dart';
 
 /// Opens a day; [revealMealId] is a meal of it to bring on screen and ring.
 typedef OpenDay = Future<void> Function(String date, {int? revealMealId});
+
+/// 'March 2026' for a month; a week by its first and last day.
+String periodName(BuildContext context, HistoryEntry period, DateTime? now) {
+  if (period.step == HistoryStep.month) {
+    return AppFormats.month(context, period.first);
+  }
+  final first = AppFormats.shortDate(context, period.first, now: now);
+  if (period.first == period.last) return first;
+  return '$first – ${AppFormats.shortDate(context, period.last, now: now)}';
+}
+
+/// The most bars that are each as wide as a finger, on a phone: a week, and
+/// tomorrow. A tap on one of them opens it. Of more, a tap only chooses one
+/// ([_CardWithChart]), which then opens from the line that says what it is.
+const int _maxWideBars = 8;
+
+/// The card at the top, with the bar chosen in its chart. A key of the page's
+/// range takes the choice away with the range.
+class _CardWithChart extends StatefulWidget {
+  const _CardWithChart(this.body);
+
+  final SliverHistoryBody body;
+
+  @override
+  State<_CardWithChart> createState() => _CardWithChartState();
+}
+
+class _CardWithChartState extends State<_CardWithChart> {
+  /// By its first day; null: none, and the card says the average.
+  String? _chosen;
+
+  void _choose(String? first) {
+    HapticFeedback.selectionClick();
+    setState(() => _chosen = first);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    // Another read of the same range can have other bars.
+    final chosen = [
+      for (final bar in widget.body.summary.bars)
+        if (bar.first == _chosen) bar,
+    ].firstOrNull;
+    return widget.body._card(context, chosen, _choose);
+  }
+}
 
 class SliverHistoryBody extends StatelessWidget {
   const SliverHistoryBody({
@@ -46,7 +93,7 @@ class SliverHistoryBody extends StatelessWidget {
   Widget build(BuildContext context) {
     var above = 0;
     return SliverMainAxisGroup(slivers: [
-      SliverToBoxAdapter(child: _card(context)),
+      SliverToBoxAdapter(child: _CardWithChart(this)),
       for (final HistorySection(:rows, :month) in summary.sections)
         // One inset grouped section — the same cells as Settings, one tab
         // away; separators align with the text. Its rows are built as they
@@ -68,7 +115,8 @@ class SliverHistoryBody extends StatelessWidget {
     ]);
   }
 
-  Widget _card(BuildContext context) {
+  Widget _card(BuildContext context, HistoryEntry? chosen,
+      ValueChanged<String?> choose) {
     final l = context.l10n;
     final quiet = Theme.of(context)
         .textTheme
@@ -86,37 +134,194 @@ class SliverHistoryBody extends StatelessWidget {
           : Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                // Spec-pinned string + key, as the card's headline.
-                _average(context, average.shown),
-                if (average.leavesOutToday)
-                  Padding(
-                    padding: const EdgeInsets.only(top: AppSpace.s2),
-                    child: Text(l.historyAverageWithoutToday, style: quiet),
-                  ),
+                // As tall as the taller of the two, whichever is shown: the
+                // chart stays under the finger that chooses.
+                IndexedStack(
+                  index: chosen == null ? 0 : 1,
+                  children: [
+                    Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        // Spec-pinned string + key, as the card's headline.
+                        _average(context, average.shown),
+                        if (_change(l) case final change?)
+                          Padding(
+                            padding: const EdgeInsets.only(top: AppSpace.s2),
+                            child: unitText(l, change,
+                                key: const Key('historyChange'), style: quiet),
+                          ),
+                        if (average.leavesOutToday)
+                          Padding(
+                            padding: const EdgeInsets.only(top: AppSpace.s2),
+                            child: Text(l.historyAverageWithoutToday,
+                                style: quiet),
+                          ),
+                      ],
+                    ),
+                    if (summary.bars.length > _maxWideBars)
+                      _reading(
+                          context, chosen ?? summary.bars.last, quiet, choose),
+                  ],
+                ),
+                ..._chart(context, average.kcal, quiet, chosen, choose),
                 if (macros != null) ...[
-                  const SizedBox(height: AppSpace.s12),
-                  MacroBreakdownBar(
-                    proteinG: macros.protein,
-                    carbsG: macros.carbs,
-                    fatG: macros.fat,
+                  const SizedBox(height: AppSpace.s16),
+                  // The average day's: not under the name of a chosen day,
+                  // week or month. Their place stays, and the page still.
+                  Visibility(
+                    visible: chosen == null,
+                    maintainSize: true,
+                    maintainAnimation: true,
+                    maintainState: true,
+                    child: MacroBreakdownBar(
+                      proteinG: macros.protein,
+                      carbsG: macros.carbs,
+                      fatG: macros.fat,
+                    ),
                   ),
                 ],
-                ..._chart(context, average.kcal, quiet),
               ],
             ),
     );
   }
 
+  /// How the average differs from that of as many days before: a plain fact,
+  /// in the words Body has for the weight.
+  String? _change(AppLocalizations l) {
+    final change = summary.change;
+    if (change == null) return null;
+    final (:days, :kcal) = change;
+    return l.historyAverageChange(
+        kcal == 0 ? 'same' : (kcal > 0 ? 'up' : 'down'),
+        formatKcal(kcal.abs()),
+        days);
+  }
+
+  /// The chosen bar, in the average's place: its day, week or month, its
+  /// calories, and what was eaten on that day. A tap opens it; the button
+  /// beside it brings the average back.
+  ///
+  /// It is as tall for each bar: a longer date or number takes another line
+  /// on a narrow phone or in large text, and the chart below would jump under
+  /// the finger that slides over it.
+  Widget _reading(BuildContext context, HistoryEntry bar, TextStyle? quiet,
+      ValueChanged<String?> choose) {
+    final l = context.l10n;
+    final number = _headline(context);
+    final reading = Semantics(
+      button: true,
+      child: InkWell(
+        key: const Key('historyChosen'),
+        borderRadius: BorderRadius.circular(AppRadius.xs),
+        onTap: () {
+          HapticFeedback.selectionClick();
+          _open(bar);
+        },
+        child: Row(children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                IndexedStack(
+                  index: summary.bars.indexOf(bar),
+                  children: [
+                    for (final each in summary.bars)
+                      _whenAndKcal(context, each, quiet, number),
+                  ],
+                ),
+                Padding(
+                  padding: const EdgeInsets.only(top: AppSpace.s2),
+                  child: bar.step == HistoryStep.day
+                      ? Text(bar.names.join(_between),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          // Chinese names are no taller than English ones.
+                          strutStyle: quiet == null
+                              ? null
+                              : StrutStyle.fromTextStyle(quiet,
+                                  forceStrutHeight: true),
+                          style: quiet)
+                      : Text(l.historyAveragePerDay, style: quiet),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: AppSpace.s8),
+          ExcludeSemantics(
+            child: Icon(Icons.chevron_right_rounded,
+                size: 20, color: context.colors.tertiaryLabel),
+          ),
+        ]),
+      ),
+    );
+    final close = IconButton(
+      key: const Key('historyChosenClose'),
+      icon: Icon(Icons.close_rounded,
+          size: 20, color: context.colors.secondaryLabel),
+      tooltip: l.historyShowAverage,
+      onPressed: () => choose(null),
+    );
+    // Beside it, at the largest text, the number had no room for its digits.
+    return isLargeText(context)
+        ? Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [reading, close],
+          )
+        : Row(children: [Expanded(child: reading), close]);
+  }
+
+  /// A bar's day, week or month, and its calories on the line under it.
+  Widget _whenAndKcal(BuildContext context, HistoryEntry bar, TextStyle? quiet,
+      TextStyle number) {
+    final l = context.l10n;
+    final kcal = bar.kcal;
+    final when = bar.step == HistoryStep.day
+        ? context.friendlyDay(bar.first, now: now)
+        : periodName(context, bar, now);
+    return Text.rich(TextSpan(style: quiet, children: [
+      unitSpan(l, '$when\n'),
+      if (kcal == null)
+        TextSpan(text: l.dayNoMeals)
+      else
+        // As in the average: the number large, its unit quiet.
+        ..._numberSpans(l, '~${l.kcalAmount(formatKcal(kcal))}',
+            formatKcal(kcal), number),
+    ]));
+  }
+
+  /// The number at the top of the card. At an accessibility text size a row's
+  /// number is as large as a line has room for.
+  TextStyle _headline(BuildContext context) =>
+      (isLargeText(context) ? context.nums.value : context.nums.large)
+          .copyWith(color: context.colors.label);
+
+  /// Between the names of a day's meals.
+  static const String _between = ' · ';
+
+  /// Those names over lines. A line may end with the dot and not begin with
+  /// it, where it read as the bullet of another kind of entry; a screen
+  /// reader gets [_between] as it is.
+  static TextSpan _names(AppLocalizations l, List<String> names) {
+    final said = names.join(_between);
+    return TextSpan(
+      text: drawnUnits(l, said).replaceAll(_between, '$noBreakSpace· '),
+      semanticsLabel: said,
+    );
+  }
+
   /// Bars in ascending order with the average as a dashed reference;
-  /// tapping one opens what it stands for. A day, week or month without
+  /// tapping one opens what it stands for, or, where the bars are narrow,
+  /// reads it first ([_reading]). A day, week or month without
   /// meals is a 0: it paints nothing (an empty gap) and still opens. The
   /// dashed line keeps the headline's mean over the days with meals (spec
   /// §5.3) instead of diluting it over the gaps. Nothing when no bar has a
   /// place: a month after today, or dates that are none.
-  List<Widget> _chart(BuildContext context, num average, TextStyle? quiet) {
+  List<Widget> _chart(BuildContext context, num average, TextStyle? quiet,
+      HistoryEntry? chosen, ValueChanged<String?> choose) {
     final l = context.l10n;
     final bars = summary.bars;
     if (bars.isEmpty) return const [];
+    final wide = bars.length <= _maxWideBars;
     // Of day bars the chart itself names the first and the last.
     final (start, end, caption) = switch (summary.step) {
       HistoryStep.day => (null, null, null),
@@ -138,13 +343,38 @@ class SliverHistoryBody extends StatelessWidget {
         average: average,
         startLabel: start,
         endLabel: end,
+        barLabels: wide && summary.step == HistoryStep.day
+            ? [
+                for (final bar in bars)
+                  bar.first == isoDate(now)
+                      ? l.tabToday
+                      : AppFormats.weekday(context, bar.first),
+              ]
+            : null,
+        chosen: chosen?.first,
+        onChoose: wide ? null : choose,
         onDayTap: (first) => _open(bars.firstWhere((b) => b.first == first)),
+        // A week has no row: its bar is the only way to its page.
+        barNames: summary.step != HistoryStep.week
+            ? null
+            : [for (final week in bars) _weekName(context, week)],
       ),
       if (caption != null) ...[
         const SizedBox(height: AppSpace.s8),
         Text(caption, style: quiet),
       ],
     ];
+  }
+
+  /// 'Dec 8 – Dec 14, Average: ~1,107 kcal / day': a week's bar for a screen
+  /// reader.
+  String _weekName(BuildContext context, HistoryEntry week) {
+    final l = context.l10n;
+    final first = AppFormats.shortDate(context, week.first, now: now);
+    final last = AppFormats.shortDate(context, week.last, now: now);
+    final kcal = week.kcal;
+    return '${week.first == week.last ? first : '$first – $last'}, '
+        '${kcal == null ? l.historyNoMeals : l.historyAverage(formatKcal(kcal))}';
   }
 
   /// 'Average: ~1,909 kcal / day' with the number as the headline. The
@@ -157,29 +387,33 @@ class SliverHistoryBody extends StatelessWidget {
     final full = l.historyAverage(number);
     final quiet =
         theme.textTheme.bodySmall?.copyWith(color: colors.secondaryLabel);
-    final at = full.indexOf(number);
-    if (at < 0) {
-      return unitText(l, full, key: const Key('historyAverage'), style: quiet);
-    }
     return Text.rich(
       key: const Key('historyAverage'),
-      TextSpan(style: quiet, children: [
-        TextSpan(text: full.substring(0, at)),
-        TextSpan(
-            text: number,
-            style: context.nums.value.copyWith(color: colors.label)),
-        // The unit stays with the number in Chinese (' 千卡 / 天').
-        unitSpan(l, full.substring(at + number.length), before: number),
-      ]),
+      TextSpan(
+          style: quiet,
+          children: _numberSpans(l, full, number, _headline(context))),
     );
+  }
+
+  /// [full] with the [number] in it in [large].
+  static List<TextSpan> _numberSpans(
+      AppLocalizations l, String full, String number, TextStyle large) {
+    final at = full.indexOf(number);
+    if (at < 0) return [unitSpan(l, full)];
+    return [
+      TextSpan(text: full.substring(0, at)),
+      TextSpan(text: number, style: large),
+      // The unit stays with the number in Chinese (' 千卡 / 天').
+      unitSpan(l, full.substring(at + number.length), before: number),
+    ];
   }
 
   static Key _rowKey(HistoryEntry row) => Key(row.step == HistoryStep.day
       ? 'historyDay${row.first}'
       : 'historyMonth${row.first.substring(0, 7)}');
 
-  /// One day: its calories, and a thin bar that shows the week's shape,
-  /// which a list of numbers hides. A day without meals is dimmed text.
+  /// One day: its calories, and what was eaten under its date. A day without
+  /// meals is dimmed text.
   ///
   /// At accessibility text sizes the calories stand UNDER the date: beside
   /// it they keep their full width and leave the date next to none.
@@ -199,21 +433,40 @@ class SliverHistoryBody extends StatelessWidget {
       // Gap rows open the day too — its + FAB is the remedy.
       onTap: () => _open(day),
       showChevron: true,
-      trailing: stacked ? null : value,
       child: Column(
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          _dayTitle(context, day.first, dimmed: kcal == null),
-          if (stacked)
+          if (stacked) ...[
+            _dayTitle(context, day.first, dimmed: kcal == null),
             Padding(padding: const EdgeInsets.only(top: 2), child: value),
-          if (kcal != null) _magnitudeBar(context, kcal),
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Expanded(
+                    child: _dayTitle(context, day.first, dimmed: kcal == null)),
+                const SizedBox(width: AppSpace.s8),
+                value,
+              ],
+            ),
+          if (day.names.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(top: 2),
+              child: Text.rich(_names(l, day.names),
+                  maxLines: stacked ? null : 2,
+                  overflow: stacked ? null : TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall
+                      ?.copyWith(color: colors.secondaryLabel)),
+            ),
         ],
       ),
     );
   }
 
-  /// One month: its average day under its name.
+  /// One month: its average day under its name, and a thin bar that shows
+  /// the year's shape, which a list of numbers hides.
   Widget _monthRow(BuildContext context, HistoryEntry month) {
     final theme = Theme.of(context);
     final colors = context.colors;
@@ -228,7 +481,7 @@ class SliverHistoryBody extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            AppFormats.month(context, month.first),
+            AppFormats.month(context, month.first, short: isLargeText(context)),
             style: theme.textTheme.bodyLarge
                 ?.copyWith(color: colors.label, fontWeight: FontWeight.w600),
           ),
@@ -244,9 +497,12 @@ class SliverHistoryBody extends StatelessWidget {
     );
   }
 
-  /// 'Friday, Dec 4' with the weekday in w600 and the rest quiet, so that
-  /// the weeks can be scanned. Today's label stands where a weekday would,
-  /// so it takes the weight.
+  /// The weekday an English date begins with, and its first three letters.
+  static final RegExp _englishWeekday = RegExp(r'^([A-Z][a-z]{2})[a-z]*day,');
+
+  /// 'Friday, Dec 4' and '12月4日周五' with the weekday in w600 and the rest
+  /// quiet, so that the weeks can be scanned. Today's label stands where a
+  /// weekday would, so it takes the weight.
   Widget _dayTitle(BuildContext context, String date, {required bool dimmed}) {
     final colors = context.colors;
     final base =
@@ -254,7 +510,13 @@ class SliverHistoryBody extends StatelessWidget {
     const strong = TextStyle(fontWeight: FontWeight.w600);
     // Drawn with [unitText]: at a larger text size the Chinese date broke
     // inside its weekday.
-    final text = context.friendlyDay(date, now: now);
+    // At an accessibility text size 'Wednesday' alone was wider than the row
+    // and cut inside ('Wednesda' / 'y, Dec 23').
+    final text = isLargeText(context)
+        ? context
+            .friendlyDay(date, now: now)
+            .replaceFirstMapped(_englishWeekday, (day) => '${day[1]},')
+        : context.friendlyDay(date, now: now);
     if (dimmed) {
       return unitText(context.l10n, text,
           style: base?.copyWith(color: colors.secondaryLabel));
@@ -263,6 +525,13 @@ class SliverHistoryBody extends StatelessWidget {
       return Text(text, style: base?.merge(strong));
     }
     final comma = text.indexOf(', ');
+    if (_chineseWeekday.firstMatch(text)?.start case final at?) {
+      return Text.rich(TextSpan(style: base, children: [
+        unitSpan(context.l10n, text.substring(0, at),
+            style: TextStyle(color: colors.secondaryLabel)),
+        unitSpan(context.l10n, text.substring(at), style: strong),
+      ]));
+    }
     if (comma < 0) return unitText(context.l10n, text, style: base);
     return Text.rich(TextSpan(style: base, children: [
       TextSpan(text: text.substring(0, comma), style: strong),
@@ -272,7 +541,10 @@ class SliverHistoryBody extends StatelessWidget {
     ]));
   }
 
-  /// The thin bar under a row with meals: [kcal] against the list's highest
+  /// It ends a date in Chinese, where English begins with it.
+  static final RegExp _chineseWeekday = RegExp(r'周[一二三四五六日]$');
+
+  /// The thin bar under a month's row: [kcal] against the list's highest
   /// row. The track is decorative; the accent fill carries the contrast
   /// against it (4.57:1 light, 5.62:1 dark).
   Widget _magnitudeBar(BuildContext context, num kcal) {

@@ -4,8 +4,12 @@ import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
+import 'package:calorie_tracker/l10n/app_localizations.dart';
+import 'package:calorie_tracker/l10n/app_localizations_en.dart';
+import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/analyzer/gemini_analyzer.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
+import 'package:calorie_tracker/ui/outcome_text.dart' show badModelText;
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
@@ -117,11 +121,69 @@ void main() {
       final body = jsonDecode(req.body) as Map<String, dynamic>;
       expect(body['generationConfig'],
           {'response_mime_type': 'application/json'});
+      expect(body['store'], isFalse,
+          reason: "nothing stays in the logs of the key's project");
       final parts = body['contents'][0]['parts'] as List;
       expect(parts, hasLength(2));
       expect(parts[0]['text'], contains('Analyze this photo'));
       expect(parts[1]['inline_data']['mime_type'], 'image/jpeg');
       expect(parts[1]['inline_data']['data'], base64Encode(photo));
+    });
+
+    group('a Google that does not take `store`', () {
+      setUp(GeminiAnalyzer.resetStoreRefused);
+      tearDown(GeminiAnalyzer.resetStoreRefused);
+      final refused = http.Response(
+          jsonEncode({
+            'error': {
+              'code': 400,
+              'message': 'Invalid JSON payload received. Unknown name '
+                  '"store": Cannot find field.',
+              'status': 'INVALID_ARGUMENT',
+            }
+          }),
+          400);
+      bool asks(http.Request r) =>
+          (jsonDecode(r.body) as Map<String, dynamic>).containsKey('store');
+
+      test('gets the photo once more without it, and is not asked again',
+          () async {
+        final s = await freshSettings();
+        final h =
+            Harness(s, [refused, ok(foodJson), ok(foodJson)]);
+        final out = await h.analyzer.analyzePhoto(photo);
+        expect(out.error, isNull);
+        expect(out.analysis!['total_calories'], 120);
+        expect(h.requests.map(asks), [true, false]);
+        expect(h.sleeps, isEmpty, reason: 'at once');
+
+        await h.analyzer.analyzePhoto(photo);
+        expect(h.requests.map(asks), [true, false, false]);
+      });
+
+      test('a 400 for another reason goes to the user as it is', () async {
+        final s = await freshSettings();
+        final h = Harness(s, [
+          http.Response(
+              '{"error": {"message": "API key not valid.", '
+              '"status": "INVALID_ARGUMENT"}}',
+              400),
+        ]);
+        final out = await h.analyzer.analyzePhoto(photo);
+        expect(out.error, isNotNull);
+        expect(h.requests, hasLength(1));
+      });
+
+      test('refused both ways: the field is asked for again next time',
+          () async {
+        final s = await freshSettings();
+        final h = Harness(s, [refused, refused, ok(foodJson)]);
+        final out = await h.analyzer.analyzePhoto(photo);
+        expect(out.error, isNotNull);
+        expect(h.requests, hasLength(2));
+        await h.analyzer.analyzePhoto(photo);
+        expect(asks(h.requests.last), isTrue);
+      });
     });
 
     test('dietary profile appends to the photo prompt only (spec §1.3)',
@@ -353,6 +415,50 @@ void main() {
       expect(isRetryableGeminiError('HTTP 429: $dailyQuotaBody'), isFalse);
       expect(isRetryableGeminiError('HTTP 403: PERMISSION_DENIED'), isFalse);
       expect(isRetryableGeminiError('HTTP 400: INVALID_ARGUMENT'), isFalse);
+    });
+
+    test('a model the free tier does not have: no pause, and the line says '
+        'so; the key itself is fine', () async {
+      final body = jsonEncode({
+        'error': {
+          'code': 429,
+          'status': 'RESOURCE_EXHAUSTED',
+          'message': 'You exceeded your current quota. * Quota exceeded for '
+              'metric: generativelanguage.googleapis.com/'
+              'generate_content_free_tier_requests, limit: 0, '
+              'model: gemini-3.1-pro',
+          'details': [
+            {
+              'violations': [
+                {
+                  'quotaId':
+                      'GenerateRequestsPerDayPerProjectPerModel-FreeTier'
+                }
+              ]
+            }
+          ]
+        }
+      });
+      final s = await freshSettings();
+      final h = Harness(
+          s, [for (var i = 0; i < 4; i++) http.Response(body, 429)]);
+      final out = await h.analyzer.analyzePhoto(photo);
+      expect(h.requests, hasLength(1), reason: 'asking again is no use');
+      expect(s.isQuotaPaused, isFalse, reason: 'tomorrow is no better');
+      expect(out.retryable, isFalse);
+      expect(classifyAnalysisError(out.error), AnalysisErrorKind.badModel);
+      for (final l in <AppLocalizations>[
+        AppLocalizationsEn(),
+        AppLocalizationsZh()
+      ]) {
+        expect(badModelText(l, out.error), l.errModelNotFree);
+      }
+
+      await h.analyzer.textIntent('two eggs');
+      expect(s.isQuotaPaused, isFalse);
+      expect((await h.analyzer.probeKey('k')).result,
+          KeyProbeResult.modelNotFound);
+      expect(await h.analyzer.validateKey('k'), isNull);
     });
 
     test('retryDelay parsing: forms, ceil, clamp [1,60], default 5', () {
@@ -833,13 +939,104 @@ void main() {
       }
     });
 
-    test('a 200 with no text and no block reason is still a shape error',
+    group('a 200 with nothing in it and no reason', () {
+      const empty = {
+        'no candidates': '{"candidates": []}',
+        'STOP and no parts': '{"candidates": [{"content": {"role": "model"}, '
+            '"finishReason": "STOP", "index": 0}]}',
+        'blanks': '{"candidates": [{"content": {"parts": [{"text": " \\n"}]}, '
+            '"finishReason": "STOP"}]}',
+        'nothing but a thought': '{"candidates": [{"content": {"parts": '
+            '[{"text": "A bowl.", "thought": true}]}, "finishReason": "STOP"}]}',
+      };
+      for (final MapEntry(key: name, value: body) in empty.entries) {
+        test('$name: one more try, and its meal counts', () async {
+          final h = Harness(
+              await freshSettings(), [http.Response(body, 200), ok(foodJson)]);
+          final out = await h.analyzer.analyzePhoto(photo);
+          expect(out.error, isNull);
+          expect(out.analysis!['total_calories'], 120);
+          expect(h.requests, hasLength(2));
+        });
+
+        test('$name twice: final, an answer that cannot be used', () async {
+          final h = Harness(await freshSettings(),
+              [http.Response(body, 200), http.Response(body, 200)]);
+          final out = await h.analyzer.analyzePhoto(photo);
+          expect(out.retryable, isFalse, reason: 'each try can be billed');
+          expect(classifyAnalysisError(out.error),
+              AnalysisErrorKind.badResponse);
+          expect(h.requests, hasLength(2));
+        });
+      }
+
+      test('all of the output used up before the answer: no other try',
+          () async {
+        final h = Harness(await freshSettings(), [
+          http.Response(
+              '{"candidates": [{"content": {"role": "model"}, '
+              '"finishReason": "MAX_TOKENS"}]}',
+              200)
+        ]);
+        final out = await h.analyzer.analyzePhoto(photo);
+        expect(out.retryable, isFalse);
+        expect(
+            classifyAnalysisError(out.error), AnalysisErrorKind.badResponse);
+        expect(h.requests, hasLength(1));
+      });
+
+      test('to words: an answer that is not one, no trouble reaching it',
+          () async {
+        final h = Harness(await freshSettings(),
+            [http.Response(empty['STOP and no parts']!, 200)]);
+        final out = await h.analyzer.textIntentOutcome('a bowl of noodles');
+        expect(out.json, isNull);
+        expect(out.notJson, isTrue);
+        expect(out.error, isNull);
+        expect(h.requests, hasLength(1));
+      });
+    });
+
+    test('an answer in several parts is all of them but the thoughts',
         () async {
-      final s = await freshSettings();
-      final h = Harness(s, [http.Response('{"candidates": []}', 200)]);
+      // As a Gemma model answers: an empty thought first.
+      final body = jsonEncode({
+        'candidates': [
+          {
+            'content': {
+              'parts': [
+                {'text': '', 'thought': true},
+                {'text': foodJson.substring(0, 40)},
+                {'text': foodJson.substring(40)},
+              ],
+            },
+            'finishReason': 'STOP',
+          }
+        ]
+      });
+      final h = Harness(await freshSettings(), [http.Response(body, 200)]);
       final out = await h.analyzer.analyzePhoto(photo);
-      expect(out.retryable, isFalse);
-      expect(classifyAnalysisError(out.error), AnalysisErrorKind.unknown);
+      expect(out.error, isNull);
+      expect(out.analysis!['meal_description'], 'Toast');
+      expect(h.requests, hasLength(1));
+    });
+
+    test("a page in Google's place (a web filter, a Wi-Fi sign-in) is no "
+        'answer: the photo is kept and no key passes on it', () async {
+      for (final page in ['<html>Blocked</html>', '']) {
+        final h = Harness(await freshSettings(),
+            List.filled(3, http.Response(page, 200), growable: true));
+        final out = await h.analyzer.analyzePhoto(photo);
+        expect(out.retryable, isTrue, reason: page);
+        expect(classifyAnalysisError(out.error), AnalysisErrorKind.network,
+            reason: page);
+        expect(h.requests, hasLength(1), reason: 'the page will not go away');
+        expect(await h.analyzer.validateKey('candidate'), isNotNull,
+            reason: page);
+        expect((await h.analyzer.probeKey('candidate')).result,
+            KeyProbeResult.rateLimited,
+            reason: 'try again, never "re-copy the key"');
+      }
     });
   });
 

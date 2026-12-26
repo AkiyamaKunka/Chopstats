@@ -520,7 +520,7 @@ void main() {
       expect(outcomeBody(en, o), sentence);
       expect(outcomeSnackbar(en, o), sentence);
       expect(outcomeBody(zh, o),
-          '没有发送任何内容：还没有允许把照片发送给这个 AI 服务。下次添加照片时，筷拍会先征求你的同意。');
+          '没有发送任何内容：还没有允许把照片发送给这个 AI 服务。下次添加照片时，动筷日记会先征求你的同意。');
       expect(outcomeSnackbar(zh, o), isNot(contains('已保留')));
     });
 

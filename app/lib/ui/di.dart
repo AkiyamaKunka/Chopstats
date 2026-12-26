@@ -18,6 +18,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../core/app_channel.dart' show photoLibraryInBuild;
 import '../core/contracts.dart';
+import '../core/mainland_edition.dart' show asksAppStoreCountry;
 import '../core/near_copy.dart' show NearCopyStore;
 import '../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../data/meals_dao_impl.dart';
@@ -26,6 +27,7 @@ import '../services/analysis_keep_alive.dart';
 import '../services/analyzer/platform_decode.dart' show isEngineBackgrounded;
 import '../services/analyzer/provider_analyzers.dart'
     show MultiProviderAnalyzer, ServerAnalyzer;
+import '../services/app_shortcuts.dart' show AppShortcuts;
 import '../services/assist/assist_local_state.dart';
 import '../services/assist/assist_places_store.dart';
 import '../services/assist/meal_assist.dart';
@@ -73,8 +75,12 @@ import '../services/usual/usual_foods.dart';
 import 'coach_strings.dart';
 import '../services/settings/app_language_sync.dart';
 import '../services/settings/app_settings.dart';
+import '../services/store/storefront.dart'
+    show askMainlandStore, settleMainlandStore;
 import 'ai_consent.dart' show SharedPhotoConsentGate, ensureAiConsent;
 import 'background_glue.dart';
+import 'described_meals.dart';
+import 'mainland_notice.dart' show mainlandNotice;
 import 'migrations.dart';
 import 'outcome_text.dart'
     show assistAppliedSnackbar, assistUndoAction, outcomeSnackbar;
@@ -85,9 +91,11 @@ import 'meal_thumbs.dart';
 import 'phone_region.dart';
 import 'photo_pipeline.dart';
 import 'picked_photo_queue.dart';
+import 'picked_tally.dart' show pickedLineSaid;
 import 'play_channel.dart';
 import 'refresh_signal.dart';
 import 'restaurant_assist_controls.dart';
+import 'scan_saves.dart';
 import 'services.dart';
 import 'similar_photos.dart';
 
@@ -138,7 +146,8 @@ class AppServices {
       void Function(String message, String action, void Function() onAction)?
           notifyAction,
       void Function(String message, String action, void Function() onAction,
-              bool Function() available, Listenable changes)?
+              bool Function() available, Listenable changes,
+              {bool Function()? holds})?
           notifyView}) async {
     if (_instance != null) return _instance!;
 
@@ -173,6 +182,12 @@ class AppServices {
     // asks for the app's language and the phone's region, which the step
     // above settles on Android, and it writes a preference too.
     await settings.startUnits(phoneRegionNow(), DateTime.now().timeZoneOffset);
+    // The App Store's country decides which AI services the app offers
+    // (core/mainland_edition.dart): asked before the first screen, which
+    // shows them, and before anything below reads the one in use. Not above
+    // openFoodLog: it writes a preference too, and a Retry's load would then
+    // take a new install for an earlier one.
+    await settleMainlandStore(settings, phoneRegion: phoneRegionNow);
     if (Platform.isAndroid) {
       // Android 10: the same copies of originals as on the iPhone below.
       unawaited(pruneAndroidOriginCacheAtLaunch(settings.lookbackDays));
@@ -193,6 +208,9 @@ class AppServices {
         // A repair must never block startup.
       }
     }
+    // Before the catch-up below: a photo the app was checking when it was
+    // closed is checked again now.
+    await releaseInterruptedPhotos(dao);
     // The app's daily restaurant-lookup ledger (design R6b: 20 a day, in
     // shared_preferences): every lookup client counts against it.
     final assistBudget =
@@ -231,6 +249,7 @@ class AppServices {
         ledgerStatus: (hash) async => (await dao.photoStatus(hash))?.status,
         resting: () => settings.autoScanRestKind,
         held: () => settings.autoScanHeldKind,
+        watching: () => settings.watcherEnabled,
         settledIds: dao is NearCopyStore
             ? (dao as NearCopyStore).settledAssetIds
             : null);
@@ -269,6 +288,20 @@ class AppServices {
     // gets the ARMED SLOT's date: a Timer delivered late must still report
     // the day it was scheduled for, not the fresh morning's totals.
     late final ReportNotifier notifier;
+    // In the mainland edition it does wait, for its first dialog: iOS asks
+    // for the permission after what the app is and sends was said. Done
+    // once the shell has closed that dialog, or the edition went off.
+    final firstDialogOver = Completer<void>();
+    late final OwedNotice firstDialog;
+    void lookAtFirstDialog() {
+      if (firstDialogOver.isCompleted || firstDialog.pending()) return;
+      firstDialogOver.complete();
+    }
+
+    firstDialog = mainlandNotice(prefs,
+        setUpKept: () => settings.putAsideIsSetUp,
+        onClosed: lookAtFirstDialog);
+    settings.addListener(lookAtFirstDialog);
     // The coach summary (user request 2026-08-06) replaces the long
     // Telegram-parity report as the notification body: a lock screen wants
     // one sentence and two numbers, not a full meal table. The Timer
@@ -288,6 +321,7 @@ class AppServices {
           now: DateTime.now,
         ));
     notifier = ReportNotifier(
+      initAfter: firstDialog.pending() ? firstDialogOver.future : null,
       // Read per post: the channel name Android shows in its Settings
       // follows a language switch without a restart.
       channelStrings: () => notificationChannelFor(settings.appLanguage),
@@ -323,8 +357,8 @@ class AppServices {
     // photo job: late, and never offline or in the Rare and Restricted
     // buckets. Its card is an inexact alarm, within about an hour of the
     // slot on Android 12+ (later in Doze or battery saver), offline too;
-    // the user's battery 'Restricted' setting blocks it. On Android each
-    // arm also holds the next week's nights, names the day in the title,
+    // the user's battery 'Restricted' setting blocks it. Each arm also
+    // holds the nights after; on Android it names the day in the title,
     // and posts a card still pending past its slot (os_summary.dart).
     final osSchedulesSummary = Platform.isIOS || Platform.isAndroid;
     Future<void> armOsSummary() => armOsDailySummary(
@@ -332,10 +366,9 @@ class AppServices {
         settings: settings,
         notifier: notifier,
         android: Platform.isAndroid);
-    // Settings' 下次总结 probe waits on this: on a first run init() sits
-    // behind the notification-permission dialog, and a probe answered
-    // before the arm read null and painted a red 'Not scheduled' over a
-    // summary armed seconds later. Completed right after the arm (not after
+    // Settings' 下次总结 probe waits on this: a probe answered before the
+    // arm read null and painted a red 'Not scheduled' over a summary armed
+    // seconds later. Completed right after the arm (not after
     // the catch-up) and in `finally`, so a denial or a junk hh:mm resolves
     // the probe instead of leaving it pending.
     final summaryArmed = Completer<void>();
@@ -390,12 +423,6 @@ class AppServices {
         OtherEngineMeals(store: LocalNoBackupStore.platform());
     await otherEngineMeals.prime();
 
-    // The words typed in Describe while the user is in another app
-    // (describe_draft.dart). The look deletes those of an earlier day.
-    final describeDraft = DescribeDraft(LocalNoBackupStore.platform(),
-        meals: dao.mealsLoggedByUser);
-    unawaited(describeDraft.read());
-
     // Photo pipeline glue (spec §2.3/§3/§6): intake streams → md5 → reserve
     // → analyze → save/skip/fail, notification-style snackbar on save.
     // Worded HERE, in the app language read live at each call, so a
@@ -410,6 +437,14 @@ class AppServices {
             notify: notify,
             reveals: Platform.isAndroid ? mealReveals : null,
             notifyView: notifyView);
+    // The meals of the automatic scan: one line for all of them, once it is
+    // over (scan_saves.dart).
+    final scanSaves = notify == null
+        ? null
+        : ScanSaves(
+            status: scanStatus,
+            l10n: () => localizationsFor(settings.appLanguage),
+            say: notify);
     // A photo picked in the app whose screen was closed before its verdict:
     // the same lines, with View on both phones. The user asked for that
     // meal, and nothing else shows it.
@@ -426,9 +461,14 @@ class AppServices {
         dao: dao,
         analyzer: analyzer,
         notify: announce,
+        notifyScanned: scanSaves?.add,
         // Open screens re-query instead of showing pre-save data (the
         // signal also asks for the notification permission, below).
         onMealSaved: signalMealsChanged,
+        // The shell arms the summary at every meal saved, but nothing waits
+        // for that: the phone stops the app once the photo's own time is
+        // over.
+        afterSave: Platform.isIOS ? armOsSummary : null,
         // A rejected key / blocked region parks the automatic scan. A
         // notice of it given on screen is the only one: the background
         // run's card is for a pause said nowhere the user could see.
@@ -480,15 +520,21 @@ class AppServices {
         // Play build, which reads no photo library.
         nearCopies: nearCopyGuardFor(settings, dao, photoLibrary),
         glassesCheckLog: recordGlassesCheckLocally);
-    // Android 13+: the first meal saved with the app in front is the moment
-    // to ask for the notification permission, once — while the summary or
-    // the watcher's cards would use it (notification_permission.dart). On
+    // iOS, Android 13+: the first meal saved with the app in front is the
+    // moment to ask for the notification permission, once — while the
+    // summary or the watcher's cards would use it (notification_permission.dart). On
     // the meals-changed signal, which every save path sends: Describe,
     // manual entry, Log manually and usual foods never reach the pipeline.
     mealsChangedSignal.addListener(() => unawaited(
         askNotificationPermissionAfterMealSaved(
             notifies: () => settings.summaryEnabled || settings.watcherEnabled,
-            hasMeal: () async => (await dao.backupCounts()).meals > 0)));
+            hasMeal: () async => (await dao.backupCounts()).meals > 0)
+        // Allowed just now: the cards armed while they were not.
+        .then((granted) async {
+      if (granted == true && settings.summaryEnabled && osSchedulesSummary) {
+        await armOsSummary();
+      }
+    }).catchError((Object _) {})));
     // Today's row: a photo the scan let go because the background run held
     // it may have its verdict from that run by now, which this engine
     // hears of as the meals-changed signal (OtherEngineMeals), or from the
@@ -635,7 +681,45 @@ class AppServices {
             hashPhoto: (bytes) => compute(originalBytesMd5, bytes)),
         settings: store,
         announce: announcePicked,
+        announceLine: notify == null
+            ? null
+            : pickedLineAnnouncer(
+                l10n: () => localizationsFor(settings.appLanguage),
+                notify: notify,
+                reveals: mealReveals,
+                notifyView: notifyView),
+        store: LocalNoBackupStore.platform(),
         keepAlive: keepAlive);
+    // The meals described in words, estimated and logged one after another
+    // while the user goes on. One line for the app: what was in it when the
+    // phone closed the app goes on at the next start ([startWatching]).
+    final describedMeals = DescribedMeals(
+        executor: executor,
+        dao: dao,
+        settings: store,
+        store: LocalNoBackupStore.platform(),
+        guard: (run) => keepAlive == null
+            ? const BackgroundTime().guard<void>('describe', run)
+            : keepAlive.guard<void>(run),
+        // The shell arms it too, at every meal logged, but nothing waits for
+        // that: the phone stops the app once the line's own time is over.
+        afterLog: osSchedulesSummary ? armOsSummary : null,
+        announce: notify == null
+            ? null
+            : describedAnnouncer(
+                l10n: () => localizationsFor(settings.appLanguage),
+                notify: notify,
+                reveals: mealReveals,
+                notifyView: notifyView));
+    // The words typed in Describe while the user is in another app
+    // (describe_draft.dart). The look deletes those of an earlier day. No
+    // count with a description in line: its meals, one or several, are no
+    // newer than the words typed after it.
+    final describeDraft = DescribeDraft(LocalNoBackupStore.platform(),
+        meals: () async => describedMeals.waiting == 0
+            ? await dao.mealsLoggedByUser()
+            : null);
+    unawaited(describeDraft.read());
     // The Play build reads no photo library (core/app_channel.dart): a meal
     // logged without a thumbnail keeps its placeholder there.
     final thumbs = MealThumbResolver(
@@ -699,6 +783,7 @@ class AppServices {
             onDataImported: () {
               thumbs.clear();
               signalMealsChanged();
+              signalBodyChanged();
             },
             onCatchUpReleased: () => unawaited(catchUpAfterHold()),
           )
@@ -754,6 +839,7 @@ class AppServices {
       // root keeps the app running while any analysis is in flight.
       analysisKeepAlive: keepAlive,
       photoLibrary: photoLibraryInBuild ? photoLibrary : null,
+      fullPhotoAccess: photoLibraryInBuild ? fullPhotoLibraryAccess : null,
       startClaudeAuth: serverAnalyzer.startClaudeAuth,
       completeClaudeAuth: connectClaudeThenLook(
           serverAnalyzer.completeClaudeAuth,
@@ -772,6 +858,8 @@ class AppServices {
         await summaryArmed.future;
         return notifier.scheduledDailyAt();
       },
+      summaryWaitsForMeal: () => notifier.summaryWaitsForMeal,
+      summaryArms: notifier.summaryArms,
       lastBackgroundScan: lastBackgroundRun,
       // Read fresh: the background engine writes the runs, and a catch-up
       // here that moved the watermark since clears it.
@@ -782,6 +870,8 @@ class AppServices {
       // WorkManager chain is left exactly as it was: no hook, no probe.
       keepBackgroundScan:
           Platform.isIOS ? () => keepBackgroundScanScheduled(settings) : null,
+      askAppStore:
+          asksAppStoreCountry ? () => askMainlandStore(settings) : null,
       backgroundSchedule: backgroundRunIsIOS()
           ? () async {
               await scanAsked.future;
@@ -823,11 +913,14 @@ class AppServices {
           : OwedNotice(
               pending: () => watchRetiredNoticeOwed(prefs),
               shown: () => watchRetiredNoticeShown(prefs)),
+      mainlandNotice: firstDialog,
       // A Save to Device that outlived its engine (MainActivity).
       lateSaveResult: Platform.isAndroid ? takeLateSaveResult : null,
       latePick: Platform.isAndroid ? takeLatePick : null,
       describeDraft: describeDraft,
       mealReveals: mealReveals,
+      // Touch and hold on the app icon; the shell opens what was picked.
+      appShortcuts: AppShortcuts()..listen(),
       // Today's "Checking photos" row and its Retry. Not in the Play
       // build, which scans nothing (core/app_channel.dart).
       photoScanStatus: photoLibraryInBuild ? scanStatus : null,
@@ -845,6 +938,7 @@ class AppServices {
               announce: announce)
           : null,
       pickedPhotos: pickedPhotos,
+      describedMeals: describedMeals,
     );
     pipeline.bind(photoIntake); // automated watch (deliberate=false)
     // Share sheet (deliberate), each photo held until its AI recipient is
@@ -928,6 +1022,8 @@ class AppServices {
     }
 
     Future<void> startWatching() async {
+      unawaited(describedMeals.resume());
+      unawaited(pickedPhotos.resume());
       // Photos' question can wait for its answer as long as the user likes,
       // and a launch iOS makes in the background cannot even show it. The
       // job below is how most photos are logged, so it does not wait with
@@ -1002,6 +1098,92 @@ void Function(PhotoOutcome o) outcomeAnnouncer({
       }
       notify(line);
     };
+
+/// The message for several photos picked together whose screen was closed
+/// ([PickedPhotoQueue.announceLine]): one for all of them, with a View to the
+/// last meal logged, offered as that of [outcomeAnnouncer].
+@visibleForTesting
+void Function(PickedPhotoQueue line) pickedLineAnnouncer({
+  required AppLocalizations Function() l10n,
+  required void Function(String message) notify,
+  required MealReveals reveals,
+  void Function(String message, String action, void Function() onAction,
+          bool Function() available, Listenable changes)?
+      notifyView,
+}) =>
+    (line) {
+      final l = l10n();
+      final said = pickedLineSaid(l, line);
+      final meal = line.lastMeal;
+      if (notifyView == null || meal == null) return notify(said);
+      notifyView(said, l.mealViewAction, () => reveals.request(meal),
+          () => reveals.canShowNow, reveals.availability);
+    };
+
+/// Descriptions that fail within this time are said once: as long as the
+/// message about the first one is up (main.dart kAppActionSnackDuration).
+@visibleForTesting
+const Duration describedFailuresTogether = Duration(seconds: 8);
+
+/// What became of a meal described in words ([DescribedMeals.announce]), in
+/// the app language of the moment ([l10n]), with a View that goes to the
+/// meal, or to the row that says why there is none. The View is offered as
+/// that of [outcomeAnnouncer]; one to a row also goes with the row's reason,
+/// once the description is sent again or taken out, and a message that has
+/// waited behind others until then is not shown at all.
+///
+/// Descriptions that fail together (no network) are said once, as long as
+/// one that was said still waits for the user: one that fails again after
+/// Retry is news.
+@visibleForTesting
+void Function(DescribedMeals line, DescribedMeal entry) describedAnnouncer({
+  required AppLocalizations Function() l10n,
+  required void Function(String message) notify,
+  required MealReveals reveals,
+  void Function(String message, String action, void Function() onAction,
+          bool Function() available, Listenable changes,
+          {bool Function()? holds})?
+      notifyView,
+  DateTime Function() clock = DateTime.now,
+}) {
+  // The failures that the last message about one stands for.
+  var together = <DescribedMeal>[];
+  DateTime? failureSaid;
+  return (line, entry) {
+    final l = l10n();
+    if (entry.state == DescribedState.logged) {
+      final said = describedLoggedLine(l, entry);
+      if (notifyView == null) return notify(said);
+      return notifyView(
+          said,
+          l.mealViewAction,
+          () => reveals.request(MealReveal(entry.meals.first.id)),
+          () => reveals.canShowNow,
+          reveals.availability);
+    }
+    bool waits(DescribedMeal one) =>
+        one.state == DescribedState.failed && line.entries.contains(one);
+    final now = clock(), last = failureSaid;
+    if (last != null &&
+        now.difference(last).abs() < describedFailuresTogether &&
+        !together.contains(entry) &&
+        together.any(waits)) {
+      together.add(entry);
+      return;
+    }
+    failureSaid = now;
+    final said = together = [entry];
+    if (notifyView == null) return notify(l.describedNotLogged);
+    notifyView(l.describedNotLogged, l.mealViewAction, () {
+      final one = said.firstWhere(waits, orElse: () => entry);
+      reveals.request(MealReveal.day(one.day));
+      line.look(one);
+    },
+        () => reveals.canShowNow && said.any(waits),
+        Listenable.merge([reveals.availability, line]),
+        holds: () => said.any(waits));
+  };
+}
 
 /// The shell's look at what a background run did while the app is open
 /// ([UiServices.mealsChangedElsewhere]): at each return to the app and
@@ -1086,7 +1268,8 @@ class _AppSettingsStore implements SettingsStore {
   final Future<void> Function()? _recountOlderPhotos;
 
   /// Re-arm the OS-scheduled summary card when the slot moves, the summary
-  /// is switched back on or Watch Camera Roll is switched (both phones).
+  /// is switched back on, Watch Camera Roll is switched, or the calorie
+  /// goal or the language changes (both phones).
   /// Null = a host with no OS scheduler: the in-process Timer.
   final Future<void> Function()? onReportTimeChanged;
 
@@ -1191,6 +1374,8 @@ class _AppSettingsStore implements SettingsStore {
   @override
   bool get logCheckHidden => _s.logCheckHidden;
   @override
+  bool get mealCards => _s.mealCards;
+  @override
   String get dietaryProfile => _s.dietaryProfile ?? '';
   @override
   String get serverBaseUrl => _s.serverBaseUrl;
@@ -1271,6 +1456,7 @@ class _AppSettingsStore implements SettingsStore {
     bool? watchGlasses,
     bool? skipNearCopies,
     bool? logCheckHidden,
+    bool? mealCards,
     String? dietaryProfile,
     String? serverBaseUrl,
     String? serverBackend,
@@ -1280,19 +1466,23 @@ class _AppSettingsStore implements SettingsStore {
     String? serverEffort,
     int? calorieGoal,
   }) async {
+    // apiKey/model always target the ACTIVE provider (the UI's key and
+    // model fields are provider-scoped by design): the one named here, or
+    // the one in use at the call. Read before any await: by its end the App
+    // Store can have put another one in use (AppSettings.setMainlandStore),
+    // whose key and model these are not.
+    final target = provider == null
+        ? _s.provider
+        : AiProvider.values
+            .firstWhere((v) => v.name == provider, orElse: () => _s.provider);
     if (appLanguage != null) await _s.setAppLanguage(appLanguage);
     if (units != null) await _s.setUnits(units);
     if (serverModel != null) await _s.setServerModel(serverModel);
     if (serverEffort != null) await _s.setServerEffort(serverEffort);
     if (calorieGoal != null) await _s.setCalorieGoal(calorieGoal);
-    if (provider != null) {
-      await _s.setProvider(AiProvider.values
-          .firstWhere((v) => v.name == provider, orElse: () => _s.provider));
-    }
-    // apiKey/model always target the ACTIVE provider (the UI's key and
-    // model fields are provider-scoped by design).
+    if (provider != null) await _s.setProvider(target);
     if (apiKey != null) {
-      await switch (_s.provider) {
+      await switch (target) {
         AiProvider.gemini => _s.setGeminiApiKey(apiKey),
         AiProvider.openai => _s.setOpenaiApiKey(apiKey),
         AiProvider.anthropic => _s.setAnthropicApiKey(apiKey),
@@ -1306,7 +1496,7 @@ class _AppSettingsStore implements SettingsStore {
       };
     }
     if (model != null) {
-      await switch (_s.provider) {
+      await switch (target) {
         AiProvider.gemini => _s.setModel(model),
         AiProvider.openai => _s.setOpenaiModel(model),
         AiProvider.anthropic => _s.setAnthropicModel(model),
@@ -1370,9 +1560,20 @@ class _AppSettingsStore implements SettingsStore {
     if (watchGlasses != null) await _s.setWatchGlasses(watchGlasses);
     if (skipNearCopies != null) await _s.setSkipNearCopies(skipNearCopies);
     if (logCheckHidden != null) await _s.setLogCheckHidden(logCheckHidden);
+    if (mealCards != null) await _s.setMealCards(mealCards);
     if (dietaryProfile != null) await _s.setDietaryProfile(dietaryProfile);
     if (serverBaseUrl != null) await _s.setServerBaseUrl(serverBaseUrl);
     if (serverBackend != null) await _s.setServerBackend(serverBackend);
+    if (calorieGoal != null || appLanguage != null) {
+      // Tonight's OS card compares with the goal, and speaks the language,
+      // it was armed with. Last here: everything given is stored by then,
+      // and both at once arm it once. Settings shows the new value without
+      // waiting for the card.
+      final rearmOs = onReportTimeChanged;
+      if (_s.summaryEnabled && rearmOs != null) {
+        unawaited(rearmOs().then((_) {}, onError: (Object _) {}));
+      }
+    }
   }
 }
 
@@ -1393,10 +1594,13 @@ class _ShareIntakePicker implements RecentPhotoPicker {
   final Map<String, LibraryAsset> _listed = {};
 
   /// [id]'s file name, '' when it is unknown or the look-up fails; the
-  /// dating then falls back to the asset's create date.
+  /// dating then falls back to the asset's create date. A photo picked
+  /// before the app was closed (PickedPhotoQueue.resume) is in no listing:
+  /// the library is asked for it.
   Future<String> _nameOf(String id) async {
     try {
-      return await _listed[id]?.fileName() ?? '';
+      final asset = _listed[id] ?? (await _library.imagesByIds([id]))[id];
+      return await asset?.fileName() ?? '';
     } catch (_) {
       return '';
     }
@@ -1412,7 +1616,11 @@ class _ShareIntakePicker implements RecentPhotoPicker {
     for (final a in assets) {
       _listed[a.id] = a;
     }
-    return [for (final a in assets) RecentAsset(a.id, '', a.createDateTime)];
+    return [
+      for (final a in assets)
+        RecentAsset(a.id, '', a.createDateTime,
+            isScreenshot: isScreenshotAsset(a)),
+    ];
   }
 
   @override

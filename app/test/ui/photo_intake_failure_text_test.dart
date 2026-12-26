@@ -139,7 +139,7 @@ void main() {
   test('the two new lines, as pinned', () {
     expect(en.errPhotoNotSaved,
         "Chopstats couldn't save this photo's meal on this phone.");
-    expect(zh.errPhotoNotSaved, '筷拍没能把这张照片的记录保存到手机上。');
+    expect(zh.errPhotoNotSaved, '动筷日记没能把这张照片的记录保存到手机上。');
     expect(en.reasonPhotoNotSaved, "it couldn't be saved on this phone");
     expect(zh.reasonPhotoNotSaved, '无法保存到手机上');
   });
@@ -172,7 +172,7 @@ void main() {
       expect(outcomeBody(en, out, deliberate: true),
           "Chopstats couldn't save this photo's meal on this phone.");
       expect(outcomeBody(zh, out, deliberate: true),
-          '筷拍没能把这张照片的记录保存到手机上。');
+          '动筷日记没能把这张照片的记录保存到手机上。');
     });
   });
 
@@ -446,7 +446,7 @@ void main() {
             '分享的照片这次没能分析（无法保存到手机上）—— 请稍后重新分享。');
         expect(outcomeSnackbar(zh, picked),
             '这张照片没能分析（无法保存到手机上）—— 请稍后重新选择它。');
-        expect(outcomeBody(zh, out), '筷拍没能把这张照片的记录保存到手机上。');
+        expect(outcomeBody(zh, out), '动筷日记没能把这张照片的记录保存到手机上。');
 
         for (final l in [en as AppLocalizations, zh]) {
           for (final line in [

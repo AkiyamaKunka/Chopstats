@@ -122,16 +122,21 @@ Since 2026-11-13 the README shows only `01-hero`, `02-how`, `03-control` and
   default `note`, and `01-hero`'s own `cnote`); the social preview's says
   "Demo data", and the README's hero caption names 1.8. When an App Store
   version changes the look, all five need new captures, and the four
-  footers and the caption the new version. 1.9.0, the App Store version
-  since 2026-12-07, changed only Edit meal of what they show: each food
-  takes one line, and the legend under the color bar gives percentages
-  only. Today and the Settings rows look the same in 1.9.0: its new
-  photo-check row on Today shows only while Watch Camera Roll is checking
-  photos, for 3 seconds after, or while photos it left unchecked wait for
-  Retry, and Watch Camera Roll is off in the demo setup. Until the slides
-  are shot again, the hero caption in both READMEs keeps
-  1.8 and says Edit meal looks different in 1.9 (README.md's maintainer
-  notes, *Lines tied to a release*).
+  footers and the caption the new version. By 1.11.0, this is different:
+  in Edit meal (`02-how`, `03-control`) each food takes one line and has a
+  Portion field when open, the legend under the color bar gives
+  percentages only, the meal's photo stands beside the description under
+  the Quick check card, and Save is as wide as the form; on Today
+  (`01-hero`, `02-how`, the social preview) the line "Typical day: …"
+  under the macros is gone, the small title gives the day's calories, and
+  one meal can carry Quick check's chip; in Settings (`10-privacy`) the
+  text under AI Provider says "stored on this phone", not "stored only on
+  this phone". The photo-check row on Today shows only with Watch Camera
+  Roll on, which is off in the demo setup, and the row of a meal you
+  described only until that meal is logged. Until the slides are shot
+  again, the hero caption in both READMEs keeps 1.8 and says that Edit
+  meal has looked different since 1.9 (README.md's maintainer notes,
+  *Lines tied to a release*).
 - iCloud Backup (on by default in 1.8.0, after a notice) copies the log to
   the user's own iCloud Drive, so no slide says the log stays on the
   phone. `01-hero`'s chip says "Developer never sees your log"

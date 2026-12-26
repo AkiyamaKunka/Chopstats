@@ -1,7 +1,7 @@
 /// armOsDailySummary — the delivery on both phones (the OS holds the card
 /// for the next slot) — against the daily summary off switch (2026-10-10),
-/// and Android's extras (the Play push and its review, 2026-11-13): the
-/// week armed ahead, day-named titles, a card still pending past its slot
+/// the nights armed ahead, and Android's extras (the Play push and its
+/// review, 2026-11-13): day-named titles, a card still pending past its slot
 /// posted once (arms serialized, the set armed before the post, a card the
 /// OS fires mid-arm not posted again, both engines agreeing), and the
 /// update day. Behaviour against a fake OS, not source pins.
@@ -25,6 +25,9 @@ import '../analyzer/server_analyzer_test.dart' show MemoryKeyStore;
 import 'fakes.dart';
 
 const _id = ReportNotifier.dailyReportNotificationId;
+
+/// The ids of the first [n] nights of the set.
+List<int> _nights(int n) => ReportNotifier.dailySetIds.take(n).toList();
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -53,22 +56,37 @@ void main() {
   setUp(() {
     os = _FakeOs();
     notifier = os.notifier();
-    dao = _HookDao();
+    // Thursday's dinner: nothing logged since, Friday to Sunday get a card,
+    // the last before the summary goes quiet.
+    dao = _HookDao()..seed(_meal('2026-11-12', 500));
   });
 
   // 2026-11-13 is a Friday.
   final fri19 = DateTime(2026, 11, 13, 19, 0);
 
-  group('iOS (android: false): one card, as before', () {
-    test('on: arms the OS card for the next slot', () async {
+  group('iPhone (android: false)', () {
+    // It armed one card, so a day the app was not opened had no summary
+    // unless iOS ran it in the background: none at all for an app swiped
+    // away, or with Background App Refresh off.
+    test('the weekend with the app never opened: a card each evening, '
+        'tonight\'s for today, the others with their day', () async {
+      dao.seed(_meal('2026-11-13', 650));
       await armOsDailySummary(
           dao: dao,
           settings: await settingsAt(),
           notifier: notifier,
-          now: () => DateTime(2026, 10, 10, 12, 0));
-      expect(os.pending.keys, [_id]);
-      expect(os.pending[_id]!.title, 'Today: 0 kcal');
-      expect(await notifier.scheduledDailyAt(), DateTime(2026, 10, 10, 21, 30));
+          now: () => fri19);
+      expect(await notifier.scheduledDailyAt(),
+          DateTime(2026, 11, 13, 21, 30));
+      expect(os.pending.keys, _nights(4));
+      os.deliverDue(DateTime(2026, 12, 31));
+      expect(os.delivered.map((c) => c.title), [
+        'Today: 650 kcal',
+        'Sat: no meals logged',
+        'Sun: no meals logged',
+        'Mon: no meals logged',
+      ]);
+      expect([for (final c in os.delivered) c.when.day], [13, 14, 15, 16]);
     });
 
     test('every arm hands its card over, changed or not', () async {
@@ -77,7 +95,7 @@ void main() {
         await armOsDailySummary(
             dao: dao, settings: s, notifier: notifier, now: () => fri19);
       }
-      expect(os.handedOver(), [_id, _id, _id]);
+      expect(os.handedOver(), [..._nights(3), ..._nights(3), ..._nights(3)]);
     });
 
     test('off: arms nothing and withdraws the card the OS still holds',
@@ -115,7 +133,7 @@ void main() {
         expect(os.shown.map((c) => c.title), ['Today: 1,200 kcal']);
         expect(os.shown.single.id, isNot(_id),
             reason: 'on iOS a card on the armed card\'s id replaces it');
-        expect(os.pending.keys, [_id]);
+        expect(os.pending.keys, _nights(3));
         expect(os.pending[_id]!.when, DateTime(2026, 11, 14, 20, 0));
         // Later arms, from either engine, post nothing more, and the OS
         // has no second Friday card to deliver.
@@ -130,7 +148,7 @@ void main() {
         await arm(s, DateTime(2026, 11, 13, 21, 0));
         os.deliverDue(DateTime(2026, 11, 14, 23, 0));
         expect(os.shown, hasLength(1));
-        expect(os.delivered.map((c) => c.title), ['Today: 0 kcal']);
+        expect(os.delivered.map((c) => c.title), ['Today: no meals logged']);
       });
 
       test('after midnight it is about yesterday, and says so', () async {
@@ -170,9 +188,43 @@ void main() {
   });
 
   // Hunt 2026-12-12 (notif-2): with Watch Camera Roll off — the default —
-  // nothing logs on its own, yet the empty-day card said 'Snap your next
-  // meal and it lands here automatically'. The wording the Play build
-  // already has is the honest one whenever nothing logs on its own.
+  // nothing logs on its own, so the card says how to log a meal. With it
+  // on, the photos of that day may still wait for a scan: the card said
+  // 'Snap your next meal and it lands here automatically' to somebody who
+  // had, and it had not. It says to open the app, which logs them.
+  // The version before armed a card for every evening. Nobody told a user
+  // with no meal for days that the summary now waits for the next one.
+  for (final android in [false, true]) {
+    test('${android ? 'Android' : 'iPhone'}: the card an older version armed '
+        'for tonight still comes, once, and says when the next one does',
+        () async {
+      final s = await settingsAt();
+      final nov20 = DateTime(2026, 11, 20, 12);
+      for (var k = 0; k < (android ? 8 : 1); k++) {
+        final slot = DateTime(2026, 11, 20 + k, 21, 30);
+        os.pending[_id + k] = os.card('Today: 0 kcal', 'old', slot);
+      }
+      Future<void> arm(DateTime at) => armOsDailySummary(
+          dao: dao,
+          settings: s,
+          notifier: notifier,
+          now: () => at,
+          android: android);
+      await arm(nov20);
+      await arm(nov20.add(const Duration(hours: 1)));
+      expect(os.pending.keys, [_id]);
+      expect(os.pending[_id]!.when, DateTime(2026, 11, 20, 21, 30));
+      expect(os.pending[_id]!.body,
+          contains('The next summary comes after your next meal.'));
+      expect(notifier.summaryWaitsForMeal, isFalse);
+      os.deliverDue(DateTime(2026, 11, 20, 22));
+      await arm(DateTime(2026, 11, 20, 22));
+      expect(os.pending, isEmpty);
+      expect(os.shown, isEmpty);
+      expect(notifier.summaryWaitsForMeal, isTrue);
+    });
+  }
+
   group('the empty-day card follows Watch Camera Roll', () {
     Future<AppSettings> watching(bool? on, String language,
         {String reportTime = '21:30'}) async {
@@ -207,28 +259,21 @@ void main() {
     for (final language in ['en', 'zh']) {
       final l = localizationsFor(language);
 
-      test('[$language] off, the default: no promise of automatic logging',
-          () async {
-        final s = await watching(null, language);
-        expect(s.watcherEnabled, isFalse, reason: 'the default');
-        expect(await bodies(s, android: false), [l.coachEmptyPlay]);
-        expect(await bodies(s, android: true),
-            List.filled(ReportNotifier.dailySetSize, l.coachEmptyOnDayPlay));
-        final night = await watching(null, language, reportTime: '00:30');
-        expect(await bodies(night, android: false),
-            [l.coachEmptyYesterdayPlay]);
-      });
-
-      test('[$language] on: automatic logging is promised, and true',
-          () async {
-        final s = await watching(true, language);
-        expect(await bodies(s, android: false), [l.coachEmpty]);
-        expect(await bodies(s, android: true),
-            List.filled(ReportNotifier.dailySetSize, l.coachEmptyOnDay));
-        final night = await watching(true, language, reportTime: '00:30');
-        expect(
-            await bodies(night, android: false), [l.coachEmptyYesterday]);
-      });
+      for (final (on, line) in [
+        (null, l.coachEmptyPlay), // off, the default
+        (true, l.coachEmpty),
+      ]) {
+        test('[$language] Watch Camera Roll ${on == null ? 'off' : 'on'}',
+            () async {
+          final lines = [line, line, '$line\n${l.coachEmptyLast}'];
+          final s = await watching(on, language);
+          expect(s.watcherEnabled, on ?? false, reason: 'off by default');
+          expect(await bodies(s, android: false), lines);
+          expect(await bodies(s, android: true), lines);
+          final night = await watching(on, language, reportTime: '00:30');
+          expect(await bodies(night, android: false), lines);
+        });
+      }
 
       // The card armed before the switch moved kept its line until the
       // next re-arm (a return to the app, a meal saved): Settings re-arms
@@ -265,9 +310,10 @@ void main() {
         debugAppChannelOverride = AppChannel.play;
         for (final on in [true, false]) {
           final s = await watching(on, language);
-          expect(await bodies(s, android: true),
-              List.filled(
-                  ReportNotifier.dailySetSize, l.coachEmptyOnDayPlay));
+          expect((await bodies(s, android: true)).toSet(), {
+            l.coachEmptyPlay,
+            '${l.coachEmptyPlay}\n${l.coachEmptyLast}',
+          });
         }
       });
     }
@@ -301,8 +347,8 @@ void main() {
         expect(
             os.delivered.map((c) => c.title),
             android
-                ? ['Fri: 1,200 kcal', 'Sat: 0 kcal']
-                : ['Today: 1,200 kcal', 'Today: 0 kcal']);
+                ? ['Fri: 1,200 kcal', 'Sat: no meals logged']
+                : ['Today: 1,200 kcal', 'Today: no meals logged']);
         expect(os.shown, isEmpty);
       });
 
@@ -382,6 +428,66 @@ void main() {
       });
     }
 
+    for (final android in [false, true]) {
+      final phone = android ? 'Android' : 'iPhone';
+      Future<void> arm(AppSettings s, DateTime at, {ReportNotifier? via}) =>
+          armOsDailySummary(
+              dao: dao,
+              settings: s,
+              notifier: via ?? notifier,
+              now: () => at,
+              android: android);
+
+      // A card that came long before the evening has not said the day: it
+      // held breakfast, and the evening had no summary.
+      test('$phone: the time tried out in the afternoon: the evening\'s '
+          'card comes all the same, with the whole day', () async {
+        final s = await settingsAt(reportTime: '14:02');
+        dao.seed(_meal('2026-11-13', 400));
+        await arm(s, DateTime(2026, 11, 13, 14, 0));
+        os.deliverDue(DateTime(2026, 11, 13, 14, 3));
+        await s.setReportTime('21:30');
+        await arm(s, DateTime(2026, 11, 13, 14, 5));
+        dao.seed(_meal('2026-11-13', 1600));
+        await arm(s, fri19);
+        os.deliverDue(DateTime(2026, 11, 13, 22, 0));
+        expect(os.delivered.map((c) => c.title), [
+          for (final kcal in ['400', '2,000'])
+            android ? 'Fri: $kcal kcal' : 'Today: $kcal kcal',
+        ]);
+      });
+
+      // The same for one the app posted, as the time moved to before now:
+      // it came at 14:05, whatever slot it stood for.
+      test('$phone: the card posted as the time moved to 14:00: the '
+          'evening\'s comes too', () async {
+        final s = await settingsAt();
+        dao.seed(_meal('2026-11-13', 400));
+        await arm(s, DateTime(2026, 11, 13, 13, 0));
+        await s.setReportTime('14:00');
+        await arm(s, DateTime(2026, 11, 13, 14, 5));
+        expect(os.shown, hasLength(1));
+        await s.setReportTime('21:30');
+        await arm(s, DateTime(2026, 11, 13, 14, 6));
+        expect(os.pending[_id]!.when, DateTime(2026, 11, 13, 21, 30));
+      });
+
+      // A phone that shows no notifications drops the cards.
+      test('$phone: the card nobody saw, for notifications were off, does '
+          'not count', () async {
+        final s = await settingsAt();
+        dao.seed(_meal('2026-11-13', 1200));
+        os.allowed = false;
+        await arm(s, fri19);
+        os.deliverDue(DateTime(2026, 11, 13, 21, 31));
+        await arm(s, DateTime(2026, 11, 13, 21, 40));
+        os.allowed = true; // allowed, and tried at once
+        await s.setReportTime('21:50');
+        await arm(s, DateTime(2026, 11, 13, 21, 42));
+        expect(os.pending[_id]!.when, DateTime(2026, 11, 13, 21, 50));
+      });
+    }
+
     Future<void> arm(AppSettings s, DateTime at, {ReportNotifier? via}) =>
         armOsDailySummary(
             dao: dao,
@@ -393,6 +499,7 @@ void main() {
     test('Android: days with the app closed, then opened after that day\'s '
         'card came and the time moved later: no second card', () async {
       final s = await settingsAt();
+      dao.seed(_meal('2026-11-13', 650));
       await arm(s, fri19);
       os.deliverDue(DateTime(2026, 11, 15, 21, 40)); // Fri, Sat, Sun came
       await arm(s, DateTime(2026, 11, 15, 21, 50)); // the app opened
@@ -401,15 +508,15 @@ void main() {
       expect(os.pending[_id]!.when, DateTime(2026, 11, 16, 23, 0));
       os.deliverDue(DateTime(2026, 11, 16, 23, 30));
       expect(os.delivered.map((c) => c.title),
-          ['Fri: 0 kcal', 'Sat: 0 kcal', 'Sun: 0 kcal', 'Mon: 0 kcal']);
+          ['Fri: 650 kcal', 'Sat: no meals logged', 'Sun: no meals logged', 'Mon: no meals logged']);
     });
 
     test('Android: a card the OS still lists past its slot (a force stop '
         'took the alarm) was not delivered: its day is armed', () async {
-      final s = await settingsAt(reportTime: '04:00');
-      await arm(s, DateTime(2026, 11, 13, 3, 0)); // Friday 04:00
+      final s = await settingsAt(reportTime: '12:00');
+      await arm(s, DateTime(2026, 11, 13, 11, 0)); // Friday 12:00
       await s.setReportTime('23:00');
-      await arm(s, DateTime(2026, 11, 13, 12, 30)); // past the grace window
+      await arm(s, DateTime(2026, 11, 13, 20, 30)); // past the grace window
       expect(os.shown, isEmpty);
       expect(os.pending[_id]!.when, DateTime(2026, 11, 13, 23, 0));
     });
@@ -442,42 +549,57 @@ void main() {
             now: () => at,
             android: true);
 
-    group('the week armed ahead (no background job needed)', () {
-      test('one arm holds the next 8 nights: the next with the day, the '
+    group('the nights armed ahead (no background job needed)', () {
+      test('one arm holds the next nights: the next with the day, the '
           'rest with the empty-day text, each titled with its day', () async {
         dao.seed(_meal('2026-11-13', 650));
         await arm(await settingsAt(), fri19);
-        expect(os.pending.keys, ReportNotifier.dailySetIds);
+        expect(os.pending.keys, _nights(4));
         final byDay = [
-          for (final id in ReportNotifier.dailySetIds) os.pending[id]!
+          for (final id in _nights(4)) os.pending[id]!
         ];
         expect(byDay.first.when, DateTime(2026, 11, 13, 21, 30));
         expect(byDay.first.title, 'Fri: 650 kcal');
-        expect(byDay.last.when, DateTime(2026, 11, 20, 21, 30));
+        expect(byDay.last.when, DateTime(2026, 11, 16, 21, 30));
         expect(byDay.map((c) => c.title).skip(1).toList(), [
-          'Sat: 0 kcal',
-          'Sun: 0 kcal',
-          'Mon: 0 kcal',
-          'Tue: 0 kcal',
-          'Wed: 0 kcal',
-          'Thu: 0 kcal',
-          'Fri: 0 kcal',
+          'Sat: no meals logged',
+          'Sun: no meals logged',
+          'Mon: no meals logged',
         ]);
-        expect(byDay[1].body, startsWith('Nothing logged that day.'));
+        expect(byDay[1].body,
+            'Log your next meal from a photo, a description or by hand.');
+        expect(byDay.last.body,
+            '${byDay[1].body}\nThe next summary comes after your next meal.');
       });
 
-      test('7 days with the app never opened: 7 cards', () async {
-        await arm(await settingsAt(), fri19);
-        os.deliverDue(DateTime(2026, 11, 19, 23, 0)); // through Thursday
+      test('nothing logged for weeks: three evenings say so, then it is quiet '
+          'until the next meal', () async {
+        final s = await settingsAt();
+        await arm(s, fri19);
+        os.deliverDue(DateTime(2026, 11, 19, 23, 0));
         expect(os.delivered.map((c) => c.title), [
-          'Fri: 0 kcal',
-          'Sat: 0 kcal',
-          'Sun: 0 kcal',
-          'Mon: 0 kcal',
-          'Tue: 0 kcal',
-          'Wed: 0 kcal',
-          'Thu: 0 kcal',
+          'Fri: no meals logged',
+          'Sat: no meals logged',
+          'Sun: no meals logged',
         ]);
+        await arm(s, DateTime(2026, 11, 20, 9, 0)); // opened, nothing logged
+        expect(os.pending, isEmpty);
+        expect(await notifier.scheduledDailyAt(), isNull);
+        expect(notifier.summaryWaitsForMeal, isTrue);
+        final arms = notifier.summaryArms.value;
+        dao.seed(_meal('2026-11-20', 700));
+        await arm(s, DateTime(2026, 11, 20, 12, 0));
+        expect(notifier.summaryWaitsForMeal, isFalse);
+        expect(notifier.summaryArms.value, greaterThan(arms));
+        expect(os.pending[_id]!.title, 'Fri: 700 kcal');
+        expect(os.pending.keys, _nights(4));
+      });
+
+      test('never logged a meal: no card', () async {
+        dao = _HookDao();
+        await arm(await settingsAt(), fri19);
+        expect(os.pending, isEmpty);
+        expect(notifier.summaryWaitsForMeal, isTrue);
       });
 
       test('a meal logged on day 3 rebuilds the set from that day', () async {
@@ -486,32 +608,33 @@ void main() {
         os.deliverDue(DateTime(2026, 11, 15, 23, 0)); // Fri, Sat, Sun came
         dao.seed(_meal('2026-11-16', 700));
         await arm(s, DateTime(2026, 11, 16, 12, 0)); // Monday, a meal saved
-        expect(os.pending.keys.toList()..sort(), ReportNotifier.dailySetIds);
+        expect(os.pending.keys.toList()..sort(), _nights(4));
         expect(os.pending[_id]!.when, DateTime(2026, 11, 16, 21, 30));
         expect(os.pending[_id]!.title, 'Mon: 700 kcal');
-        expect(os.pending[_id + 7]!.when, DateTime(2026, 11, 23, 21, 30));
+        expect(os.pending[_id + 3]!.when, DateTime(2026, 11, 19, 21, 30));
         os.deliverDue(DateTime(2026, 11, 17, 23, 0));
         expect(os.delivered.map((c) => c.title).skip(3),
-            ['Mon: 700 kcal', 'Tue: 0 kcal']);
+            ['Mon: 700 kcal', 'Tue: no meals logged']);
       });
 
       // Hunt 2026-12-12 (notif-1): a meal can be dated ahead — the editor
       // allows tomorrow; an import or a camera clock set ahead, any day —
       // and the nights ahead were built empty without reading it: with
-      // the app not opened, Saturday's card said 'Sat: 0 kcal, Nothing
+      // the app not opened, Saturday's card said 'Sat: no meals logged, Nothing
       // logged that day' over a 650 kcal breakfast.
       test('a meal already dated ahead is in its night\'s card', () async {
         dao.seed(_meal('2026-11-13', 900));
         dao.seed(_meal('2026-11-14', 650)); // Saturday, logged on Friday
         dao.seed(_meal('2026-11-17', 300)); // Tuesday, imported
         await arm(await settingsAt(), fri19);
+        expect(os.pending.keys, ReportNotifier.dailySetIds);
         expect(os.pending[_id]!.title, 'Fri: 900 kcal');
         expect(os.pending[_id + 1]!.title, 'Sat: 650 kcal');
         expect(os.pending[_id + 1]!.body,
-            isNot(startsWith('Nothing logged that day.')));
-        expect(os.pending[_id + 2]!.title, 'Sun: 0 kcal');
+            isNot(startsWith('Log your next meal')));
+        expect(os.pending[_id + 2]!.title, 'Sun: no meals logged');
         expect(os.pending[_id + 4]!.title, 'Tue: 300 kcal');
-        expect(os.pending[_id + 5]!.title, 'Wed: 0 kcal');
+        expect(os.pending[_id + 5]!.title, 'Wed: no meals logged');
         os.deliverDue(DateTime(2026, 11, 14, 23, 0)); // app never opened
         expect(os.delivered.map((c) => c.title),
             ['Fri: 900 kcal', 'Sat: 650 kcal']);
@@ -522,10 +645,10 @@ void main() {
         dao.seed(_meal('2026-11-14', 650)); // Saturday, logged on Friday
         await arm(await settingsAt(reportTime: '01:00'), fri19);
         expect(os.pending[_id]!.when, DateTime(2026, 11, 14, 1, 0));
-        expect(os.pending[_id]!.title, 'Fri: 0 kcal');
+        expect(os.pending[_id]!.title, 'Fri: no meals logged');
         expect(os.pending[_id + 1]!.when, DateTime(2026, 11, 15, 1, 0));
         expect(os.pending[_id + 1]!.title, 'Sat: 650 kcal');
-        expect(os.pending[_id + 2]!.title, 'Sun: 0 kcal');
+        expect(os.pending[_id + 2]!.title, 'Sun: no meals logged');
       });
 
       test('switching the summary off withdraws the whole set', () async {
@@ -539,7 +662,7 @@ void main() {
       test('a new time moves the whole set', () async {
         await arm(await settingsAt(), fri19);
         await arm(await settingsAt(reportTime: '20:00'), fri19);
-        expect(os.pending.keys, ReportNotifier.dailySetIds);
+        expect(os.pending.keys, _nights(3));
         for (final c in os.pending.values) {
           expect((c.when.hour, c.when.minute), (20, 0));
         }
@@ -556,7 +679,7 @@ void main() {
         final s = await settingsAt();
         dao.seed(_meal('2026-11-13', 650));
         await arm(s, noon); // the app opened
-        expect(os.handedOver(), ReportNotifier.dailySetIds);
+        expect(os.handedOver(), _nights(4));
         os.asked = 0;
         for (final at in [
           noon.add(const Duration(minutes: 2)), // inactive, hidden, paused
@@ -569,47 +692,47 @@ void main() {
         os.deliverDue(DateTime(2026, 11, 20, 23, 0));
         expect(os.delivered.map((c) => c.title), [
           'Fri: 650 kcal',
-          'Sat: 0 kcal',
-          'Sun: 0 kcal',
-          'Mon: 0 kcal',
-          'Tue: 0 kcal',
-          'Wed: 0 kcal',
-          'Thu: 0 kcal',
-          'Fri: 0 kcal',
+          'Sat: no meals logged',
+          'Sun: no meals logged',
+          'Mon: no meals logged',
         ]);
       });
 
-      test('a meal logged: that night\'s card alone', () async {
+      test('a meal logged: that night\'s card, and the last ones, which '
+          'move on', () async {
         final s = await settingsAt();
         await arm(s, noon);
         os.handedOver();
         dao.seed(_meal('2026-11-13', 650));
         await arm(s, noon.add(const Duration(minutes: 5)));
-        expect(os.handedOver(), [_id]);
+        // Friday's; Sunday's, no longer the last; Monday's, which is.
+        expect(os.handedOver(), [_id, _id + 2, _id + 3]);
         expect(os.pending[_id]!.title, 'Fri: 650 kcal');
         dao.seed(_meal('2026-11-15', 300)); // dated ahead: Sunday
         await arm(s, noon.add(const Duration(minutes: 6)));
-        expect(os.handedOver(), [_id + 2]);
+        expect(os.handedOver(), [_id + 2, _id + 3, _id + 4, _id + 5]);
         expect(os.pending[_id + 2]!.title, 'Sun: 300 kcal');
       });
 
-      test('another time, language or day is another card: all eight',
+      test('another time, language or day is another card: all of them',
           () async {
         final s = await settingsAt();
         await arm(s, noon);
         os.handedOver();
         await s.setReportTime('20:00');
         await arm(s, noon);
-        expect(os.handedOver(), ReportNotifier.dailySetIds);
+        expect(os.handedOver(), _nights(3));
         expect(os.pending[_id]!.when, DateTime(2026, 11, 13, 20, 0));
         await s.setAppLanguage('zh');
         await arm(s, noon);
-        expect(os.handedOver(), ReportNotifier.dailySetIds);
-        expect(os.pending[_id]!.title, '周五：0 千卡');
+        expect(os.handedOver(), _nights(3));
+        expect(os.pending[_id]!.title, '周五：没有记录');
         os.deliverDue(DateTime(2026, 11, 13, 20, 30));
         await arm(s, DateTime(2026, 11, 14, 9, 0)); // the next day
-        expect(os.handedOver(), ReportNotifier.dailySetIds);
-        expect(os.pending[_id]!.title, '周六：0 千卡');
+        expect(os.handedOver(), _nights(2));
+        expect(os.pending.keys.toList()..sort(), _nights(2),
+            reason: 'Sunday\'s old id: gone');
+        expect(os.pending[_id]!.title, '周六：没有记录');
       });
 
       test('the empty-day text follows Watch Camera Roll: the empty days\' '
@@ -620,12 +743,13 @@ void main() {
         os.handedOver();
         await s.setWatcherEnabled(!s.watcherEnabled);
         await arm(s, noon);
-        expect(os.handedOver(), ReportNotifier.dailySetIds.skip(1));
+        expect(os.handedOver(), _nights(4).skip(1));
       });
 
       test('a card the OS no longer holds, or holds as another engine armed '
           'it: that one', () async {
         final s = await settingsAt();
+        dao.seed(_meal('2026-11-13', 650));
         await arm(s, noon);
         os.handedOver();
         os.pending.remove(_id + 3);
@@ -643,14 +767,14 @@ void main() {
 
       // A force stop takes the alarms and tells nobody: the plugin's list,
       // which is all the app can ask, still names every card.
-      test('each start of the app hands over all eight, whatever the list '
+      test('each start of the app hands over all of them, whatever the list '
           'says', () async {
         final s = await settingsAt();
         await arm(s, noon);
         os.handedOver();
         final reopened = os.notifier(); // the app stopped, opened again
         await arm(s, noon, via: reopened);
-        expect(os.handedOver(), ReportNotifier.dailySetIds);
+        expect(os.handedOver(), _nights(3));
         await arm(s, noon, via: reopened);
         expect(os.handedOver(), isEmpty);
       });
@@ -658,6 +782,7 @@ void main() {
       test('a first arm that was cut short: the next one hands over the '
           'cards it did not get to', () async {
         final s = await settingsAt();
+        dao.seed(_meal('2026-11-13', 650));
         await arm(s, noon);
         os.handedOver();
         var refused = false;
@@ -667,9 +792,9 @@ void main() {
           throw StateError('the alarm service refused');
         });
         await expectLater(arm(s, noon, via: reopened), throwsStateError);
-        expect(os.handedOver(), ReportNotifier.dailySetIds.take(3));
+        expect(os.handedOver(), _nights(4).take(3));
         await arm(s, noon, via: reopened);
-        expect(os.handedOver(), ReportNotifier.dailySetIds.skip(3));
+        expect(os.handedOver(), _nights(4).skip(3));
         await arm(s, noon, via: reopened);
         expect(os.handedOver(), isEmpty);
       });
@@ -700,7 +825,7 @@ void main() {
           await s.setReportTime('23:30');
           os.handedOver();
           await arm(s, DateTime(2026, 11, 13, 20, 30)); // three hours before
-          expect(os.handedOver(), ReportNotifier.dailySetIds);
+          expect(os.handedOver(), _nights(3));
           await arm(s, DateTime(2026, 11, 13, 20, 40));
           expect(os.handedOver(), isEmpty);
           await arm(s, DateTime(2026, 11, 13, 22, 0)); // half of them gone
@@ -725,7 +850,7 @@ void main() {
                 setAt[id] = now;
                 handed++;
               }
-              for (final id in ReportNotifier.dailySetIds) {
+              for (final id in os.pending.keys) {
                 final slot = os.pending[id]!.when;
                 final allowed = slot.difference(setAt[id]!) * 0.75;
                 expect(allowed * 0.9,
@@ -736,7 +861,7 @@ void main() {
           }
           expect(visits, 53);
           expect(handed, lessThan(visits * 3),
-              reason: 'of 32 a visit, were every arm to hand over all');
+              reason: 'of 12 a visit, were every arm to hand over all');
         });
       });
 
@@ -763,17 +888,20 @@ void main() {
         dao.seed(_meal('2026-11-13', 1850));
         await arm(await settingsAt(language: 'zh'), fri19);
         expect(os.pending[_id]!.title, '周五：1,850 千卡');
-        expect(os.pending[_id + 1]!.title, '周六：0 千卡');
-        expect(os.pending[_id + 1]!.body, startsWith('当天没有记录。'));
+        expect(os.pending[_id + 1]!.title, '周六：没有记录');
+        expect(os.pending[_id + 1]!.body, startsWith('下一餐可以用'));
       });
 
-      test('a 00:30 card names the day that ended; 04:00 its own', () async {
+      test('a 00:30 card names the day that ended; so does an 08:00 '
+          'one; 12:00 its own', () async {
         dao.seed(_meal('2026-11-13', 650));
         await arm(await settingsAt(reportTime: '00:30'), fri19);
         expect(os.pending[_id]!.when, DateTime(2026, 11, 14, 0, 30));
         expect(os.pending[_id]!.title, 'Fri: 650 kcal');
-        await arm(await settingsAt(reportTime: '04:00'), fri19);
-        expect(os.pending[_id]!.title, 'Sat: 0 kcal');
+        await arm(await settingsAt(reportTime: '08:00'), fri19);
+        expect(os.pending[_id]!.title, 'Fri: 650 kcal');
+        await arm(await settingsAt(reportTime: '12:00'), fri19);
+        expect(os.pending[_id]!.title, 'Sat: no meals logged');
       });
     });
 
@@ -790,7 +918,7 @@ void main() {
         expect(os.log.last, 'show:$_id',
             reason: 'every card is re-armed first: ${os.log}');
         expect(os.log.where((e) => e.startsWith('schedule')),
-            hasLength(ReportNotifier.dailySetSize));
+            hasLength(3));
       });
 
       test('a card the OS delivered is not posted again', () async {
@@ -818,7 +946,7 @@ void main() {
         final at = DateTime(2026, 11, 13, 21, 40);
         await Future.wait([arm(s, at), arm(s, at), arm(s, at)]);
         expect(os.shown, hasLength(1));
-        expect(os.pending.keys, ReportNotifier.dailySetIds);
+        expect(os.pending.keys, _nights(2));
       });
 
       // Across engines (separate isolates) the record of the slot posted
@@ -836,8 +964,8 @@ void main() {
         final background = os.notifier(); // another engine, same OS
         await arm(s, DateTime(2026, 11, 13, 21, 45), via: background);
         expect(os.shown, hasLength(1));
-        expect(os.pending.keys.toList()..sort(), ReportNotifier.dailySetIds,
-            reason: 'the stale entry is replaced by the set');
+        expect(os.pending.keys.toList()..sort(), _nights(2),
+            reason: 'the stale entry goes');
       });
 
       // W2 review (hunt 2026-12-12): the record of a card the OS delivered
@@ -902,7 +1030,7 @@ void main() {
         expect(os.shown.map((c) => c.title), ['Sat: 800 kcal']);
         expect(disk[summaryLastPostedSlotPrefsKey],
             '${DateTime(2026, 11, 14, 21, 30).toUtc().toIso8601String()}'
-            '@2026-11-14',
+            '@2026-11-14@${at.toUtc().toIso8601String()}',
             reason: 'the claim of the post stands');
       });
 
@@ -966,7 +1094,7 @@ void main() {
       });
     });
 
-    // Review 2026-11-19 (R10): with a slot before 04:00, an arm between
+    // Review 2026-11-19 (R10): with a slot after midnight, an arm between
     // midnight and the slot armed the next night's card — about the day
     // already begun — with the empty-day text, and with the watcher off
     // nothing rebuilt it unless the app was opened.
@@ -982,8 +1110,8 @@ void main() {
         expect(os.pending[_id + 1]!.when, DateTime(2026, 11, 17, 1, 0));
         expect(os.pending[_id + 1]!.title, 'Mon: 420 kcal');
         expect(os.pending[_id + 1]!.body,
-            isNot(startsWith('Nothing logged that day.')));
-        expect(os.pending[_id + 2]!.title, 'Tue: 0 kcal',
+            isNot(startsWith('Log your next meal')));
+        expect(os.pending[_id + 2]!.title, 'Tue: no meals logged',
             reason: 'a day not begun yet');
         os.deliverDue(DateTime(2026, 11, 17, 1, 30)); // app never opened
         expect(os.delivered.map((c) => c.title),
@@ -995,10 +1123,10 @@ void main() {
         await arm(await settingsAt(reportTime: '03:30'),
             DateTime(2026, 11, 16, 2, 0));
         expect(os.pending[_id + 1]!.title, 'Mon: 610 kcal');
-        await arm(await settingsAt(reportTime: '04:00'),
+        await arm(await settingsAt(reportTime: '12:00'),
             DateTime(2026, 11, 16, 2, 0));
         expect(os.pending[_id]!.title, 'Mon: 610 kcal');
-        expect(os.pending[_id + 1]!.title, 'Tue: 0 kcal');
+        expect(os.pending[_id + 1]!.title, 'Tue: no meals logged');
       });
     });
 
@@ -1050,7 +1178,7 @@ void main() {
         expect(os.log.last, 'show:$_id',
             reason: 'the set is re-armed first: ${os.log}');
         expect(os.pending[_id]!.when, DateTime(2026, 11, 14, 20, 0));
-        expect(os.pending[_id]!.title, 'Sat: 0 kcal');
+        expect(os.pending[_id]!.title, 'Sat: no meals logged');
         // Later arms, from either engine, post nothing more, and the OS
         // has no second Friday card to deliver.
         for (final at in [
@@ -1063,7 +1191,7 @@ void main() {
         }
         os.deliverDue(DateTime(2026, 11, 14, 23, 0));
         expect(os.shown, hasLength(1));
-        expect(os.delivered.map((c) => c.title), ['Sat: 0 kcal']);
+        expect(os.delivered.map((c) => c.title), ['Sat: no meals logged']);
       });
 
       test('a night slot moved to the evening: the day it would have '
@@ -1074,7 +1202,7 @@ void main() {
         await s.setReportTime('20:00');
         await arm(s, DateTime(2026, 11, 13, 20, 30));
         expect(os.shown.map((c) => c.title), ['Fri: 900 kcal']);
-        expect(os.pending[_id]!.title, 'Sat: 0 kcal');
+        expect(os.pending[_id]!.title, 'Sat: no meals logged');
       });
 
       test('a later time is armed for today; nothing posted', () async {
@@ -1115,14 +1243,14 @@ void main() {
           await s.setReportTime(old);
           await arm(s, DateTime(2026, 11, 13, 20, 45));
           await arm(s, DateTime(2026, 11, 13, 20, 50), via: os.notifier());
-          expect(os.pending.keys.toList()..sort(), ReportNotifier.dailySetIds);
+          expect(os.pending.keys.toList()..sort(), _nights(3));
           final next = os.pending[_id]!;
-          expect(next.title, 'Sat: 0 kcal', reason: 'the night after');
+          expect(next.title, 'Sat: no meals logged', reason: 'the night after');
           expect(next.when.day, sunday ? 15 : 14);
           os.deliverDue(DateTime(2026, 11, 15, 23, 0));
           expect(os.shown, hasLength(1));
           expect(os.delivered.map((c) => c.title),
-              ['Sat: 0 kcal', if (!sunday) 'Sun: 0 kcal']);
+              ['Sat: no meals logged', if (!sunday) 'Sun: no meals logged']);
         });
       }
 
@@ -1138,7 +1266,7 @@ void main() {
         expect(os.pending[_id]!.when, DateTime(2026, 11, 14, 21, 30));
         os.deliverDue(DateTime(2026, 11, 14, 23, 0));
         expect(os.shown, hasLength(1));
-        expect(os.delivered.map((c) => c.title), ['Sat: 0 kcal']);
+        expect(os.delivered.map((c) => c.title), ['Sat: no meals logged']);
       });
     });
 
@@ -1170,7 +1298,7 @@ void main() {
         await arm(s, DateTime(2026, 11, 13, 22, 0));
         expect(os.shown, isEmpty,
             reason: 'the 21:30 card was armed by the first arm');
-        expect(os.delivered.single.title, 'Fri: 0 kcal');
+        expect(os.delivered.single.title, 'Fri: no meals logged');
       });
 
       test('two engines\' first arms post it once', () async {
@@ -1204,7 +1332,7 @@ void main() {
 
       test('a night slot the old scheme missed: the day it describes, '
           'inside the grace window only', () async {
-        dao.seed(_meal('2026-11-12', 1850));
+        dao = _HookDao()..seed(_meal('2026-11-12', 1850));
         // The old scheme last posted Thursday's 00:30 slot.
         var s = await settingsAt(reportTime: '00:30', postedDate: '2026-11-12');
         await arm(s, DateTime(2026, 11, 13, 7, 0));
@@ -1244,6 +1372,9 @@ class _FakeOs {
   final shown = <({int id, String title, String body})>[];
   final delivered = <_Card>[];
   final log = <String>[];
+
+  /// Whether the phone shows the app's notifications.
+  bool allowed = true;
 
   /// How often the pending cards were asked for.
   int asked = 0;
@@ -1288,6 +1419,7 @@ class _FakeOs {
           log.add('cancel:$id');
           pending.remove(id);
         },
+        enabledProbe: () async => allowed,
         pendingIds: () async => pending.keys.toList(),
         pendingRequests: () async {
           asked++;

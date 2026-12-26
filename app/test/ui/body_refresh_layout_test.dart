@@ -288,8 +288,13 @@ void main() {
             expect(dys.toSet(), hasLength(4),
                 reason: 'one field per row at accessibility sizes');
           } else {
-            expect(dys[0], dys[1], reason: 'Weight and Waist share a row');
             expect(dys[2], dys[3], reason: 'Chest and Hip share a row');
+            if (scale == 1) {
+              expect(dys[0], lessThan(dys[1]), reason: 'Weight has its own');
+              expect(dys[1], dys[2], reason: 'the girths share one');
+            } else {
+              expect(dys[0], dys[1], reason: 'Weight and Waist share a row');
+            }
           }
           for (final f in fields) {
             expectUncut(tester, find.byKey(Key(f)), f);

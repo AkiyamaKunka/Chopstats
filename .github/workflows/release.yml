@@ -100,7 +100,7 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  FLUTTER_VERSION: "3.44.2"      # keep equal to mobile-build.yml
+  FLUTTER_VERSION: "3.47.9"      # keep equal to mobile-build.yml
   XCODE_VERSION: "26.2"          # "" = the macos-26 image default
   BUILD_NUMBER_OFFSET: 200       # see "VERSION AND BUILD NUMBER" above; never lower it
   IOS_UPLOAD_TRANSPORT: xcodebuild   # xcodebuild | altool
@@ -764,6 +764,12 @@ jobs:
           distribution: temurin
           java-version: '17'
           cache: gradle
+          # As in mobile-build.yml, whose run on main fills this cache.
+          cache-dependency-path: |
+            app/android/**/*.gradle*
+            app/android/gradle/wrapper/gradle-wrapper.properties
+            app/pubspec.lock
+            .github/workflows/mobile-build.yml
 
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         if: steps.secrets.outputs.ready == 'true'

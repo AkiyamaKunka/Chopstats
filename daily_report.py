@@ -540,7 +540,14 @@ def save_report_file(target_date: str, report: str):
     return filepath
 
 
+# Why the last report did not arrive, for its record: Telegram's own words,
+# such as "401 Unauthorized" for a dead bot token, or the type of the error
+# that kept Telegram from being reached.
+_telegram_refusal = ""
+
+
 def _post_telegram_message(text, parse_mode=None):
+    global _telegram_refusal
     payload = {
         "chat_id": CHAT_ID,
         "text": text,
@@ -563,6 +570,8 @@ def _post_telegram_message(text, parse_mode=None):
         return True
 
     print(f"[ERROR] Telegram API error ({resp.status_code}): {result}")
+    _telegram_refusal = (
+        f"{resp.status_code} {result.get('description') or ''}".strip()[:200])
     return False
 
 
@@ -575,7 +584,10 @@ def send_telegram(text):
         print("[ERROR] TELEGRAM_CHAT_ID is not set.")
         return False
 
+    global _telegram_refusal
     all_sent = True
+    # Not every refusal: one whose plain-text retry arrived is no reason.
+    undelivered = ""
     try:
         for chunk in _telegram_chunks(text):
             if _post_telegram_message(chunk, parse_mode="HTML"):
@@ -584,14 +596,19 @@ def send_telegram(text):
             print("⚠️ HTML send failed, retrying plain text...")
             if not _post_telegram_message(chunk):
                 all_sent = False
+                undelivered = _telegram_refusal
 
         if all_sent:
             print("✅ Report sent to Telegram")
         else:
             print("❌ One or more Telegram report chunks failed.")
     except Exception as e:
-        print(f"❌ Failed to send: {e}")
+        # The error's text can hold the address, and the bot token with it.
+        undelivered = type(e).__name__
+        print("❌ Failed to send: " + str(e).replace(BOT_TOKEN, "<bot token>"))
         return False
+    finally:
+        _telegram_refusal = undelivered
 
     return all_sent
 
@@ -732,7 +749,9 @@ def main():
     try:
         if is_auto and _nothing_to_report(target_date):
             print(f"[SKIP] nothing to report for {target_date}, and the chat bot is off")
-            _record_daily_report_health(True, target_date, source=source)
+            _update_service_health(
+                lambda data: service_health.apply_report_skipped(
+                    data, target_date, source=source))
             return 0
 
         # Generate report
@@ -755,7 +774,8 @@ def main():
             target_date,
             source=source,
             report_path=str(filepath),
-            error_summary="" if telegram_ok else "Telegram send failed.",
+            error_summary="" if telegram_ok else " ".join(
+                ["Telegram send failed.", _telegram_refusal]).strip(),
         )
 
         # 2. Send to WeChat via PushPlus

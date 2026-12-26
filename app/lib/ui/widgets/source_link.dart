@@ -5,6 +5,7 @@ library;
 import 'package:flutter/material.dart';
 
 import '../l10n.dart';
+import '../large_text.dart' show addressText;
 import '../theme/tokens.dart' show AppSpace;
 
 class SourceLink extends StatelessWidget {
@@ -44,7 +45,7 @@ class SourceLink extends StatelessWidget {
               child: Padding(
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 child: Text(
-                  l.assistSourceHost(host),
+                  l.assistSourceHost(addressText(context, host)),
                   style: theme.textTheme.bodyMedium?.copyWith(
                     color: color,
                     decoration: TextDecoration.underline,

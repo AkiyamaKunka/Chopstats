@@ -2552,5 +2552,83 @@ void main() {
       expect(usualLooselyShares(a(['燕麦粥']), a(['白粥'])), isFalse,
           reason: 'one shared CJK character is not enough');
     });
+    for (final (one, other) in const [
+      // A word that says how it is made or served, or how much there is.
+      ('Greek yogurt', 'Greek salad'),
+      ('Black coffee', 'Black bean burrito'),
+      ('Iced coffee', 'Iced tea'),
+      ('Fried egg', 'Fried chicken'),
+      ('Hot chocolate', 'Hot dog'),
+      ('Large latte', 'Large fries'),
+      ('1 cup coffee', '1 cup rice'),
+      ('2 slices of pizza', '2 slices of toast'),
+      ('红烧茄子', '红烧牛肉面'),
+      ('清炒西兰花', '清炒土豆丝'),
+      ('水煮蛋', '水煮鱼'),
+      ('凉拌黄瓜', '凉拌黄豆芽'),
+      ('豆浆（无糖）', '无糖可乐'),
+      ('一杯咖啡', '一杯奶茶'),
+      ('一碗米饭', '一碗面'),
+      ('大杯拿铁', '大杯可乐'),
+      // One word begins the other, or ends it by chance.
+      ('Ham sandwich', 'Hamburger'),
+      ('Egg', 'Eggplant parmesan'),
+      ('Pear', 'Peas'),
+      ('Corn', 'Cornflakes'),
+      ('Ice cream', 'Rice'),
+      // Two characters, but not side by side.
+      ('牛奶面包', '牛肉包子'),
+    ]) {
+      test('nor do "$one" and "$other"', () {
+        expect(usualLooselyShares(a([one]), a([other])), isFalse);
+        expect(usualLooselyShares(a([other]), a([one])), isFalse);
+      });
+    }
+    for (final (one, other) in const [
+      ('Iced latte', 'Latte'),
+      ('Greek yogurt with honey', 'Yogurt'),
+      ('Cheeseburger', 'Burger'),
+      ('Fried rice', 'Egg fried rice with shrimp'),
+      ('番茄炒蛋', '西红柿炒鸡蛋'),
+      ('红烧牛肉面', '牛肉面'),
+      ('一碗牛肉面', '红烧牛肉面（大碗）'),
+      ('瘦肉皮蛋粥', '皮蛋瘦肉粥'),
+      ('土豆丝', '炒马铃薯丝'),
+    ]) {
+      test('"$one" and "$other" still do', () {
+        expect(usualLooselyShares(a([one]), a([other])), isTrue);
+        expect(usualLooselyShares(a([other]), a([one])), isTrue);
+      });
+    }
+
+    test('of several foods: all of one meal, or half of each', () {
+      Map<String, dynamic> of(Map<String, num?> foods) => {
+            'meal_description': 'x',
+            'food_items': [
+              for (final MapEntry(:key, :value) in foods.entries)
+                {'name': key, 'estimated_calories': ?value},
+            ],
+          };
+      void check(Map<String, num?> one, Map<String, num?> other, bool same) {
+        expect(usualLooselyShares(of(one), of(other)), same,
+            reason: '$one, $other');
+        expect(usualLooselyShares(of(other), of(one)), same,
+            reason: '$other, $one');
+      }
+
+      const pork = {'红烧肉': 500, '米饭': 230};
+      check(pork, {'番茄炒蛋': 200, '米饭': 230}, false);
+      check(pork, {'红烧肉': 480, '白米饭': 200, '青菜': 60}, true);
+      check(pork, {'米饭': 230}, true); // the rice would be there twice
+      check({'Coffee': 5}, {'Bagel': 300, 'Coffee': 5}, true);
+      check({'Scrambled eggs': 180, 'Toast': 120, 'Coffee': 5},
+          {'Eggs': 150, 'Bacon': 90, 'Toast': 100}, true);
+      check({'Steak': 600, 'Fries': 350, 'Ketchup': 20},
+          {'Chicken nuggets': 400, 'Fries': 350, 'Ketchup': 20}, false);
+      // No calories known: by the number of foods.
+      check({'Rice': null, 'Beef': null}, {'Rice': null, 'Tofu': null}, true);
+      check({'Rice': 0, 'Beef': 0, 'Kale': 0},
+          {'Rice': 0, 'Tofu': 0, 'Corn': 0}, false);
+    });
   });
 }

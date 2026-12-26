@@ -1,12 +1,13 @@
 /// "Show me that meal": a tap on a Logged meals card (both phones), a meal
 /// logged with the + Log button, whichever way, or cut by the leftovers
-/// logged there (add_flow.dart), the View on the snackbar that answers a
-/// photo picked in the app once its screen was closed (both phones) and,
-/// on Android, the View after a shared photo was logged ask the app shell
-/// to go to the meal (HomeShell): Today, the meal on screen and briefly
-/// ringed, or that day in History for a meal dated another day. A tap on
-/// the cards' group summary (Android) asks for the day of the group's
-/// newest meal, with nothing ringed ([MealReveal.dayOf]).
+/// logged there (add_flow.dart; one described in words is logged later, and
+/// asks once its row or the View of its message is tapped), the View on the
+/// snackbar that answers a photo picked in the app once its screen was
+/// closed (both phones) and, on Android, the View after a shared photo was
+/// logged ask the app shell to go to the meal (HomeShell): Today, the meal
+/// on screen and briefly ringed, or that day in History for a meal dated
+/// another day. A tap on the cards' group summary (Android) asks for the
+/// day of the group's newest meal, with nothing ringed ([MealReveal.dayOf]).
 ///
 /// A tap on the daily summary's card (both phones) asks for the day the
 /// card describes ([MealReveal.day]), again with nothing ringed.
@@ -264,6 +265,15 @@ class MealReveals {
     _waiting = null;
     if (r != null) _taken++;
     return r;
+  }
+
+  /// The app is on its way somewhere else: the user picked a shortcut of the
+  /// app icon, and the screens over the tabs close for it. A request still
+  /// waiting is dropped, and a flow closed with them reads in [taken] that it
+  /// asks for no meal of its own.
+  void giveWay() {
+    _waiting = null;
+    _taken++;
   }
 
   /// Whether the shell could show a meal right now: it is up, nothing open

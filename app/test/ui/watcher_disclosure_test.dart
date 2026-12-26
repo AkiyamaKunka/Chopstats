@@ -50,11 +50,13 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  for (final (locale, title, provider, cancel, go, lookback) in const [
+  for (final (locale, title, provider, cancel, go, lookback, footer)
+      in const [
     (Locale('zh'), '照片会发送给 AI 服务', 'DeepSeek', '取消', '继续',
-        '最近 2 天内的照片'),
+        '最近 2 天内的照片', '打开时还会发送最近 2 天的照片'),
     (Locale('en'), 'Photos will be sent to your AI service', 'DeepSeek',
-        'Cancel', 'Continue', 'the photos from the last 2 days'),
+        'Cancel', 'Continue', 'the photos from the last 2 days',
+        'also sends the photos of the last 2 days'),
   ]) {
     final tag = locale.languageCode;
 
@@ -82,8 +84,8 @@ void main() {
               of: find.byKey(const Key('watcherDisclosureDialog')),
               matching: find.textContaining(lookback)),
           findsOneWidget);
-      expect(find.textContaining(lookback), findsNWidgets(2),
-          reason: 'the Photos footer says it as well');
+      // The Photos footer says it as well, in fewer words.
+      expect(find.textContaining(footer), findsOneWidget);
       await tester.tap(find.text(cancel));
       await tester.pumpAndSettle();
 

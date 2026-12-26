@@ -274,10 +274,10 @@ void main() {
   // used (zh "AI 的回答无法使用"), as for any other answer that is no
   // patch. It said "Error contacting AI" (zh 联系 AI 失败), though the
   // request went through (iPhone check, 2026-11-24). Fix meals and
-  // Describe keep spec §4 step 4's wording for the same reply.
+  // Describe say the same.
   for (final p in AiProvider.values) {
     test('${p.name}: an answer in prose is an answer that could not be '
-        'used; Fix meals and Describe word it as before', () async {
+        'used, for the note, Fix meals and Describe alike', () async {
       final l = AppLocalizationsEn();
       for (final reply in _proseReplies(p)) {
         final s = await _settings(p);
@@ -289,10 +289,10 @@ void main() {
         expect(outcome.reply, isA<MealReplyUnusable>(), reason: reply.body);
         expect((outcome.reply! as MealReplyUnusable).emptiesMeal, isFalse);
         expect((await executor.handleText('the rice was half')).single.text,
-            l.nlErrorContactingAi,
+            l.mealNoteUnusable,
             reason: reply.body);
         expect((await executor.describeMeal('a bowl of rice')).error,
-            l.nlErrorContactingAi,
+            l.describedUnusable,
             reason: reply.body);
       }
     });

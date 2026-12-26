@@ -18,6 +18,7 @@ library;
 import 'dart:async';
 import 'dart:ui' show Color;
 
+import 'package:flutter/foundation.dart' show ValueNotifier;
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:timezone/timezone.dart' as tz;
@@ -60,7 +61,10 @@ class ReportNotifier {
     Future<List<PendingNotificationRequest>> Function()? pendingRequests,
     bool mealCards = true,
     void Function(String? payload)? onTap,
+    Future<void>? initAfter,
   })  : _plugin = plugin ?? FlutterLocalNotificationsPlugin(),
+        // ignore: prefer_initializing_formals
+        _initAfter = initAfter,
         // ignore: prefer_initializing_formals
         _onTap = onTap,
         // ignore: prefer_initializing_formals
@@ -97,9 +101,10 @@ class ReportNotifier {
   static const int dailyReportNotificationId = 9001;
 
   /// How many daily cards one arm can hand the OS: the next slot (on
-  /// [dailyReportNotificationId]) and, on Android, the 7 after it, on the
-  /// ids that follow (os_summary.dart: with no background job, nothing
-  /// else would arm the next night's card). The ids stay clear of the
+  /// [dailyReportNotificationId]) and the 7 after it, on the ids that
+  /// follow (os_summary.dart: with no background job, nothing else would
+  /// arm the next night's card). Far under the 64 pending cards an iPhone
+  /// keeps for an app. The ids stay clear of the
   /// meal cards' (100 up in the app, 10000 up in background runs).
   static const int dailySetSize = 8;
 
@@ -286,7 +291,7 @@ class ReportNotifier {
   bool _mealsOnSummaryChannel = false;
 
   /// Built per post, not const. Android shows the channel name under
-  /// 设置 › 应用 › 筷拍 › 通知 and in every card's long-press menu, and it was
+  /// 设置 › 应用 › 动筷日记 › 通知 and in every card's long-press menu, and it was
   /// a compile-time English constant — the one English line in an
   /// otherwise Chinese install (API 35 zh-CN emulator, 2026-10-11).
   /// channelAction stays createIfNotExists: with `update` the plugin creates
@@ -469,29 +474,36 @@ class ReportNotifier {
   /// The armed daily slot (for UI display and tests); null when unscheduled.
   DateTime? get nextDailyFire => _nextDailyFire;
 
+  /// What [init] waits for first: the mainland edition's first dialog
+  /// (di.dart). Null everywhere else.
+  final Future<void>? _initAfter;
+
   Future<void>? _initInFlight;
 
-  /// The plugin and the Android channel; on iOS also the permission ask
-  /// (DarwinInitializationSettings). Android's permission is NOT asked
-  /// here: init ran at every start, so a fresh install got the dialog over
-  /// setup and again at the second launch, and two denials are permanent.
-  /// It is asked once, in context (notification_permission.dart).
+  /// The plugin and the Android channel. The permission is NOT asked here:
+  /// init runs at every start, so a fresh install got the dialog over
+  /// setup, before the app had said what for. It is asked once, in context
+  /// (notification_permission.dart).
   ///
-  /// Single-flight: on iOS the first call blocks on the permission dialog,
-  /// and every lifecycle transition the dialog itself causes re-arms the
-  /// summary through here — one initialize, everyone awaits it.
+  /// Single-flight: every lifecycle transition re-arms the summary through
+  /// here — one initialize, everyone awaits it.
   Future<void> init() {
     if (_presenter != null || _initialized) return Future.value();
     return _initInFlight ??= _init().whenComplete(() => _initInFlight = null);
   }
 
   Future<void> _init() async {
-    // DarwinInitializationSettings defaults request alert/badge/sound
-    // permission during initialize on iOS/macOS.
+    if (_initAfter case final first?) await first;
+    // The Darwin defaults would ask for the permission right here.
+    const darwin = DarwinInitializationSettings(
+      requestAlertPermission: false,
+      requestBadgePermission: false,
+      requestSoundPermission: false,
+    );
     const settings = InitializationSettings(
       android: AndroidInitializationSettings('@drawable/$androidSmallIcon'),
-      iOS: DarwinInitializationSettings(),
-      macOS: DarwinInitializationSettings(),
+      iOS: darwin,
+      macOS: darwin,
     );
     final onTap = _onTap;
     await _plugin.initialize(
@@ -582,8 +594,8 @@ class ReportNotifier {
   /// process's Timer; a card already handed to the OS would still fire
   /// tonight. Never throws: nothing pending is the common case.
   ///
-  /// The whole daily set ([dailySetIds]): on Android an arm holds the next
-  /// eight nights' cards. And, first, the note of them
+  /// The whole daily set ([dailySetIds]): an arm holds the next nights'
+  /// cards too. And, first, the note of them
   /// ([armedDailyNotePrefsKey]), whoever withdraws them — Settings' switch
   /// and a launch with the summary off call this directly, not through an
   /// arm. A card withdrawn is not delivered; read as delivered, its day
@@ -593,25 +605,39 @@ class ReportNotifier {
   /// may say again, never one it takes for delivered.
   Future<void> cancelPendingDaily() async {
     if (_dailyTimer == null) _nextDailyFire = null; // nothing armed anywhere
+    summaryWaitsForMeal = false;
     try {
       await (await SharedPreferences.getInstance())
           .remove(armedDailyNotePrefsKey);
     } catch (_) {
       // No store (tests without one): no note either.
     }
-    final cancel = _canceller;
     for (final id in dailySetIds) {
-      if (cancel != null) {
-        await cancel(id);
-        continue;
-      }
-      try {
-        await _plugin.cancel(id: id);
-      } catch (_) {
-        // No platform plugin (tests) or nothing to withdraw.
-      }
+      await withdrawDaily(id);
     }
   }
+
+  /// Takes back the one card of the daily set the OS holds on [id]. Never
+  /// throws.
+  Future<void> withdrawDaily(int id) async {
+    final cancel = _canceller;
+    if (cancel != null) return cancel(id);
+    try {
+      await _plugin.cancel(id: id);
+    } catch (_) {
+      // No platform plugin (tests) or nothing to withdraw.
+    }
+  }
+
+  /// Whether the last arm left no card because nothing was logged for some
+  /// days (os_summary.dart): the next one comes after the next meal.
+  /// Settings says so in place of 'Not scheduled'.
+  bool summaryWaitsForMeal = false;
+
+  /// Moves on after each arm (os_summary.dart): Settings' Next summary row
+  /// then asks again. A meal logged on Today arms the summary while that
+  /// row, one tab away, still said 'After your next meal'.
+  final ValueNotifier<int> summaryArms = ValueNotifier<int>(0);
 
   void _armDailyTimer() {
     final time = _dailyTime;
@@ -702,8 +728,8 @@ class ReportNotifier {
   /// armed, which Settings shows as "not scheduled" so a silent no-show
   /// has a visible cause instead of a shrug (2026-09-30).
   ///
-  /// The OS's own list, not this process's note of what it armed: on
-  /// Android an arm holds 8 nights, so once tonight's card came the next
+  /// The OS's own list, not this process's note of what it armed: an arm
+  /// holds the nights after too, so once tonight's card came the next
   /// is tomorrow's, on another id; the background engine may have re-armed
   /// meanwhile; and an arm clears the note before it re-arms (review
   /// 2026-11-19: "Not scheduled" in red with 7 cards armed).

@@ -244,6 +244,12 @@ abstract final class AssistReason {
   static const String userNotRestaurant = 'user_not_restaurant';
   static const String userConfirmed = 'user_confirmed';
 
+  /// Undo after one of the answers that take a result away.
+  static const String userUndone = 'user_undone';
+
+  /// 'Change size' on published numbers in use.
+  static const String userSize = 'user_size';
+
   // Reject: nothing is written.
   static const String malformed = 'lookup_malformed';
   static const String chainNotRequested = 'chain_not_requested';
@@ -2858,10 +2864,10 @@ Map<String, Object?> _matchJson(AssistItemDecision d, {required bool applied}) {
     if (p.caloriesRange != null) 'calories_range': p.caloriesRange,
     'before': d.before.toItemJson(),
     if (applied) 'applied': d.proposed.toItemJson(),
-    // A suggestion lists every published size and which one is offered, so
-    // the user can pick the one they had when the photo cannot tell, and
-    // what to check first.
-    if (!applied && p.sizes.length > 1) ...{
+    // Every published size and which one this is, so the user can pick the
+    // one they had, before the number is used or after; on a suggestion,
+    // also what to check first.
+    if (p.sizes.length > 1) ...{
       'sizes': [for (final z in p.sizes) z.toJson()],
       'size_index': p.sizeIndex,
     },
@@ -3209,7 +3215,7 @@ bool assistSuggestionUsable(dynamic analysis) {
   });
 }
 
-/// The published sizes a suggested block's [match] lists, by their place in
+/// The published sizes a block's [match] lists, by their place in
 /// the list, read as untrusted.
 Map<int, AssistSize> assistSizesOf(Map match) {
   final raw = match['sizes'];
@@ -3253,6 +3259,8 @@ Map<String, dynamic>? acceptAssistSuggestion(
     final match = m as Map;
     final index = match['item_index'] as int;
     final pub = match['published'];
+    final listed = assistSizesOf(match);
+    var place = match['size_index'];
     // The size offered, in the shape of a listed one.
     var size = AssistSize.read({
       ...(pub is Map ? pub : const {}),
@@ -3262,7 +3270,7 @@ Map<String, dynamic>? acceptAssistSuggestion(
     });
     if (size?.calories == null) continue;
     if (sizes[index] case final chosen?) {
-      size = assistSizesOf(match)[chosen];
+      size = listed[place = chosen];
       if (size == null || !size.usable) return null;
       left.remove(index);
     }
@@ -3278,6 +3286,11 @@ Map<String, dynamic>? acceptAssistSuggestion(
       multiplier: multiplier,
       kcal: size.calories! * multiplier,
       unitsAgree: true,
+      // Kept, so that another can still be chosen.
+      sizes: listed.containsKey(place) && listed.keys.last == listed.length - 1
+          ? List.unmodifiable(listed.values)
+          : const [],
+      sizeIndex: place is int ? place : -1,
     );
     final before = AssistNumbers.ofItem(raw[index]);
     final vision = before.calories;
@@ -3348,6 +3361,38 @@ Map<String, dynamic>? acceptAssistSuggestion(
           : null,
     ),
   );
+}
+
+/// 'Change size' on published numbers in use: [analysis] with the size the
+/// user chose for a food ([sizes], as in [acceptAssistSuggestion]) in place
+/// of the one that was used. Worked out from the meal as it was before the
+/// numbers were used, so 'Use AI estimate' still brings that back. Null,
+/// write nothing, when the meal no longer shows what was applied, or the
+/// size has no number of its own.
+Map<String, dynamic>? changeAssistSize(
+  Map<String, dynamic> analysis, {
+  required DateTime now,
+  required Map<int, int> sizes,
+}) {
+  final block = _block(analysis);
+  if (block == null ||
+      sizes.isEmpty ||
+      block['status'] != AssistStatus.applied ||
+      !assistStampValid(analysis)) {
+    return null;
+  }
+  final next = acceptAssistSuggestion(
+    {
+      ...assistBase(analysis),
+      'assist': {...block, 'status': AssistStatus.suggested},
+    },
+    now: now,
+    sizes: sizes,
+  );
+  // The day of the lookup, not of the tap.
+  final after = next?['assist'];
+  if (after is Map) after['decided_on'] = block['decided_on'];
+  return next;
 }
 
 /// The block an NL chat correction carries onto the corrected analysis:

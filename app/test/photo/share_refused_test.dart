@@ -457,7 +457,10 @@ void main() {
       source.controller.add(const SharedBatch(
           ['/shared/1/a.jpg', '/shared/3/c.dng', '/shared/2/b.jpg'],
           refused: [_video]));
-      await Future<void>.delayed(const Duration(milliseconds: 60));
+      // Not a fixed wait: a busy machine can outlast it.
+      for (var i = 0; i < 1000 && got.length < 3; i++) {
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
       expect(got.map((p) => p.fileName), ['a.jpg', 'b.jpg', '']);
       // MainActivity's refusals first (before any copy), then the copies'.
       expect(got.last.refused!.reasons, [_video, _type]);
@@ -912,22 +915,22 @@ void main() {
 
     test('in Chinese', () {
       expect(line(zh, _files([_type, _type], ['AVIF', 'AVIF'])),
-          '有 2 个分享的文件被跳过：筷拍暂时无法读取 AVIF 格式的照片。');
+          '有 2 个分享的文件被跳过：动筷日记暂时无法读取 AVIF 格式的照片。');
       expect(line(zh, _files([_big])), '有 1 个分享的文件超过 25 MB，已跳过。');
-      expect(line(zh, _files([_video])), '有 1 个分享的文件被跳过：筷拍只记录照片，不记录视频。');
-      expect(line(zh, _files([_file])), '有 1 个分享的文件被跳过：筷拍无法读取这类文件。');
-      expect(line(zh, _files([_file, _file])), '有 2 个分享的文件被跳过：筷拍无法读取这类文件。');
+      expect(line(zh, _files([_video])), '有 1 个分享的文件被跳过：动筷日记只记录照片，不记录视频。');
+      expect(line(zh, _files([_file])), '有 1 个分享的文件被跳过：动筷日记无法读取这类文件。');
+      expect(line(zh, _files([_file, _file])), '有 2 个分享的文件被跳过：动筷日记无法读取这类文件。');
       expect(line(zh, _files([_gone, _gone])), '有 2 个分享的文件无法读取，已跳过。');
       expect(line(zh, _files([_big, _big, _type], ['DNG'])),
           '有 3 个分享的文件被跳过，其中 2 个超过 25 MB。');
       expect(line(zh, _files([_gone, _gone, _file])),
           '有 3 个分享的文件被跳过，其中 2 个无法读取。');
       expect(line(zh, _files([_type, _type, _big], ['AVIF', 'DNG'])),
-          '有 3 个分享的文件被跳过，其中 2 个是筷拍暂时无法读取的 AVIF/DNG 格式照片。');
+          '有 3 个分享的文件被跳过，其中 2 个是动筷日记暂时无法读取的 AVIF/DNG 格式照片。');
       expect(line(zh, _files([_video, _big])),
-          '有 2 个分享的文件被跳过，其中 1 个是视频：筷拍只记录照片，不记录视频。');
+          '有 2 个分享的文件被跳过，其中 1 个是视频：动筷日记只记录照片，不记录视频。');
       expect(line(zh, _files([_file, _file, _gone])),
-          '有 3 个分享的文件被跳过，其中 2 个是筷拍无法读取的文件类型。');
+          '有 3 个分享的文件被跳过，其中 2 个是动筷日记无法读取的文件类型。');
     });
 
     test('never a file\'s name or path, only the type its name gives',

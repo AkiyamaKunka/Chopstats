@@ -197,11 +197,6 @@ void main() {
     expect(server.uploads, 1);
     expect(dao.ledger, isEmpty);
     final l = localizationsFor(s.appLanguage);
-    expect(cards, [
-      (
-        l.autoScanPausedTitle,
-        l.autoScanPausedServer(dayTimeLabel(l, s.analysisBlockedUntil!))
-      )
-    ]);
+    expect(cards, [(l.autoScanPausedTitle, l.autoScanNoticeServer)]);
   });
 }

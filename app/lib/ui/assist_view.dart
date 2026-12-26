@@ -16,7 +16,7 @@ library;
 
 import '../core/chain_match.dart' show chainByKey, isChainHost;
 import '../core/cjk_spacing.dart' show joinCjkSpaces;
-import '../core/coerce.dart' show coerceQty;
+import '../core/coerce.dart' show coerceQty, safeNumberOr;
 import '../core/leftover_logic.dart'
     show cutByEatenShare, eatenInPart, leftoverBase;
 import '../core/restaurant_assist_logic.dart';
@@ -75,6 +75,9 @@ final class AssistItemView {
     this.count = 1,
     this.choices = const {},
     this.offered = -1,
+    this.estimate,
+    this.otherSizes = const {},
+    this.size = -1,
   });
 
   final String menuItem;
@@ -110,6 +113,15 @@ final class AssistItemView {
   /// when there is nothing to choose.
   final Map<int, AssistSize> choices;
   final int offered;
+
+  /// The food's calories before the published ones; null when the block
+  /// has none.
+  final num? estimate;
+
+  /// The sizes the user can change to, by their place in the stored list,
+  /// the one shown ([size]) among them. Empty when there is no other.
+  final Map<int, AssistSize> otherSizes;
+  final int size;
 }
 
 final RegExp _isoDateRe = RegExp(r'^\d{4}-\d{2}-\d{2}$');
@@ -321,12 +333,14 @@ final class AssistView {
         for (final MapEntry(:key, :value) in sizes.entries)
           if (value.usable) key: value,
       };
-      final asks =
+      final changes =
           calories != null &&
-          (checks.contains(AssistReason.sizeAmbiguous) ||
-              checks.contains(AssistReason.ratioOutOfBand)) &&
           choices.length > 1 &&
           choices.containsKey(offered);
+      final asks =
+          changes &&
+          (checks.contains(AssistReason.sizeAmbiguous) ||
+              checks.contains(AssistReason.ratioOutOfBand));
       final index = m['item_index'];
       final food =
           foods is List && index is int && index >= 0 && index < foods.length
@@ -349,6 +363,12 @@ final class AssistView {
           count: coerceQty(food is Map ? food['qty'] : null),
           choices: asks ? choices : const {},
           offered: asks ? offered as int : -1,
+          otherSizes: changes ? choices : const {},
+          size: changes ? offered as int : -1,
+          estimate: switch (m['before']) {
+            final Map before => safeNumberOr(before['estimated_calories'], null),
+            _ => null,
+          },
         ),
       );
     }

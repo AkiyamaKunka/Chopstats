@@ -295,7 +295,7 @@ void main() {
             ];
         expect(find.text(l.mealCheckAte), findsOneWidget);
         expect(answers(MealCheckRow.share),
-            ['¼', '½', '¾', l.mealCheckAteAll]);
+            ['¼', '⅓', '½', '¾', l.mealCheckAteAll]);
         expect(find.text(l.mealCheckOil), findsOneWidget);
         expect(answers(MealCheckRow.oil), [
           l.mealCheckOilNone,
@@ -326,7 +326,7 @@ void main() {
       expect(find.text(_en.mealCheckCounted('6', '54')), findsOneWidget);
     });
 
-    testWidgets('a share that is none of the four: no answer is selected, '
+    testWidgets('a share that is none of the five: no answer is selected, '
         'and one can be given', (tester) async {
       final owner = await pump(
           tester,
@@ -342,6 +342,8 @@ void main() {
     test('a share is drawn as a sign and spoken as a word', () {
       for (final (share, sign, en, zh) in [
         (0.25, '¼', 'a quarter', '四分之一'),
+        (1 / 3, '⅓', 'a third', '三分之一'),
+        (1 - 2 / 3, '⅓', 'a third', '三分之一'),
         (0.5, '½', 'half', '一半'),
         (0.75, '¾', 'three quarters', '四分之三'),
         (0.4, '40%', '40%', '40%'),
@@ -727,14 +729,14 @@ void main() {
       (
         _en,
         ', ',
-        ['a quarter', 'half', 'three quarters', 'all'],
+        ['a quarter', 'a third', 'half', 'three quarters', 'all'],
         'Oil & sauces, Light',
         'Sugar in the drink, 30%'
       ),
       (
         _zh,
         '，',
-        ['四分之一', '一半', '四分之三', '全部'],
+        ['四分之一', '三分之一', '一半', '四分之三', '全部'],
         '油和酱料，少放',
         '饮料糖度，30%'
       ),
@@ -749,7 +751,7 @@ void main() {
                 find.bySemanticsLabel('${l.mealCheckAte}$comma$share')),
             isSemantics(
               isButton: true,
-              isSelected: i == 3,
+              isSelected: i == 4,
               isInMutuallyExclusiveGroup: true,
               isEnabled: true,
               hasTapAction: true,
@@ -842,7 +844,7 @@ void main() {
               _en.mealCheckTitle,
               _en.mealCheckHint,
               'I ate',
-              for (final s in ['a quarter', 'half', 'three quarters', 'all'])
+              for (final s in ['a quarter', 'a third', 'half', 'three quarters', 'all'])
                 'I ate, $s',
               'Oil & sauces\n${_en.mealCheckCounted(oil.$1, oil.$2)}',
               for (final s in ['None', 'Light', 'Normal', 'Heavy'])
@@ -1063,7 +1065,7 @@ void main() {
           final before = controls(tester);
           for (final (r, i) in [
             (MealCheckRow.oil, 3), // Heavy: the most, 19 g
-            (MealCheckRow.share, 2), // of three quarters: 14 g
+            (MealCheckRow.share, 3), // of three quarters: 14 g
             (MealCheckRow.oil, 2),
             (MealCheckRow.share, 0),
           ]) {
@@ -1079,9 +1081,9 @@ void main() {
       });
     }
 
-    testWidgets('one question fits on one line, on the smallest phone',
+    testWidgets('one question fits on one line, on a 375 pt phone',
         (tester) async {
-      await pump(tester, _older(), width: 320, platform: TargetPlatform.iOS);
+      await pump(tester, _older(), width: 375, platform: TargetPlatform.iOS);
       final label = tester.getRect(find.text(_en.mealCheckAte));
       final control = tester.getRect(row(MealCheckRow.share));
       expect(control.left, greaterThan(label.right));

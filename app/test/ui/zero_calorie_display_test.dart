@@ -120,7 +120,8 @@ void main() {
               'meal_description': '烤鸭',
               'total_calories': 1200.4,
               'food_items': [
-                {'name': '烤鸭', 'estimated_calories': 1200.4},
+                {'name': '烤鸭', 'estimated_calories': 1000.4},
+                {'name': '米饭', 'estimated_calories': 200},
               ],
             }, corrected: false),
           ),
@@ -130,7 +131,7 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('~1,200 千卡'), findsOneWidget);
-    expect(find.text('• 烤鸭：~1,200 千卡'), findsOneWidget);
+    expect(find.text('• 烤鸭：~1,000 千卡'), findsOneWidget);
   });
 
   testWidgets('zh day detail: header and the meal row both read ~0 千卡', (

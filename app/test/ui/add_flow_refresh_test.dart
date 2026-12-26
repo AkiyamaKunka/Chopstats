@@ -125,7 +125,7 @@ void main() {
   setUpAll(loadIphoneFonts);
 
   group('the + Log sheet', () {
-    testWidgets('a title2 heading; badges by role: Fix is indigo, not red, '
+    testWidgets('a title2 heading; badges by role: Fix and Leftovers are indigo, not red, '
         'My usual foods grey', (tester) async {
       await pumpApp(tester, _SheetHost(await _withUsual()));
       await tester.tap(find.byKey(const Key('openSheet')));
@@ -142,7 +142,8 @@ void main() {
           isNot(AppColors.light.badgeDanger));
       expect(_badgeFill(tester, 'addManually'), AppColors.light.badgeNeutral);
       expect(_badgeFill(tester, 'addFromText'), AppColors.light.badgeNeutral);
-      expect(_badgeFill(tester, 'addLeftover'), AppColors.light.badgeNeutral);
+      expect(_badgeFill(tester, 'addLeftover'), AppColors.light.badgeInfo,
+          reason: 'it changes a meal in the log, as Fix does');
       expect(_badgeFill(tester, 'addUsual'), AppColors.light.badgeNeutral);
       expect(_badgeFill(tester, 'addFromPhotos'), AppColors.light.badgeBrand);
     });
@@ -278,8 +279,8 @@ void main() {
       expect(
           tester.getSemantics(text),
           isSemantics(
-              label: '${_l(_en).todayScanChecking(1, 1)}\n'
-                  '${_l(_en).analyzingLeaveNote}',
+              label: '${_l(_en).todayPickedChecking(1, 1)}\n'
+                  '${_l(_en).pickedPhotosMoreNote}',
               isLiveRegion: true));
       expect(tester.widget<Text>(text).style?.color, AppColors.light.label);
 
@@ -430,15 +431,10 @@ void main() {
       tester.view.viewInsets = const FakeViewPadding(bottom: 260);
       addTearDown(tester.view.resetViewInsets);
       final executor = FakeExecutor()
-        ..nextDescribe = const DescribeOutcome(
-            error: 'Could not reach the AI service. Check the connection '
-                'and try again.');
-      await pumpApp(
-          tester,
-          AddTextScreen(
-              executor: executor, dao: FakeDao(), settings: FakeSettings()),
-          size: const Size(375, 667),
-          scale: 2.0);
+        ..noteRefusalText = 'Could not reach the AI service. Check the '
+            'connection and try again.';
+      await pumpApp(tester, describePage(executor: executor),
+          size: const Size(375, 667), scale: 2.0);
       await tester.enterText(find.byKey(const Key('addTextField')), 'eggs');
       await tester.pumpAndSettle(); // the field's own caret scroll
       // The user scrolled the page to the end, where the button is.
@@ -473,13 +469,9 @@ void main() {
         'live region', (tester) async {
       final handle = tester.ensureSemantics();
       final executor = FakeExecutor()
-        ..nextDescribe = const DescribeOutcome(
-            error: '❌ No Gemini API key yet — add one in Settings to use '
-                'text logging.');
-      await pumpApp(
-          tester,
-          AddTextScreen(
-              executor: executor, dao: FakeDao(), settings: FakeSettings()));
+        ..noteRefusalText = '❌ No Gemini API key yet — add one in Settings '
+            'to use text logging.';
+      await pumpApp(tester, describePage(executor: executor));
       await tester.enterText(find.byKey(const Key('addTextField')), 'eggs');
       await tester.tap(find.byKey(const Key('addTextSend')));
       await tester.pumpAndSettle();
@@ -498,8 +490,7 @@ void main() {
     for (final (name, screen, field, label) in [
       (
         'Describe',
-        AddTextScreen(
-            executor: FakeExecutor(), dao: FakeDao(), settings: FakeSettings()),
+        describePage(),
         'addTextField',
         _l(_zh).describeLabel,
       ),
@@ -541,6 +532,7 @@ void main() {
           locale: locale);
       await tester.enterText(
           find.byKey(const Key('fixMealField')), 'the noodles were rice');
+      await tester.pump(); // the button waits for words
       await tester.tap(find.byKey(const Key('fixMealSend')));
       await tester.pumpAndSettle();
       return executor;
@@ -617,6 +609,7 @@ void main() {
             brightness: brightness);
         await tester.enterText(
             find.byKey(const Key('fixMealField')), 'delete the pizza');
+        await tester.pump(); // the button waits for words
         await tester.tap(find.byKey(const Key('fixMealSend')));
         await tester.pumpAndSettle();
 

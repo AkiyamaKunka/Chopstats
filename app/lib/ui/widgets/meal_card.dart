@@ -15,9 +15,9 @@
 library;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart' show HapticFeedback;
 
-import '../../core/coerce.dart';
 import '../../core/contracts.dart';
 import 'dart:typed_data';
 
@@ -25,10 +25,10 @@ import '../assist_view.dart';
 import '../format.dart';
 import '../l10n.dart';
 import '../theme/tokens.dart' show AppColors;
-import '../unit_text.dart';
 import 'grouped.dart' show GroupedCard;
 import 'meal_thumb.dart';
 import 'meal_parts.dart';
+import 'portion_eaten.dart' show mealFoodLines;
 
 class MealCard extends StatelessWidget {
   final Meal meal;
@@ -60,6 +60,9 @@ class MealCard extends StatelessWidget {
   /// Quick check's chip for this meal, in the same slot when neither of the
   /// two is there.
   final Widget? checkChip;
+
+  /// [GroupedCard.actions].
+  final Map<CustomSemanticsAction, VoidCallback>? actions;
   const MealCard(
       {super.key,
       required this.meal,
@@ -69,7 +72,8 @@ class MealCard extends StatelessWidget {
       this.thumb,
       this.assistUnseen = false,
       this.usualChip,
-      this.checkChip});
+      this.checkChip,
+      this.actions});
 
   /// Around the card's cell (a reveal's ring follows the cell inside it:
   /// widgets/reveal_highlight.dart).
@@ -79,9 +83,12 @@ class MealCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final a = meal.analysis;
-    final items = safeFoodItems(a); // spec §3.5: never iterate the raw field
+    final title = mealDescription(a, fallback: context.l10n.nlUnnamedMeal);
+    final lines = mealFoodLines(context.l10n, a, title,
+        style: theme.textTheme.bodySmall);
     final assistChip = AssistView.of(a).chipText(context.l10n);
     return GroupedCard(
+      actions: actions,
       margin: margin,
       onTap: onTap,
       child: Padding(
@@ -96,8 +103,9 @@ class MealCard extends StatelessWidget {
               leading: thumb != null && meal.imageHash.isNotEmpty
                   ? MealThumbView(thumb: thumb, isPhotoMeal: true)
                   : null,
-              title: mealDescription(a, fallback: context.l10n.nlUnnamedMeal),
+              title: title,
               titleKey: const Key('mealCardTitle'),
+              total: mealTotalText(context.l10n, a),
               time: context.clock(meal.time),
               timeKey: const Key('mealCardTime'),
               maxTitleLines: 2,
@@ -105,10 +113,10 @@ class MealCard extends StatelessWidget {
                   ? const CorrectedMark(
                       iconKey: Key('correctedBadge'), tooltip: true)
                   : null,
+              chips: (withTotal) =>
+                  MealNumberChips(a, showTotal: withTotal, showEaten: true),
               showChevron: onTap != null,
             ),
-            const SizedBox(height: 8),
-            MealNumberChips(a, showEaten: true),
             if (assistChip != null) ...[
               const SizedBox(height: 6),
               AssistChip(text: assistChip, unseen: assistUnseen),
@@ -122,22 +130,12 @@ class MealCard extends StatelessWidget {
                 const SizedBox(height: 6),
               checkChip!,
             ],
-            if (showItems && items.isNotEmpty) ...[
+            if (showItems && lines.isNotEmpty) ...[
               const SizedBox(height: 8),
-              for (final (i, item) in items.indexed)
-                _FoodLine(
+              for (final (i, line) in lines.indexed)
+                MealFoodLine(
                   onTap: onFoodTap == null ? null : () => onFoodTap!(i),
-                  child: unitText(
-                    context.l10n,
-                    // Item line per §5.4; name stringified, missing → '?'.
-                    // A template, so zh gets its full-width colon (L7).
-                    '• ${context.l10n.mealItemLine(
-                      '${item['name'] ?? '?'}',
-                      context.l10n.kcalAmount(
-                          displayItemCalories(item['estimated_calories'])),
-                    )}',
-                    style: theme.textTheme.bodySmall,
-                  ),
+                  child: line,
                 ),
               ],
             ],
@@ -147,10 +145,10 @@ class MealCard extends StatelessWidget {
   }
 }
 
-/// The line of one food, as wide as the card's text and with no gap to the
+/// The line of one food on a meal's card, here and on a past day's page: as wide as the card's text and with no gap to the
 /// next, so that a finger on the line finds it.
-class _FoodLine extends StatelessWidget {
-  const _FoodLine({required this.child, this.onTap});
+class MealFoodLine extends StatelessWidget {
+  const MealFoodLine({super.key, required this.child, this.onTap});
 
   final Widget child;
   final VoidCallback? onTap;

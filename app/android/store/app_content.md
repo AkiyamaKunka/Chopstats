@@ -212,22 +212,22 @@ track and uploading again.
 en-US:
 
 > • Or turn on Watch Camera Roll (optional, off until you turn it on):
-> new food photos are logged for you. Every new photo, including ones
-> that are not food, is sent to your AI service so it can tell whether it
-> is a meal. Android decides when background scans run, and opening the
-> app catches up.
+> new food photos are logged for you. New photos, including ones that are
+> not food, are sent to your AI service to find the meals. Of
+> near-identical photos, normally one is sent. Android decides when
+> background scans run, and opening the app catches up.
 
 zh-CN:
 
-> • 也可以打开「监控相册」（可选，默认关闭）：新的食物照片会自动记录。每张新照片（包括不是食物的照片）都会发送给你的 AI 服务，由它判断是不是一餐。后台扫描由 Android 决定何时运行，打开应用时会补扫。
+> • 也可以打开「监控相册」（可选，默认关闭）：新的食物照片会自动记录。新照片（包括不是食物的照片）会发送给你的 AI 服务，由它判断是不是一餐；几乎相同的照片通常只发送一张。后台扫描由 Android 决定何时运行，打开应用时会补扫。
 
 ### Declaration text (App content › Photo and video permissions)
 
 > Chopstats logs meals from food photos. With Watch Camera Roll, which
 > the user turns on in Settings after a notice that names the AI service
 > receiving the photos, the app checks the photo library for new photos in
-> the background (WorkManager, about every 30 minutes) and sends each new
-> photo to the AI service the user chose, so meals are logged without the
+> the background (WorkManager, about every 30 minutes) and sends new
+> photos to the AI service the user chose, so meals are logged without the
 > user opening the app. The system photo picker cannot do this: it
 > returns only photos the user picks, one action at a time, while the
 > app is open. Users who do not grant photo access log meals with the

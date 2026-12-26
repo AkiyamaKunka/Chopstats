@@ -19,6 +19,7 @@ import 'package:calorie_tracker/services/photo/background_runs.dart';
 import 'package:calorie_tracker/services/photo/glasses_check.dart';
 import 'package:calorie_tracker/services/photo/photo_changes.dart';
 import 'package:calorie_tracker/ui/diagnostics.dart';
+import 'package:calorie_tracker/ui/outcome_text.dart' show dayTimeLabel;
 import 'package:calorie_tracker/ui/provider_names.dart';
 import 'package:calorie_tracker/ui/restaurant_assist_controls.dart'
     show RestaurantLookupsDiagnostics;
@@ -512,6 +513,58 @@ void main() {
       }
     });
 
+    test("the own server's refused Claude sign-in is no temporary problem "
+        '($locale)', () async {
+      final results = await _diag(
+        settings: FakeSettings(watcherEnabled: true),
+        analyzer: FakeAnalyzer()
+          ..nextPhotoOutcome = const AnalysisOutcome(
+              error: "The server cannot analyze right now: the server's "
+                  'Claude sign-in was refused (API 401); connect Claude '
+                  'again from the app.',
+              retryable: true,
+              wall: Duration.zero),
+        l10n: l,
+      ).run().toList();
+      final photo =
+          results.singleWhere((r) => r.stage == l.diagStagePhoto);
+      expect(photo.status, DiagStatus.fail);
+      expect(photo.summary, l.diagPhotoPermFail);
+      expect(photo.fix, l.errServerSignInText);
+    });
+
+    for (final whose in ['plan', 'model']) {
+      test("the own server's used-up $whose is said with the phone's time "
+          '($locale)', () async {
+        final at = DateTime.now().add(const Duration(days: 3));
+        final results = await _diag(
+          settings: FakeSettings(watcherEnabled: true),
+          analyzer: FakeAnalyzer()
+            ..nextPhotoOutcome = AnalysisOutcome(
+                error: "The server's Claude $whose has reached its limit "
+                    'until ${at.toUtc().toIso8601String()}, so it cannot '
+                    "analyze right now: You've hit your limit.",
+                retryable: true,
+                wall: Duration.zero),
+          l10n: l,
+        ).run().toList();
+        final photo =
+            results.singleWhere((r) => r.stage == l.diagStagePhoto);
+        expect(photo.status, DiagStatus.fail);
+        expect(photo.summary, l.diagPhotoLimit);
+        final time = dayTimeLabel(l, at);
+        expect(
+            photo.fix,
+            whose == 'plan'
+                ? l.errServerPlanLimitText(time)
+                : l.errServerModelLimitText(time));
+        for (final r in results) {
+          expect('${r.summary} ${r.detail} ${r.fix}',
+              isNot(matches(RegExp(r'\d{4}-\d\d-\d\dT'))));
+        }
+      });
+    }
+
     // Control: an account that cannot pay keeps the top-up line, Gemini's
     // included (its balance and its spending cap end in the same line as
     // the other providers').
@@ -605,6 +658,22 @@ void main() {
     // The owner reads the Chinese page.
     expect(AppLocalizationsZh().diagModelNotFound('gemini-9.9-nope'),
         allOf(contains('找不到模型'), isNot(contains('未被接受'))));
+  });
+
+  test('a Gemini model for paid projects only is not called missing',
+      () async {
+    final results = await _diag(
+            settings: FakeSettings(model: 'gemini-3.1-pro-preview'),
+            analyzer: _okAnalyzer()
+              ..onProbeKey = (_) async => const KeyProbe(
+                  KeyProbeResult.modelNotFound,
+                  message: 'Gemini model not found in the free tier — choose '
+                      'another model in Settings, or turn on billing in '
+                      'Google AI Studio.'))
+        .run()
+        .toList();
+    expect(results.last.status, DiagStatus.fail);
+    expect(results.last.summary, AppLocalizationsEn().errModelNotFree);
   });
 
   test('a region-blocked Gemini stops at Authentication with a VPN fix, '
@@ -1595,12 +1664,16 @@ void main() {
       final handle = tester.ensureSemantics();
       final l = AppLocalizationsEn();
       await pumpApp(tester, screen());
-      final runs = tester.getSemantics(find.text(l.diagBgRunsTitle));
-      final glasses = tester.getSemantics(find.text(l.diagGlassesTitle));
-      expect(runs.label, contains(l.diagBgRunsNone));
-      expect(runs.label, isNot(contains(l.diagGlassesTitle)));
-      expect(glasses.label, contains(l.diagGlassesNone));
-      expect(glasses.label, isNot(contains(l.diagBgRunsTitle)));
+      // The title is a heading of its own, before what the section says.
+      for (final (title, text, other) in [
+        (l.diagBgRunsTitle, l.diagBgRunsNone, l.diagGlassesNone),
+        (l.diagGlassesTitle, l.diagGlassesNone, l.diagBgRunsNone),
+      ]) {
+        expect(tester.getSemantics(find.text(title)).label, title);
+        final said = tester.getSemantics(find.text(text));
+        expect(said.label, contains(text));
+        expect(said.label, isNot(contains(other)));
+      }
       handle.dispose();
     });
 

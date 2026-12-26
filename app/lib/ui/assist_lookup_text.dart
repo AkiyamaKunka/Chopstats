@@ -22,13 +22,15 @@ import 'format.dart' show formatKcal;
 /// again, or the press right after a saved answer was used). [beforeKind]
 /// and [before] are the meal's analysis before the lookup, for what a
 /// fresh search over published numbers that stand, or over a suggestion
-/// the meal can still take, says when it writes nothing.
+/// the meal can still take, says when it writes nothing. [ownServer]: the
+/// lookup went to the owner's server, whose key is the upload key.
 String? manualLookupMessage(
   AppLocalizations l,
   AssistRun run, {
   required bool fresh,
   required AssistViewKind beforeKind,
   required Map<String, dynamic> before,
+  bool ownServer = false,
 }) {
   if (run.code == AssistSkip.pending ||
       run.code == AssistSkip.working ||
@@ -38,12 +40,12 @@ String? manualLookupMessage(
   if (fresh &&
       (beforeKind == AssistViewKind.applied ||
           beforeKind == AssistViewKind.suggested)) {
-    return _searchAgainText(l, run, before);
+    return _searchAgainText(l, run, before, ownServer: ownServer);
   }
   // Answered, but nothing usable to write (another chain, items that
   // changed meanwhile, a malformed answer).
   if (run.decision case final d?) return assistContextText(l, d.reason);
-  return _lookupFailureText(l, run.code);
+  return _lookupFailureText(l, run.code, ownServer: ownServer);
 }
 
 /// A fresh search over published numbers that stand on the meal, or over
@@ -51,10 +53,11 @@ String? manualLookupMessage(
 /// answer that found nothing never replaces either): what it found. A
 /// search that could not run says why instead.
 String? _searchAgainText(
-    AppLocalizations l, AssistRun run, Map<String, dynamic> before) {
+    AppLocalizations l, AssistRun run, Map<String, dynamic> before,
+    {required bool ownServer}) {
   final d = run.decision;
   if (d == null && _lookupFailed(run.code)) {
-    return _lookupFailureText(l, run.code);
+    return _lookupFailureText(l, run.code, ownServer: ownServer);
   }
   if (d == null ||
       d.outcome == AssistOutcome.reject ||
@@ -85,9 +88,32 @@ bool _lookupFailed(String code) =>
       AssistSkip.unsupported,
     }.contains(code);
 
+/// The lookup had no chain to ask about (nothing printed, none nearby, a
+/// place that is no restaurant): the user may know which one it was.
+bool lookupFoundNoChain(AssistRun run) =>
+    !run.wrote &&
+    run.decision == null &&
+    !_lookupFailed(run.code) &&
+    !const {
+      AssistSkip.pending,
+      AssistSkip.working,
+      AssistSkip.background,
+      AssistSkip.pipelineBusy,
+      AssistSkip.analyzerBusy,
+      AssistSkip.unavailable,
+      AssistSkip.backoff,
+      AssistSkip.retriesExhausted,
+      AssistSkip.mealGone,
+      AssistSkip.mealChanged,
+      AssistSkip.inUse,
+      AssistSkip.casMiss,
+      AssistSkip.applied,
+    }.contains(run.code);
+
 /// Why a manual lookup wrote nothing, or null when there is nothing to
 /// say (it was not started, or already runs).
-String? _lookupFailureText(AppLocalizations l, String code) {
+String? _lookupFailureText(AppLocalizations l, String code,
+    {required bool ownServer}) {
   switch (code) {
     case AssistSkip.consentNeeded:
     case AssistSkip.off:
@@ -109,6 +135,17 @@ String? _lookupFailureText(AppLocalizations l, String code) {
       return l.restaurantServerOutdated;
     case 'lookup_disabled':
       return l.restaurantServerDisabled;
+    // What waiting does not mend, and the photo analysis names too.
+    case 'lookup_no_key' || 'lookup_auth':
+      return ownServer ? l.assistLookupUploadKey : l.errRejectedKey;
+    case 'lookup_billing' when !ownServer:
+      return l.errBillingText;
+    case 'lookup_model_not_found' when !ownServer:
+      return l.errBadModel;
+    case 'lookup_search_disabled':
+      return l.assistLookupSearchOff;
+    case 'lookup_network' || 'lookup_captive_portal':
+      return l.assistLookupNoConnection;
     case AssistSkip.placeThrottled:
     case AssistSkip.placeError:
     case AssistSkip.error:

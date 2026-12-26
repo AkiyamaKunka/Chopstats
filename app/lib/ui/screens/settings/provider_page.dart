@@ -10,7 +10,8 @@
 ///
 /// This page shows which type is active (checkmark + the concrete choice
 /// as the row value) and hosts the one Test action; everything else lives
-/// one level down. Shared constants for both pages live here.
+/// one level down. Shared constants for both pages live here. The mainland
+/// edition (core/mainland_edition.dart) has the first type only.
 library;
 
 import 'dart:io' show Platform;
@@ -20,6 +21,7 @@ import 'package:flutter/material.dart';
 import '../../../core/app_channel.dart'
     show appChannel, photoLibraryInBuild;
 import '../../../core/contracts.dart';
+import '../../../core/mainland_edition.dart';
 import '../../ai_consent.dart';
 import '../../ai_setup.dart' show aiKeyMissing;
 import '../../diagnostics.dart';
@@ -27,6 +29,7 @@ import '../../format.dart' show isoDate, phoneUses24HourClockIn;
 import '../../restaurant_assist_controls.dart';
 import '../../services.dart' show SettingsStore;
 import '../../l10n.dart';
+import '../../lighter_model.dart';
 import '../../outcome_text.dart' show dayTimeLabel;
 import '../../provider_names.dart';
 import '../../theme/tokens.dart';
@@ -69,27 +72,26 @@ String modelChoiceLabel(AppLocalizations l, String label) {
 /// With them, its one line cut the name of the model in use.
 String modelChoiceName(String label) => label.split(_noteDash).first;
 
-/// Curated vision-capable models per provider (verified 2026-07 research),
-/// with the tradeoff IN the label — users pick, they don't memorize vendor
-/// id strings like doubao-seed-2-0-mini-260428. The Custom row reveals a
-/// text field so a model a vendor ships NEXT month never bricks the app.
+/// Curated vision-capable models per provider (each vendor's models page as
+/// of December 2026), with the tradeoff IN the label — users pick, they
+/// don't memorize vendor id strings like doubao-seed-2-0-mini-260428. The
+/// Custom row reveals a text field so a model a vendor ships NEXT month
+/// never bricks the app.
 const Map<String, List<(String, String)>> kKnownModels = {
-  // International lists refreshed 2026-09-30 from each vendor's models
-  // page (Google restricts the 2.5 generation to accounts that already
-  // used it, so it can no longer be a default for new users).
+  // Google has no free requests for the pro model.
   'gemini': [
     ('gemini-3.8-flash', 'gemini-3.8-flash — fast, free-tier default'),
     ('gemini-3.5-flash-lite', 'gemini-3.5-flash-lite — cheapest, free tier'),
-    ('gemini-3.1-pro-preview', 'gemini-3.1-pro-preview — strongest, slower'),
+    ('gemini-3.1-pro-preview', 'gemini-3.1-pro-preview — strongest, paid'),
   ],
   'openai': [
     ('gpt-6-luna', 'gpt-6-luna — cheap, default'),
-    ('gpt-6.1-sol', 'gpt-6.1-sol — stronger, pricier'),
-    ('gpt-6-astra', 'gpt-6-astra — flagship, priciest'),
+    ('gpt-6.2-sol', 'gpt-6.2-sol — stronger, pricier'),
+    ('gpt-6.3-astra', 'gpt-6.3-astra — flagship, priciest'),
   ],
   'anthropic': [
     ('claude-sonnet-5-5', 'claude-sonnet-5-5 — default'),
-    ('claude-haiku-4-5', 'claude-haiku-4-5 — fastest, cheapest'),
+    ('claude-haiku-5-5', 'claude-haiku-5-5 — fastest, cheapest'),
     ('claude-opus-5-5', 'claude-opus-5-5 — strongest, priciest'),
   ],
   'xai': [
@@ -122,13 +124,14 @@ const Map<String, List<(String, String)>> kKnownModels = {
   'doubao': [
     ('doubao-seed-2-0-mini-260428', 'seed-2.0 mini — cheapest, default'),
     ('doubao-seed-2-0-lite-260428', 'seed-2.0 lite — mid tier'),
-    ('doubao-seed-2-1-turbo-260628', 'seed-2.1 turbo — stronger'),
-    ('doubao-seed-2-1-pro-260628', 'seed-2.1 pro — strongest'),
+    ('doubao-seed-2-2-turbo-261215', 'seed-2.2 turbo — stronger'),
+    ('doubao-seed-2-1-pro-260915', 'seed-2.1 pro — strongest'),
   ],
   'glm': [
     ('glm-4.6v-flash', 'glm-4.6v-flash — {free}, default'),
-    ('glm-4.6v', 'glm-4.6v — stronger, paid'),
-    ('glm-5v-turbo', 'glm-5v-turbo — newest flagship'),
+    ('glm-5.3-flash', 'glm-5.3-flash — stronger, paid'),
+    ('glm-5.4', 'glm-5.4 — strongest, priciest'),
+    ('glm-4.6v', 'glm-4.6v — previous release'),
   ],
 };
 
@@ -256,13 +259,38 @@ class ProviderSettingsPage extends StatefulWidget {
 }
 
 class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
+  late final Listenable _changes;
+
+  /// Whether the page was last drawn as the mainland edition's.
+  bool _drawnForMainland = mainlandEdition;
+
+  @override
+  void initState() {
+    super.initState();
+    _changes = widget.settings.changes..addListener(_onSettingsChanged);
+  }
+
+  /// The App Store's answer can turn the mainland edition on or off while
+  /// the page is open.
+  void _onSettingsChanged() {
+    if (mounted && _drawnForMainland != mainlandEdition) setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _changes.removeListener(_onSettingsChanged);
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final settings = widget.settings;
+    final mainland = _drawnForMainland = mainlandEdition;
     final planActive = settings.provider == 'server';
     final keyActive = !planActive && !aiKeyMissing(settings);
+    final lighter = lighterModelFor(settings);
     return GroupedPage(
       title: context.l10n.providerPageTitle,
       children: [
@@ -281,14 +309,38 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
                 ),
                 const SizedBox(width: AppSpace.s12),
                 Expanded(
-                  // Its own key, not settingsAiFooterPaused: that one
-                  // points the reader AT this page.
-                  child: Text(
-                    _quotaPauseText(context, settings.quotaPauseUntil,
-                        now: widget.now?.call(),
-                        watcherEnabled: settings.watcherEnabled),
-                    style: theme.textTheme.bodyMedium
-                        ?.copyWith(color: context.colors.label),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Its own key, not settingsAiFooterPaused: that one
+                      // points the reader AT this page.
+                      Text(
+                        _quotaPauseText(context, settings.quotaPauseUntil,
+                            now: widget.now?.call(),
+                            watcherEnabled: settings.watcherEnabled),
+                        key: const Key('quotaPauseText'),
+                        style: theme.textTheme.bodyMedium
+                            ?.copyWith(color: context.colors.label),
+                      ),
+                      if (lighter != null) ...[
+                        const SizedBox(height: AppSpace.s12),
+                        Text(
+                          context.l10n.lighterModelOffer(lighter),
+                          key: const Key('lighterModelOffer'),
+                          style: theme.textTheme.bodyMedium
+                              ?.copyWith(color: context.colors.label),
+                        ),
+                        const SizedBox(height: AppSpace.s12),
+                        FilledButton.tonal(
+                          key: const Key('useLighterModel'),
+                          onPressed: () async {
+                            await useLighterModel(context, settings, lighter);
+                            if (mounted) setState(() {}); // the pause is over
+                          },
+                          child: Text(context.l10n.lighterModelUse),
+                        ),
+                      ],
+                    ],
                   ),
                 ),
               ],
@@ -296,7 +348,9 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
           ),
         GroupedSection(
           header: context.l10n.connectionTypeHeader,
-          footer: context.l10n.connectionTypeFooter,
+          footer: mainland
+              ? context.l10n.apiProviderFooterMainland
+              : context.l10n.connectionTypeFooter,
           children: [
             GroupedRow(
               key: const Key('apiKeyTypeRow'),
@@ -315,7 +369,10 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
               showChevron: true,
               onTap: () async {
                 await Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => ApiKeyProviderPage(settings: settings),
+                  builder: (_) => ApiKeyProviderPage(
+                      settings: settings,
+                      analyzer: widget.analyzer,
+                      openUrl: widget.openUrl),
                 ));
                 if (mounted) setState(() {});
               },
@@ -323,32 +380,33 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
             // The user's own server (owner decision R-F5, 2026-10-29): a
             // server icon, "Your own server", and the bare AI name as the
             // value — the title already says where it runs.
-            GroupedRow(
-              key: const Key('subscriptionTypeRow'),
-              icon: Icons.dns_outlined,
-              iconColor: scheme.tertiary,
-              title: context.l10n.typeSubscription,
-              value: planActive
-                  ? serverPlanName(context.l10n, settings.serverBackend)
-                  : null,
-              selected: planActive,
-              trailing: planActive
-                  ? Icon(Icons.check, size: 20, color: scheme.primary)
-                  : null,
-              showChevron: true,
-              onTap: () async {
-                await Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => SubscriptionProviderPage(
-                    settings: settings,
-                    startClaudeAuth: widget.startClaudeAuth,
-                    completeClaudeAuth: widget.completeClaudeAuth,
-                    serverLoginState: widget.serverLoginState,
-                    openUrl: widget.openUrl,
-                  ),
-                ));
-                if (mounted) setState(() {});
-              },
-            ),
+            if (!mainland)
+              GroupedRow(
+                key: const Key('subscriptionTypeRow'),
+                icon: Icons.dns_outlined,
+                iconColor: scheme.tertiary,
+                title: context.l10n.typeSubscription,
+                value: planActive
+                    ? serverPlanName(context.l10n, settings.serverBackend)
+                    : null,
+                selected: planActive,
+                trailing: planActive
+                    ? Icon(Icons.check, size: 20, color: scheme.primary)
+                    : null,
+                showChevron: true,
+                onTap: () async {
+                  await Navigator.of(context).push(MaterialPageRoute(
+                    builder: (_) => SubscriptionProviderPage(
+                      settings: settings,
+                      startClaudeAuth: widget.startClaudeAuth,
+                      completeClaudeAuth: widget.completeClaudeAuth,
+                      serverLoginState: widget.serverLoginState,
+                      openUrl: widget.openUrl,
+                    ),
+                  ));
+                  if (mounted) setState(() {});
+                },
+              ),
           ],
         ),
         GroupedSection(
@@ -376,9 +434,12 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
                     // Which Android build this is: the GitHub APK or the
                     // Google Play one (core/app_channel.dart).
                     channel: Platform.isAndroid ? appChannel : null,
-                    loadRestaurantLookups:
-                        widget.restaurantAssist?.lookupsDiagnostics,
-                    loadConfidence: widget.dao == null
+                    // Both are about the restaurant lookups, which the
+                    // mainland edition does not have.
+                    loadRestaurantLookups: mainlandEdition
+                        ? null
+                        : widget.restaurantAssist?.lookupsDiagnostics,
+                    loadConfidence: mainlandEdition || widget.dao == null
                         ? null
                         : () async {
                             final now = DateTime.now();

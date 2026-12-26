@@ -4,7 +4,7 @@ library;
 
 import 'package:flutter/material.dart';
 
-import '../core/contracts.dart' show IntakePhoto, MealsDao;
+import '../core/contracts.dart' show IntakePhoto, Meal, MealsDao;
 import '../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
 import '../services/analyzer/platform_decode.dart' show makeMealThumbAny;
 import '../services/photo/coverage.dart' show CoverageAuditor;
@@ -17,6 +17,8 @@ import 'screens/meal_editor_screen.dart';
 import 'services.dart' show SettingsStore;
 
 /// Photo Coverage over the last [lookbackDays] days, today included.
+/// [openMeal]: opens a logged photo's meal, as Today's cards do. [checkNow]
+/// and [onChecked]: see [CoverageScreen].
 Route<void> photoCoverageRoute({
   required CoverageAuditor auditor,
   required Future<PhotoOutcome> Function(IntakePhoto photo) processPhoto,
@@ -26,6 +28,9 @@ Route<void> photoCoverageRoute({
   required int lookbackDays,
   PhotoLibrary? library,
   AnalysisKeepAlive? keepAlive,
+  Future<void> Function(BuildContext context, Meal meal)? openMeal,
+  bool checkNow = false,
+  VoidCallback? onChecked,
 }) =>
     MaterialPageRoute<void>(
       builder: (context) => CoverageScreen(
@@ -43,6 +48,10 @@ Route<void> photoCoverageRoute({
         // from its first photo to its last, even once the user
         // has left the screen.
         keepAlive: keepAlive,
+        checkNow: checkNow,
+        onChecked: onChecked,
+        mealOf: (id) async => (await dao.mealSnapshot(id))?.meal,
+        openMeal: openMeal,
         logManually: (photo) async {
           final saved = await Navigator.of(context).push<bool>(
                   MaterialPageRoute(

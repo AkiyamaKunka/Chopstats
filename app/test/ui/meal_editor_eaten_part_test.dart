@@ -198,6 +198,31 @@ void main() {
         470 + 117);
   });
 
+  // The share was left on the meal with nothing it was a share of: no Quick
+  // check, and no way to make the meal whole again.
+  testWidgets('"I ate ½" of the only dish, then a note: the meal is what was '
+      'eaten, and Quick check asks about it again', (tester) async {
+    final dinner = _dinner();
+    final (dao, _) = await _open(
+        tester,
+        withMealCheck({
+          ...dinner,
+          'total_calories': 560,
+          'food_items': [(dinner['food_items'] as List).first],
+        }, share: 0.5, now: _clock())!);
+    await _note(tester, 'The beef was roast duck');
+    expect(_text(tester, 'itemName0'), 'Roast duck (~140 g)');
+    await _tap(tester, 'saveMealButton');
+    final saved = dao.meals.single.analysis;
+    expect(saved['total_calories'], 470);
+    expect(eatenInPart(saved), isFalse);
+    expect(readMealCheck(saved, now: _clock()).share, 1);
+
+    await tester.pumpWidget(const SizedBox());
+    await _open(tester, saved);
+    expect(_key('mealCheckPanel'), findsOneWidget);
+  });
+
   testWidgets('"I ate ½", a note in the user\'s own words', (tester) async {
     final (dao, _) = await _open(tester, _ateHalf());
     await _note(tester, 'The beef was roast duck');

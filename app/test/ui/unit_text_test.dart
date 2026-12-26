@@ -39,7 +39,10 @@ const _wj = wordJoiner;
 /// joiners inside the unit).
 final RegExp _held = () {
   String unit(String u) => u.split('').join('$_wj?');
-  const cjk = ['千卡', '大卡', '千克', '毫克', '公斤', '毫升', '公里', '克', '升'];
+  const cjk = [
+    ...['千卡', '大卡', '千克', '毫克', '公斤', '毫升', '公里', '克', '升'],
+    ...['分钟', '天', '张', '餐', '秒'],
+  ];
   return RegExp('[0-9?][ $_nb$_wj]?(?:${cjk.map(unit).join('|')})'
       '|[0-9?][ $_nb](?:kcal|kg|mg|ml|mL|km|g)(?![A-Za-z])'
       '|${unit('千卡')}');
@@ -136,6 +139,15 @@ void main() {
           '已记录 11-24 的体重：70.5$_nb公$_wj斤。');
       expect(keepUnitsTogether('~? 千卡'), '~?$_nb千$_wj卡');
       expect(keepUnitsTogether('590–620 千卡'), '590–620$_nb千$_wj卡');
+    });
+
+    test('a measure word stays with its number', () {
+      // The consent question ended a line with '连同最近 7', and Today's row
+      // for picked photos broke as '第 1' / '张，共 3 张'.
+      expect(keepUnitsTogether('连同最近 7 天的餐食'), '连同最近 7$_nb天的餐食');
+      expect(keepUnitsTogether('第 1 张，共 3 张'), '第 1$_nb张，共 3$_nb张');
+      expect(keepUnitsTogether('2 餐，20 分钟，30 秒'),
+          '2$_nb餐，20$_nb分$_wj钟，30$_nb秒');
     });
 
     test('千卡 with no number before it still never splits', () {
@@ -332,8 +344,8 @@ void main() {
     }
   });
 
-  // The Log sheet for another day has the day in its title, the sheet after
-  // a photo has the meal's day under its title.
+  // The Log sheet for another day has the day under its title, the sheet
+  // after a photo the meal's day and time.
   testWidgets("a sheet's title and the line under it keep a date and a weekday "
       'whole, and read as they stand', (tester) async {
     final handle = tester.ensureSemantics();

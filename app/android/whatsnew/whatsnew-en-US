@@ -1,1 +1,3 @@
-Edit meal: change the calories, and the protein, carbs and fat follow in proportion; change the protein, carbs or fat, and the calories follow (4 kcal a gram of protein or carbs, 9 of fat). A total you change is shared out among the meal's foods. Each food is one line that opens to show its protein, carbs and fat. Long names wrap, and Save no longer covers the field you type in. Fixes: in Chinese, a number stays with its unit; scrolled text in a dialog stays inside its rounded corners.
+• Describe a meal: the page closes as soon as you tap Estimate and log, and the meal appears in your list by itself when the estimate is ready
+• Describe several meals one after another; what you typed is kept until its meal is logged
+• When a meal can't be estimated, its row says why, with Retry and Edit text

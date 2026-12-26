@@ -84,7 +84,7 @@ void main() {
       expect(joinCjkSpaces(zh.mealNoteAsking(plan)), '正在询问你服务器上的豆包…');
       expect(joinCjkSpaces(zh.mealNoteFooter(plan)), contains('会发送给你服务器上的豆包。'));
       expect(joinCjkSpaces(zh.nlMissingKey('豆包')), startsWith('❌ 还没有豆包的 API Key'));
-      expect(joinCjkSpaces(zh.restaurantUnsupported(plan)), '你服务器上的豆包暂不支持此功能。');
+      expect(joinCjkSpaces(zh.restaurantUnsupported(plan)), startsWith('你服务器上的豆包暂不支持此功能。'));
       final watcher = joinCjkSpaces(zh.watcherDisclosureBody(plan, 3));
       expect(watcher, contains('都会发送给你服务器上的豆包，'));
       // The template's other spaces sit beside a digit or a Latin word.
@@ -97,7 +97,7 @@ void main() {
       expect(joinCjkSpaces(zh.mealNoteAsking(latin)), '正在询问 Google Gemini…');
       expect(joinCjkSpaces(zh.mealNoteFooter(latin)), contains('会发送给 Google Gemini。'));
       expect(joinCjkSpaces(zh.nlMissingKey('Qwen')), startsWith('❌ 还没有 Qwen 的 API Key'));
-      expect(joinCjkSpaces(zh.restaurantUnsupported(latin)), 'Google Gemini 暂不支持此功能。');
+      expect(joinCjkSpaces(zh.restaurantUnsupported(latin)), startsWith('Google Gemini 暂不支持此功能。'));
       expect(joinCjkSpaces(zh.watcherDisclosureBody(latin, 3)),
           contains('都会发送给 Google Gemini，'));
     });

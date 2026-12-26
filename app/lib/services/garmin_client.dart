@@ -16,6 +16,7 @@ import 'package:http/http.dart' as http;
 
 import '../core/ai_consent.dart' show aiConsentRoute;
 import '../core/coerce.dart' show safeNumber;
+import '../core/mainland_edition.dart' show mainlandEdition;
 import '../core/server_transport.dart' show serverAddressUnusable;
 import 'http_reply.dart';
 import 'server_http_client.dart' show HttpsOnlyServerClient;
@@ -77,7 +78,8 @@ class _LastRequest {
 /// built on ([serverAddressUnusable]: one an older app saved with a query
 /// or a fragment, which would swallow /api/garmin_daily and send the date
 /// and the upload key to the server's root; or one that does not parse),
-/// as ServerAnalyzer sends nothing there.
+/// as ServerAnalyzer sends nothing there. Nor in the mainland edition, which
+/// has no own server.
 ///
 /// All of that is checked at every call, also when the reply kept from the
 /// last request ([_LastRequest]) is used instead of a new one: no line shows
@@ -91,7 +93,8 @@ GarminDailyFetch makeGarminDailyFetch(AppSettings settings,
   return (String date) async {
     final base = settings.serverBaseUrl.trim();
     final key = settings.serverApiKey?.trim() ?? '';
-    if (base.isEmpty ||
+    if (mainlandEdition ||
+        base.isEmpty ||
         key.isEmpty ||
         serverAddressUnusable(base) ||
         !settings.hasAiConsent(

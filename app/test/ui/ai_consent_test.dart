@@ -169,7 +169,7 @@ void main() {
           zh.aiConsentBody('X'),
           contains('• 你为修正餐食输入的文字，连同最近 7 天的餐食\n'
               '• 你在「编辑这一餐」里为修正一餐写的说明，连同这一餐的描述、食物、数值和'
-              '之前的说明（说明会随这一餐保存）\n\n筷拍没有自己的服务器'));
+              '之前的说明（说明会随这一餐保存）\n\n动筷日记没有自己的服务器'));
       expect(aiConsentWordingVersion, 3,
           reason: 'a change to what the text says is sent bumps the version');
     });
@@ -283,7 +283,7 @@ void main() {
       final t = aiConsentText(zh,
           provider: 'qwen', serverBackend: 'claude', serverBaseUrl: '');
       expect(t, contains('阿里云（通义千问）'));
-      expect(t, contains('饮食档案'));
+      expect(t, contains('饮食偏好'));
       expect(t, contains('当天其他已记录餐食的简短摘要（凌晨 4 点前拍的照片还包括前一天的餐食）'));
       expect(t, contains('最近 7 天'));
       expect(t, contains('中国大陆'));
@@ -408,8 +408,8 @@ void main() {
     testWidgets('Describe a meal: Not now sends no text', (tester) async {
       final settings = _unasked();
       final executor = FakeExecutor();
-      await tester.pumpWidget(_app(AddTextScreen(
-          executor: executor, dao: FakeDao(), settings: settings)));
+      await tester.pumpWidget(
+          _app(describePage(executor: executor, settings: settings)));
       await tester.enterText(
           find.byKey(const Key('addTextField')), 'beef noodle soup');
       await tester.tap(find.byKey(const Key('addTextSend')));
@@ -433,6 +433,7 @@ void main() {
           _app(FixMealScreen(executor: executor, settings: settings)));
       await tester.enterText(
           find.byKey(const Key('fixMealField')), 'the soup was 400 kcal');
+      await tester.pump(); // the button waits for words
       await tester.tap(find.byKey(const Key('fixMealSend')));
       await tester.pumpAndSettle();
       expect(find.textContaining('mainland China'), findsOneWidget);
@@ -576,6 +577,7 @@ void main() {
       await fromSheet('addFixMeal');
       await tester.enterText(
           find.byKey(const Key('fixMealField')), 'the soup was 400 kcal');
+      await tester.pump(); // the button waits for words
       await tester.tap(find.byKey(const Key('fixMealSend')));
       await tester.pumpAndSettle();
       expect(_dialog, findsOneWidget, reason: 'Fix a meal');

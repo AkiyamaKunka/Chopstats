@@ -638,6 +638,7 @@ void main() {
           FixMealScreen(executor: executor, settings: FakeSettings()));
       await tester.enterText(
           find.byKey(const Key('fixMealField')), 'the latte was oat milk');
+      await tester.pump(); // the button waits for words
       await tester.tap(find.byKey(const Key('fixMealSend')));
       await tester.pump();
       expect(executor.handledTexts, ['the latte was oat milk']);
@@ -684,6 +685,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.enterText(
             find.byKey(const Key('fixMealField')), 'the latte was oat milk');
+        await tester.pump(); // the button waits for words
         await tester.tap(find.byKey(const Key('fixMealSend')));
         await tester.pump();
         await _systemBack(tester);
@@ -740,6 +742,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.enterText(
             find.byKey(const Key('fixMealField')), 'the latte was oat milk');
+        await tester.pump(); // the button waits for words
         await tester.tap(find.byKey(const Key('fixMealSend')));
         await tester.pump();
         // Back, and one frame of the exit transition only.
@@ -778,6 +781,7 @@ void main() {
           FixMealScreen(executor: executor, settings: FakeSettings()));
       await tester.enterText(
           find.byKey(const Key('fixMealField')), 'the latte was oat milk');
+      await tester.pump(); // the button waits for words
       await tester.tap(find.byKey(const Key('fixMealSend')));
       await tester.pumpAndSettle();
       expect(executor.handledTexts, ['the latte was oat milk']);
@@ -788,13 +792,10 @@ void main() {
   });
 
   group('Describe a meal', () {
-    Widget describe(FakeExecutor executor) => AddTextScreen(
-        executor: executor, dao: FakeDao(), settings: FakeSettings());
-
     testWidgets('typed text asks; an empty field leaves at once',
         (tester) async {
       final executor = FakeExecutor();
-      await _push(tester, describe(executor));
+      await _push(tester, describePage(executor: executor));
       await _systemBack(tester);
       expect(find.byKey(_dialog), findsNothing);
       expect(find.byType(AddTextScreen), findsNothing);
@@ -816,35 +817,18 @@ void main() {
       expect(executor.describedTexts, isEmpty);
     });
 
-    testWidgets('back from the preview editor keeps the text, and back again '
-        'asks', (tester) async {
-      final executor = FakeExecutor();
-      await _push(tester, describe(executor));
-      await tester.enterText(
-          find.byKey(const Key('addTextField')), 'two eggs and toast');
-      await tester.tap(find.byKey(const Key('addTextSend')));
-      await tester.pumpAndSettle();
-      expect(find.byType(MealEditorScreen), findsOneWidget);
-      await _systemBack(tester); // the untouched preview leaves at once
-      expect(find.byType(MealEditorScreen), findsNothing);
-      expect(find.text('two eggs and toast'), findsOneWidget);
-      await _systemBack(tester);
-      expect(find.byKey(_dialog), findsOneWidget);
-    });
-
-    testWidgets('a preview saved closes Describe too, no question',
+    testWidgets('sent text is not lost: the page closes, no question',
         (tester) async {
       final executor = FakeExecutor();
-      await _push(tester, describe(executor));
+      await _push(tester, describePage(executor: executor));
       await tester.enterText(
           find.byKey(const Key('addTextField')), 'two eggs and toast');
       await tester.tap(find.byKey(const Key('addTextSend')));
-      await tester.pumpAndSettle();
-      await tester.tap(find.byKey(const Key('saveMealButton')));
       await tester.pumpAndSettle();
       expect(find.byKey(_dialog), findsNothing);
       expect(find.byType(AddTextScreen), findsNothing);
       expect(find.byKey(_open), findsOneWidget);
+      expect(executor.describedTexts, ['two eggs and toast']);
     });
   });
 
@@ -1246,10 +1230,7 @@ void main() {
 
     testWidgets('Describe a meal: typed text asks', (tester) async {
       final executor = FakeExecutor();
-      await _push(
-          tester,
-          AddTextScreen(
-              executor: executor, dao: FakeDao(), settings: FakeSettings()),
+      await _push(tester, describePage(executor: executor),
           theme: appTheme());
       await tester.enterText(
           find.byKey(const Key('addTextField')), 'two eggs and toast');

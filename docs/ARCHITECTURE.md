@@ -385,8 +385,9 @@ the photos of a camera whose clock stands still carry the tags of another
 meal's photo, and a photo wrongly taken for a logged one is a meal lost.
 Whatever cannot be told (no kept thumbnail, a picture that cannot be read or
 laid over the other, a store that fails) is logged. The rule never applies to
-a photo logged as a separate meal, or picked from the library inside the app
-before a scan has settled it.
+a photo logged as a separate meal, or sent from Photo Coverage, which has
+compared it already. A photo picked in Recent photos is compared: nothing on it
+shows that its shared copy is in the log.
 
 The user has the last word. A photo picked inside the app whose row names the
 meal of another file (this rule's, or an edited copy's) is answered *Already
@@ -489,7 +490,9 @@ sent. The rules are in `app/lib/services/photo/catch_up_reach.dart`.
 ### Today and History
 
 Today compares the running total with a typical day, which is the median of
-the previous 7 days, so under-logged days do not drag it down. History opens
+the previous 7 days, so under-logged days do not drag it down. It is shown
+from three days with meals on: with two, the median is only their mean, and
+the first day of a log is seldom a whole one. History opens
 on 30 days and also shows 7, 90 or all of them. Its average is over the days
 with meals, without today, which would pull it down until dinner. A long log
 is drawn in weeks or months, by the same average, and a tap on one opens its
@@ -513,7 +516,9 @@ checked yet and why, with Retry, which starts the catch-up again. While a pause
 holds every photo (the daily limit, a refused key, an empty balance), it gives
 the sentence Settings has for it and no Retry, which could send nothing. A photo
 that is not food is a photo checked and says nothing. The row is fed by
-`app/lib/services/photo/scan_status.dart`.
+`app/lib/services/photo/scan_status.dart`. The meals of one scan are said in one
+message, once it is over (`app/lib/ui/scan_saves.dart`); a photo that failed for
+good is said at once.
 
 When the AI service cannot answer one photo it will hardly answer the next,
 and each costs its own upload, up to three times. So three automatic photos in

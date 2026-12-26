@@ -7,6 +7,7 @@
 // both; and the answer kept from the last read must never outlive a write.
 import 'dart:async' show unawaited;
 import 'dart:convert';
+import 'dart:typed_data' show Uint8List;
 import 'dart:math' show Random;
 
 import 'package:calorie_tracker/core/contracts.dart';
@@ -91,6 +92,29 @@ void main() {
     expect(friday.fatG, 12);
     expect(friday.kcalWithMacros, 500,
         reason: 'the 250 kcal meal was stored with calories only');
+  });
+
+  test('names each day\'s meals in the order of their clocks; one without a '
+      'clock is last', () async {
+    Future<void> meal(Object? time, String? name, {bool isFood = true}) =>
+        db.insert('meals', {
+          ...row('2026-12-04', {
+            ...food(100, isFood: isFood),
+            'meal_description': ?name,
+          }),
+          'time': ?time,
+        });
+    await meal('7:05 PM', 'Ramen');
+    await meal('', 'Snack');
+    await meal('8:10 AM', 'Oatmeal');
+    await meal('12:30 PM', 'Receipt', isFood: false);
+    await meal('12:30 PM', 'Rice');
+    await meal('12:30 PM', 'Soup');
+    await meal('1:00 PM', '  ');
+    await meal(Uint8List.fromList([1, 2]), 'Tea');
+    final day = (await dao.dayIntakes()).single;
+    expect(day.names, ['Oatmeal', 'Rice', 'Soup', 'Ramen', 'Snack', 'Tea']);
+    expect(day.kcal, 700);
   });
 
   test('both bounds are days it reads, and no bound reads them all', () async {
@@ -346,7 +370,8 @@ void main() {
 
     List<Object> plain(List<DayIntake> days) => [
           for (final d in days)
-            (d.date, d.kcal, d.proteinG, d.carbsG, d.fatG, d.kcalWithMacros),
+            (d.date, d.kcal, d.proteinG, d.carbsG, d.fatG, d.kcalWithMacros,
+                d.names.join('|')),
         ];
     expect(plain(await fake.dayIntakes()), plain(await dao.dayIntakes()));
     expect(plain(await fake.dayIntakes(from: '2026-12-05', to: '2026-12-31')),

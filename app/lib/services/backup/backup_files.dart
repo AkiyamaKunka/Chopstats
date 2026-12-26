@@ -42,7 +42,7 @@ const int _kPieceBytes = 64 * 1024;
 
 /// The app's version, written into every backup header. MUST equal the
 /// x.y.z of `version:` in pubspec.yaml (backup_files_test.dart pins it).
-const String kAppVersion = '1.9.0';
+const String kAppVersion = '1.11.0';
 
 /// A file [BackupFileWriter] wrote.
 class WrittenBackupFile {
@@ -163,9 +163,12 @@ class BackupFileWriter {
 
   /// Settings › Export: the records and every picture, one month at a
   /// time, kind `full`, seq 0. [installId] is this install's when it has
-  /// one; any valid id will do (the importer only reads the kind).
+  /// one; any valid id will do (the importer only reads the kind). [notice]:
+  /// see [BackupHeader.envelopePrefix].
   Future<WrittenBackupFile> writeFull(String path,
-      {required String installId, FullSnapshot? snapshot}) async {
+      {required String installId,
+      FullSnapshot? snapshot,
+      String? notice}) async {
     final snap = snapshot ?? await snapshotFull();
     final tables = snap.tables;
     final prints = snap.prints;
@@ -180,7 +183,7 @@ class BackupFileWriter {
           installId: installId,
           seq: 0,
           months: {for (final m in months) m: prints[m]!.count});
-      out.write(header.envelopePrefix(_clock().toUtc()));
+      out.write(header.envelopePrefix(_clock().toUtc(), notice: notice));
       out.write('{');
       await _writeTables(out, tables);
       out.write(',"meal_thumbs":[');

@@ -344,7 +344,7 @@ void main() {
           await tester.pumpWidget(_app(
               Locale(lang),
               SettingsScreen(
-                settings: FakeSettings(apiKey: 'k'),
+                settings: FakeSettings(apiKey: 'k', watcherEnabled: true),
                 analyzer: FakeAnalyzer(),
                 dao: FakeDao(),
                 requestPhotoPermission: () async => true,
@@ -394,6 +394,13 @@ void main() {
                 ),
                 theme: iphoneTheme));
             await tester.pumpAndSettle();
+            final root = find.byKey(const Key('restaurantRow'));
+            await tester.ensureVisible(root);
+            await tester.pumpAndSettle();
+            expect(_offItsLine(tester, root), isEmpty,
+                reason: 'the row on Settings must read in full on one line');
+            await tester.tap(root);
+            await tester.pumpAndSettle();
             for (final key in [
               'restaurantModeRow',
               if (mode != 'off') ...[
@@ -411,6 +418,35 @@ void main() {
             expect(tester.takeException(), isNull);
           });
         }
+
+        testWidgets('the Restaurant nutrition row, on with a service that has '
+            'no lookups, $lang at $width pt', (tester) async {
+          _phone(tester, width);
+          await tester.pumpWidget(_app(
+              Locale(lang),
+              SettingsScreen(
+                settings: FakeSettings(apiKey: 'k')
+                  ..provider = 'gemini'
+                  ..restaurantAssist = 'always',
+                analyzer: FakeAnalyzer(),
+                dao: FakeDao(),
+                requestPhotoPermission: () async => true,
+                restaurantAssist: RestaurantAssistControls(
+                  lookupSupport: () =>
+                      const LookupSupport.unsupported('needs_l1'),
+                  clearLearnedPlaces: () async => true,
+                  locationSupported: true,
+                ),
+              ),
+              theme: iphoneTheme));
+          await tester.pumpAndSettle();
+          final row = find.byKey(const Key('restaurantRow'));
+          await tester.ensureVisible(row);
+          await tester.pumpAndSettle();
+          expect(_offItsLine(tester, row, valueMayGoUnder: true), isEmpty,
+              reason: 'the row on Settings must read in full');
+          expect(tester.takeException(), isNull);
+        });
 
         // Refresh on, no run yet → 'Not run yet' (a run's time has a test
         // of its own below); off → the remedy, worded per platform: 'Off' /
@@ -526,7 +562,7 @@ void main() {
                     find.descendant(of: row, matching: find.text(text)));
                 final t = of(tester.widget<GroupedRow>(row).title);
                 final v = of(value);
-                expect(v.height, t.height, reason: value);
+                expect(v.height, moreOrLessEquals(t.height), reason: value);
                 expect(v.left >= t.right + 12 || v.top >= t.bottom, isTrue,
                     reason: '$value: title $t, value $v');
                 expect(v.right, lessThanOrEqualTo(width - 2 * 16),

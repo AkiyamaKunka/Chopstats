@@ -71,8 +71,8 @@ void main() {
             'model list, and the model must be activated (开通管理) in the '
             'Volcengine console.':
         AnalysisErrorKind.badModel,
-    'GLM model not found — check the model name in Settings (glm-4.6v '
-            'family; older glm-4v IDs are retired).':
+    'GLM model not found — check the model name in Settings (for example '
+            'glm-4.6v-flash).':
         AnalysisErrorKind.badModel,
     'DeepSeek model not found — check the model name in Settings. Only '
             'deepseek-flash accepts photos; deepseek-v4-pro is text-only.':

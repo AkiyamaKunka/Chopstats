@@ -30,7 +30,20 @@ cd "$(dirname "$0")/.."/app
 export JAVA_HOME="${JAVA_HOME:-/opt/homebrew/opt/openjdk@17}"
 export DEVELOPER_DIR="${DEVELOPER_DIR:-/Applications/Xcode.app/Contents/Developer}"
 
-flutter build apk --release --target-platform android-arm64
+# An Android app built with a Flutter below 3.47.8 accepts https certificates
+# forged with leaked keys (GHSA-frr6-h895-5pxp): no such APK leaves here.
+# FLUTTER=/path/to/bin/flutter picks another copy than the one on the PATH.
+FLUTTER="${FLUTTER:-flutter}"
+OLDEST=3.47.8
+HAVE="$("$FLUTTER" --version --machine | sed -n 's/.*"frameworkVersion": *"\([0-9.]*\).*/\1/p')"
+if [ "$(printf '%s\n' "$OLDEST" "${HAVE:-0}" | sort -V | head -n 1)" != "$OLDEST" ]; then
+  echo "This Flutter (${HAVE:-unknown version}) is too old: an Android app built with it accepts" >&2
+  echo "some forged https certificates. Use $OLDEST or later: flutter upgrade, or" >&2
+  echo "  FLUTTER=/path/to/bin/flutter bash scripts/build_share_apk.sh" >&2
+  exit 1
+fi
+
+"$FLUTTER" build apk --release --target-platform android-arm64
 OUT="build/app/outputs/flutter-apk/app-release.apk"
 VERSION="$(grep '^version:' pubspec.yaml | awk '{print $2}' | cut -d+ -f1)"
 DEST="$HOME/Desktop/Chopstats-share/Chopstats-$VERSION.apk"

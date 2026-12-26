@@ -17,6 +17,7 @@ import stat
 import subprocess
 import sys
 import textwrap
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -70,6 +71,9 @@ def make_fake_cli(tmp_path, behavior="ok"):
             if ch == b"\\n":
                 continue  # Ctrl+J: not a submit
             code += ch
+        if behavior.startswith("\u2718"):
+            show(behavior)
+            sys.stdin.read()  # waits for another code
         if behavior == "bad_code" or code != b"good-code#state":
             show("Invalid code.")
             sys.exit(1)
@@ -104,6 +108,26 @@ def test_wrong_code_fails_without_applying(tmp_path):
     applied = []
     done = claude_auth.complete_session("wrong", applied.append)
     assert "error" in done
+    assert applied == []
+
+
+@pytest.mark.parametrize("line,reason", [
+    ("\u2718 That doesn't look like the full code.",
+     "sign-in failed — the code was not accepted"),
+    ("\u2718 OAuth error: Couldn't get an answer from the sign-in service "
+     "(ECONNREFUSED)",
+     "the server could not reach Anthropic's sign-in service"),
+], ids=["half-a-code", "no-way-to-the-service"])
+def test_a_refusal_is_told_at_once(tmp_path, line, reason):
+    """The CLI says no and waits for another code: the phone used to wait a
+    minute for that answer."""
+    cli = make_fake_cli(tmp_path, line)
+    claude_auth.start_session(cli, dict(os.environ))
+    applied = []
+    start = time.monotonic()
+    done = claude_auth.complete_session("half-a-code", applied.append)
+    assert time.monotonic() - start < 15
+    assert done == {"error": reason}
     assert applied == []
 
 

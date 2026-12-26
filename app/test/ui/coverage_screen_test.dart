@@ -21,6 +21,9 @@ import 'package:flutter_test/flutter_test.dart';
 import '../photo/watcher_test.dart' show FakeAsset, FakePhotoLibrary, bytesOf;
 import 'fakes.dart';
 
+/// The row of the photo with library id [id].
+Finder _photo(String id) => find.byKey(ValueKey('coveragePhoto_$id'));
+
 Future<String> testHash(List<int> bytes) async => 'h${bytes.first}';
 
 /// The AI consent is test/ui/ai_consent_test.dart's subject; here every
@@ -130,7 +133,7 @@ void main() {
 
     expect(find.byKey(const Key('coverageSummary')), findsOneWidget);
     expect(find.textContaining('1 never scanned'), findsOneWidget);
-    expect(find.text('IMG_2.jpg'), findsOneWidget);
+    expect(_photo('a2'), findsOneWidget);
 
     await tester.tap(find.byKey(const Key('logAllMissing')));
     await tester.pumpAndSettle();
@@ -170,8 +173,8 @@ void main() {
       await tester.tap(find.byKey(const Key('runCoverageCheck')));
       await tester.pumpAndSettle();
       final rows = [
-        for (final n in ['IMG_3.jpg', 'IMG_2.jpg', 'IMG_1.jpg'])
-          tester.getTopLeft(find.text(n)).dy,
+        for (final id in ['a3', 'a2', 'a1'])
+          tester.getTopLeft(_photo(id)).dy,
       ];
       expect(rows, orderedEquals([...rows]..sort()));
 
@@ -221,10 +224,11 @@ void main() {
     expect(find.textContaining('accounted for'), findsOneWidget);
   });
 
-  // A photo row's second line was '2026-07-26 08:05', built by hand: raw
+  // When a photo was taken was '2026-07-26 08:05', built by hand: raw
   // ISO, and 24-hour on a 12-hour English phone. It is the app's short
   // date and its clock now (AppFormats): 'Jul 26 8:05 AM', '7月26日 08:05'
-  // (the year only when it is not this year).
+  // (the year only when it is not this year). And it is the row's name:
+  // 'IMG_4812.HEIC' told nobody which photo it was.
   for (final (lang, taken) in [
     ('en', RegExp(r'^Jul 26(, 2026)? 8:05 AM$')),
     ('zh', RegExp(r'^(2026年)?7月26日 08:05$')),
@@ -239,9 +243,12 @@ void main() {
       await tester.pumpWidget(host(locale: Locale(lang)));
       await tester.tap(find.byKey(const Key('runCoverageCheck')));
       await tester.pumpAndSettle();
-      final tile = tester.widget<ListTile>(find.ancestor(
-          of: find.text('IMG_2.jpg'), matching: find.byType(ListTile)));
-      expect((tile.subtitle! as Text).data, matches(taken));
+      final tile = tester.widget<ListTile>(find.descendant(
+          of: _photo('a2'), matching: find.byType(ListTile)));
+      final title = tile.title! as Text;
+      // As it is read: Chinese draws it with its date held together.
+      expect(title.data ?? title.textSpan!.toPlainText(), matches(taken));
+      expect(find.textContaining('IMG_2'), findsNothing);
     });
   }
 
@@ -565,9 +572,12 @@ void main() {
 
   /// The line on the page that says why the last run stopped.
   Finder stopNote() => find.byKey(const Key('coverageStopped'));
-  String stopNoteText(WidgetTester tester) => tester
-      .widget<Text>(find.descendant(of: stopNote(), matching: find.byType(Text)))
-      .data!;
+  String stopNoteText(WidgetTester tester) {
+    final note = tester.widget<Text>(
+        find.descendant(of: stopNote(), matching: find.byType(Text)));
+    // In Chinese a span that keeps '3 张' on one line (unit_text.dart).
+    return note.data ?? note.textSpan!.toPlainText();
+  }
 
   Future<void> stopOnNetworkFailure(WidgetTester tester, Locale locale) async {
     library.assets = [
@@ -1109,7 +1119,7 @@ void main() {
         findsOneWidget);
     expect(find.textContaining('0 not food'), findsOneWidget);
     expect(find.byKey(const Key('reanalyzeAllSkipped')), findsNothing);
-    expect(find.text('IMG_8.jpg'), findsNothing);
+    expect(_photo('a8'), findsNothing);
   });
 
   // The deleted / in-flight / unreadable / too-large fragments were English
@@ -1172,9 +1182,7 @@ void main() {
     final en = lookupAppLocalizations(const Locale('en'));
     expect(en.covTooLargeCount(2), '2 too large to analyze');
     expect(zh.covMoreNotFood(3), '…还有 3 张。');
-    expect(zh.covUnnamedPhoto, '（未命名照片）');
     expect(en.covMoreNotFood(3), '…and 3 more.');
-    expect(en.covUnnamedPhoto, '(unnamed photo)');
   });
 
   testWidgets('failed photos get a Retry all that goes through the pipeline',
@@ -1232,15 +1240,13 @@ void main() {
     await tester.tap(find.byKey(const Key('runCoverageCheck')));
     await tester.pumpAndSettle();
     expect(find.byKey(const Key('retryAllFailed')), findsOneWidget);
-    expect(find.text('「全部重试」会再问一次 AI（同样的错误多半会重现）；点某一行可以手动记录。'),
-        findsOneWidget);
-    final tile = find.ancestor(
-        of: find.text('IMG_3.jpg'), matching: find.byType(ListTile));
-    expect(
-        find.descendant(of: tile, matching: find.byIcon(Icons.edit_outlined)),
-        findsOneWidget);
+    expect(find.textContaining('点铅笔手动记录'), findsOneWidget);
+    final pencil = find.descendant(
+        of: _photo('a3'), matching: find.byIcon(Icons.edit_outlined));
+    expect(pencil, findsOneWidget);
+    expect(find.byTooltip('手动记录'), findsOneWidget);
 
-    await tester.tap(find.text('IMG_3.jpg'));
+    await tester.tap(pencil);
     await tester.pumpAndSettle();
     expect(manual.single.assetId, 'a3');
     expect(processed, isEmpty,
@@ -1249,7 +1255,7 @@ void main() {
     expect(find.byKey(const Key('retryAllFailed')), findsNothing);
   });
 
-  testWidgets('without a manual editor, failed tiles stay inert',
+  testWidgets('without a manual editor, failed tiles have no pencil',
       (tester) async {
     library.assets = [
       FakeAsset('a3', 'IMG_3.jpg', DateTime(2026, 7, 26, 8), bytesOf(3)),
@@ -1411,8 +1417,9 @@ void main() {
         '1 Meta glasses photo (switched off in Settings › Photos)');
     expect(en.covGlassesOffCount(3),
         '3 Meta glasses photos (switched off in Settings › Photos)');
-    // The switch's own label.
-    expect(en.covGlassesOffCount(3), contains(en.settingsRowWatchGlasses));
+    // The switch's own label, without its capitals.
+    expect(en.covGlassesOffCount(3).toLowerCase(),
+        contains(en.settingsRowWatchGlasses.toLowerCase()));
     expect(zh.covGlassesOffCount(2), '2 张 Meta 眼镜照片（已在 设置 › 照片 里关闭）');
     expect(zh.covGlassesOffCount(2), contains(zh.settingsSectionPhotos));
   });

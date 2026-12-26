@@ -1,5 +1,5 @@
 /// 'Which restaurant?' (design R7b, decision "Feedback actions"): after
-/// 'Wrong restaurant' the user names the chain themselves, from the app's
+/// 'Wrong restaurant', or a lookup that found no chain, the user names the chain themselves, from the app's
 /// own US chain table only (shared/chains/us_chains.json). Nothing here
 /// comes from Apple Maps — the design rejected listing nearby place names,
 /// which would store and show Map Data (Apple's developer license
@@ -12,9 +12,6 @@ import '../../core/chain_match.dart' show chainTokens;
 import '../../core/shared_generated.dart' show SharedChain, sharedUsChains;
 import '../l10n.dart';
 
-/// At most this many rows are listed for a query.
-const int chainPickerMaxRows = 50;
-
 /// The chain's name as the picker lists it: the table's Chinese name in
 /// the Chinese UI when it has one, else its canonical name.
 String chainPickerLabel(SharedChain chain, {required bool zh}) {
@@ -24,7 +21,9 @@ String chainPickerLabel(SharedChain chain, {required bool zh}) {
 
 /// The table's chains matching [query] (its name, an alias or its Chinese
 /// name contains what is typed, ignoring case, accents, apostrophes and
-/// spaces), sorted by the listed name, [exclude] left out.
+/// spaces), [exclude] left out: first the names that begin with it, then
+/// those with a later word that does, then the rest, each sorted by the
+/// listed name ("st" is Starbucks, not A&W Restaurants).
 /// An empty query lists every chain. Only table rows, ever.
 ///
 /// A name is searched with and without its leading "The": chainTokens
@@ -38,35 +37,52 @@ List<SharedChain> chainPickerMatches(
 }) {
   final q = chainTokens(query);
   final compact = q.join();
-  bool matches(SharedChain c) {
-    if (q.isEmpty) return true;
+  // Where the best of a chain's names has what is typed; null: nowhere.
+  int? rank(SharedChain c) {
+    if (q.isEmpty) return 0;
+    int? best;
     for (final v in [c.name, ...c.aliases, if (c.zhName != null) c.zhName!]) {
-      if (chainTokens(v).join().contains(compact) ||
-          chainTokens(v, keepLeadingThe: true).join().contains(compact)) {
-        return true;
+      for (final words in [
+        chainTokens(v),
+        chainTokens(v, keepLeadingThe: true),
+      ]) {
+        final all = words.join();
+        if (all.startsWith(compact)) return 0;
+        if (!all.contains(compact)) continue;
+        final atWord = [
+          for (var i = 1; i < words.length; i++) words.skip(i).join(),
+        ].any((rest) => rest.startsWith(compact));
+        best = atWord ? 1 : best ?? 2;
       }
     }
-    return false;
+    return best;
   }
 
-  final out = [
+  final found = [
     for (final c in sharedUsChains)
-      if (c.key != exclude && matches(c)) c,
+      if (c.key != exclude)
+        if (rank(c) case final at?)
+          (
+            chain: c,
+            rank: at,
+            label: chainPickerLabel(c, zh: zh).toLowerCase(),
+          ),
   ];
-  out.sort(
-    (a, b) => chainPickerLabel(
-      a,
-      zh: zh,
-    ).toLowerCase().compareTo(chainPickerLabel(b, zh: zh).toLowerCase()),
-  );
-  return out;
+  found.sort((a, b) {
+    final byRank = a.rank.compareTo(b.rank);
+    return byRank != 0 ? byRank : a.label.compareTo(b.label);
+  });
+  return [for (final f in found) f.chain];
 }
 
 class ChainPickerSheet extends StatefulWidget {
-  const ChainPickerSheet({super.key, this.exclude});
+  const ChainPickerSheet({super.key, this.exclude, this.why});
 
   /// The chain the user just called wrong: not offered again.
   final String? exclude;
+
+  /// Why the sheet opened, under its title, when no tap asked for it.
+  final String? why;
 
   @override
   State<ChainPickerSheet> createState() => _ChainPickerSheetState();
@@ -91,7 +107,6 @@ class _ChainPickerSheetState extends State<ChainPickerSheet> {
       exclude: widget.exclude,
       zh: zh,
     );
-    final shown = rows.take(chainPickerMaxRows).toList();
     final height = MediaQuery.sizeOf(context).height * 0.75;
     // The pinned search field covers the rows scrolled under it.
     final sheetTheme = theme.bottomSheetTheme;
@@ -118,11 +133,28 @@ class _ChainPickerSheetState extends State<ChainPickerSheet> {
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 4, 20, 8),
-                  child: Text(
-                    l.assistPickerTitle,
-                    style: theme.textTheme.titleLarge?.copyWith(
-                      fontWeight: FontWeight.w600,
-                    ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        l.assistPickerTitle,
+                        style: theme.textTheme.titleLarge?.copyWith(
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                      // Gone with the first letter: the rows need the room.
+                      if (widget.why case final why? when _query.text.isEmpty)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4, bottom: 4),
+                          child: Text(
+                            why,
+                            key: const Key('chainPickerWhy'),
+                            style: theme.textTheme.bodyMedium?.copyWith(
+                              color: theme.colorScheme.onSurfaceVariant,
+                            ),
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ),
@@ -147,12 +179,12 @@ class _ChainPickerSheetState extends State<ChainPickerSheet> {
                   ),
                 ),
               ),
-              if (shown.isEmpty)
+              if (rows.isEmpty)
                 SliverToBoxAdapter(
                   child: Padding(
                     padding: const EdgeInsets.all(24),
                     child: Text(
-                      l.assistPickerNone,
+                      l.assistPickerNone(sharedUsChains.length),
                       key: const Key('chainPickerNone'),
                       textAlign: TextAlign.center,
                       style: theme.textTheme.bodyMedium?.copyWith(
@@ -163,9 +195,9 @@ class _ChainPickerSheetState extends State<ChainPickerSheet> {
                 )
               else
                 SliverList.builder(
-                  itemCount: shown.length,
+                  itemCount: rows.length,
                   itemBuilder: (context, i) {
-                    final c = shown[i];
+                    final c = rows[i];
                     final label = chainPickerLabel(c, zh: zh);
                     return ListTile(
                       key: Key('chainPick-${c.key}'),
@@ -185,9 +217,13 @@ class _ChainPickerSheetState extends State<ChainPickerSheet> {
   }
 }
 
-/// Shows the chain search; the picked chain's key, or null.
-Future<String?> showChainPickerSheet(BuildContext context, {String? exclude}) =>
-    showModalBottomSheet<String>(
+/// Shows the chain search; the picked chain's key, or null. [why]: see
+/// [ChainPickerSheet.why].
+Future<String?> showChainPickerSheet(
+  BuildContext context, {
+  String? exclude,
+  String? why,
+}) => showModalBottomSheet<String>(
       context: context,
       isScrollControlled: true,
       showDragHandle: true,
@@ -195,5 +231,6 @@ Future<String?> showChainPickerSheet(BuildContext context, {String? exclude}) =>
       builder: (_) => ChainPickerSheet(
         key: const Key('chainPickerSheet'),
         exclude: exclude,
+        why: why,
       ),
     );

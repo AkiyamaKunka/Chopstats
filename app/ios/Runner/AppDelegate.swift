@@ -52,6 +52,11 @@ import workmanager_apple
   func didInitializeImplicitFlutterEngine(_ engineBridge: FlutterImplicitEngineBridge) {
     GeneratedPluginRegistrant.register(with: engineBridge.pluginRegistry)
     AppDelegate.registerAppPlugins(with: engineBridge.pluginRegistry)
+    // The app icon's quick actions come to the scene, which shows this
+    // engine and no other (ShortcutsPlugin.swift).
+    if let registrar = engineBridge.pluginRegistry.registrar(forPlugin: "ShortcutsPlugin") {
+      ShortcutsPlugin.register(with: registrar)
+    }
   }
 
   /// shared_preferences' name for Dart's 'background.native_launch_iso'
@@ -113,12 +118,13 @@ import workmanager_apple
   /// The plugins that live in this target (ImageIOPlugin.swift,
   /// BackgroundTimePlugin.swift, PhotoChangesPlugin.swift,
   /// PlacesPlugin.swift, CloudBackupPlugin.swift,
-  /// BackgroundSchedulePlugin.swift), for every engine: the app's own and
-  /// workmanager's headless background engine. Only the app's engine calls
-  /// the background-time, places and background-schedule channels;
-  /// registering them in both keeps one path. The photo change history is
-  /// read by both, and so is iCloud Backup (the background run may update
-  /// a backup this install already owns).
+  /// BackgroundSchedulePlugin.swift, StorefrontPlugin.swift), for every
+  /// engine: the app's own and workmanager's headless background engine.
+  /// Only the app's engine calls the background-time, places and
+  /// background-schedule channels; registering them in both keeps one path.
+  /// The photo change history is read by both, and so are the App Store's
+  /// country and iCloud Backup (the background run may update a backup this
+  /// install already owns).
   static func registerAppPlugins(with registry: FlutterPluginRegistry) {
     if let registrar = registry.registrar(forPlugin: "ImageIOPlugin") {
       ImageIOPlugin.register(with: registrar)
@@ -137,6 +143,9 @@ import workmanager_apple
     }
     if let registrar = registry.registrar(forPlugin: "BackgroundSchedulePlugin") {
       BackgroundSchedulePlugin.register(with: registrar)
+    }
+    if let registrar = registry.registrar(forPlugin: "StorefrontPlugin") {
+      StorefrontPlugin.register(with: registrar)
     }
   }
 }

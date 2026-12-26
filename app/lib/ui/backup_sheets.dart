@@ -23,6 +23,43 @@ String backupSizeLabel(int bytes) {
   return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
 }
 
+/// Whole sentences one after another: Chinese puts no space between them.
+String joinSentences(AppLocalizations l, Iterable<String> sentences) =>
+    sentences.join(l.localeName.startsWith('zh') ? '' : ' ');
+
+/// What a running restore is at: Today's row and the status line under the
+/// iCloud Backup switch.
+String restoreProgressLine(AppLocalizations l, RestoreProgress p) =>
+    p.mealsIn && p.of > 0
+        // The month being fetched, never one past the last.
+        ? l.todayRestoringPictures(
+            p.months < p.of ? p.months + 1 : p.of, p.of)
+        : l.todayRestoring;
+
+/// What a merge before a takeover came to ([BackupCoordinator.lastMerge]):
+/// [done] and the meals it corrected, or why it did not work (null).
+String takeOverMessage(
+        AppLocalizations l, RestoreSummary? merge, String? done) =>
+    done == null
+        ? merge == null || merge.ok
+            ? l.backupActionFailed
+            : restoreFailedText(l, merge, l.backupActionFailed)
+        : joinSentences(l, [
+            done,
+            if (merge != null && merge.mealsCorrected > 0)
+              l.importMealsCorrected(merge.mealsCorrected),
+          ]);
+
+/// Why a restore did not work: the phone is full, the backup is a newer
+/// app's, or [otherwise].
+String restoreFailedText(
+        AppLocalizations l, RestoreSummary s, String otherwise) =>
+    s.storageFull
+        ? l.errStorageFull
+        : s.refused > 0
+            ? l.backupRestoreTooNew
+            : otherwise;
+
 /// The backup's date as the sheets show it ('Nov 9', '11月9日':
 /// AppFormats.shortDate), from a header's exported_at, else its last day.
 String backupDateLabel(BuildContext context, BackupHeader h) {
@@ -85,8 +122,11 @@ bool backupHasWritten(BackupStatus s) => s.lastOkAt != null;
 /// backups are blocked (another install's file, one changed outside the
 /// app or unreadable) or paused (the backup gone, a much smaller record),
 /// nothing of this iPhone's is copied, so the footer says so and points to
-/// an export (never "they come back if you reinstall"). Otherwise it names
-/// the Files app once a backup landed.
+/// an export (never "they come back if you reinstall"). With the iCloud
+/// storage full the copy stays on this phone, so it promises nothing
+/// either; an older copy may still be in iCloud, so it does not say that
+/// nothing is there. Nor while every backup so far failed: there is no copy.
+/// Otherwise it names the Files app once a backup landed.
 String backupFooter(AppLocalizations l, BackupStatus s) => switch (s.state) {
       BackupState.off ||
       BackupState.noAccount ||
@@ -97,7 +137,21 @@ String backupFooter(AppLocalizations l, BackupStatus s) => switch (s.state) {
       BackupState.missing ||
       BackupState.shrink =>
         l.backupICloudFooterOff,
+      BackupState.quota => l.backupICloudFooterQuota,
+      BackupState.failed when !backupHasWritten(s) => l.backupICloudFooterOff,
       _ => backupHasWritten(s) ? l.backupICloudFooter : l.backupICloudFooterBefore,
+    };
+
+/// What a backup the user started says. A run that landed has written the
+/// file on this iPhone only: iCloud uploads it later, and not at all
+/// without a network, so "Backed up." waits until iCloud says it has it.
+/// Someone about to erase the phone goes by this line.
+String backupRunMessage(AppLocalizations l, BackupState state) =>
+    switch (state) {
+      BackupState.ok => l.backupDone,
+      BackupState.uploading => l.backupDoneUploading,
+      BackupState.quota => l.backupStatusQuota,
+      _ => l.backupActionFailed,
     };
 
 /// What a delete says: done, done in part (try again), or not done.
@@ -228,16 +282,19 @@ Future<void> showRestoreOffer(BuildContext context, BackupCoordinator backup,
       final s = await backup.restore(candidate);
       if (!context.mounted) return;
       if (!s.ok) {
-        _snack(context, l.backupRestoreFailed);
+        _snack(context, restoreFailedText(l, s, l.backupRestoreFailed));
       } else {
         _snack(
             context,
-            [
+            joinSentences(l, [
               l.backupRestoreDone(s.mealsAdded, s.thumbsAdded),
+              if (s.mealsCorrected > 0)
+                l.importMealsCorrected(s.mealsCorrected),
               if (s.failedMonths > 0) l.backupRestorePartial(s.failedMonths),
               if (s.mealsSkippedDeleted > 0)
                 l.importDeletedLeftOut(s.mealsSkippedDeleted),
-            ].join(' '));
+              if (s.refused > 0) l.backupRestoreRefused(s.refused),
+            ]));
       }
     case _OfferChoice.fresh:
       final sure = await confirmBackupDestructive(context,
@@ -302,7 +359,11 @@ Future<void> showTakeOverSheet(BuildContext context, BackupCoordinator backup,
     if (!sure || !context.mounted) return;
   }
   final ok = await backup.takeOver(replace: choice == _TakeOver.replace);
-  if (context.mounted) _snack(context, ok ? l.backupDone : l.backupActionFailed);
+  if (!context.mounted) return;
+  _snack(
+      context,
+      takeOverMessage(l, backup.lastMerge,
+          ok ? backupRunMessage(l, backup.status.value.state) : null));
 }
 
 enum _TurnOff { keep, delete }

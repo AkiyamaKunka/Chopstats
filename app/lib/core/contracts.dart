@@ -153,6 +153,7 @@ final class DayIntake {
     this.carbsG = 0,
     this.fatG = 0,
     this.kcalWithMacros = 0,
+    this.named = const [],
   });
 
   /// As stored: an import can leave text here that is not a date.
@@ -166,6 +167,13 @@ final class DayIntake {
   /// meal typed in with calories only has none, and a day full of those
   /// would read as a day without protein.
   final num kcalWithMacros;
+
+  /// Those of its meals that have a name, in the order they were eaten in;
+  /// [minute] is the meal's clock.
+  final List<({int minute, String name})> named;
+
+  /// What was eaten, for a list of days.
+  List<String> get names => [for (final meal in named) meal.name];
 }
 
 /// Persistence seam (spec §2, §5 read shapes).
@@ -181,6 +189,12 @@ abstract class MealsDao {
   /// the difference: the user's typed numbers must not vanish silently.
   Future<MealSaveResult> saveMealWithOutcome(Meal meal,
       {IngestionStatus? markStatus, String? ownerStamp});
+
+  /// Logs [meals], which belong together (one description can be several),
+  /// in one transaction: all of them or, when it throws, none. Their ids, in
+  /// the same order. For meals without a photo: no photo ledger is read or
+  /// written.
+  Future<List<int>> saveMeals(List<Meal> meals);
 
   /// The meal [mealId] as stored ([MealSnapshot]), or null when no such
   /// meal exists. Read-only.
@@ -405,6 +419,16 @@ abstract class MealsDao {
   Future<List<BackupThumb>> thumbsForMonth(String month);
 }
 
+/// A food log that can let go of the photos a closed app left in the middle
+/// of their check (SqfliteMealsDao).
+abstract interface class InterruptedPhotoStore {
+  /// Releases every automatic photo that has been in work since before
+  /// [before], so that the next scan takes it up again. Only when no run can
+  /// still be working on one (background_glue.dart
+  /// releaseInterruptedPhotos).
+  Future<void> releaseInterrupted(DateTime before);
+}
+
 /// [MealsDao.backupCounts].
 class BackupCounts {
   const BackupCounts({
@@ -487,6 +511,9 @@ class ImportSummary {
       this.thumbsAdded = 0,
       this.thumbsSkipped = 0,
       this.mealsSkippedDeleted = 0,
+      this.mealsCorrected = 0,
+      this.mealsDiffer = 0,
+      this.refused = const {},
       this.noMatchingMeals = false});
   final Map<String, int> added;
 
@@ -504,6 +531,29 @@ class ImportSummary {
   /// Photo meals in the file that were deleted on this phone and so not
   /// brought back; counted in [skipped] too.
   final int mealsSkippedDeleted;
+
+  /// Meals here that nobody had changed and that now have the numbers the
+  /// user corrected in the file's copy; counted in [skipped] too.
+  final int mealsCorrected;
+
+  /// Meals corrected here and in the file, to different numbers: the ones
+  /// here stay, as no row says which correction is the later one. Counted in
+  /// [skipped] too.
+  final int mealsDiffer;
+
+  /// By table, the file's rows this version of the app cannot store;
+  /// counted in [skipped] too.
+  final Map<String, int> refused;
+
+  /// [refused] in the tables whose rows a user knows as records (not the
+  /// list of photos looked at).
+  int get refusedRecords => refused.entries
+      .where((e) => e.key != 'photo_ingestions')
+      .fold(0, (a, e) => a + e.value);
+
+  /// The import changed something here.
+  bool get changedAnything =>
+      totalAdded > 0 || thumbsAdded > 0 || mealsCorrected > 0;
 
   /// A file that held pictures only, none of which belongs to a meal on
   /// this phone (import the records file first).
@@ -635,16 +685,23 @@ class TextIntentOutcome {
 /// default method on [AnalyzerService]: the test fakes `implements` it, and
 /// an outcome VALUE (not a "last error" field) keeps the shared analyzer
 /// free of per-call state.
+///
+/// [stillWanted] is asked before the text goes out again: the own server is
+/// asked for up to two minutes while it is busy. False ends the call with the
+/// failure it has.
 abstract interface class TextIntentExplainer {
-  Future<TextIntentOutcome> textIntentOutcome(String prompt);
+  Future<TextIntentOutcome> textIntentOutcome(String prompt,
+      {bool Function()? stillWanted});
 }
 
 /// [AnalyzerService.textIntent] with its failure reason when [analyzer] can
-/// give one; otherwise the plain reply with no reason.
-Future<TextIntentOutcome> askTextIntent(
-    AnalyzerService analyzer, String prompt) async {
+/// give one; otherwise the plain reply with no reason. [stillWanted]: see
+/// [TextIntentExplainer].
+Future<TextIntentOutcome> askTextIntent(AnalyzerService analyzer, String prompt,
+    {bool Function()? stillWanted}) async {
   if (analyzer is TextIntentExplainer) {
-    return (analyzer as TextIntentExplainer).textIntentOutcome(prompt);
+    return (analyzer as TextIntentExplainer)
+        .textIntentOutcome(prompt, stillWanted: stillWanted);
   }
   return TextIntentOutcome(await analyzer.textIntent(prompt));
 }
@@ -782,18 +839,55 @@ class NlReply {
       this.applied = false});
 }
 
-/// Result of describing a meal in free text: [analysis] on success (the
-/// coerced food analysis, NOT yet saved), else [error] for display.
+/// What helps with a description that could not be estimated.
+enum DescribeHelp {
+  /// Sending it again may.
+  again,
+
+  /// The key, the model, the account or the AI service has to be put right
+  /// first.
+  settings,
+
+  /// Other words: the same ones would be answered the same.
+  words,
+}
+
+/// Result of describing a meal in free text: the food analyses the reply
+/// holds (coerced, NOT yet saved), else [error] for display.
 class DescribeOutcome {
-  const DescribeOutcome({this.analysis, this.error, this.warning});
+  const DescribeOutcome(
+      {this.analysis,
+      this.more = const [],
+      this.error,
+      this.passing = false,
+      this.quotaPaused = false,
+      this.help = DescribeHelp.again});
+
+  /// The meal; the first one when the text described several.
   final Map<String, dynamic>? analysis;
+
+  /// The other meals of the text ("eggs for breakfast, then a salad for
+  /// lunch"). Every one of them is logged: dropping one would under-count
+  /// the user's day with no way to notice.
+  final List<Map<String, dynamic>> more;
+
   final String? error;
 
-  /// Non-fatal honesty: set when the reply described MORE meals than the
-  /// single previewed one. Silently keeping the first would under-count the
-  /// user's day with no way to notice.
-  final String? warning;
+  /// The same text sent again may be answered: the AI could not be reached,
+  /// or was busy. False for a refusal that would come again (a wrong key,
+  /// the day's quota), and for every answer the AI did give: the same words
+  /// would be paid for again and most likely answered the same.
+  final bool passing;
+
+  /// Refused for Gemini's daily limit. [error] names the end of the pause as
+  /// of this moment ("tomorrow"): what shows it later words it again.
+  final bool quotaPaused;
+
+  /// What the user can do about [error].
+  final DescribeHelp help;
+
   bool get ok => analysis != null;
+  List<Map<String, dynamic>> get meals => [?analysis, ...more];
 }
 
 /// The hardened NL executor (spec §4): builds the prompt from the meals
@@ -805,13 +899,15 @@ abstract class NlExecutor {
   Future<String> confirmPendingDelete(List<int> mealIds);
 
   /// Analyze free text as a NEW meal ONLY — never a correction or delete —
-  /// and return it for PREVIEW without saving. Works in any language (the
-  /// shared prompt is multilingual). The dedicated entry exists because
+  /// and return it without saving (ui/described_meals.dart logs it). Works
+  /// in any language (the shared prompt is multilingual). The dedicated
+  /// entry exists because
   /// handleText is intent-routed: "a latte and two eggs" against a
   /// non-empty recent-meals list can legitimately parse as a correction of
   /// an existing meal, which is not what someone typing into a "describe a
-  /// meal" box means.
-  Future<DescribeOutcome> describeMeal(String text);
+  /// meal" box means. [stillWanted]: see [TextIntentExplainer].
+  Future<DescribeOutcome> describeMeal(String text,
+      {bool Function()? stillWanted});
 }
 
 /// Photo intake events (spec §6). Implementations: Android background watch
@@ -865,9 +961,9 @@ class IntakePhoto {
 
   /// Asked right before the photo is sent: no lets it go unsent, to be
   /// offered again. The camera-roll scans set it, because a photo can take
-  /// seconds to read, and the user can meanwhile agree to another AI service
-  /// or choose to look back less (services/photo/catch_up_reach.dart). Null:
-  /// nothing to ask.
+  /// seconds to read, and the user can meanwhile switch Watch Camera Roll
+  /// off, agree to another AI service or choose to look back less
+  /// (services/photo/catch_up_reach.dart). Null: nothing to ask.
   final bool Function()? mayStillGo;
 
   /// Not a photo: the files of share [shareDelivery] that gave none

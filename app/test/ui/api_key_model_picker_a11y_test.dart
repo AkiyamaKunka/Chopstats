@@ -40,14 +40,14 @@ void main() {
       Locale('en'),
       'Model',
       'gemini-3.8-flash — fast, free-tier default',
-      'gemini-3.1-pro-preview — strongest, slower',
+      'gemini-3.1-pro-preview — strongest, paid',
       'Custom — type a model name…',
     ),
     (
       Locale('zh'),
       '模型',
       'gemini-3.8-flash — 速度快，有免费额度，默认',
-      'gemini-3.1-pro-preview — 最强，较慢',
+      'gemini-3.1-pro-preview — 最强，付费',
       '自定义 — 输入模型名…',
     ),
   ]) {

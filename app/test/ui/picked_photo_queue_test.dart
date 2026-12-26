@@ -9,11 +9,15 @@ import 'dart:async';
 import 'package:calorie_tracker/core/coerce.dart' show isoDate;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
+import 'package:calorie_tracker/l10n/app_localizations_en.dart';
+import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/analysis_keep_alive.dart';
 import 'package:calorie_tracker/ui/ai_consent.dart';
+import 'package:calorie_tracker/ui/di.dart' show pickedLineAnnouncer;
 import 'package:calorie_tracker/ui/meal_reveal.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/picked_photo_queue.dart';
+import 'package:calorie_tracker/ui/picked_tally.dart';
 import 'package:calorie_tracker/ui/services.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -34,7 +38,10 @@ PhotoOutcome _failed(AnalysisErrorKind kind) =>
 /// A library, a pipeline whose answers the test gives, and a screen that
 /// takes the answers while [there].
 class _World {
-  _World({FakeSettings? settings, AnalysisKeepAlive? keepAlive})
+  _World(
+      {FakeSettings? settings,
+      AnalysisKeepAlive? keepAlive,
+      bool together = false})
       : settings = settings ?? FakeSettings() {
     queue = PickedPhotoQueue(
       loadOriginal: (asset) async {
@@ -58,6 +65,11 @@ class _World {
       },
       settings: this.settings,
       announce: said.add,
+      announceLine: together
+          ? (line) => said.add(PhotoOutcome(PhotoOutcomeKind.saved,
+              pickedLineSaid(AppLocalizationsEn(), line),
+              mealId: line.lastMeal?.mealId))
+          : null,
       keepAlive: keepAlive,
     )..enter(_take);
   }
@@ -697,6 +709,139 @@ void main() {
       expect(w.taken, isEmpty);
       expect(w.queue.checked, 0);
       expect(w.queue.last, isNull);
+    });
+
+    PhotoOutcome on(String date, int meal) =>
+        PhotoOutcome(PhotoOutcomeKind.saved, 'Meal logged',
+            mealId: meal, mealDate: date);
+
+    test('in the app several photos are said together, once the line is over',
+        () async {
+      final w = _World(together: true);
+      for (final id in ['a', 'b', 'c', 'd']) {
+        w.pick(id);
+      }
+      await settle();
+      w.leave();
+      await w.answer('a', on(isoDate(DateTime.now()), 11));
+      await w.answer('b', on('2026-07-30', 12));
+      await w.answer('c', _notFood);
+      expect(w.said, isEmpty);
+      await w.answer('d', _failed(AnalysisErrorKind.badPhoto));
+      expect(w.said.single.message,
+          '4 photos checked. 2 meals logged, 1 of them on an earlier day · '
+          '1 without food · 1 not analyzed');
+      expect(w.said.single.mealId, 12);
+      expect(w.queue.checked, 0);
+    });
+
+    test('the message has a View to the last meal, and none without a meal',
+        () async {
+      final reveals = MealReveals();
+      final plain = <String>[], withView = <String>[];
+      VoidCallback? view;
+      final say = pickedLineAnnouncer(
+          l10n: AppLocalizationsEn.new,
+          notify: plain.add,
+          reveals: reveals,
+          notifyView: (message, action, onAction, available, changes) {
+            withView.add('$message [$action]');
+            view = onAction;
+          });
+      final w = _World()
+        ..pick('a')
+        ..pick('b');
+      await settle();
+      await w.answer('a', _saved(11));
+      await w.answer('b', _notFood);
+      say(w.queue);
+      expect(withView,
+          ['2 photos checked. 1 meal logged · 1 without food [View]']);
+      view!();
+      expect(reveals.waiting, const MealReveal(11));
+
+      final none = _World()
+        ..pick('a')
+        ..pick('b');
+      await settle();
+      await none.answer('a', _notFood);
+      await none.answer('b', _notFood);
+      say(none.queue);
+      expect(plain, ['2 photos checked. 2 without food']);
+    });
+
+    test('a single one is said in its own words', () async {
+      final w = _World(together: true)..pick('a');
+      await settle();
+      w.leave();
+      await w.answer('a', _saved(11));
+      expect(w.said.single.message, 'Meal logged');
+      expect(w.said.single.mealId, 11);
+    });
+
+    test('the line ends early: what came before it, then why', () async {
+      final w = _World(together: true);
+      for (final id in ['a', 'b', 'c', 'd']) {
+        w.pick(id);
+      }
+      await settle();
+      w.leave();
+      await w.answer('a', _saved(11));
+      await w.answer('b', _saved(12));
+      await w.answer('c', _offline);
+      expect(w.said, hasLength(2));
+      expect(w.said.first.message, '2 photos checked. 2 meals logged');
+      expect(w.said.last.errorKind, AnalysisErrorKind.network);
+      expect(w.said.last.unsent, 1);
+    });
+
+    test('a screen that is there at the end shows it, and nothing is said',
+        () async {
+      final w = _World(together: true);
+      for (final id in ['a', 'b', 'c']) {
+        w.pick(id);
+      }
+      await settle();
+      w.leave();
+      await w.answer('a', _saved(11));
+      await w.answer('b', _saved(12));
+      w.there = true;
+      w.queue.enter(w._take);
+      await w.answer('c', _saved(13));
+      expect(w.said, isEmpty);
+      expect(w.queue.checked, 3);
+      w.leave();
+      expect(w.said, isEmpty);
+    });
+
+    test('left again after a look: the message is about the whole line',
+        () async {
+      final w = _World(together: true);
+      for (final id in ['a', 'b', 'c']) {
+        w.pick(id);
+      }
+      await settle();
+      w.leave();
+      await w.answer('a', _saved(11));
+      w.there = true;
+      w.queue.enter(w._take);
+      await w.answer('b', _saved(12));
+      w.leave();
+      await w.answer('c', _saved(13));
+      expect(w.said.single.message, '3 photos checked. 3 meals logged');
+    });
+
+    test('meals that are all of another day, in both languages', () async {
+      final w = _World()
+        ..pick('a')
+        ..pick('b');
+      await settle();
+      await w.answer('a', on('2026-07-30', 11));
+      await w.answer('b', on('2026-07-30', 12));
+      expect(pickedTally(AppLocalizationsEn(), w.queue),
+          '2 meals logged on earlier days');
+      expect(pickedLineSaid(AppLocalizationsZh(), w.queue),
+          '已检查 2 张照片。已记录 2 餐，都是今天之前的');
     });
 
     test('it ends early: said once, with the number of photos that were not '

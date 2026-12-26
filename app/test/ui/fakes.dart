@@ -3,6 +3,7 @@
 library;
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:typed_data';
 
 import 'package:flutter/foundation.dart'
@@ -29,6 +30,8 @@ import 'package:calorie_tracker/services/backup/file_pick_channel.dart'
 import 'package:calorie_tracker/services/backup/save_file_channel.dart'
     show SaveFileStatus;
 import 'package:calorie_tracker/services/describe_draft.dart';
+import 'package:calorie_tracker/services/local_store.dart'
+    show LocalNoBackupStore;
 import 'package:calorie_tracker/services/meal_checks_done.dart'
     show MealChecksDone;
 import 'package:calorie_tracker/services/photo/photo_library.dart';
@@ -38,6 +41,7 @@ import 'package:calorie_tracker/services/photo/scan_status.dart'
     show PhotoScanStatus;
 import 'package:calorie_tracker/services/usual/usual_foods.dart'
     show UsualChoices, UsualFoods;
+import 'package:calorie_tracker/ui/described_meals.dart' show DescribedMeals;
 import 'package:calorie_tracker/ui/meal_in_use.dart';
 import 'package:calorie_tracker/ui/meal_reveal.dart' show MealReveals;
 import 'package:calorie_tracker/ui/meal_thumbs.dart' show MealThumbResolver;
@@ -45,6 +49,7 @@ import 'package:calorie_tracker/ui/photo_pipeline.dart';
 import 'package:calorie_tracker/ui/picked_photo_queue.dart'
     show PickedPhotoQueue;
 import 'package:calorie_tracker/ui/restaurant_assist_controls.dart';
+import 'package:calorie_tracker/ui/screens/add_flow.dart' show AddTextScreen;
 import 'package:calorie_tracker/ui/services.dart';
 
 import '../support/fake_meals_dao.dart';
@@ -164,11 +169,61 @@ class FakeExecutor implements NlExecutor, MealNoteCorrector {
   });
   final List<String> describedTexts = [];
 
+  /// Awaited before a describe answers: the request on its way.
+  Future<void> Function()? onDescribe;
+
   @override
-  Future<DescribeOutcome> describeMeal(String text) async {
+  Future<DescribeOutcome> describeMeal(String text,
+      {bool Function()? stillWanted}) async {
     describedTexts.add(text);
-    return nextDescribe;
+    final outcome = nextDescribe;
+    await onDescribe?.call();
+    return outcome;
   }
+}
+
+/// The phone's store, in memory: it outlives what writes to it, as a file
+/// outlives the app.
+class FakeLocalStore implements LocalNoBackupStore {
+  final Map<String, Map<String, Object?>> documents = {};
+
+  /// Holds a read until it completes.
+  Completer<void>? slowRead;
+
+  /// Without room: nothing is written over a document that is there, as the
+  /// new one is written beside it first.
+  bool full = false;
+
+  @override
+  Future<Map<String, Object?>> read(String name, {int? version}) async {
+    await slowRead?.future;
+    final document = documents[name] ?? {};
+    return version == null || document['v'] == version ? document : {};
+  }
+
+  /// As the phone's store: only a name and values that a file can have.
+  @override
+  Future<bool> write(String name, Map<String, Object?> document,
+      {required int version}) async {
+    if (full && documents.containsKey(name)) return false;
+    if (!RegExp(r'^[a-z][a-z0-9_]{0,63}$').hasMatch(name)) return false;
+    try {
+      documents[name] = jsonDecode(jsonEncode({...document, 'v': version}))
+          as Map<String, Object?>;
+    } catch (_) {
+      return false;
+    }
+    return true;
+  }
+
+  @override
+  Future<bool> delete(String name) async {
+    documents.remove(name);
+    return true;
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }
 
 class FakeSettings with ChangeNotifier implements SettingsStore {
@@ -296,6 +351,8 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
   bool skipNearCopies;
   @override
   bool logCheckHidden = false;
+  @override
+  bool mealCards = true;
   @override
   String dietaryProfile;
   @override
@@ -496,6 +553,7 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
     bool? watchGlasses,
     bool? skipNearCopies,
     bool? logCheckHidden,
+    bool? mealCards,
     String? dietaryProfile,
     String? serverBaseUrl,
     String? serverBackend,
@@ -532,6 +590,7 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
     if (watchGlasses != null) this.watchGlasses = watchGlasses;
     if (skipNearCopies != null) this.skipNearCopies = skipNearCopies;
     if (logCheckHidden != null) this.logCheckHidden = logCheckHidden;
+    if (mealCards != null) this.mealCards = mealCards;
     if (dietaryProfile != null) this.dietaryProfile = dietaryProfile;
     if (serverBaseUrl != null) this.serverBaseUrl = serverBaseUrl;
     if (serverBackend != null) this.serverBackend = serverBackend;
@@ -641,6 +700,7 @@ UiServices makeServices({
   FakePicker? picker,
   FakeIntake? intake,
   bool grantPhotoPermission = true,
+  Future<bool?> Function()? fullPhotoAccess,
   Future<PhotoOutcome> Function(IntakePhoto photo)? processPhoto,
   void Function(PhotoOutcome outcome)? announceOutcome,
   Future<void> Function()? openSystemSettings,
@@ -660,12 +720,15 @@ UiServices makeServices({
   MealThumbResolver? thumbs,
   Stream<Uri>? setupLinks,
   PickedPhotoQueue? pickedPhotos,
+  DescribedMeals? describedMeals,
 }) {
   final s = settings ?? FakeSettings();
+  final d = dao ?? FakeDao();
+  final e = executor ?? FakeExecutor();
   return UiServices(
-    dao: dao ?? FakeDao(),
+    dao: d,
     analyzer: analyzer ?? FakeAnalyzer(),
-    executor: executor ?? FakeExecutor(),
+    executor: e,
     settings: s,
     // Same wiring as production di.dart: the settings object IS the
     // change signal the app re-locales on.
@@ -673,6 +736,7 @@ UiServices makeServices({
     picker: picker ?? FakePicker(),
     photoIntake: intake ?? FakeIntake(),
     requestPhotoPermission: () async => grantPhotoPermission,
+    fullPhotoAccess: fullPhotoAccess,
     processPhoto: processPhoto,
     announceOutcome: announceOutcome,
     openSystemSettings: openSystemSettings,
@@ -692,7 +756,28 @@ UiServices makeServices({
     thumbs: thumbs,
     setupLinks: setupLinks,
     pickedPhotos: pickedPhotos,
+    // As in the app, with nothing kept on the phone.
+    describedMeals:
+        describedMeals ?? DescribedMeals(executor: e, dao: d, settings: s),
   );
+}
+
+/// Describe a meal over fakes: what is sent goes to [executor], and the meal
+/// it becomes to [dao].
+AddTextScreen describePage({
+  FakeExecutor? executor,
+  FakeDao? dao,
+  FakeSettings? settings,
+  DescribeDraft? draft,
+}) {
+  final s = settings ?? FakeSettings();
+  return AddTextScreen(
+      line: DescribedMeals(
+          executor: executor ?? FakeExecutor(),
+          dao: dao ?? FakeDao(),
+          settings: s),
+      settings: s,
+      draft: draft);
 }
 
 // ─── Usual foods (usual-foods spec §3-§4) ─────────────────────────────

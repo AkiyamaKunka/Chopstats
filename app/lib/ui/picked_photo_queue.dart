@@ -9,19 +9,27 @@
 /// The AI consent is the screen's question, asked before it adds a photo or
 /// retries (ui/ai_consent.dart ensureAiConsent); the pipeline reads the
 /// answer again at each photo's turn (photo_pipeline.dart AiSendGate).
+///
+/// Which photos are in line is kept on the phone, outside its backups, so that
+/// a line the phone closed the app over goes on at the next start
+/// ([PickedPhotoQueue.resume]).
 library;
 
-import 'dart:async' show Completer, Timer, unawaited;
+import 'dart:async' show Completer, Timer, scheduleMicrotask, unawaited;
 
-import 'package:flutter/foundation.dart' show ChangeNotifier, VoidCallback;
+import 'package:flutter/foundation.dart'
+    show ChangeNotifier, VoidCallback, listEquals;
 
+import '../core/coerce.dart' show isoDate;
 import '../core/contracts.dart' show IntakePhoto;
 import '../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../services/analysis_keep_alive.dart';
-import '../services/photo/filename_dates.dart' show datedForPage;
+import '../services/local_store.dart' show LocalNoBackupStore, pruneByTtl;
+import '../services/photo/filename_dates.dart'
+    show datedForPage, exifCapturedAt, validateCapturedAt;
 import 'meal_reveal.dart' show MealReveal, revealForMeal;
 import 'photo_pipeline.dart';
-import 'services.dart' show RecentAsset, SettingsStore;
+import 'services.dart' show ChosenPhoto, RecentAsset, SettingsStore;
 
 /// What one picked photo came to.
 class PickedPhotoAnswer {
@@ -54,16 +62,45 @@ enum PickedPhotoState {
 
 class _Picked {
   _Picked(this.asset,
-      {required this.apart, required this.day, required this.onUnreadable});
+      {required this.apart,
+      required this.day,
+      required this.onUnreadable,
+      required this.since,
+      this.sends = 0,
+      this.resumed = false});
 
   final RecentAsset asset;
   final bool apart;
   final String? day;
   final VoidCallback onUnreadable;
 
+  /// When it was picked, how many times it had its turn, and whether it comes
+  /// from a line the app was closed over.
+  final DateTime since;
+  int sends;
+  final bool resumed;
+
   /// The photo of its last turn, kept while the line stands still: Retry
   /// hands in the very same one and reads nothing again.
   IntakePhoto? photo;
+}
+
+/// Deletes the copies of [photos] once nothing needs them: at once those that
+/// are not in [line], the others as they leave it. For a screen that closes;
+/// before that, its user can ask for any of them again.
+void deleteWhenDone(PickedPhotoQueue line, Iterable<ChosenPhoto> photos) {
+  final kept = [...photos];
+  late final VoidCallback look;
+  look = () {
+    kept.removeWhere((photo) {
+      if (line.stateOf(photo.id) != null) return false;
+      unawaited(photo.delete());
+      return true;
+    });
+    if (kept.isEmpty) line.removeListener(look);
+  };
+  line.addListener(look);
+  look();
 }
 
 class PickedPhotoQueue extends ChangeNotifier {
@@ -72,8 +109,28 @@ class PickedPhotoQueue extends ChangeNotifier {
     required this.process,
     required this.settings,
     this.announce,
+    this.announceLine,
     this.keepAlive,
+    this.store,
+    this._clock = DateTime.now,
   });
+
+  /// Where the line is kept; null: nowhere (tests).
+  final LocalNoBackupStore? store;
+  final DateTime Function() _clock;
+
+  /// The document: `{photos: [{id, taken, picked, apart?, day?, sends}]}`.
+  static const document = 'picked_photos';
+  static const documentVersion = 1;
+
+  /// How long a photo that waits is still checked at a start: a day, as a
+  /// shared one is (ShareIntake.strandedMaxAge). Logged later, it would come
+  /// as a surprise.
+  static const keptFor = Duration(days: 1);
+
+  /// A photo that had its turn this often without an answer is not kept any
+  /// more: the app was closed each time, perhaps by the photo itself.
+  static const maxSends = 3;
 
   final Future<IntakePhoto?> Function(RecentAsset asset) loadOriginal;
 
@@ -85,6 +142,11 @@ class PickedPhotoQueue extends ChangeNotifier {
 
   /// Says an answer that no screen has taken (UiServices.announceOutcome).
   final void Function(PhotoOutcome outcome)? announce;
+
+  /// Says what several photos came to that no screen has taken, once the
+  /// line is over or has ended: one message each came for minutes, and hid
+  /// that some meals had gone to another day. Null: each is said by itself.
+  final void Function(PickedPhotoQueue line)? announceLine;
 
   /// How long the read of an original goes on before its photo can be taken
   /// out of the line ([PickedPhotoState.arriving]). An original that is on
@@ -98,6 +160,11 @@ class PickedPhotoQueue extends ChangeNotifier {
   /// enough for a photo of several MB on a slow connection.
   static const longestRead = Duration(minutes: 2);
 
+  /// How long [retry] shows that the photo is checked, at least, before the
+  /// line ends at it again. With no connection the try is over at once, and
+  /// a Retry that changed nothing on the screen looked like a dead button.
+  static const shortestRetry = Duration(milliseconds: 600);
+
   /// Android: a run is one request kept alive from its first photo to its
   /// last, as Photo Coverage's is (coverage_screen.dart). Between two photos,
   /// while the next original is read, nothing else would be in flight.
@@ -107,6 +174,15 @@ class PickedPhotoQueue extends ChangeNotifier {
   final List<_Picked> _line = [];
   bool _running = false;
   int _checked = 0;
+  final Map<PhotoOutcomeKind, int> _came = {};
+
+  /// The dates of the meals logged, and the answers no screen has taken that
+  /// are still to be said ([_sayUnsaid]).
+  final List<String?> _dates = [];
+  final List<PhotoOutcome> _unsaid = [];
+
+  /// No screen is there to show an answer.
+  bool _away = true;
   PhotoOutcome? _last;
   MealReveal? _lastMeal;
   PickedPhotoAnswer? _stopped;
@@ -122,11 +198,40 @@ class PickedPhotoQueue extends ChangeNotifier {
   int get current => _checked + 1;
   int get total => _checked + _line.length;
 
+  int _outside = 0;
+
+  /// A photo that is not in the line is analyzed ([outside]).
+  bool get checkingOutside => _outside > 0;
+
+  /// Runs the analysis of a photo that does not go through the line: one of
+  /// the system picker, which the grid cannot show. Today has a row for it
+  /// all the same, once its screen was left.
+  Future<T> outside<T>(Future<T> Function() run) async {
+    _outside++;
+    notifyListeners();
+    try {
+      return await run();
+    } finally {
+      _outside--;
+      notifyListeners();
+    }
+  }
+
   /// How many photos of this line have an answer, the last answer among
   /// them, and the last meal that was logged or changed.
   int get checked => _checked;
   PhotoOutcome? get last => _last;
+
+  /// How many of the [checked] photos came to [kind].
+  int cameTo(PhotoOutcomeKind kind) => _came[kind] ?? 0;
   MealReveal? get lastMeal => _lastMeal;
+
+  /// How many of the meals logged went to another day than today: a photo's
+  /// meal goes to the day it was taken.
+  int get savedEarlier {
+    final today = isoDate(_clock());
+    return _dates.where((date) => date != null && date != today).length;
+  }
 
   /// The photo the line ended at, and why. The photos behind it are still in
   /// line: [retry] goes on. Null while it goes on, or when it is over.
@@ -168,9 +273,9 @@ class PickedPhotoQueue extends ChangeNotifier {
     } else if (ended.photo != null) {
       _line.removeWhere((p) => p.asset.id == ended.asset.id);
     }
-    _line.add(
-        _Picked(asset, apart: apart, day: day, onUnreadable: onUnreadable));
-    retry();
+    _line.add(_Picked(asset,
+        apart: apart, day: day, onUnreadable: onUnreadable, since: _clock()));
+    _goOn(again: false);
   }
 
   /// Takes a photo out of the line: one that is waiting, the one the line
@@ -189,13 +294,16 @@ class PickedPhotoQueue extends ChangeNotifier {
   }
 
   /// Goes on after [stopped], with the photo that is first in line.
-  void retry() {
+  void retry() => _goOn(again: true);
+
+  void _goOn({required bool again}) {
     _stopped = null;
     notifyListeners();
     if (_running || _line.isEmpty) return;
     _running = true;
     final keepAlive = this.keepAlive;
-    unawaited(keepAlive == null ? _run() : keepAlive.guard(_run));
+    Future<void> run() => _run(again: again);
+    unawaited(keepAlive == null ? run() : keepAlive.guard(run));
   }
 
   /// Forgets a line that does not go on: the photos left in it, its count
@@ -207,8 +315,93 @@ class PickedPhotoQueue extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Puts the photos of a line the phone closed the app over back in line.
+  /// For the start of the app; later calls do nothing.
+  Future<void> resume() => _resumed ??= _resume();
+  Future<void>? _resumed;
+
+  Future<void> _resume() async {
+    final store = this.store;
+    if (store == null) return;
+    final kept = (await store.read(document, version: documentVersion))['photos'];
+    if (kept is! List) return;
+    final photos = [
+      for (final p in kept)
+        if (p is Map) p.cast<String, Object?>()
+    ];
+    _written = const [('', 0)]; // whatever the line is now is written
+    if (_line.isEmpty) _forget();
+    for (final p in pruneByTtl(photos, 'picked', keptFor, now: _clock())) {
+      final id = p['id'], sends = p['sends'], day = p['day'];
+      final taken = DateTime.tryParse('${p['taken']}');
+      if (id is! String || id.isEmpty || taken == null) continue;
+      if (_placeInLine(id) >= 0) continue; // picked again already
+      if (sends is int && sends >= maxSends) continue;
+      // Behind a photo picked meanwhile: the first in line has its turn.
+      _line.add(_Picked(RecentAsset(id, '', taken.toLocal()),
+          apart: p['apart'] == true,
+          day: day is String ? day : null,
+          onUnreadable: () {}, // deleted since, most likely
+          since: DateTime.parse('${p['picked']}'),
+          sends: sends is int ? sends : 0,
+          resumed: true));
+    }
+    if (_stopped == null) {
+      _goOn(again: false);
+    } else {
+      notifyListeners();
+    }
+  }
+
+  /// What was written last, by photo and turns.
+  List<(String, int)> _written = const [];
+  Future<void> _writing = Future<void>.value();
+
+  /// Writes the line where it has changed. A photo of Android's system picker
+  /// is not in it: its copy goes with the app.
+  Future<void> _keep() {
+    final store = this.store;
+    if (store == null) return _writing;
+    return _writing = _writing.then((_) async {
+      await resume(); // or the kept line would be written over
+      final line = [
+        for (final p in _line)
+          if (p.asset is! ChosenPhoto) p
+      ];
+      final now = [for (final p in line) (p.asset.id, p.sends)];
+      if (listEquals(now, _written)) return;
+      _written = now;
+      if (line.isEmpty) {
+        await store.delete(document);
+        return;
+      }
+      await store.write(document, {
+        'photos': [
+          for (final p in line)
+            {
+              'id': p.asset.id,
+              'taken': p.asset.createdAt.toUtc().toIso8601String(),
+              'picked': p.since.toUtc().toIso8601String(),
+              if (p.apart) 'apart': true,
+              'day': ?p.day,
+              'sends': p.sends,
+            }
+        ],
+      }, version: documentVersion);
+    }).catchError((Object _) {}); // it goes on without
+  }
+
+  @override
+  void notifyListeners() {
+    super.notifyListeners();
+    unawaited(_keep());
+  }
+
   void _forget() {
     _checked = 0;
+    _came.clear();
+    _dates.clear();
+    _unsaid.clear();
     _last = null;
     _lastMeal = null;
     _stopped = null;
@@ -216,18 +409,28 @@ class PickedPhotoQueue extends ChangeNotifier {
 
   /// [screen] takes the answers from now on. It returns false when its user
   /// has left: the answer is then said in the app's snackbar ([announce]).
-  void enter(bool Function(PickedPhotoAnswer answer) screen) =>
-      _screen = screen;
+  void enter(bool Function(PickedPhotoAnswer answer) screen) {
+    _screen = screen;
+    _away = false;
+  }
 
   /// [screen] is closed. A line that is going on does so; anything else was
   /// on the screen for its user, and is dropped with it.
   void leave(bool Function(PickedPhotoAnswer answer) screen) {
     if (_screen != screen) return; // another one has come since
     _screen = null;
-    clear();
+    _away = true;
+    if (checking) return;
+    _line.clear();
+    _forget();
+    // In a moment: the screen says so while it is being taken down, and
+    // Today under it, which shows the line too, cannot be built again then.
+    scheduleMicrotask(notifyListeners);
   }
 
-  Future<void> _run() async {
+  Future<void> _run({required bool again}) async {
+    final shown = Completer<void>();
+    final showing = again ? Timer(shortestRetry, shown.complete) : null;
     // The first photo goes to the pipeline whatever the settings say: when
     // nothing can be sent, its answer names what is missing.
     var first = true;
@@ -239,31 +442,63 @@ class PickedPhotoQueue extends ChangeNotifier {
             : PickedPhotoAnswer(picked.asset, _notSendable());
         // Taken out while its original was on the way.
         if (!_line.contains(picked)) continue;
+        if (first && (showing?.isActive ?? false)) {
+          if (answer != null && endsPhotoRun(answer.outcome)) {
+            await shown.future;
+          } else {
+            showing!.cancel();
+          }
+        }
         first = false;
         if (answer == null) {
           _line.remove(picked);
           picked.onUnreadable();
         } else if (endsPhotoRun(answer.outcome)) {
           _stopped = answer;
-          if (!_tell(answer, unsent: _line.length - 1)) {
+          // The app is still there after it, so it does not count as a turn
+          // the app was closed over: three starts without a connection would
+          // give the photo up. The service's own error can be about the photo.
+          if (answer.photo != null && // it had its turn
+              answer.outcome.retryable &&
+              answer.outcome.errorKind != AnalysisErrorKind.serverError) {
+            picked.sends--;
+          }
+          // Photos from before the app was closed were promised a day: with
+          // no screen there the line stands still, for Retry on Recent photos
+          // or the next start.
+          if (!_tell(answer, unsent: _line.length - 1) &&
+              !_line.any((p) => p.resumed)) {
             _line.clear();
             _forget();
           }
         } else {
           _line.remove(picked);
           _checked++;
+          _came.update(answer.outcome.kind, (n) => n + 1, ifAbsent: () => 1);
+          if (answer.outcome.kind == PhotoOutcomeKind.saved) {
+            _dates.add(answer.outcome.mealDate);
+          }
           _last = answer.outcome;
           _lastMeal = revealForMeal(answer.outcome) ?? _lastMeal;
-          _tell(answer);
+          // Logged before the app was closed, and said then. "Duplicate" is
+          // the same for a meal of the last minutes.
+          if (!picked.resumed ||
+              answer.outcome.kind != PhotoOutcomeKind.alreadyTracked &&
+                  answer.outcome.kind != PhotoOutcomeKind.duplicate) {
+            _tell(answer);
+          }
         }
         notifyListeners();
       }
+      // A screen that is there shows what the whole line came to.
+      if (_away) _sayUnsaid();
     } finally {
       // Together with the last look at the line: a photo added after it
       // starts a run of its own.
       _running = false;
+      showing?.cancel();
     }
-    if (_screen == null) clear();
+    if (_screen == null && _stopped == null) clear();
     notifyListeners();
   }
 
@@ -276,9 +511,25 @@ class PickedPhotoQueue extends ChangeNotifier {
       if (photo == null || !_line.contains(picked)) return null;
       if (picked.apart) photo = photo.asSeparateMeal();
       // Its answer is given here, so the pipeline does not say it as well.
-      photo = picked.photo =
-          datedForPage(photo, picked.day).withCallerAnnouncing();
+      photo = datedForPage(photo, picked.day).withCallerAnnouncing();
+      // One with no usable date is logged for the moment it is handed in: for
+      // the user that was when they picked it, not the start that goes on.
+      // The camera's own date is the pipeline's to read, and comes first.
+      if (picked.resumed && photo.capturedAt == null) {
+        final now = DateTime.now();
+        final then = validateCapturedAt(picked.since.toLocal(), now: now);
+        if (then != null &&
+            validateCapturedAt(exifCapturedAt(photo.bytes), now: now) ==
+                null) {
+          photo = photo.withCapturedAt(then);
+        }
+      }
+      picked.photo = photo;
     }
+    // Counted before it is sent: a photo that ends the app is not sent again
+    // at every start.
+    picked.sends++;
+    if (store != null) await _keep();
     return PickedPhotoAnswer(picked.asset, await process(photo), photo: photo);
   }
 
@@ -291,7 +542,9 @@ class PickedPhotoQueue extends ChangeNotifier {
       notifyListeners();
     });
     try {
-      return await Future.any([loadOriginal(asset), unwanted.future])
+      final original =
+          asset is ChosenPhoto ? asset.read() : loadOriginal(asset);
+      return await Future.any([original, unwanted.future])
           .timeout(longestRead);
     } catch (_) {
       return null;
@@ -318,9 +571,30 @@ class PickedPhotoQueue extends ChangeNotifier {
   /// then. [unsent]: how many photos behind it are dropped with it.
   bool _tell(PickedPhotoAnswer answer, {int unsent = 0}) {
     if (_screen?.call(answer) ?? false) return true;
-    try {
-      announce?.call(pickedOutcomeToSay(answer.outcome, unsent: unsent));
-    } catch (_) {}
+    _away = true;
+    if (announceLine != null && !endsPhotoRun(answer.outcome)) {
+      _unsaid.add(answer.outcome); // at the end of the line
+      return false;
+    }
+    _sayUnsaid();
+    _say(answer.outcome, unsent: unsent);
     return false;
+  }
+
+  void _say(PhotoOutcome outcome, {int unsent = 0}) {
+    try {
+      announce?.call(pickedOutcomeToSay(outcome, unsent: unsent));
+    } catch (_) {}
+  }
+
+  /// A single answer in its own words, several by what the line came to.
+  void _sayUnsaid() {
+    final unsaid = [..._unsaid];
+    _unsaid.clear();
+    if (unsaid.length == 1) return _say(unsaid.single);
+    if (unsaid.isEmpty) return;
+    try {
+      announceLine?.call(this);
+    } catch (_) {}
   }
 }

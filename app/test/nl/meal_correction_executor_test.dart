@@ -29,7 +29,8 @@ class _Explaining extends FakeAnalyzer implements TextIntentExplainer {
   int calls = 0;
 
   @override
-  Future<TextIntentOutcome> textIntentOutcome(String prompt) async {
+  Future<TextIntentOutcome> textIntentOutcome(String prompt,
+      {bool Function()? stillWanted}) async {
     calls++;
     lastPrompt = prompt;
     if (throwOnText) throw StateError('network down');

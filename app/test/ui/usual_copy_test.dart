@@ -56,7 +56,6 @@ const Map<String, Map<String, String>> _newKeys = {
   'addUsual': {},
   'usualNowHeader': {},
   'usualMoreHeader': {},
-  'usualRowStats': {'days': 'int', 'day': 'String'},
   'usualLoggedToday': {'time': 'String'},
   'usualScreenHint': {},
   'usualLoggedSnack': {'name': 'String', 'kcal': 'String'},
@@ -66,6 +65,7 @@ const Map<String, Map<String, String>> _newKeys = {
   'usualHiddenSnack': {},
   'usualHiddenRow': {'count': 'int'},
   'usualUnhide': {},
+  'usualEmptyTitle': {},
   'usualEmpty': {},
   'usualAllHidden': {},
   'usualAgainTitle': {},
@@ -130,7 +130,6 @@ final Map<String, String Function(AppLocalizations l)> _render = {
   'addUsual': (l) => l.addUsual,
   'usualNowHeader': (l) => l.usualNowHeader,
   'usualMoreHeader': (l) => l.usualMoreHeader,
-  'usualRowStats': (l) => l.usualRowStats(7, '{day}'),
   'usualLoggedToday': (l) => l.usualLoggedToday('{time}'),
   'usualScreenHint': (l) => l.usualScreenHint,
   'usualLoggedSnack': (l) => l.usualLoggedSnack('{name}', '{kcal}'),
@@ -140,6 +139,7 @@ final Map<String, String Function(AppLocalizations l)> _render = {
   'usualHiddenSnack': (l) => l.usualHiddenSnack,
   'usualHiddenRow': (l) => l.usualHiddenRow(7),
   'usualUnhide': (l) => l.usualUnhide,
+  'usualEmptyTitle': (l) => l.usualEmptyTitle,
   'usualEmpty': (l) => l.usualEmpty,
   'usualAllHidden': (l) => l.usualAllHidden,
   'usualAgainTitle': (l) => l.usualAgainTitle,
@@ -363,10 +363,5 @@ void main() {
     expect(e.usualChipMany(2), 'Your usual numbers for 2 items');
     expect(e.usualHiddenRow(1), 'Hidden foods (1)');
     expect(z.usualHiddenRow(1), '已隐藏的食物（1）');
-    expect(
-      e.usualRowStats(9, 'Tuesday, Nov 4'),
-      '9 of the last 90 days · last logged Tuesday, Nov 4',
-    );
-    expect(z.usualRowStats(9, '11月4日周二'), '最近 90 天里有 9 天 · 上次 11月4日周二');
   });
 }

@@ -66,6 +66,14 @@ void main() {
     'lookup_server_outdated': l.restaurantServerOutdated,
     'lookup_disabled': l.restaurantServerDisabled,
     'lookup_bad_reply': l.assistLookupFailed,
+    // What waiting does not mend says what is wrong.
+    'lookup_no_key': l.errRejectedKey,
+    'lookup_auth': l.errRejectedKey,
+    'lookup_billing': l.errBillingText,
+    'lookup_model_not_found': l.errBadModel,
+    'lookup_search_disabled': l.assistLookupSearchOff,
+    'lookup_network': l.assistLookupNoConnection,
+    'lookup_captive_portal': l.assistLookupNoConnection,
     AssistSkip.placeThrottled: l.assistLookupFailed,
     AssistSkip.placeError: l.assistLookupFailed,
     AssistSkip.error: l.assistLookupFailed,
@@ -88,6 +96,31 @@ void main() {
         expect(say(AssistRun(code), fresh: true), line);
       });
     }
+  });
+
+  test('on the own server the key is the upload key', () {
+    for (final code in ['lookup_auth', 'lookup_no_key']) {
+      expect(
+          manualLookupMessage(l, AssistRun(code),
+              fresh: false,
+              beforeKind: AssistViewKind.none,
+              before: bigMacAnalysis(),
+              ownServer: true),
+          'Your server did not accept the upload key. Check it in Settings.');
+    }
+  });
+
+  test('the user is asked for the chain only where none was found, never '
+      'where a lookup failed or could not run', () {
+    const noChain = {AssistSkip.noBrand, AssistSkip.placeNoFix, 'none_near'};
+    for (final code in {...byCode.keys, ...noChain, AssistSkip.casMiss}) {
+      expect(lookupFoundNoChain(AssistRun(code)), noChain.contains(code),
+          reason: code);
+    }
+    expect(
+        lookupFoundNoChain(
+            AssistRun(AssistReason.notPublished, decision: _notPublished())),
+        isFalse);
   });
 
   test('an answer with nothing usable to write keeps the AI estimate', () {

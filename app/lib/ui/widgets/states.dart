@@ -10,6 +10,7 @@ import 'package:flutter/material.dart';
 import '../l10n.dart';
 import '../large_text.dart';
 import '../theme/tokens.dart';
+import 'headings.dart';
 import 'nav_bar_dimming.dart';
 
 /// A centred empty state: icon, title, optional message and action.
@@ -24,6 +25,7 @@ class EmptyState extends StatelessWidget {
     this.message,
     this.actionLabel,
     this.onAction,
+    this.mainAction = false,
     this.live = false,
   }) : _sliver = false;
 
@@ -34,6 +36,7 @@ class EmptyState extends StatelessWidget {
     this.message,
     this.actionLabel,
     this.onAction,
+    this.mainAction = false,
     this.live = false,
   }) : _sliver = true;
 
@@ -45,6 +48,9 @@ class EmptyState extends StatelessWidget {
   /// button (both, or no button).
   final String? actionLabel;
   final VoidCallback? onAction;
+
+  /// The action is what the screen is about: the solid button.
+  final bool mainAction;
 
   /// Whether a screen reader says [title] when it comes or changes while the
   /// reader is elsewhere, in a field the title answers.
@@ -86,14 +92,17 @@ class EmptyState extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = AppColors.of(context);
     final type = AppTypography.of(context);
+    // Two lines at the largest text sizes.
     final button = actionLabel != null && onAction != null
-        ? FilledButton.tonal(
+        ? (mainAction ? FilledButton.new : FilledButton.tonal)(
             onPressed: onAction,
-            // Two lines at the largest text sizes.
             child: Text(actionLabel!, textAlign: TextAlign.center))
         : null;
     return Padding(
-      padding: const EdgeInsets.all(AppSpace.s32),
+      // A word of the largest text needs the width.
+      padding: EdgeInsets.symmetric(
+          horizontal: isLargeText(context) ? AppSpace.s16 : AppSpace.s32,
+          vertical: AppSpace.s32),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -101,8 +110,12 @@ class EmptyState extends StatelessWidget {
             child: Icon(icon, size: 44, color: colors.secondaryLabel),
           ),
           const SizedBox(height: AppSpace.s12),
+          // A stop of its own: a screen reader read the hint as part of the
+          // heading.
           Semantics(
+            container: true,
             header: true,
+            headingLevel: sectionHeadingLevel,
             liveRegion: live ? true : null,
             child: Text(title,
                 textAlign: TextAlign.center,

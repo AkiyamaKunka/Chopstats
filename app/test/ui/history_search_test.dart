@@ -13,6 +13,7 @@ import 'package:calorie_tracker/ui/screens/day_detail_screen.dart';
 import 'package:calorie_tracker/ui/screens/history_screen.dart';
 import 'package:calorie_tracker/ui/screens/meal_search_page.dart';
 import 'package:calorie_tracker/ui/services.dart';
+import 'package:calorie_tracker/ui/widgets/grouped.dart';
 import 'package:calorie_tracker/ui/widgets/reveal_highlight.dart';
 import 'package:calorie_tracker/ui/widgets/states.dart';
 import 'package:flutter/material.dart';
@@ -245,13 +246,45 @@ void main() {
       await _pumpSearch(tester, dao);
       await _type(tester, 'ramen');
       expect(_listed(tester), [3, 2, 1]);
-      expect(find.text('3 meals'), findsOneWidget);
+      expect(find.text('3 meals, the last one 18 days ago'), findsOneWidget);
       await _type(tester, 'ramen shoyu');
       expect(_listed(tester), [2, 1]);
       await _type(tester, 'ramen shoyu egg');
       expect(_listed(tester), [2]);
-      expect(find.text('1 meal'), findsOneWidget);
+      expect(find.text('1 meal, 33 days ago'), findsOneWidget);
       expect(dao.reads, 1);
+    });
+
+    testWidgets('the count says how long ago the newest was, once words are '
+        'typed', (tester) async {
+      for (final (lang, date, one, two) in const [
+        ('en', '2026-12-21', '1 meal, today', '2 meals, the last one today'),
+        ('en', '2026-12-20', '1 meal, yesterday',
+            '2 meals, the last one yesterday'),
+        ('zh', '2026-12-21', '1 餐，今天', '2 餐，最近一次是今天'),
+        ('zh', '2026-12-20', '1 餐，昨天', '2 餐，最近一次是昨天'),
+        ('zh', '2026-12-16', '1 餐，5 天前', '2 餐，最近一次是 5 天前'),
+        // Dated ahead, and a stored date that is no date: the count alone.
+        ('en', '2026-12-22', '1 meal', '2 meals'),
+        ('en', '2026-13-40', '1 meal', '2 meals'),
+      ]) {
+        await tester.pumpWidget(const SizedBox());
+        await _pumpSearch(
+            tester,
+            _Dao([
+              _meal(1, date, '12:00 PM', 'Ramen egg'),
+              _meal(2, '2020-01-01', '12:00 PM', 'Ramen'),
+            ]),
+            locale: Locale(lang));
+        final header = find.descendant(
+            of: find.byType(SliverGroupedSection),
+            matching: find.byWidgetPredicate((w) =>
+                w is Text && w.textSpan == null && w.data == two));
+        await _type(tester, 'ramen');
+        expect(header, findsOneWidget, reason: two);
+        await _type(tester, 'egg');
+        expect(find.text(one), findsOneWidget);
+      }
     });
 
     testWidgets('the (x) empties the field, which stays ready to type in',
@@ -272,7 +305,7 @@ void main() {
       await _scrollDown(tester);
       await _type(tester, 'udon');
       expect(_scroll(tester).pixels, 0);
-      expect(find.text('20 meals'), findsOneWidget);
+      expect(find.text('20 meals, the last one 23 days ago'), findsOneWidget);
       await _scrollDown(tester);
       await tester.tap(_clear);
       await tester.pump();
@@ -406,18 +439,18 @@ void main() {
       await _pumpSearch(tester, _Dao(_ramens()));
       await _type(tester, 'ramen');
       expect(_lines(tester, 3),
-          ['Tonkotsu ramen', 'Dec 3 · 7:10 PM', '~780 kcal']);
+          ['Tonkotsu ramen', 'Thu, Dec 3 · 7:10 PM', '~780 kcal']);
       expect(_lines(tester, 2), [
         'Lunch set',
-        'Nov 18 · 12:42 PM',
+        'Wed, Nov 18 · 12:42 PM',
         'Shoyu ramen, small',
         '~910 kcal',
       ]);
       await _type(tester, '');
       expect(_lines(tester, 2),
-          ['Lunch set', 'Nov 18 · 12:42 PM', '~910 kcal']);
+          ['Lunch set', 'Wed, Nov 18 · 12:42 PM', '~910 kcal']);
       expect(_lines(tester, 4),
-          ['Oatmeal', 'Dec 20 · 8:15 AM', '~1,250 kcal']);
+          ['Oatmeal', 'Sun, Dec 20 · 8:15 AM', '~1,250 kcal']);
     });
 
     testWidgets('of a long name says the food with the word when the name is '
@@ -431,11 +464,11 @@ void main() {
       await _pumpSearch(tester, _Dao(meals));
       await _type(tester, 'cucumber');
       expect(_lines(tester, 1),
-          [name, 'Dec 3 · 7:10 PM', 'Smashed cucumber', '~500 kcal']);
+          [name, 'Thu, Dec 3 · 7:10 PM', 'Smashed cucumber', '~500 kcal']);
       await _type(tester, 'beef cucumber');
       expect(_lines(tester, 1)[2], 'Smashed cucumber');
       await _type(tester, 'beef');
-      expect(_lines(tester, 1), [name, 'Dec 3 · 7:10 PM', '~500 kcal']);
+      expect(_lines(tester, 1), [name, 'Thu, Dec 3 · 7:10 PM', '~500 kcal']);
     });
 
     testWidgets('of a long name shows more of it when the word comes late and '
@@ -544,7 +577,7 @@ void main() {
       for (final scale in [1.0, 3.1]) {
         await _pumpSearch(tester, dao, scale: scale);
         expect(tester.takeException(), isNull);
-        expect(_lines(tester, 1).join(' '), 'Ramen Dec 3 · 12:00 PM ~? kcal');
+        expect(_lines(tester, 1).join(' '), 'Ramen Thu, Dec 3 · 12:00 PM ~? kcal');
         await tester.pageBack();
         await tester.pumpAndSettle();
       }
@@ -556,7 +589,7 @@ void main() {
       await _type(tester, 'rice');
       expect(_lines(tester, 5), [
         'Unnamed meal',
-        'Oct 29, 2025 · 8:15 AM',
+        'Wed, Oct 29, 2025 · 8:15 AM',
         'Fried rice',
         '~500 kcal',
       ]);
@@ -574,9 +607,9 @@ void main() {
       expect(find.text('2 餐'), findsOneWidget);
       await _type(tester, '牛肉 黄瓜');
       expect(_lines(tester, 1),
-          ['晚餐', '12月3日 · 19:10', '红烧牛肉面 · 凉拌黄瓜', '~1,250 千卡']);
+          ['晚餐', '12月3日周四 · 19:10', '红烧牛肉面 · 凉拌黄瓜', '~1,250 千卡']);
       await _type(tester, '卤蛋');
-      expect(_lines(tester, 2).take(2), ['未命名的一餐', '2025年10月29日 · 08:15']);
+      expect(_lines(tester, 2).take(2), ['未命名的一餐', '2025年10月29日周三 · 08:15']);
     });
 
     testWidgets('says its restaurant by the name that was typed',
@@ -621,7 +654,7 @@ void main() {
         (tester) async {
       await _pumpSearch(tester,
           _Dao([_meal(1, '2026-12-03', '', 'Ramen', kcal: null)]));
-      expect(_lines(tester, 1), ['Ramen', 'Dec 3', '~? kcal']);
+      expect(_lines(tester, 1), ['Ramen', 'Thu, Dec 3', '~? kcal']);
     });
   });
 
@@ -709,7 +742,7 @@ void main() {
       await tester.pageBack();
       await tester.pumpAndSettle();
       expect(_listed(tester), [6, 2]);
-      expect(find.text('2 meals'), findsOneWidget);
+      expect(find.text('2 meals, the last one 18 days ago'), findsOneWidget);
     });
 
     testWidgets('a meal logged while Search is open joins the list',
@@ -886,15 +919,15 @@ void main() {
       await _type(tester, 'ramen');
       SemanticsNode said(String label) => spokenNodes(tester)
           .singleWhere((n) => n.getSemanticsData().label == label);
-      final count = said('3 meals').getSemanticsData().flagsCollection;
+      final count = said('3 meals, the last one 18 days ago').getSemanticsData().flagsCollection;
       expect(count.isLiveRegion, isTrue);
       expect(count.isHeader, isTrue);
-      final node = said('3 meals').id;
+      final node = said('3 meals, the last one 18 days ago').id;
       await _type(tester, 'ramen,');
-      expect(said('3 meals').id, node,
+      expect(said('3 meals, the last one 18 days ago').id, node,
           reason: 'a count that stays is not said again');
       final row =
-          said('Lunch set\nNov 18 · 12:42 PM\nShoyu ramen, small\n~910 kcal');
+          said('Lunch set\nWed, Nov 18 · 12:42 PM\nShoyu ramen, small\n~910 kcal');
       expect(row.getSemanticsData().flagsCollection.isButton, isTrue);
       expect(row.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
 

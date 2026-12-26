@@ -341,6 +341,44 @@ void main() {
       expect(await c.backUpNow(), BackupState.uploading);
     });
 
+    test('after a write the upload is looked at until iCloud has it, or says '
+        'that its storage is full', () async {
+      for (final (error, end) in [
+        (null, BackupState.ok),
+        ('quota', BackupState.quota),
+      ]) {
+        cloud = FakeCloudTransport()..uploaded = false;
+        c = BackupCoordinator(
+            dao: dao,
+            transport: cloud,
+            prefs: prefs,
+            tempDir: () async => tmp,
+            clock: () => now,
+            uploadPoll: const Duration(milliseconds: 5));
+        await prefs.clear();
+        await seed(dao, '2026-11-10');
+        await noticeAnswered();
+        final states = <BackupState>[];
+        c.status.addListener(() => states.add(c.status.value.state));
+        expect(await c.backUpNow(), BackupState.uploading);
+        Future<void> until(bool Function() done) async {
+          for (var i = 0; i < 400 && !done(); i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 5));
+          }
+        }
+
+        // Two looks that find it still uploading.
+        final before = states.length;
+        await until(() => states.length >= before + 2);
+        expect(states.last, BackupState.uploading);
+        cloud.uploaded = error == null;
+        cloud.uploadError = error;
+        await until(() => c.status.value.state != BackupState.uploading);
+        expect(c.status.value.state, end);
+        await c.stop();
+      }
+    });
+
     test('Back Up Now in the query\'s first minute waits the rest of it out '
         '(Checking iCloud…) rather than doing nothing', () async {
       final query = _QueryWarmingUp(
@@ -1430,7 +1468,7 @@ void main() {
       expect(s.ok, isTrue);
       expect(s.mealsAdded, 3);
       expect(s.thumbsAdded, 3);
-      expect(imported, 1);
+      expect(imported, 2, reason: 'with the meals, then with the pictures');
       expect(backupHoldsCatchUp(prefs, now), isFalse);
       expect(prefs.getString(BackupPrefs.kAdoptedFrom), _other);
       // The notice comes after the restore; then the adopted file is
@@ -1681,6 +1719,42 @@ void main() {
     expect(cloud.conflictVersions, isEmpty);
     expect((await dao.backupCounts()).meals, 4);
     expect(cloud.headerOf(kRecordsFileName)!.meals, 4);
+  });
+
+  test('combine: a conflicting version whose meals a newer app wrote stays, '
+      'and the app says why', () async {
+    await seed(dao, '2026-11-10');
+    await ready();
+    await run();
+    await otherPhoneBackup(meals: 3, path: 'staging.json');
+    final file = jsonDecode(utf8.decode(cloud.files.remove('staging.json')!))
+        as Map<String, Object?>;
+    for (final m
+        in ((file['tables']! as Map)['meals']! as List).cast<Map>()) {
+      m['a_column_of_the_future'] = 1;
+    }
+    final theirs = Uint8List.fromList(utf8.encode(jsonEncode(file)));
+    cloud.conflictVersions[kRecordsFileName] = [theirs];
+    expect(await c.combine(), isFalse);
+    expect(cloud.conflictVersions[kRecordsFileName], [theirs],
+        reason: 'the only copy of those meals');
+    expect((c.lastMerge!.ok, c.lastMerge!.refused), (false, 3));
+  });
+
+  test('combine says how many meals a conflicting version corrected',
+      () async {
+    await seed(dao, '2026-11-10', hash: 'same');
+    await ready();
+    await run();
+    final id = await seed(otherDao, '2026-11-10', hash: 'same');
+    await otherDb.update('meals', {'corrected': 1},
+        where: 'id = ?', whereArgs: [id]);
+    await otherPhoneBackup(meals: 1, path: 'staging.json');
+    cloud.conflictVersions[kRecordsFileName] = [
+      cloud.files.remove('staging.json')!
+    ];
+    expect(await c.combine(), isTrue);
+    expect((c.lastMerge!.ok, c.lastMerge!.mealsCorrected), (true, 1));
   });
 
   test('a restore stays busy when the status is refreshed while it runs',
@@ -2090,7 +2164,10 @@ void main() {
     expect(c.status.value.other!.installId, _other);
     expect(await c.backUpNow(), BackupState.otherDevice);
     expect(await c.deleteBackup(), isNot(BackupDeleteResult.failed));
-    expect(cloud.files, theirs, reason: 'nothing of it written or deleted');
+    // The copy this phone kept of the backup it once took over is its own to
+    // delete; what the other phone wrote since is not.
+    expect(cloud.files, {...theirs}..remove(kPreviousFileName),
+        reason: 'nothing of it written or deleted');
   });
 
   group('a restore while this iPhone does not back up takes nothing over',

@@ -984,8 +984,9 @@ void main() {
       expect(
           tester.getSemantics(find.byKey(const Key('photoAnalyzingText'))),
           isSemantics(
-              label: 'Checking 1 photo\n'
-                  'You can go back. The result is shown when it is ready.',
+              label: 'Analyzing the photo you picked\n'
+                  'Tap more photos if you like, or go back. The result is '
+                  'shown when it is ready.',
               isLiveRegion: true));
       gate.complete(const PhotoOutcome(PhotoOutcomeKind.saved, 'ok'));
       await tester.pumpAndSettle();

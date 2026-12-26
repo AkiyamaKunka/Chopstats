@@ -43,6 +43,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../core/coerce.dart' show isoDate;
 import '../../core/contracts.dart';
+import '../../data/db.dart' show isStorageFull;
 import 'backup_files.dart';
 import 'backup_format.dart';
 import 'backup_prefs.dart';
@@ -176,15 +177,42 @@ class RestoreSummary {
     this.mealsAdded = 0,
     this.thumbsAdded = 0,
     this.mealsSkippedDeleted = 0,
+    this.mealsCorrected = 0,
+    this.refused = 0,
     this.failedMonths = 0,
+    this.storageFull = false,
   });
   final bool ok;
   final int mealsAdded;
   final int thumbsAdded;
   final int mealsSkippedDeleted;
 
+  /// Meals here that now have the numbers corrected on the other phone
+  /// ([ImportSummary.mealsCorrected]).
+  final int mealsCorrected;
+
+  /// The backup's records this version of the app could not read. With
+  /// [ok] false: most of its meals, so the backup was left as it is.
+  final int refused;
+
   /// Months of pictures that could not be read (the rest came in).
   final int failedMonths;
+
+  /// Nothing came in because this phone's storage is full.
+  final bool storageFull;
+}
+
+/// How far a restore has come: its records first, then the pictures month
+/// by month.
+class RestoreProgress {
+  const RestoreProgress({this.mealsIn = false, this.months = 0, this.of = 0});
+
+  /// The meals are here and on screen; the pictures follow.
+  final bool mealsIn;
+
+  /// Months of pictures dealt with, of [of].
+  final int months;
+  final int of;
 }
 
 enum _Kind { launch, foreground, background, headless, now }
@@ -240,6 +268,7 @@ class BackupCoordinator {
     this.pollEvery = const Duration(minutes: 5),
     this.gatherWait = const Duration(seconds: 90),
     this.gatherPoll = const Duration(seconds: 2),
+    this.uploadPoll = const Duration(seconds: 30),
   })  : _dao = dao,
         _t = transport,
         _prefs = BackupPrefs(prefs),
@@ -288,6 +317,9 @@ class BackupCoordinator {
   final Duration gatherWait;
   final Duration gatherPoll;
 
+  /// Between two looks at an upload ([_watchUpload]).
+  final Duration uploadPoll;
+
   static const Duration minForegroundGap = Duration(minutes: 15);
   static const Duration minBackgroundGap = Duration(minutes: 5);
   static const Duration launchStaleAfter = Duration(hours: 1);
@@ -318,6 +350,9 @@ class BackupCoordinator {
   Timer? _debounceTimer;
   Timer? _pollTimer;
   Timer? _refreshTimer;
+
+  /// Looks at an upload after a write, [uploadPoll] apart.
+  static const int _uploadLooks = 20;
   int? _seenRecords;
   int? _seenThumbs;
 
@@ -439,6 +474,16 @@ class BackupCoordinator {
         h.installId == _prefs.adoptedFrom &&
         (max == null || h.seq <= max);
   }
+
+  /// What a restore (or a merge before a takeover) is doing, for Today and
+  /// Settings to say; null when none runs.
+  ValueListenable<RestoreProgress?> get restoring => _restoring;
+  final ValueNotifier<RestoreProgress?> _restoring = ValueNotifier(null);
+
+  /// What the merge of the last [takeOver] or [combine] came to, for the
+  /// sentence that says so; null when nothing was merged.
+  RestoreSummary? get lastMerge => _lastMerge;
+  RestoreSummary? _lastMerge;
 
   /// Restores, takeovers, combines and deletes going on ([_setBusy]).
   /// Every status set meanwhile says busy, whoever sets it: a refresh, a
@@ -934,7 +979,10 @@ class BackupCoordinator {
     } catch (_) {
       return _set(BackupState.failed, remember: true);
     }
-    final rotate = !firstWrite && _prefs.previousDay != _today;
+    // The backup a restore or a merge took over is kept as the previous
+    // copy too, unless the user chose to replace it for good.
+    final rotate = (!firstWrite || (adoptFrom != null && !r.overrideShrink)) &&
+        _prefs.previousDay != _today;
     final w = await _t.write(
       path: kRecordsFileName,
       sourcePath: file.path,
@@ -986,8 +1034,7 @@ class BackupCoordinator {
     if (rotate || firstWrite) await _prefs.setPreviousDay(_today);
     _listing = null;
     if (uiEngine && !bg) {
-      _refreshTimer?.cancel();
-      _refreshTimer = Timer(const Duration(seconds: 30), () => unawaited(refresh()));
+      _watchUpload(_uploadLooks);
     }
     // Turned off while this last write was in flight: it landed, and the
     // switch says off.
@@ -1228,6 +1275,7 @@ class BackupCoordinator {
     _pollTimer?.cancel();
     _debounceTimer?.cancel();
     _refreshTimer?.cancel();
+    _refreshTimer = null;
     _endDeciding();
     await _t.stopWatching();
   }
@@ -1588,6 +1636,24 @@ class BackupCoordinator {
     }
   }
 
+  /// A write that landed is not in iCloud yet: looks again every
+  /// [uploadPoll] while it uploads, [looks] times at most, so that the line which
+  /// asked to stay online until then changes once it has. After that,
+  /// opening Settings looks.
+  void _watchUpload(int looks) {
+    _refreshTimer?.cancel();
+    late final Timer timer;
+    timer = Timer(uploadPoll, () async {
+      await refresh();
+      if (looks > 1 &&
+          identical(_refreshTimer, timer) &&
+          _status.value.state == BackupState.uploading) {
+        _watchUpload(looks - 1);
+      }
+    });
+    _refreshTimer = timer;
+  }
+
   /// The upload state for the status line (Settings opening, a resume,
   /// 30 s after a foreground write).
   Future<void> refresh() async {
@@ -1721,6 +1787,23 @@ class BackupCoordinator {
         Map<String, ThumbMonthPrint>,
         BackupHeader?
       )> _importBackup(String path, String installId) async {
+    _restoring.value = const RestoreProgress();
+    try {
+      final result = await _importBackupFiles(path, installId);
+      _lastMerge = result.$1;
+      return result;
+    } finally {
+      _restoring.value = null;
+    }
+  }
+
+  Future<
+      (
+        RestoreSummary,
+        List<String>,
+        Map<String, ThumbMonthPrint>,
+        BackupHeader?
+      )> _importBackupFiles(String path, String installId) async {
     final before = await _monthPrints();
     final dest = await _tmpPath('restore-records.json');
     final f = await _t.fetch(path, dest, timeout: const Duration(seconds: 60));
@@ -1754,12 +1837,36 @@ class BackupCoordinator {
         before,
         null
       );
+    } catch (e) {
+      // The database refused it, most often for want of room; nothing came
+      // in. The type only: sqflite's text carries the rows.
+      debugPrint('Restore: import failed (${e.runtimeType})');
+      return (
+        RestoreSummary(ok: false, storageFull: isStorageFull(e)),
+        const <String>[],
+        before,
+        null
+      );
     } finally {
       await _deleteQuietly(dest);
     }
     final months = header.months.keys.toList()..sort();
+    // The meals are on screen while the pictures still come in.
+    if (s.changedAnything) onDataImported?.call();
+    if (_mostlyUnread(s, header)) {
+      return (
+        RestoreSummary(
+            ok: false,
+            mealsAdded: s.added['meals'] ?? 0,
+            refused: s.refusedRecords),
+        const <String>[],
+        before,
+        null
+      );
+    }
+    _restoring.value = RestoreProgress(mealsIn: true, of: months.length);
     await _t.startDownloads([for (final m in months) picturesPath(m)]);
-    var thumbs = 0, failed = 0;
+    var thumbs = 0, failed = 0, dealt = 0;
     final done = <String>[];
     for (final m in months) {
       await _holdCatchUp(); // the lease is renewed as long as it runs
@@ -1778,6 +1885,8 @@ class BackupCoordinator {
         failed++;
       } finally {
         await _deleteQuietly(p);
+        _restoring.value = RestoreProgress(
+            mealsIn: true, months: ++dealt, of: months.length);
       }
     }
     return (
@@ -1785,12 +1894,22 @@ class BackupCoordinator {
         mealsAdded: s.added['meals'] ?? 0,
         thumbsAdded: thumbs,
         mealsSkippedDeleted: s.mealsSkippedDeleted,
+        mealsCorrected: s.mealsCorrected,
+        refused: s.refusedRecords,
         failedMonths: failed,
       ),
       done,
       before,
       header
     );
+  }
+
+  /// A backup whose meals this version mostly cannot read (a newer app's)
+  /// is not taken over, nor a conflicting copy given up: the next write
+  /// would leave the only good copy without them.
+  static bool _mostlyUnread(ImportSummary s, BackupHeader h) {
+    final unread = s.refused['meals'] ?? 0;
+    return unread > 0 && unread * 2 >= h.meals;
   }
 
   /// The first bytes of a local file, where its backup header is.
@@ -1919,9 +2038,16 @@ class BackupCoordinator {
             }
             listed = {...c.header.months, ...cur.header!.months};
           case CloudResultKind.missing:
-            listed = c.header.months;
+            listed = {...c.header.months};
           default:
             return BackupDeleteResult.failed;
+        }
+        // The older copy may be the backup of the phone [c]'s was itself
+        // restored from: that phone's log goes with it, and first, for it
+        // is offered again once [c] is gone.
+        if (c.path == kRecordsFileName) {
+          final gone = await _deleteOlderCopy(c.header.installId, listed);
+          if (gone != BackupDeleteResult.deleted) return gone;
         }
         // Only [c]'s install's files go (its id stands where this
         // install's would; any seq): a month path is every install's, and
@@ -1974,6 +2100,7 @@ class BackupCoordinator {
   /// default); true replaces it (the sheet showed both sides' counts).
   Future<bool> takeOver({required bool replace}) async {
     _setBusy(true);
+    _lastMerge = null;
     var unknown = false;
     // The merge's import holds the photo catch-up (_importBackup).
     var held = false;
@@ -2039,6 +2166,7 @@ class BackupCoordinator {
   /// up"); the merge itself stays in either way.
   Future<bool> combine() async {
     _setBusy(true);
+    _lastMerge = null;
     // The merge's import holds the photo catch-up (_importBackup).
     var held = false;
     try {
@@ -2048,7 +2176,8 @@ class BackupCoordinator {
         final ids = <String>{me};
         final dir = (await _tmpPath('conflicts'));
         final versions = await _t.conflicts(kRecordsFileName, dir);
-        var imported = false;
+        var imported = false, tooNew = false;
+        var added = 0, corrected = 0, deleted = 0, refused = 0;
         for (final v in versions) {
           final h = v.header;
           try {
@@ -2056,8 +2185,17 @@ class BackupCoordinator {
             // The adopted install's version as adopted is in already; a
             // later one (it took the backup back) is merged like any other.
             if (h.installId != me && !_isAdopted(h)) {
-              await _dao.importJson(await File(v.tmpPath).readAsString());
+              final s =
+                  await _dao.importJson(await File(v.tmpPath).readAsString());
               imported = true;
+              added += s.added['meals'] ?? 0;
+              corrected += s.mealsCorrected;
+              deleted += s.mealsSkippedDeleted;
+              refused += s.refusedRecords;
+              if (_mostlyUnread(s, h)) {
+                tooNew = true;
+                continue;
+              }
             }
             ids.add(h.installId);
           } catch (_) {
@@ -2065,6 +2203,14 @@ class BackupCoordinator {
           } finally {
             await _deleteQuietly(v.tmpPath);
           }
+        }
+        // A copy whose meals this version mostly cannot read stays, and so
+        // does everything else as it is, until a newer app combines them.
+        if (tooNew) {
+          _lastMerge =
+              RestoreSummary(ok: false, mealsAdded: added, refused: refused);
+          onDataImported?.call();
+          return false;
         }
         // iCloud may have kept the OTHER phone's write as the current file
         // (and ours as the conflict version): merge it too and adopt it, so
@@ -2088,6 +2234,18 @@ class BackupCoordinator {
           }
         }
         if (imported) onDataImported?.call();
+        // What the versions brought in, with what the current file did.
+        final merged = _lastMerge;
+        if (imported && (merged == null || merged.ok)) {
+          _lastMerge = RestoreSummary(
+            mealsAdded: added + (merged?.mealsAdded ?? 0),
+            thumbsAdded: merged?.thumbsAdded ?? 0,
+            mealsSkippedDeleted: deleted + (merged?.mealsSkippedDeleted ?? 0),
+            mealsCorrected: corrected + (merged?.mealsCorrected ?? 0),
+            refused: refused + (merged?.refused ?? 0),
+            failedMonths: merged?.failedMonths ?? 0,
+          );
+        }
         return _t.resolveConflicts(kRecordsFileName, ids.toList());
       });
       if (!ok) return false;
@@ -2169,6 +2327,40 @@ class BackupCoordinator {
     } finally {
       _setBusy(false);
     }
+  }
+
+  /// [startFresh]: the previous copy, when neither [owner] nor this install
+  /// wrote it, and the pictures it names that are still its install's,
+  /// unless another backup of that install names them too. Its months are
+  /// added to [listed].
+  Future<BackupDeleteResult> _deleteOlderCopy(
+      String owner, Map<String, int> listed) async {
+    final older = await _t.readHeader(kPreviousFileName,
+        allowDownload: true, timeout: const Duration(seconds: 30));
+    switch (older.kind) {
+      case CloudResultKind.ok:
+        break;
+      case CloudResultKind.missing || CloudResultKind.unknownOwner:
+        return BackupDeleteResult.deleted;
+      default:
+        return BackupDeleteResult.failed;
+    }
+    final id = older.header!.installId;
+    if (id == owner || id == _prefs.installId) {
+      return BackupDeleteResult.deleted;
+    }
+    final files = await _recordsFiles(await _t.list(), allowDownload: true);
+    final months = files.any((f) =>
+            f.header.installId == id &&
+            f.path != kPreviousFileName &&
+            f.path != kRecordsFileName)
+        ? const <String, int>{}
+        : older.header!.months;
+    listed.addAll(months);
+    return _deleteInOrder([
+      [for (final m in months.keys) picturesPath(m)],
+      const [kPreviousFileName],
+    ], WriteExpect(installId: id));
   }
 
   /// How long a delete waits, in all, for files that are not on this phone

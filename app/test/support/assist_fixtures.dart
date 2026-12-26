@@ -588,6 +588,11 @@ class FakeAssist {
         now: assistFixtureNow,
         sizes: sizes,
       ),
+      AssistUserAction.changeSize => changeAssistSize(
+        a,
+        now: assistFixtureNow,
+        sizes: sizes,
+      ),
       AssistUserAction.wrongRestaurant =>
         revertAssist(a, reason: AssistReason.userWrongRestaurant) ??
             declineAssistSuggestion(
@@ -610,9 +615,23 @@ class FakeAssist {
         )) {
       return const AssistActionResult(AssistActionStatus.changed);
     }
+    final takesAway =
+        next != null &&
+        action != AssistUserAction.acceptSuggestion &&
+        action != AssistUserAction.changeSize;
+    final written = takesAway
+        ? (await dao.mealSnapshot(id))!.rawAnalysis
+        : null;
     return AssistActionResult(
       AssistActionStatus.done,
       placeLearned: canLearn && action != AssistUserAction.useEstimate,
+      undo: written == null
+          ? null
+          : () => dao.updateMealAnalysisIfUnchanged(
+              id,
+              expectedRaw: written,
+              analysis: a,
+            ),
     );
   }
 }

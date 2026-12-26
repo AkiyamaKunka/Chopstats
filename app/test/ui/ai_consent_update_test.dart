@@ -66,10 +66,13 @@ Future<void> _leaveAndReturn(WidgetTester tester) async {
   await tester.pumpAndSettle();
 }
 
-String _bodyOf(WidgetTester tester, Finder dialog) =>
-    // The dialog's content: title and text scroll together now (A1), so
-    // the scroll view holds both.
-    (tester.widget<AlertDialog>(dialog).content! as Text).data!;
+String _bodyOf(WidgetTester tester, Finder dialog) {
+  // The dialog's content: title and text scroll together now (A1), so
+  // the scroll view holds both. In Chinese a span that keeps '7 天' on one
+  // line (unit_text.dart); a screen reader gets the text as it is written.
+  final body = tester.widget<AlertDialog>(dialog).content! as Text;
+  return body.data ?? body.textSpan!.toPlainText();
+}
 
 Uri _link(String backend) =>
     Uri.parse('bitewise://setup?server=https%3A%2F%2F10.0.0.7'
@@ -183,7 +186,7 @@ void main() {
 
     testWidgets('Chinese', (tester) async {
       await _launch(tester, _oldGrant(), locale: const Locale('zh'));
-      expect(find.text('筷拍发送的内容有更新'), findsOneWidget);
+      expect(find.text('动筷日记发送的内容有更新'), findsOneWidget);
       final body = _bodyOf(tester, _update);
       expect(body, startsWith('新增：凌晨 4 点前拍的照片，现在还会附带前一天餐食的简短摘要'));
       expect(body, contains('选择「暂不」会保持这样。'));
@@ -439,7 +442,7 @@ void main() {
       await tester.pumpWidget(
           harness(settings, [], locale: const Locale('zh')));
       await tapNote(tester);
-      expect(find.text('筷拍发送的内容有更新'), findsOneWidget);
+      expect(find.text('动筷日记发送的内容有更新'), findsOneWidget);
       final body = _bodyOf(tester, noteAsk());
       expect(body, startsWith('新增：在「编辑这一餐」里，你可以告诉 AI 这一餐哪里不一样。'));
       expect(body, contains('选择「暂不」不会发送说明。'));

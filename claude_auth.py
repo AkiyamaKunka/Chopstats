@@ -42,6 +42,18 @@ log = logging.getLogger("claude_auth")
 SESSION_TTL_SECONDS = 600  # the authorize page's code is short-lived anyway
 _COMPLETE_TIMEOUT_SECONDS = 60
 
+# The CLI starts the line that turns a code down with this cross (2.1.354,
+# seen with half a code and with no way to the sign-in service), and then
+# waits for another code. Without the look for it the phone waited out
+# _COMPLETE_TIMEOUT_SECONDS, which still serves a CLI that words it in
+# another way.
+_REFUSED_MARK = "\u2718"
+# The sign-in service could not be asked, so the code is not to blame. The
+# system's names for it stand in the CLI's line.
+_UNREACHABLE_RE = re.compile(
+    r"OAuth\s*error.*?(?:ECONNREFUSED|ENOTFOUND|ETIMEDOUT|EAI_AGAIN"
+    r"|ENETUNREACH|EHOSTUNREACH)", re.DOTALL)
+
 # The URL and the token count only once what follows them has arrived
 # too: the harvest reads the PTY in slices, and one written in two pieces
 # with a slice's end between them matched cut, so the phone got a cut link
@@ -297,6 +309,10 @@ def complete_session(code: str, apply_token) -> Dict:
         if m:
             token = m.group(0)
             break
+        if _REFUSED_MARK in _strip_ansi(output):
+            # It says why and waits for another code, which the phone
+            # never sends to this session.
+            break
         if sess["proc"].poll() is not None and not token:
             # Process ended; one last drain, then give up.
             output += _read_available(sess["fd"], 0.5)
@@ -305,6 +321,10 @@ def complete_session(code: str, apply_token) -> Dict:
             break
     _kill_session(sess)
     if token is None:
+        if _UNREACHABLE_RE.search(_strip_ansi(output)):
+            log.warning("setup-token could not reach the sign-in service.")
+            return {"error": "the server could not reach Anthropic's "
+                             "sign-in service"}
         log.warning("setup-token completion produced no token "
                     "(likely a wrong/expired code).")
         return {"error": "sign-in failed — the code was not accepted"}

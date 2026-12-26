@@ -36,6 +36,13 @@ String? oldFoodOf(MealItemDraft item, RowTexts now) {
   return rewriteNamePortion(was, readNamePortion(was).value * by);
 }
 
+/// Whether [item], added by hand, reads [now] as a food with a name and no
+/// number: it would be stored as 0 kcal.
+bool noNumbersYet(MealItemDraft item, RowTexts now) =>
+    item.cameAs == null &&
+    now.name.trim().isNotEmpty &&
+    '${now.calories}${now.protein}${now.carbs}${now.fat}'.trim().isEmpty;
+
 /// [old] as the row and the note call it: without its portion, unless one of
 /// [names] is called the same then. "Bubble tea (500 ml, full sugar)" stays
 /// whole beside "Bubble tea (500 ml, no sugar)".
@@ -133,26 +140,34 @@ bool _typoApart(List<String> a, List<String> b) {
       short.substring(at) == rest[0] + long[at] + rest.substring(1);
 }
 
-/// A food of the form that shows another food's numbers, for the note that
-/// asks the AI for its own.
+/// A food of the form that shows another food's numbers, or was added by
+/// hand and has none, for the note that asks the AI for its own.
 class RenamedFood {
-  RenamedFood._(this._form, this._at, this._old)
+  RenamedFood._(this._form, this._at, this._old, {this.added = false})
       : _typed = _eaten(_form.items[_at]);
 
   /// The food in row [at] of [form]; null when it shows no other food's
-  /// numbers ([oldFoodOf]).
+  /// numbers ([oldFoodOf]) and is none added without any ([noNumbersYet]).
   static RenamedFood? of(MealDraft form, int at) {
     if (at < 0 || at >= form.items.length) return null;
     final item = form.items[at];
-    final old = oldFoodOf(item, (
+    final now = (
       name: item.name,
       calories: item.calories,
       protein: item.protein,
       carbs: item.carbs,
       fat: item.fat,
-    ));
+    );
+    if (noNumbersYet(item, now)) {
+      return RenamedFood._(form, at, item.name, added: true);
+    }
+    final old = oldFoodOf(item, now);
     return old == null ? null : RenamedFood._(form, at, old);
   }
+
+  /// Added by hand with no numbers: the note says that, and names it
+  /// ([after]).
+  final bool added;
 
   final MealDraft _form;
   final int _at;
@@ -208,7 +223,8 @@ class RenamedFood {
     final changed = [for (final i in ids) ?p.changed[i]].firstOrNull;
     final given = [
       ?changed,
-      if (changed != null || p.removed.any(ids.contains)) ...p.added,
+      // A food with no numbers yet may also come back as a new one.
+      if (changed != null || added || p.removed.any(ids.contains)) ...p.added,
     ];
     if (given.isEmpty || given.any((food) => food.partial)) return null;
     // "Burger with fries" can come back as a burger and fries: then the

@@ -44,11 +44,8 @@ Future<void> _pump(WidgetTester tester, Locale locale, Widget home) async {
   await tester.pumpAndSettle();
 }
 
-String _bannerText(WidgetTester tester) => tester
-    .widget<Text>(find.descendant(
-        of: find.byKey(const Key('quotaPauseBanner')),
-        matching: find.byType(Text)))
-    .data!;
+String _bannerText(WidgetTester tester) =>
+    tester.widget<Text>(find.byKey(const Key('quotaPauseText'))).data!;
 
 /// The pre-l10n English footer for each branch of the old switch.
 String _enHelper(String provider) {
@@ -59,8 +56,7 @@ String _enHelper(String provider) {
     'doubao' => '$base. Doubao needs the '
         'EXACT versioned ID from the Ark model list — undated names '
         'are rejected.',
-    'glm' => '$base (free tier). glm-4.6v is the '
-        'stronger paid model.',
+    'glm' => '$base (free tier). glm-5.3-flash is stronger and paid.',
     'deepseek' => '$base — the only DeepSeek model that accepts photos.',
     'openrouter' => '$base. Any vendor/model slug from '
         'openrouter.ai/models that accepts images works.',

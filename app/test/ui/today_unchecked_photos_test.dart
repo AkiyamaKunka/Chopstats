@@ -3,8 +3,12 @@
 // catch_up_reach.dart): how many there may be, up to which day, and Photo
 // Coverage one tap away. It is a state of the "Checking photos" row
 // (today_scan_row_test.dart) and gives way to a scan.
+import 'dart:async';
+
 import 'package:calorie_tracker/services/photo/catch_up_reach.dart';
 import 'package:calorie_tracker/services/photo/coverage.dart';
+import 'package:calorie_tracker/services/photo/photo_library.dart'
+    show LibraryAsset;
 import 'package:calorie_tracker/services/photo/scan_status.dart';
 import 'package:calorie_tracker/ui/app.dart';
 import 'package:calorie_tracker/ui/photo_pipeline.dart';
@@ -47,6 +51,18 @@ Widget _today(PhotoScanStatus status, {VoidCallback? onShow}) => Scaffold(
 Future<void> _pumpMotion(WidgetTester tester) async {
   await tester.pump();
   await tester.pump(AppMotion.standard + const Duration(milliseconds: 50));
+}
+
+/// A library whose list comes once [listing] is complete.
+class _SlowLibrary extends FakePhotoLibrary {
+  Future<void>? listing;
+
+  @override
+  Future<List<LibraryAsset>> imagesCreatedAfter(DateTime cutoff,
+      {int limit = 500}) async {
+    await listing;
+    return super.imagesCreatedAfter(cutoff, limit: limit);
+  }
 }
 
 void main() {
@@ -157,7 +173,7 @@ void main() {
         before: DateTime(today.year, today.month, today.day - 1),
       );
     final dao = FakeDao();
-    final library = FakePhotoLibrary();
+    final library = _SlowLibrary();
     final settings = FakeSettings();
     await tester.pumpWidget(CalorieTrackerApp(
         services: UiServices(
@@ -178,8 +194,26 @@ void main() {
       hashPhoto: hashPhotoHere,
     )));
     await tester.pumpAndSettle();
+    // Left before the check is through: the line has not done its work.
+    final listing = Completer<void>();
+    library.listing = listing.future;
+    await tester.tap(find.byKey(_show));
+    await _pumpMotion(tester);
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('Checking…'), findsOneWidget);
+    await tester.pageBack();
+    await _pumpMotion(tester);
+    await tester.pump(const Duration(seconds: 1));
+    listing.complete();
+    await tester.pumpAndSettle();
+    expect(find.byKey(_row), findsOneWidget);
+    expect(prefs.getString(uncheckedPhotosPrefsKey), isNotNull);
+
+    library.listing = null;
     await tester.tap(find.byKey(_show));
     await tester.pumpAndSettle();
+    expect(find.byKey(const Key('coverageSummary')), findsOneWidget,
+        reason: 'the photos are there without a tap on Run check');
     expect(
         tester
             .widget<CoverageScreen>(find.byType(CoverageScreen))

@@ -137,6 +137,7 @@ class TestPlanRefusal:
         assert isinstance(refusal, claude_analyzer.PlanRefused)
         assert "usage limit" in refusal.reason
         assert refusal.terminal is False, "the window reopens on its own"
+        assert refusal.window_closed is True, "the CLI names its time"
         # A bare 429 with no sentence at all is still the window, and
         # credits said in words (no errorCode) are still terminal.
         bare = claude_analyzer._plan_refusal(

@@ -1,4 +1,4 @@
-/// A reply that stays on the page: Describe's failed estimate and
+/// A reply that stays on the page: why Describe cannot send now, and
 /// Fix-a-meal's refusals and errors (U11).
 ///
 /// Fix used to show these as a 4-second snackbar, gone before a slow
@@ -36,6 +36,14 @@ class ReplyNote extends StatelessWidget {
     final r = t.runes.first;
     return (r >= 0x2190 && r <= 0x2BFF) || r >= 0x1F000;
   }
+
+  /// [text] without the status pictograph it leads with, for a place that
+  /// shows a sign of its own.
+  static String withoutGlyph(String text) => leadsWithGlyph(text)
+      ? text
+          .trimLeft()
+          .replaceFirst(RegExp(r'^.\uFE0F?\s*', unicode: true), '')
+      : text;
 
   @override
   Widget build(BuildContext context) {

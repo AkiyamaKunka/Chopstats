@@ -11,6 +11,7 @@ import 'dart:typed_data';
 
 import 'package:calorie_tracker/core/coerce.dart' show isoDate;
 import 'package:calorie_tracker/core/contracts.dart';
+import 'package:calorie_tracker/core/photo_marks.dart' show PhotoMarkKind;
 import 'package:calorie_tracker/data/db.dart';
 import 'package:calorie_tracker/data/meals_dao_impl.dart';
 import 'package:calorie_tracker/services/analyzer/normalize.dart'
@@ -410,6 +411,30 @@ void main() {
       await expectWayOut(p, picked(original));
     });
 
+    // Watch Camera Roll is off at first: nothing has seen the photo itself,
+    // and nothing on it says that a copy of it is in the log.
+    test('shared, then picked in Recent photos', () async {
+      final p = pipeline();
+      await p.process(shared(copy));
+      final again = picked(original).withCallerAnnouncing();
+      await expectWayOut(p, again);
+      expect((await dao.photoMarks({'A1/L0/001': shot}))['A1/L0/001']?.kind,
+          PhotoMarkKind.logged);
+    });
+
+    test('another lunch, picked after a shared one, is a meal', () async {
+      final p = pipeline();
+      await p.process(shared(copy));
+      final other = heicOf(
+          cameraJpeg(CorpusScene(1), duplicateShots[7]),
+          tags(subSec: '777'));
+      expect(
+          (await p.process(
+                  picked(other, id: 'A9/L0/001').withCallerAnnouncing()))
+              .kind,
+          PhotoOutcomeKind.saved);
+    });
+
     test('found by the scan, shared, then shared again or chosen in the '
         'system picker', () async {
       final p = pipeline();
@@ -595,7 +620,8 @@ void main() {
       expect(await meals(), hasLength(2));
     });
 
-    test('picked from the recent photos', () async {
+    test('sent from Photo Coverage, which has compared it and knows no way '
+        'on from "already logged"', () async {
       final p = pipeline();
       final original = heicOf(lunch, tags());
       await p.process(shared(jpegOf(lunch, tags())));

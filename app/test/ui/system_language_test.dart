@@ -221,9 +221,9 @@ void main() {
     addTearDown(tester.platformDispatcher.clearLocalesTestValue);
     tester.platformDispatcher.localesTestValue = [_jaJP, _zhHansCN];
     await tester.pumpWidget(StartupErrorApp(error: 'x', onRetry: () async {}));
-    expect(find.text('筷拍无法启动。'), findsOneWidget);
+    expect(find.text('动筷日记无法启动。'), findsOneWidget);
     expect(find.text('重试'), findsOneWidget);
-    expect(tester.widget<Title>(find.byType(Title)).title, '筷拍');
+    expect(tester.widget<Title>(find.byType(Title)).title, '动筷日记');
 
     await tester.pumpWidget(const SizedBox.shrink());
     tester.platformDispatcher.localesTestValue = [_enUS, _zhHansCN];

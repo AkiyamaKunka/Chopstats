@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The shortcut Describe a meal (res/xml/shortcuts.xml): lines and a pen. A 24 dp drawing in the app's
+     accent colour on the 44 dp light circle of Android's own shortcuts. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#FFF5F5F5"
+        android:pathData="M24,2 a22,22 0 1,1 0,44 a22,22 0 1,1 0,-44 Z" />
+    <group
+        android:translateX="12"
+        android:translateY="12">
+        <path
+            android:pathData="M3.5,6.5 H15.5 M3.5,11 H12.5 M3.5,15.5 H8.5"
+            android:strokeColor="#FFA64B2A"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="1.8" />
+        <path
+            android:fillColor="#FFA64B2A"
+            android:pathData="M11.5,20.5 V17.7 L18.3,10.9 a1.2,1.2 0 0,1 1.7,0 L21.1,12 a1.2,1.2 0 0,1 0,1.7 L14.3,20.5 Z" />
+    </group>
+</vector>

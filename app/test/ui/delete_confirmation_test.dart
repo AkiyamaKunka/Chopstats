@@ -21,6 +21,7 @@ Future<void> _pumpTodayAndSend(
   ));
   await tester.pumpAndSettle();
   await tester.enterText(find.byKey(const Key('fixMealField')), text);
+  await tester.pump(); // the button waits for words
   await tester.tap(find.byKey(const Key('fixMealSend')));
   await tester.pumpAndSettle();
 }
@@ -156,6 +157,7 @@ void main() {
       executor.nextReplies = [const NlReply("Didn't catch which meals.")];
       await tester.enterText(
           find.byKey(const Key('fixMealField')), 'delete that one');
+      await tester.pump(); // the button waits for words
       await tester.tap(find.byKey(const Key('fixMealSend')));
       await tester.pumpAndSettle();
 
@@ -191,6 +193,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(
           find.byKey(const Key('fixMealField')), '删除披萨这一餐');
+      await tester.pump(); // the button waits for words
       await tester.tap(find.byKey(const Key('fixMealSend')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('nlDeleteCancel')));
@@ -202,6 +205,7 @@ void main() {
       // The same request confirmed IS applied.
       await tester.enterText(
           find.byKey(const Key('fixMealField')), '删除披萨这一餐');
+      await tester.pump(); // the button waits for words
       await tester.tap(find.byKey(const Key('fixMealSend')));
       await tester.pumpAndSettle();
       await tester.tap(find.byKey(const Key('nlDeleteConfirm')));
@@ -289,6 +293,7 @@ void main() {
       await tester.pumpAndSettle();
       await tester.enterText(
           find.byKey(const Key('fixMealField')), '午饭的米饭只吃了一半');
+      await tester.pump(); // the button waits for words
       await tester.tap(find.byKey(const Key('fixMealSend')));
       await tester.pumpAndSettle();
 

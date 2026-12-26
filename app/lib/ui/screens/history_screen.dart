@@ -11,9 +11,10 @@ import 'dart:async' show Timer;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
 
-import '../../core/coerce.dart' show addCalendarDays;
+import '../../core/coerce.dart' show addCalendarDays, isoDate;
 import '../../core/contracts.dart';
 import '../../core/history_logic.dart';
+import '../described_meals.dart' show DescribedMeals;
 import '../meal_in_use.dart';
 import '../meal_thumbs.dart';
 import '../refresh_signal.dart';
@@ -22,6 +23,7 @@ import '../services.dart' show SettingsStore;
 import '../l10n.dart';
 import '../widgets/grouped.dart';
 import '../widgets/history_body.dart';
+import '../widgets/pickers.dart' show showAppDatePicker;
 import '../widgets/range_tabs.dart';
 import '../widgets/states.dart';
 import 'day_detail_screen.dart';
@@ -64,6 +66,8 @@ class HistoryScreen extends StatefulWidget {
       this.noteCorrector,
       this.similarPhotos,
       this.onAddMeal,
+      this.onShowMeal,
+      this.described,
       this.clock});
 
   /// Handed to Day detail's editor: the meal's near-copies
@@ -72,6 +76,13 @@ class HistoryScreen extends StatefulWidget {
 
   /// Handed to Day detail: what its + opens; null is the blank editor.
   final AddMealToDay? onAddMeal;
+
+  /// Handed to Day detail: goes to a meal of another day.
+  final void Function(int mealId)? onShowMeal;
+
+  /// Handed to Day detail: its described meals that are no meals yet; null
+  /// shows none.
+  final DescribedMeals? described;
 
   @override
   State<HistoryScreen> createState() => HistoryScreenState();
@@ -157,7 +168,7 @@ class HistoryScreenState extends State<HistoryScreen> {
     HistoryRead? read;
     var hasLog = true;
     try {
-      var (:from, :to) = range.window(now);
+      var (:from, :to) = range.windowAndBefore(now);
       // The page of the oldest week, left open across midnight, keeps its
       // first day: unread, it would be listed as one without meals.
       final open = _period?.first;
@@ -215,6 +226,8 @@ class HistoryScreenState extends State<HistoryScreen> {
               noteCorrector: widget.noteCorrector,
               similarPhotos: widget.similarPhotos,
               onAddMeal: widget.onAddMeal,
+              onShowMeal: widget.onShowMeal,
+              described: widget.described,
               revealMealId: revealMealId),
     ));
     // Same reason for the signal: today's meals edited from here must
@@ -232,6 +245,19 @@ class HistoryScreenState extends State<HistoryScreen> {
           period: period, read: _read, reload: reload, openDay: openDay),
     ));
     _period = null;
+  }
+
+  /// Any day up to today, by the calendar: one long ago without a way
+  /// through All, and one before the first meal, which has no row.
+  Future<void> _pickDay() async {
+    final now = _now();
+    final day = await showAppDatePicker(
+      context: context,
+      initialDate: now,
+      firstDate: DateTime(2020), // as in Edit meal
+      lastDate: now,
+    );
+    if (day != null && mounted) await openDay(isoDate(day));
   }
 
   Future<void> _openSearch() => Navigator.of(context).push(MaterialPageRoute(
@@ -257,6 +283,15 @@ class HistoryScreenState extends State<HistoryScreen> {
             context,
             title: l.tabHistory,
             actions: [
+              // Over an empty log too: last night's dinner is logged from
+              // yesterday's page.
+              if (!loading)
+                IconButton(
+                  key: const Key('historyGoToDay'),
+                  icon: const Icon(Icons.calendar_month_outlined),
+                  tooltip: l.historyGoToDay,
+                  onPressed: _pickDay,
+                ),
               if (_hasLog)
                 IconButton(
                   key: const Key('historySearchButton'),
@@ -305,17 +340,21 @@ class HistoryScreenState extends State<HistoryScreen> {
   Widget _content(HistoryRead read) {
     final l = context.l10n;
     if (read.summary.average == null) {
-      // Empty copy per spec §5.3.
+      // Empty copy per spec §5.3. Before the first meal ever it would speak
+      // of 30 days to somebody who has only just started.
       return EmptyState.sliver(
         key: const Key('historyEmpty'),
         icon: Icons.bar_chart_rounded,
-        title: switch (_hasLog ? read.range.days : widget.days) {
-          null => l.reportNoMeals,
-          final days => l.historyEmpty(days),
-        },
+        title: !_hasLog
+            ? l.historyEmptyLog
+            : switch (read.range.days) {
+                null => l.reportNoMeals,
+                final days => l.historyEmpty(days),
+              },
       );
     }
     return SliverHistoryBody(
+      key: ValueKey(read.range),
       summary: read.summary,
       now: read.at,
       openDay: openDay,

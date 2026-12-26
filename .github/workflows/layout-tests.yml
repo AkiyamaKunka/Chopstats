@@ -1,0 +1,68 @@
+# Cut-off text, small phones and large text, measured with the iPhone's own
+# fonts. Only a Mac has them: on the Linux machines of python-tests.yml these
+# tests skip themselves (haveIphoneFonts in
+# app/test/support/app_theme_harness.dart).
+#
+# A workflow of its own, because GitHub does not always have a Mac. A red
+# cross at Tests is then always a failed test, and a change that leaves the
+# app alone does not wait for a Mac.
+name: Layout tests
+
+# The branches of python-tests.yml, when something these tests read changes.
+on:
+  pull_request:
+    paths:
+      - 'app/**'
+      - '.github/workflows/layout-tests.yml'
+      - '!**.md'
+      - '!app/android/**'
+      - '!app/ios/**'
+  push:
+    branches:
+      - main
+      - 'release/**'
+      - 'hotfix/**'
+    paths:
+      - 'app/**'
+      - '.github/workflows/layout-tests.yml'
+      - '!**.md'
+      - '!app/android/**'
+      - '!app/ios/**'
+
+permissions:
+  contents: read
+
+# As in python-tests.yml: a newer commit of a pull request, or of main, stops
+# the older run; on a release or hotfix branch every run finishes.
+concurrency:
+  group: layout-${{ github.event.pull_request.number || (github.ref == 'refs/heads/main' && 'main') || github.sha }}
+  cancel-in-progress: true
+
+jobs:
+  layout:
+    # mac-retry.yml starts this job again when GitHub had no Mac for it. Every
+    # second attempt asks for an Intel Mac: GitHub is short of Apple silicon
+    # ones, and both images are the same macOS with the same fonts.
+    runs-on: ${{ contains(fromJSON('["2", "4", "6"]'), github.run_attempt) && 'macos-26-intel' || 'macos-26' }}
+    # About 11 minutes on Apple silicon; an Intel Mac is slower.
+    timeout-minutes: 45
+    steps:
+    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+    - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
+      with:
+        flutter-version: "3.47.9"
+        channel: stable
+        # Not on an Intel Mac: 2 GB of the 10 GitHub keeps for all jobs.
+        cache: ${{ runner.arch == 'ARM64' }}
+
+    - name: The fonts are there
+      run: ls -l /System/Library/Fonts/SFNS.ttf '/System/Library/Fonts/Hiragino Sans GB.ttc'
+
+    - name: Pub get
+      working-directory: app
+      run: flutter pub get --enforce-lockfile
+
+    - name: Test
+      working-directory: app
+      run: flutter test $(grep -rlE 'haveIphoneFonts|_haveCjk' test --include='*_test.dart' | LC_ALL=C sort)

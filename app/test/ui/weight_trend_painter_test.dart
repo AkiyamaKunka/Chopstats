@@ -431,4 +431,87 @@ void main() {
       expect(canvas.lines, isEmpty);
     });
   });
+
+  group('the 7-day average as the line', () {
+    test('needs a value on every day, or on seven and on most', () {
+      List<double?> days(int known, int not) =>
+          [for (var i = 0; i < not; i++) null, for (var i = 0; i < known; i++) 78];
+      for (final (known, not, drawn) in const [
+        (0, 0, false),
+        (1, 0, false),
+        (2, 0, true),
+        (4, 2, false),
+        (6, 2, false),
+        (7, 2, true),
+        (20, 10, true),
+        (20, 11, false),
+      ]) {
+        expect(
+            WeightTrendPainter.drawsAverage(
+                daily(known + not), days(known, not)),
+            drawn,
+            reason: '$known known, $not not');
+      }
+    });
+
+    test('needs to reach the latest weigh-in and to cover half the time', () {
+      bool drawn(List<int> backs, bool Function(int back) known) =>
+          WeightTrendPainter.drawsAverage(
+              log(backs), [for (final b in backs) known(b) ? 78 : null]);
+      final days = [for (var b = 59; b >= 0; b--) b];
+      // Back after three weeks, and after one.
+      expect(drawn([for (final b in days) b + 21, 0], (b) => b > 0), isFalse);
+      expect(drawn([for (final b in days) b + 7, 0], (b) => b > 0), isTrue);
+      // One weigh-in long before does not count; a year of monthly ones
+      // would be dots that nothing joins.
+      expect(drawn([90, ...days], (b) => b < 60), isTrue);
+      expect(
+          drawn([for (var b = 420; b >= 90; b -= 30) b, ...days],
+              (b) => b < 60),
+          isFalse);
+    });
+
+    test('goes from one average to the next in one piece, over a day '
+        'without one too; the weigh-ins stay as dots', () {
+      final entries = [
+        for (var i = 0; i < 12; i++)
+          WeightEntry(isoDate(DateTime.utc(2026, 10, 1 + i)), 78 + i % 2,
+              source: 'manual'),
+      ];
+      final canvas = _Recorder();
+      WeightTrendPainter(
+        entries: entries,
+        averages: [for (var i = 0; i < 12; i++) i == 5 ? null : 78.5],
+        line: Colors.red,
+        axis: Colors.grey,
+        label: Colors.black,
+        textDirection: TextDirection.ltr,
+      ).paint(canvas, const Size(300, 150));
+      final runs = canvas.paths.single.computeMetrics().toList();
+      expect(runs, hasLength(1),
+          reason: 'three weigh-ins a week with one missed were scraps');
+      expect(canvas.paths.single.getBounds().height, 0,
+          reason: 'the average is level where the scale jumps');
+      expect(canvas.dots, hasLength(2),
+          reason: 'the lowest, and the highest, which is the latest');
+    });
+
+    test('entryAt finds the weigh-in nearest to a finger by day', () {
+      const chart = WeightTrendPainter.new;
+      final p = chart(
+        entries: const [
+          WeightEntry('2026-10-01', 78, source: 'manual'),
+          WeightEntry('2026-10-1x', 78, source: 'import'),
+          WeightEntry('2026-10-11', 79, source: 'manual'),
+          WeightEntry('2026-10-31', 80, source: 'manual'),
+        ],
+        line: Colors.red,
+        axis: Colors.grey,
+        label: Colors.black,
+        textDirection: TextDirection.ltr,
+      );
+      expect([for (final x in const [-5.0, 40.0, 60.0, 110.0, 190.0, 210.0, 999.0]) p.entryAt(x, 300)],
+          [0, 0, 2, 2, 2, 3, 3]);
+    });
+  });
 }

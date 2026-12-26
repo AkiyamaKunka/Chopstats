@@ -724,6 +724,21 @@ void main() {
       }
     });
 
+    testWidgets('what the AI had estimated stands under each published '
+        'number, while either can be used (en, zh)', (tester) async {
+      for (final (lang, analysis, line) in [
+        ('en', suggestedBigMac(), 'AI estimate: ~540 kcal'),
+        ('en', appliedBigMac(), 'AI estimate: ~540 kcal'),
+        ('zh', appliedBigMac(), 'AI 估算：~540 千卡'),
+      ]) {
+        await tester.pumpWidget(
+          _app(AssistSourceCard(view: AssistView.of(analysis)), lang: lang),
+        );
+        await tester.pumpAndSettle();
+        expect(find.text(line), findsOneWidget);
+      }
+    });
+
     testWidgets('stale stamps: a note replaces Use AI estimate (en, zh)', (
       tester,
     ) async {
@@ -1454,6 +1469,19 @@ void main() {
       expect(chainPickerMatches('zzzzqqq'), isEmpty);
     });
 
+    test('names that begin with what is typed come first', () {
+      List<String> keys(String q) => [
+        for (final c in chainPickerMatches(q)) c.key,
+      ];
+      expect(keys('st').first, 'starbucks');
+      expect(keys('su').first, 'subway');
+      expect(keys('mcd').first, 'mcdonalds');
+      expect(keys('chi').take(8), containsAll(['chick_fil_a', 'chipotle']));
+      expect(keys('in').indexOf('in_n_out'), inInclusiveRange(0, 2));
+      // Then a later word, then the letters anywhere.
+      expect(keys('king'), containsAll(['burger_king', 'smoothie_king']));
+    });
+
     test('a chain whose name starts with "The" stays listed while it is '
         'typed', () {
       List<String> keys(String q) => [
@@ -1545,7 +1573,25 @@ void main() {
         'zzzzqqq',
       );
       await tester.pump();
-      expect(find.text('No chain matches.'), findsOneWidget);
+      expect(
+        find.text(
+          'No chain matches. This list has ${sharedUsChains.length} US '
+          'chains. For another restaurant, keep the AI estimate or type the '
+          'numbers.',
+        ),
+        findsOneWidget,
+      );
+      // The whole table can be scrolled to, not only its first letters.
+      await tester.enterText(find.byKey(const Key('chainPickerSearch')), '');
+      await tester.pump();
+      final list = find.byKey(const Key('chainPickerList'));
+      final last = chainPickerMatches('').last;
+      await tester.dragUntilVisible(
+        find.byKey(Key('chainPick-${last.key}')),
+        list,
+        const Offset(0, -2000),
+      );
+      expect(find.byKey(Key('chainPick-${last.key}')), findsOneWidget);
     });
   });
 
