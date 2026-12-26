@@ -38,6 +38,7 @@ import '../theme/app_theme.dart';
 import 'calorie_ring.dart';
 import 'grouped.dart' show cellColor, kCellRadius;
 import 'macro_chart.dart' show MacroPalette;
+import 'portion_eaten.dart' show mealFoodLine;
 
 /// Logical width of the report; WeChat previews ~3:4 to very tall images
 /// fine, and 420 keeps 17pt-class text comfortably readable at 3x.
@@ -293,11 +294,7 @@ class DayReportCard extends StatelessWidget {
                 Padding(
                   padding: const EdgeInsets.only(top: 2),
                   // The meal cards' own item line (zh: a full-width colon).
-                  child: unitText(
-                    l,
-                    '• ${l.mealItemLine('${item['name'] ?? '?'}', l.kcalAmount(displayItemCalories(item['estimated_calories'])))}',
-                    style: quiet,
-                  ),
+                  child: mealFoodLine(l, a, item, style: quiet),
                 ),
             ],
           ],

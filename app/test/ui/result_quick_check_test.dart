@@ -95,6 +95,10 @@ void main() {
     ]) {
       expect(find.text(number), findsNWidgets(places), reason: number);
     }
+    // What was served, and what the calories beside it are for.
+    expect(find.text('~280 g, ate ½'), findsOneWidget);
+    expect(find.text('~180 g, ate ½'), findsOneWidget);
+    expect(find.bySemanticsLabel(RegExp('~280 g, ate half')), findsOneWidget);
     expect(find.text(_en.mealCardAte('½')), findsNothing,
         reason: "the card's answer says it; a chip more over it would move "
             'the answers under the finger');

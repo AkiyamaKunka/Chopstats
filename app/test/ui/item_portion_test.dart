@@ -103,6 +103,32 @@ void main() {
         row('Steamed rice (~180 g)', '234', '4', '51', '0.5'),
       ]);
 
+  group('the largest amount', () {
+    num most(FormRow r) => largestPortion(r.item, r.texts.name,
+        (r.texts.calories, r.texts.protein, r.texts.carbs, r.texts.fat));
+
+    test('is the one no number of the food goes over its limit with', () {
+      // 330 kcal a serving: 60 of them are 19,800.
+      expect(most(row('Side salad', '330', '4', '12', '30')), 60);
+      expect(most(row('Rice (~1 kg)', '1300', '27', '280', '3')), 7.14,
+          reason: 'its carbs come to 2,000 g first');
+      expect(most(row('Tea (~250 ml)', '0', '', '0', '')), maxPortion);
+      expect(most(row('Feast (1 table)', '20000', '9', '9', '9')), 1,
+          reason: 'never less than the food has');
+    });
+
+    test('typed over it, the row stays as it was, and goes on from there', () {
+      final form = Form(g('330', '4', '12', '30'),
+          [row('Side salad', '330', '4', '12', '30')]);
+      form.portion(0, ['3', '35', '350']);
+      expect(form.name(0), 'Side salad');
+      expect(form.numbers(0), g('330', '4', '12', '30'));
+      expect(form.totals.calories, '330');
+      form.portion(0, ['60']);
+      expect(form.numbers(0).calories, '19800');
+    });
+  });
+
   group('typing an amount', () {
     test('writes it into the name and scales the row; the totals follow; the '
         'other rows stay', () {
@@ -142,18 +168,18 @@ void main() {
     test('blank, 0 and what is no amount: the form as it was', () {
       for (final text in [
         '', ' ', '0', '0.0', '.', '0.004', '5..5', '-3', '1,200', 'abc', //
-        '10001', '99999', '1e9',
+        '7059', '10001', '99999', '1e9',
       ]) {
         final form = lunch();
         final before = form.now;
-        form.portion(0, ['200', text]);
+        form.portion(2, ['200', text]);
         expect(form.rows, before.rows, reason: '"$text"');
         expect(form.totals, before.totals, reason: '"$text"');
       }
-      // The largest one taken.
-      final form = lunch()..portion(2, ['10000']);
-      expect(form.name(2), 'Steamed rice (~10000 g)');
-      expect(form.numbers(2).calories, '13000');
+      // The largest one taken: 2,000 g of carbs.
+      final form = lunch()..portion(2, ['7058']);
+      expect(form.name(2), 'Steamed rice (~7058 g)');
+      expect(form.numbers(2).calories, '9175');
     });
 
     test('a decimal comma is a decimal', () {

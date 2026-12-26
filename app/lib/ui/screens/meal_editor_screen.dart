@@ -42,7 +42,7 @@
 /// describe preview starts without any mark its model wrote.
 ///
 /// Quick check (widgets/meal_check_panel.dart), on a stored meal the AI
-/// read from a photo, right above the description: how much of it was
+/// read from a photo, under its foods: how much of it was
 /// eaten, how much oil and sugar went in. Each tap is stored at once,
 /// against the stored text the form was loaded from, and the form then
 /// shows the meal as stored. As with the cards above it, the answers wait
@@ -76,13 +76,18 @@
 /// Portion (the rules are ui/item_portion.dart): an open item row shows how
 /// much of the food its numbers are for, as its name states it ("(~140
 /// g)"). Another amount typed there goes into the name and scales the
-/// row's four numbers; nothing else changes the portion.
+/// row's four numbers. Under the field ×½ ×¾ ×1 ×1½ ×2 write that multiple
+/// of the amount the food was logged with; nothing else changes the portion.
+///
+/// Remove leaves "Removed Steamed rice" with Undo where the food stood.
 ///
 /// A food given another name (the rules are ui/item_rename.dart): a name
 /// changes no number, so once the name has rested a moment the row says
 /// whose numbers it still shows, until one is typed. Estimate again, under
 /// it, asks the AI for the new food's: one note the app writes from the two
 /// names, sent and answered as a note typed under Correct with a note is.
+/// A food added with a name and no number says that it counts as 0 kcal, and
+/// Correct with AI under it asks for its numbers the same way.
 library;
 
 import 'dart:async' show Completer, Timer;
@@ -95,6 +100,7 @@ import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show RenderAbstractViewport;
 import 'package:flutter/semantics.dart' show SemanticsService;
+import 'package:flutter/services.dart' show HapticFeedback;
 import 'package:url_launcher/url_launcher.dart' as launcher;
 
 import '../../core/ai_numbers.dart' show hasAiNumbers;
@@ -112,7 +118,12 @@ import '../../core/leftover_logic.dart' show cutByEatenShare, eatenInPart;
 import '../../core/mainland_edition.dart' show mainlandEdition;
 import '../../core/meal_check_logic.dart' show mealCheckFromPhoto;
 import '../../core/meal_correction.dart';
-import '../../core/name_portion.dart' show readNamePortion, splitNamePortion;
+import '../../core/name_portion.dart'
+    show
+        leastPortion,
+        readNamePortion,
+        rewriteNamePortion,
+        splitNamePortion;
 import '../../core/near_copy.dart' show NearCopyPhoto;
 import '../../core/restaurant_assist_logic.dart'
     show
@@ -169,7 +180,7 @@ import '../widgets/spoken_line.dart' show SpokenLine;
 import '../widgets/chain_picker_sheet.dart';
 import '../widgets/glasses_badge.dart';
 import '../widgets/meal_check_panel.dart'
-    show MealCheckPanel, saveMealCheckLate;
+    show MealCheckPanel, mealCheckSegmentStyle, saveMealCheckLate;
 import '../widgets/usual_offer_card.dart';
 import '../widgets/restaurant_consent_sheet.dart'
     show restaurantManualLookupChoice;
@@ -178,7 +189,7 @@ import '../widgets/meal_photo_beside.dart';
 import '../widgets/small_spinner.dart';
 import '../theme/app_dialog.dart';
 import '../theme/app_theme.dart' show AppButtonStyles;
-import '../theme/tokens.dart' show AppMotion, AppThemeContext;
+import '../theme/tokens.dart' show AppMotion, AppSpace, AppThemeContext;
 import '../widgets/discard_guard.dart';
 import '../widgets/pickers.dart';
 import '../widgets/portion_eaten.dart';
@@ -376,6 +387,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// no photo, or a caller without [MealEditorScreen.thumbs].
   late final Future<Uint8List?>? _smallPhoto;
   List<String> _errors = const [];
+
+  /// The food Remove took out last, for Undo where it stood ([_undoRemove]).
+  _RemovedFood? _removed;
 
   /// The snackbar [_sayErrors] showed last, until it closes.
   _ErrorSnack? _errorSnack;
@@ -913,6 +927,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     }
     _itemCtrls.clear();
     _openRows.clear();
+    _forgetRemoved();
     // The total fields' listener (_syncTotals) copies all four into the
     // draft. Unmuted, setting kcal first copied the macros the form still
     // showed from the OLDER meal over the fresh draft's, so after an
@@ -1297,7 +1312,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     // The Portion field shows the amount the name now states; no number
     // follows a name.
     row.showPortion();
-    if (row.oldFood == null) row.naming.value = true;
+    if (!row.says) row.naming.value = true;
     if (row.naming.value) _restName(row);
     if (text.trim().isEmpty) return;
     // A row that came with the meal is never the first item to take the
@@ -1331,7 +1346,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     row.nameFocused = focused;
     if (!focused) {
       _restName(row);
-    } else if (row.oldFood == null) {
+    } else if (!row.says) {
       row.naming.value = true;
     }
   }
@@ -1348,7 +1363,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       // A save under way closes the page, or fails and leaves it here.
       if (_saving) return _restName(row);
       _keepFocusedInPlace();
-      row.naming.value = row.nameFocused && row.oldFood == null;
+      row.naming.value = row.nameFocused && !row.says;
     });
   }
 
@@ -1426,6 +1441,16 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                 readNamePortion(was.name).value,
           );
     edit.left = _formNumbers;
+  }
+
+  /// A multiple of the amount as logged tapped under Portion: as if that
+  /// amount, [text], had been typed into the field.
+  void _portionTimes(_ItemFields row, String text) {
+    if (_formLocked || _saving || !_itemCtrls.contains(row)) return;
+    HapticFeedback.selectionClick();
+    _endLinkEdit();
+    _write(row.portion, text);
+    _portionTyped(row, text);
   }
 
   /// The totals and every row as the form holds them.
@@ -1541,6 +1566,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     for (final row in _itemCtrls) {
       row.dispose();
     }
+    _forgetRemoved();
     super.dispose();
   }
 
@@ -1586,12 +1612,15 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// [mounted].
   bool get _popped => !(ModalRoute.of(context)?.isActive ?? true);
 
-  Future<void> _save() async {
+  /// Save: checks the form, writes it and closes the page. With [stay], the
+  /// same write, and the page goes on with the meal as stored: Quick check's
+  /// answers waited for it. A note not sent stays in its field then.
+  Future<void> _save({bool stay = false}) async {
     // Not while a note is being answered: a save now would drop the answer
     // in silence (the button is disabled meanwhile too).
     if (_saving || _correcting) return;
     // A note typed and never sent: a save never sends it, so say so first.
-    if (_noteUnsent && await _confirmUnsentNote() != true) return;
+    if (!stay && _noteUnsent && await _confirmUnsentNote() != true) return;
     if (!mounted || _saving || _correcting) return;
     // An answer of the Quick check on its way to the log is all there is to
     // save: it was tapped on a form with no changes, locked since. Not
@@ -1708,6 +1737,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       if (!mounted) return;
       _dropErrorSnack();
       if (_popped) return;
+      if (stay && await _goOnStored()) return;
+      if (!mounted || _popped) return;
       Navigator.of(context).pop(true); // changed
     } catch (e) {
       // One translated sentence, as Day detail says it (L4). The log gets
@@ -1719,6 +1750,42 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       setState(() => _saving = false);
       final l = context.l10n;
       await _sayErrors([writeFailedText(l, e, l.editorSaveFailed)]);
+    }
+  }
+
+  /// After a save that stays on the page: the form shows the meal as stored,
+  /// with the open rows open. False when it cannot be read back: Save then
+  /// closes the page as ever.
+  Future<bool> _goOnStored() async {
+    final meal = _meal;
+    if (meal == null) return false;
+    MealSnapshot? snap;
+    try {
+      snap = await widget.dao.mealSnapshot(meal.id);
+    } catch (_) {}
+    if (!mounted || _popped || snap == null) return false;
+    // Its notes are in the meal now, not to be sent again ([_load]).
+    _noteSteps.clear();
+    FocusManager.instance.primaryFocus?.unfocus();
+    final shown = snap;
+    setState(() {
+      _keepingOpen(() => _load(shown));
+      _saving = false;
+    });
+    signalMealsChanged();
+    return true;
+  }
+
+  /// [load] shows the meal again: the rows that are open stay so while it
+  /// has the same foods.
+  void _keepingOpen(VoidCallback load) {
+    List<String> names() => [for (final r in _itemCtrls) r.name.text];
+    final foods = names();
+    final open = [for (final r in _itemCtrls) _openRows.contains(r.item)];
+    load();
+    if (!listEquals(foods, names())) return;
+    for (final (i, row) in _itemCtrls.indexed) {
+      if (open[i]) _openRows.add(row.item);
     }
   }
 
@@ -2181,7 +2248,11 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// Shows the meal as it is stored now, in place of the form as it stands
   /// (which stays when the read fails). False when the meal is gone: the
   /// editor has closed.
-  Future<bool> _showStored() async {
+  ///
+  /// With [keepOpen] the rows that are open stay so, while the meal has the
+  /// same foods: Quick check stands under them, and an answer tapped there
+  /// must not move from under the finger.
+  Future<bool> _showStored({bool keepOpen = false}) async {
     final MealSnapshot? snap;
     try {
       snap = await widget.dao.mealSnapshot(_meal!.id);
@@ -2193,7 +2264,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       _leaveGone();
       return false;
     }
-    _load(snap);
+    final now = snap;
+    keepOpen ? _keepingOpen(() => _load(now)) : _load(now);
     setState(() {});
     return true;
   }
@@ -2231,6 +2303,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
           _lookingUp ||
           _correcting),
       editFirst: dirty,
+      onSaveFirst: () => _save(stay: true),
       now: widget.now,
     );
   }
@@ -2276,7 +2349,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
       rethrow;
     } finally {
       // The user may have left with Back: the answer is stored all the same.
-      final read = mounted ? _showStored() : null;
+      final read = mounted ? _showStored(keepOpen: true) : null;
       if (stored) signalMealsChanged();
       if (await read == false && mounted) {
         _say(context.l10n.editorSaveConflict,
@@ -3080,15 +3153,16 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// ensureMealNoteConsent); then the send, with the form locked. Nothing
   /// is written here.
   ///
-  /// [renamed]: Estimate again in that row. The note is the app's, from the
-  /// food's two names, and the answer changes that food alone
-  /// ([RenamedFood]); a note in the field stays there.
+  /// [renamed]: the button in that row, of a food under another name
+  /// (Estimate again) or one added with no numbers. The note is the app's,
+  /// and the answer changes that food alone ([RenamedFood]); a note in the
+  /// field stays there.
   Future<void> _sendNote({_ItemFields? renamed}) async {
     final corrector = widget.noteCorrector;
     final settings = widget.settings;
     final meal = _meal;
     bool anythingToSend() =>
-        renamed == null ? _noteTyped : renamed.oldFood != null;
+        renamed == null ? _noteTyped : renamed.says;
     if (!_noteOffered || corrector == null || settings == null) return;
     if (meal == null || !anythingToSend() || _noteBusy) return;
     final l = context.l10n;
@@ -3158,7 +3232,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     if (renamed != null && food == null) return;
     final note = cleanMealNote(food == null
         ? _note.text
-        : l.editorRenamedNote(food.before, food.after));
+        : food.added
+            ? l.editorAddedNote(food.after)
+            : l.editorRenamedNote(food.before, food.after));
     final earlier = _earlierNotes();
     final input = food?.input(earlierNotes: earlier) ??
         _draft.correctionInput(earlierNotes: earlier);
@@ -3677,10 +3753,78 @@ class _MealEditorScreenState extends State<MealEditorScreen>
   /// leaves it. With nothing typed in it yet, the field's edit begins
   /// again from what the form shows after Remove. An edit in the row
   /// removed is over.
+  ///
+  /// Undo stands where the food stood ([_undoRemove]), until the next food
+  /// is removed or the form shows another meal or a note's answer.
   void _removeItem(MealItemDraft item) {
     final i = _draft.items.indexOf(item);
     if (i < 0) return; // already gone (double tap)
     final row = _itemCtrls[i];
+    final blank = !row.isItem;
+    final before = _formNumbers;
+    final rows = List.of(_itemCtrls);
+    final open = _openRows.contains(item);
+    row.resting?.cancel();
+    _takeOut(item, i, row);
+    if (blank) {
+      // Nothing was in it, so there is nothing to bring back.
+      row.dispose();
+      final gone = _removed;
+      if (gone != null && i < gone.at) gone.at--;
+      return;
+    }
+    _forgetRemoved();
+    _removed = _RemovedFood(row,
+        at: i, open: open, before: before, rows: rows, after: _signature());
+  }
+
+  void _forgetRemoved() {
+    _removed?.row.dispose();
+    _removed = null;
+  }
+
+  /// Undo of Remove: the food is back in its place, open or closed as it
+  /// was. With nothing changed since, every number of the form is what it
+  /// was too; else what was typed since stays, and the totals follow the
+  /// items with this one among them.
+  void _undoRemove() {
+    final gone = _removed;
+    if (gone == null || _formLocked || _saving) return;
+    _removed = null;
+    final same = _signature() == gone.after;
+    final at = min(gone.at, _itemCtrls.length);
+    setState(() {
+      _itemCtrls.insert(at, gone.row);
+      _draft.items.insert(at, gone.row.item);
+      if (gone.open) _openRows.add(gone.row.item);
+    });
+    _totalsFlags = gone.before.flags;
+    if (same) {
+      _linkingTotals = true;
+      try {
+        for (final (i, was) in gone.before.rows.indexed) {
+          final row = gone.rows[i];
+          if (!_itemCtrls.contains(row)) continue;
+          row.flags = was.flags;
+          row.item.shared = was.shared;
+          for (final f in LinkField.values) {
+            _write(row[f], was.texts[f]);
+          }
+        }
+      } finally {
+        _linkingTotals = false;
+      }
+      for (final f in LinkField.values) {
+        _write(_totalField(f), gone.before.totals[f]);
+      }
+    } else {
+      _recomputeTotalsFromItems();
+    }
+    _retakeLinkEdit();
+  }
+
+  /// [_removeItem] without its Undo: [row], at [i], leaves the form.
+  void _takeOut(MealItemDraft item, int i, _ItemFields row) {
     final edit = _linkEdit;
     final goesOn = edit != null &&
         !identical(edit.row, row) &&
@@ -3693,7 +3837,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
         goesOn && (noItem || typed) ? _baselineWithout(edit, i) : null;
     if (!noItem && carried == null) _shareLacking();
     setState(() {
-      _itemCtrls.removeAt(i).dispose();
+      _itemCtrls.removeAt(i);
       _draft.items.removeAt(i);
       _openRows.remove(item);
     });
@@ -4065,25 +4209,14 @@ class _MealEditorScreenState extends State<MealEditorScreen>
             if (assistCard != null)
               Padding(
                 padding: EdgeInsets.only(
-                    bottom: usualCard == null && checkCard == null
-                        ? _gapAboveField(context, 16)
-                        : 16),
+                    bottom:
+                        usualCard == null ? _gapAboveField(context, 16) : 16),
                 child: assistCard,
               ),
             if (usualCard != null)
               Padding(
-                padding: EdgeInsets.only(
-                    bottom:
-                        checkCard == null ? _gapAboveField(context, 16) : 16),
-                child: usualCard,
-              ),
-            if (checkCard != null)
-              Padding(
-                // Keyed, so it stays the same card, with the answers it was
-                // given, when a card above it goes.
-                key: const Key('editorQuickCheck'),
                 padding: EdgeInsets.only(bottom: _gapAboveField(context, 16)),
-                child: checkCard,
+                child: usualCard,
               ),
             MealPhotoBeside(
               // Keyed, so the description's field stays the same one, with
@@ -4147,7 +4280,13 @@ class _MealEditorScreenState extends State<MealEditorScreen>
               ],
             ),
             const SizedBox(height: 20),
-            Text(context.l10n.editorTotalsHeader, style: theme.textTheme.titleSmall),
+            Semantics(
+              container: true,
+              header: true,
+              headingLevel: sectionHeadingLevel,
+              child: Text(context.l10n.editorTotalsHeader,
+                  style: theme.textTheme.titleSmall),
+            ),
             SizedBox(height: _gapAboveField(context, 8)),
             // Bare name + unit suffix, like the macro fields below: at the
             // largest iOS text size a NEW meal's empty field rested
@@ -4160,6 +4299,9 @@ class _MealEditorScreenState extends State<MealEditorScreen>
               readOnly: locked,
               scrollPadding: reveal,
               label: context.l10n.editorCaloriesLabel,
+              semanticsLabel: context.l10n.editorFieldWithUnit(
+                  context.l10n.editorCaloriesLabel,
+                  context.l10n.editorKcalSuffix),
               suffixText: context.l10n.editorKcalSuffix,
               onChanged: (text) =>
                   _numberTyped(null, LinkField.calories, text),
@@ -4199,6 +4341,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                       readOnly: locked,
                       scrollPadding: reveal,
                       label: label,
+                      semanticsLabel: context.l10n.editorFieldWithUnit(
+                          label, context.l10n.editorGramsSpoken),
                       suffixText: context.l10n.editorGramsSuffix,
                       onChanged: (text) => _numberTyped(null, field, text),
                       onFocusChange: (focused) =>
@@ -4237,13 +4381,23 @@ class _MealEditorScreenState extends State<MealEditorScreen>
               spacing: 8,
               runSpacing: 2,
               children: [
-                Text(context.l10n.editorItemsHeader,
-                    style: theme.textTheme.titleSmall),
+                // Each a stop of its own, or the hint is read as part of the
+                // heading.
+                Semantics(
+                  container: true,
+                  header: true,
+                  headingLevel: sectionHeadingLevel,
+                  child: Text(context.l10n.editorItemsHeader,
+                      style: theme.textTheme.titleSmall),
+                ),
                 if (_totalsDerived && foodsApart == null)
-                  Text(context.l10n.editorTotalsDerivedHint,
-                      key: const Key('totalsDerivedHint'),
-                      style: theme.textTheme.bodySmall
-                          ?.copyWith(color: theme.colorScheme.onSurfaceVariant)),
+                  Semantics(
+                    container: true,
+                    child: Text(context.l10n.editorTotalsDerivedHint,
+                        key: const Key('totalsDerivedHint'),
+                        style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant)),
+                  ),
               ],
             ),
             if (foodsApart != null) ...[
@@ -4271,7 +4425,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
             // The row itself goes to the buttons, not its place in the list:
             // a second tap inside one frame finds the row gone and does
             // nothing, where the place would name the row after it.
-            for (final (i, item) in _draft.items.indexed)
+            for (final (i, item) in _draft.items.indexed) ...[
+              if (_removed?.at == i) _removedLine(),
               _ItemRow(
                 // Identity key: element (and focus) state must travel WITH the
                 // item when a row above it is removed. Without it, removing a
@@ -4293,6 +4448,7 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                 onNumberFocus: _numberFocus,
                 onPortionTyped: _portionTyped,
                 onPortionFocus: _portionFocus,
+                onPortionTimes: _portionTimes,
                 portionFocus:
                     identical(item, _openedFor) ? _openedPortion : null,
                 oldNumbers: _OldNumbers(
@@ -4308,6 +4464,8 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                           : null,
                 ),
               ),
+            ],
+            if ((_removed?.at ?? -1) >= _draft.items.length) _removedLine(),
             Align(
               alignment: Alignment.centerLeft,
               child: TextButton.icon(
@@ -4317,6 +4475,17 @@ class _MealEditorScreenState extends State<MealEditorScreen>
                 label: Text(context.l10n.editorAddItem),
               ),
             ),
+            // Under the foods, as on the page after a photo, which asked the
+            // same: above the description it took the screen the page opens
+            // with, and the foods were out of sight.
+            if (checkCard != null)
+              Padding(
+                // Keyed, so it stays the same card, with the answers it was
+                // given, when something above it comes or goes.
+                key: const Key('editorQuickCheck'),
+                padding: const EdgeInsets.only(top: 8),
+                child: checkCard,
+              ),
             // The photos recorded as near-copies of this meal's photo
             // (core/near_copy.dart), after the meal's own numbers.
             if (_similar.isNotEmpty) _similarSection(theme),
@@ -4350,6 +4519,47 @@ class _MealEditorScreenState extends State<MealEditorScreen>
     return Listener(
       onPointerDown: (_) => _touched = true,
       child: SaveRoom(saveHeight: _saveHeight, page: page),
+    );
+  }
+
+  /// Where the food Remove took out last stood: which one it was, and Undo.
+  Widget _removedLine() {
+    final gone = _removed!;
+    final l = context.l10n;
+    final food = splitNamePortion(gone.row.name.text.trim()).food;
+    final said = food.isEmpty
+        ? l.editorItemRemovedNth(gone.at + 1)
+        : l.editorItemRemoved(food);
+    final comma = l.localeName.startsWith('zh') ? '，' : ', ';
+    return Padding(
+      key: const Key('itemRemoved'),
+      padding: const EdgeInsets.only(top: 6, bottom: 6),
+      child: Row(
+        children: [
+          const SizedBox(width: _OldNumbers._textStart),
+          Expanded(
+            child: Semantics(
+              liveRegion: true,
+              container: true,
+              child: Text(said,
+                  style: Theme.of(context)
+                      .textTheme
+                      .bodyMedium
+                      ?.copyWith(color: context.colors.secondaryLabel)),
+            ),
+          ),
+          // Not for the second tap of two on Remove, which stood here.
+          _TapsOnceSeen(
+            key: ObjectKey(gone),
+            child: TextButton(
+              key: const Key('itemRemovedUndo'),
+              onPressed: _formLocked || _saving ? null : _undoRemove,
+              child: Text(l.assistUndo,
+                  semanticsLabel: '${l.assistUndo}$comma$said'),
+            ),
+          ),
+        ],
+      ),
     );
   }
 
@@ -4649,6 +4859,22 @@ class _NumberFieldState extends State<_NumberField> {
     if (focused == _focused) return;
     _focused = focused;
     widget.onFocusChange?.call(focused);
+    if (focused) _selectNumber();
+  }
+
+  /// The number is selected as the focus arrives, so what is typed takes its
+  /// place: with the cursor behind it, 120 typed over 180 read 180120. After
+  /// the frame, because the tap that gave the focus still puts the cursor
+  /// where the finger was. The next tap goes to the cursor as ever, and a
+  /// key pressed before that frame stands.
+  void _selectNumber() {
+    final had = widget.controller.text;
+    if (had.isEmpty || widget.readOnly) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_focused || widget.controller.text != had) return;
+      widget.controller.selection =
+          TextSelection(baseOffset: 0, extentOffset: had.length);
+    });
   }
 
   @override
@@ -4674,8 +4900,13 @@ class _NumberFieldState extends State<_NumberField> {
                   child: Text(widget.label,
                       semanticsLabel: widget.semanticsLabel),
                 ),
-          suffixText: widget.suffixText,
-          suffix: widget.suffix,
+          // Not a stop of its own to a screen reader: the field's name says
+          // the unit ([semanticsLabel]).
+          suffix: switch (widget.suffix ??
+              (widget.suffixText == null ? null : Text(widget.suffixText!))) {
+            final unit? => ExcludeSemantics(child: unit),
+            null => null,
+          },
           border: const OutlineInputBorder(),
           isDense: true,
         ),
@@ -4731,11 +4962,14 @@ class _ItemFields {
   }
 
   /// The Portion field was left: it shows the amount in use, also in place
-  /// of a blank or a 0. A text that is no amount stays, and Save names it.
+  /// of a blank. A text that is no amount, 0 too, or too large a one stays,
+  /// and Save names it.
   void restPortion() {
-    if (parseNumberField(portion.text,
-            label: '', max: maxPortion, calories: portionInGrams(name.text))
-        .ok) {
+    final value = parseNumberField(portion.text,
+        label: '',
+        max: largestPortion(item, name.text, _LinkEdit._numbersOf(numbers)),
+        calories: portionInGrams(name.text));
+    if (value.ok && (value.value ?? leastPortion) >= leastPortion) {
       showPortion();
     }
   }
@@ -4781,6 +5015,37 @@ class _ItemFields {
   /// ([oldFoodOf]).
   String? get oldFood => oldFoodOf(item, texts);
 
+  /// Added by hand with a name and no number yet: Save stores it as 0 kcal
+  /// ([noNumbersYet]).
+  bool get noNumbers => noNumbersYet(item, texts);
+
+  /// The row has something to say of its numbers ([_OldNumbers]).
+  bool get says => noNumbers || oldFood != null;
+
+  /// The amounts a tap under Portion writes: [_times] the one the food was
+  /// logged with, as the field shows them. None when it states none, and
+  /// none for a food whose numbers are not for the amount its name states:
+  /// a part of it was eaten (one "half" more would halve it again), or the
+  /// restaurant's size stands for it.
+  List<(double, String)> get amounts {
+    final was = item.cameAs;
+    if (was == null || item.eaten != null || item.publishedSize.isNotEmpty) {
+      return const [];
+    }
+    final logged = readNamePortion(was), now = readNamePortion(name.text);
+    if (logged.implied || now.implied || logged.unit != now.unit) {
+      return const [];
+    }
+    return [
+      for (final by in _times)
+        (by, by == 1
+            ? logged.text
+            : portionText(rewriteNamePortion(was, logged.value * by))),
+    ];
+  }
+
+  static const List<double> _times = [0.5, 0.75, 1, 1.5, 2];
+
   /// The part of the amount in the name the row's numbers are for
   /// ([MealItemDraft.eaten]); null for all of it, and once a number is the
   /// user's.
@@ -4802,6 +5067,33 @@ class _ItemFields {
     resting?.cancel();
     naming.dispose();
   }
+}
+
+/// A food Remove took out of the form, for Undo: its fields, where they
+/// stood, and the form around them.
+class _RemovedFood {
+  _RemovedFood(this.row,
+      {required this.at,
+      required this.open,
+      required this.before,
+      required this.rows,
+      required this.after});
+
+  final _ItemFields row;
+
+  /// The place it had among the rows; one less once a row before it goes.
+  int at;
+
+  /// It was open.
+  final bool open;
+
+  /// The form's numbers right before Remove, of [rows].
+  final FormNumbers before;
+  final List<_ItemFields> rows;
+
+  /// The form's signature right after it: while the form still reads so,
+  /// nothing was typed since.
+  final String after;
 }
 
 /// One edit of a number field (design R4): the field, and what the meal
@@ -4980,6 +5272,7 @@ class _ItemRow extends StatelessWidget {
     required this.onNumberFocus,
     required this.onPortionTyped,
     required this.onPortionFocus,
+    required this.onPortionTimes,
     required this.oldNumbers,
     this.portionFocus,
     this.locked = false,
@@ -5018,6 +5311,9 @@ class _ItemRow extends StatelessWidget {
   final void Function(_ItemFields row, String text) onPortionTyped;
   final void Function(_ItemFields row, bool focused) onPortionFocus;
 
+  /// The user tapped a multiple of the amount as logged: the amount it is.
+  final void Function(_ItemFields row, String text) onPortionTimes;
+
   /// See [_NumberField.focusNode].
   final FocusNode? portionFocus;
 
@@ -5025,11 +5321,36 @@ class _ItemRow extends StatelessWidget {
   /// ([_OldNumbers]).
   final Widget oldNumbers;
 
+  /// What stands under the Portion field of an open row and is in view with
+  /// it while an amount is typed: the numbers that follow it, and Remove,
+  /// which Save covered. A finger on it saved the meal and closed the page.
+  ///
+  /// None at large text, where the fields stack, nor on the shortest phones:
+  /// there the row does not fit between the title and Save, and the kcal
+  /// above, which follows the amount too, would go under the title.
+  double _underPortion(BuildContext context, double gap) {
+    if (isLargeText(context) || MediaQuery.sizeOf(context).height < 600) {
+      return 0;
+    }
+    final text = MediaQuery.textScalerOf(context);
+    return gap +
+        max(kMinInteractiveDimension, text.scale(24) + 24) +
+        (ctrls.eaten == null ? 0 : 4 + text.scale(20)) +
+        (ctrls.amounts.isEmpty
+            ? 0
+            : _PortionTimes.gap +
+                AppSpace.tapHeightOf(context) +
+                _PortionTimes.gapUnder);
+  }
+
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
     final large = isLargeText(context);
     final gap = _gapAboveField(context, 6);
+    // Room under a name being typed for what the row says next, a food added
+    // with no numbers ([_OldNumbers]): a line and its button.
+    final underName = ctrls.item.cameAs == null && !large ? 72.0 : 0.0;
     final nameField = TextField(
       key: Key('itemName$index'),
       controller: ctrls.name,
@@ -5043,7 +5364,7 @@ class _ItemRow extends StatelessWidget {
       textInputAction: TextInputAction.done,
       inputFormatters: [FilteringTextInputFormatter.singleLineFormatter],
       readOnly: locked,
-      scrollPadding: scrollPadding,
+      scrollPadding: scrollPadding + EdgeInsets.only(bottom: underName),
       onChanged: (text) => onNameTyped(ctrls, text),
       decoration: InputDecoration(
         labelText: l.editorItemLabel,
@@ -5101,11 +5422,16 @@ class _ItemRow extends StatelessWidget {
         focusNode: portionFocus,
         enabled: item.isNotEmpty,
         readOnly: locked,
-        scrollPadding: scrollPadding,
+        scrollPadding: scrollPadding +
+            EdgeInsets.only(bottom: _underPortion(context, gap)),
         label: l.editorPortionLabel,
         semanticsLabel: item.isEmpty
             ? l.editorItemFieldPortion(n)
-            : l.editorPortionNamed(item),
+            : switch (readNamePortion(item).unit) {
+                '' => l.editorPortionNamed(item),
+                final unit =>
+                  l.editorFieldWithUnit(l.editorPortionNamed(item), unit),
+              },
         suffix: _portionUnit(context, item, Key('itemPortionUnit$index')),
         onChanged: (text) => onPortionTyped(ctrls, text),
         onFocusChange: (focused) => onPortionFocus(ctrls, focused)));
@@ -5151,6 +5477,16 @@ class _ItemRow extends StatelessWidget {
                   end: large ? 0 : kMinInteractiveDimension),
               child: portion,
             ),
+            Padding(
+              padding: EdgeInsetsDirectional.only(
+                  end: large ? 0 : kMinInteractiveDimension),
+              child: _PortionTimes(
+                key: Key('itemPortionTimes$index'),
+                row: ctrls,
+                onPicked:
+                    locked ? null : (text) => onPortionTimes(ctrls, text),
+              ),
+            ),
             PortionEaten(
               key: Key('itemEaten$index'),
               eaten: () => ctrls.eaten,
@@ -5186,9 +5522,123 @@ class _ItemRow extends StatelessWidget {
   }
 }
 
+/// Under Portion in an open row: a half, three quarters, one and a half
+/// times or twice the amount the food was logged with, in one tap, for a
+/// user who left some of it or took more. The one in use is selected; none
+/// is while the field holds another amount. Always a multiple of the amount
+/// as logged, so ×1 is the way back. In the answers' look of Quick check,
+/// which cuts the whole meal; this is for one food.
+class _PortionTimes extends StatelessWidget {
+  const _PortionTimes({super.key, required this.row, required this.onPicked});
+
+  final _ItemFields row;
+
+  /// The amount picked; null: nothing can be tapped.
+  final ValueChanged<String>? onPicked;
+
+  /// Above the control.
+  static const double gap = AppSpace.s8;
+
+  /// Under it, more than under a field: the labels of the next ones reach
+  /// up.
+  static const double gapUnder = AppSpace.s4;
+
+  /// As Quick check's answers: what is left of a segment beside its text,
+  /// and the least of the text's own size it is drawn at.
+  static const double _beside = 14;
+  static const double _least = 0.75;
+
+  static String _drawn(double by) => switch (by) {
+        0.5 => '×½',
+        0.75 => '×¾',
+        1.5 => '×1½',
+        _ => '×${by.round()}',
+      };
+
+  static String _spoken(double by) => switch (by) {
+        0.5 => 'half',
+        0.75 => 'threeQuarters',
+        1.5 => 'oneAndHalf',
+        2 => 'double',
+        _ => 'same',
+      };
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+        listenable: Listenable.merge([row.name, row.portion]),
+        builder: (context, _) {
+          final amounts = row.amounts;
+          if (amounts.isEmpty) return const SizedBox.shrink();
+          final l = context.l10n;
+          final text = Theme.of(context).textTheme;
+          final onPicked = this.onPicked;
+          final widest = [
+            for (final (by, _) in amounts)
+              textWidth(context, _drawn(by), text.labelLarge)
+          ].reduce(max);
+          final now = [
+            for (final (by, amount) in amounts)
+              if (amount == row.portion.text) by
+          ].firstOrNull;
+          return LayoutBuilder(builder: (context, box) {
+            // At the largest text the five do not fit beside each other:
+            // the amount is typed there.
+            if (box.maxWidth / amounts.length < _least * widest + _beside) {
+              return const SizedBox.shrink();
+            }
+            return Padding(
+              padding: const EdgeInsets.only(top: gap, bottom: gapUnder),
+              child: SegmentedButton<double>(
+                expandedInsets: EdgeInsets.zero,
+                showSelectedIcon: false,
+                style: mealCheckSegmentStyle(context.colors, text),
+                segments: [
+                  for (final (by, _) in amounts)
+                    ButtonSegment(
+                      value: by,
+                      label: Semantics(
+                        label: l.editorPortionTimes(_spoken(by)),
+                        excludeSemantics: true,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(
+                              minHeight: AppSpace.tapHeightOf(context)),
+                          child: Center(
+                            widthFactor: 1,
+                            heightFactor: 1,
+                            child: FittedBox(
+                              fit: BoxFit.scaleDown,
+                              child: SizedBox(
+                                width: widest,
+                                child: Text(_drawn(by),
+                                    textAlign: TextAlign.center,
+                                    maxLines: 1,
+                                    softWrap: false),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+                selected: {?now},
+                emptySelectionAllowed: now == null,
+                onSelectionChanged: onPicked == null
+                    ? null
+                    : (picked) => onPicked(amounts
+                        .firstWhere((a) => a.$1 == picked.single)
+                        .$2),
+              ),
+            );
+          });
+        },
+      );
+}
+
 /// What a row says once its name is another food's and its numbers are not
-/// ([_ItemFields.oldFood]): whose they are, and Estimate again. Nothing the
-/// rest of the time, and no button where no note can be sent.
+/// ([_ItemFields.oldFood]): whose they are, and Estimate again. And of a
+/// food added with no numbers ([_ItemFields.noNumbers]): that it counts as
+/// 0, and Correct with AI. Nothing the rest of the time, and no button where
+/// no note can be sent.
 class _OldNumbers extends StatelessWidget {
   const _OldNumbers({
     required this.index,
@@ -5222,8 +5672,10 @@ class _OldNumbers extends StatelessWidget {
             [row.name, row.cal, row.pro, row.carb, row.fat, row.naming]),
         builder: (context, _) {
           final old = row.naming.value ? null : row.oldFood;
-          if (old == null) return const SizedBox.shrink();
+          final none = !row.naming.value && row.noNumbers;
+          if (old == null && !none) return const SizedBox.shrink();
           final l = context.l10n;
+          final ask = old == null ? l.mealNoteSend : l.editorEstimateAgain;
           final comma = l.localeName.startsWith('zh') ? '，' : ', ';
           final now = row.name.text;
           Widget from(double start, Widget child) => Padding(
@@ -5237,8 +5689,14 @@ class _OldNumbers extends StatelessWidget {
                 Semantics(
                   liveRegion: true,
                   container: true,
-                  child: Text(l.editorOldNumbers(shortFoodName(old, [now])),
-                      key: Key('itemOldNumbers$index'),
+                  child: unitText(
+                      l,
+                      old == null
+                          ? l.editorNoNumbers
+                          : l.editorOldNumbers(shortFoodName(old, [now])),
+                      key: Key(old == null
+                          ? 'itemNoNumbers$index'
+                          : 'itemOldNumbers$index'),
                       style: Theme.of(context)
                           .textTheme
                           .bodySmall
@@ -5256,8 +5714,8 @@ class _OldNumbers extends StatelessWidget {
                       onPressed: onEstimate,
                       // Read with the food it is about: several rows can
                       // have one.
-                      child: Text(l.editorEstimateAgain,
-                          semanticsLabel: '${l.editorEstimateAgain}$comma'
+                      child: Text(ask,
+                          semanticsLabel: '$ask$comma'
                               '${splitNamePortion(now).food}'),
                     ),
                   ),
@@ -5271,7 +5729,7 @@ class _OldNumbers extends StatelessWidget {
 /// Takes no tap in its first half second on the page: it comes up by
 /// itself, and a finger may be on its way to what stood there before.
 class _TapsOnceSeen extends StatefulWidget {
-  const _TapsOnceSeen({required this.child});
+  const _TapsOnceSeen({super.key, required this.child});
 
   final Widget child;
 

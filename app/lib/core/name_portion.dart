@@ -91,7 +91,7 @@ List<NamePortion> readNamePortions(String name) => [
 /// its own writing ("1,200 g", "1/2 cup"). So does a [to] that is no
 /// amount, and a blank name.
 String rewriteNamePortion(String name, num to, {List<num>? each}) {
-  if (!to.isFinite || to < _least || to >= _most) return name;
+  if (!to.isFinite || to < leastPortion || to >= _most) return name;
   final typed = _digits(to, 4);
   final read = _read(name);
   if (read == null) {
@@ -109,7 +109,7 @@ String rewriteNamePortion(String name, num to, {List<num>? each}) {
     final text = identical(a, shown)
         ? typed
         : known != null
-            ? _digits(max(known[i], _least), 4)
+            ? _digits(max(known[i], leastPortion), 4)
             : _along(a.value * (to / shown.value), a.unit);
     out
       ..write(name.substring(kept, a.start))
@@ -176,7 +176,7 @@ final RegExp _han = RegExp('[\u3400-\u9fff\uf900-\ufaff]');
 
 /// An amount under this is none, and one of [_most] or more is not written:
 /// neither would be read back.
-const double _least = 0.01;
+const double leastPortion = 0.01;
 const double _most = 10000000;
 
 /// One amount of a name.
@@ -328,7 +328,7 @@ List<_Amount> _amountsIn(String name, String text, int from, int to) {
     var value = _valueOf(number);
     if (value == null ||
         !value.isFinite ||
-        value < _least ||
+        value < leastPortion ||
         number.start == base ||
         label != null ||
         nutrient != null ||

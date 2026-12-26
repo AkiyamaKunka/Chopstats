@@ -18,7 +18,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter/semantics.dart' show CustomSemanticsAction;
 import 'package:flutter/services.dart' show HapticFeedback;
 
-import '../../core/coerce.dart';
 import '../../core/contracts.dart';
 import 'dart:typed_data';
 
@@ -26,10 +25,10 @@ import '../assist_view.dart';
 import '../format.dart';
 import '../l10n.dart';
 import '../theme/tokens.dart' show AppColors;
-import '../unit_text.dart';
 import 'grouped.dart' show GroupedCard;
 import 'meal_thumb.dart';
 import 'meal_parts.dart';
+import 'portion_eaten.dart' show mealFoodLines;
 
 class MealCard extends StatelessWidget {
   final Meal meal;
@@ -85,7 +84,8 @@ class MealCard extends StatelessWidget {
     final theme = Theme.of(context);
     final a = meal.analysis;
     final title = mealDescription(a, fallback: context.l10n.nlUnnamedMeal);
-    final lines = mealFoodLines(context.l10n, a, title);
+    final lines = mealFoodLines(context.l10n, a, title,
+        style: theme.textTheme.bodySmall);
     final assistChip = AssistView.of(a).chipText(context.l10n);
     return GroupedCard(
       actions: actions,
@@ -135,11 +135,7 @@ class MealCard extends StatelessWidget {
               for (final (i, line) in lines.indexed)
                 _FoodLine(
                   onTap: onFoodTap == null ? null : () => onFoodTap!(i),
-                  child: unitText(
-                    context.l10n,
-                    '• $line',
-                    style: theme.textTheme.bodySmall,
-                  ),
+                  child: line,
                 ),
               ],
             ],
@@ -147,32 +143,6 @@ class MealCard extends StatelessWidget {
         ),
     );
   }
-}
-
-/// What the lines of a meal's foods say (§5.4): the name, stringified and '?'
-/// when missing, and the calories, in a template, so that zh gets its
-/// full-width colon (L7).
-///
-/// The only food of a meal does not repeat what stands over it: not its
-/// calories when they are the meal's ('Latte, whole milk'), and nothing at
-/// all when its name is the meal's too.
-List<String> mealFoodLines(
-    AppLocalizations l, Map<String, dynamic> analysis, String title) {
-  // spec §3.5: never iterate the raw field
-  final items = safeFoodItems(analysis);
-  String name(Map<String, dynamic> item) => '${item['name'] ?? '?'}';
-  String kcal(Map<String, dynamic> item) =>
-      displayItemCalories(item['estimated_calories']);
-  if (items.length != 1 || kcal(items.single) != displayTotalCalories(analysis)) {
-    return [
-      for (final item in items)
-        l.mealItemLine(name(item), l.kcalAmount(kcal(item))),
-    ];
-  }
-  final only = name(items.single);
-  return only.trim().toLowerCase() == title.trim().toLowerCase()
-      ? const []
-      : [only];
 }
 
 /// The line of one food, as wide as the card's text and with no gap to the

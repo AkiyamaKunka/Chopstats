@@ -17,7 +17,6 @@ import 'usual_foods_logic.dart'
         kFoodNumberKeys,
         kMealTotalKeys,
         kUsualMinKcal,
-        marksOwnNumbers,
         moveTotals,
         roundTenth,
         usualMarkValid;
@@ -893,12 +892,13 @@ bool cutByLeftoversPhoto(Map analysis) =>
     leftoverPhotoOf(analysis).isNotEmpty &&
     !(analysis['leftover'] as Map).containsKey(kEatenShareKey);
 
-/// Drops, in place, the user's share from a meal whose numbers they have all
-/// typed since: it says nothing of them any more, and usual foods learns
-/// from no meal that has one. The meal is whole as it stands. Not while a
-/// number is left that they did not type (one too small to be learned does
-/// not count), which may be a part already; nor where the block names a
-/// leftovers photo.
+/// Drops, in place, the user's share from a meal with no food left that it
+/// was taken of: they typed the numbers since, or the AI gave them, for a
+/// note or for a new name, and it is asked about the amounts that were eaten
+/// ([MealItemDraft.eatenName] of ui/meal_edit_logic.dart). The share says
+/// nothing of such numbers any more; kept, it would leave a meal that counts
+/// as eaten in part and can be made whole by no answer. The meal is whole as
+/// it stands. Not where the block names a leftovers photo.
 void dropSpentShare(Map<String, dynamic> analysis) {
   final block = analysis['leftover'];
   if (block is! Map ||
@@ -912,11 +912,6 @@ void dropSpentShare(Map<String, dynamic> analysis) {
   if (foods.any((food) =>
       (rowNumber(food['estimated_calories']) ?? 0) >= kUsualMinKcal &&
       eatenPartOf(analysis, food) != null)) {
-    return;
-  }
-  if (!foods.every((food) =>
-      (rowNumber(food['estimated_calories']) ?? 0) < kUsualMinKcal ||
-      (marksOwnNumbers(food) && usualMarkValid(food, null)))) {
     return;
   }
   analysis.remove('leftover');

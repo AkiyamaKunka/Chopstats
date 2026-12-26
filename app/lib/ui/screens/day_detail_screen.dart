@@ -41,8 +41,8 @@ import '../widgets/meal_thumb.dart';
 import 'meal_editor_screen.dart';
 import '../theme/tokens.dart';
 import '../widgets/grouped.dart' show GroupedCard;
-import '../widgets/meal_card.dart' show mealFoodLines;
 import '../widgets/meal_parts.dart';
+import '../widgets/portion_eaten.dart' show mealFoodLines;
 import '../widgets/reveal_highlight.dart';
 import '../widgets/swipe_to_delete_meal.dart';
 import '../widgets/states.dart';
@@ -634,8 +634,10 @@ class _MealRow extends StatelessWidget {
     final food = isFoodMeal(meal);
     final title = mealDescription(a, fallback: context.l10n.nlUnnamedMeal);
     // What was in it, as its card on Today said on the day itself.
-    final lines =
-        food ? mealFoodLines(context.l10n, a, title) : const <String>[];
+    final lines = food
+        ? mealFoodLines(context.l10n, a, title,
+            style: theme.textTheme.bodySmall)
+        : const <Text>[];
     // A GroupedCard, like Today's meal cards: its press highlight clips to
     // the 18-pt corners (the old InkWell's radius-12 ink ran past them)
     // and VoiceOver announces the row as a button (A11).
@@ -683,11 +685,7 @@ class _MealRow extends StatelessWidget {
           if (lines.isNotEmpty) ...[
             const SizedBox(height: AppSpace.s8),
             for (final line in lines)
-              Padding(
-                padding: const EdgeInsets.only(top: 2),
-                child: unitText(context.l10n, '• $line',
-                    style: theme.textTheme.bodySmall),
-              ),
+              Padding(padding: const EdgeInsets.only(top: 2), child: line),
           ],
         ],
       ),

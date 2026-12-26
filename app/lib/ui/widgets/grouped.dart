@@ -1041,16 +1041,31 @@ class GroupedSheet extends StatelessWidget {
   const GroupedSheet({
     super.key,
     this.title,
+    this.headOnOneLine = false,
     this.subtitle,
     this.dragHandle = false,
     this.footer,
     required this.children,
   });
   final String? title;
+
+  /// [title] and [subtitle] are drawn smaller where one does not fit one
+  /// line: short ones over something that must be in view under them.
+  final bool headOnOneLine;
   final String? subtitle;
   final bool dragHandle;
   final Widget? footer;
   final List<Widget> children;
+
+  Widget _head(BuildContext context, String words, TextStyle? style) {
+    final text = unitText(context.l10n, words, style: style);
+    return headOnOneLine
+        ? FittedBox(
+            fit: BoxFit.scaleDown,
+            alignment: AlignmentDirectional.centerStart,
+            child: text)
+        : text;
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -1076,15 +1091,17 @@ class GroupedSheet extends StatelessWidget {
               child: Semantics(
                 header: true,
                 headingLevel: pageHeadingLevel,
-                child: unitText(context.l10n, title!,
-                    style: type.title2.copyWith(color: colors.label)),
+                child: _head(context, title!,
+                    type.title2.copyWith(color: colors.label)),
               ),
             ),
           if (subtitle != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
-              child: unitText(context.l10n, subtitle!,
-                  style: theme.textTheme.bodyMedium
+              child: _head(
+                  context,
+                  subtitle!,
+                  theme.textTheme.bodyMedium
                       ?.copyWith(color: colors.secondaryLabel)),
             ),
           Theme(

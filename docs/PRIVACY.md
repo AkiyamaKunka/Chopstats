@@ -224,7 +224,8 @@ HTTPS connection.
   date or time, and no other meal is sent. The answer fills the editor;
   nothing is saved until you tap **Save**. **Estimate again**, under a food
   you gave another name, sends the same, with a note the app writes from
-  the food's old and new names.
+  the food's old and new names; so does **Correct with AI** under a food you
+  added without numbers, with a note that names it.
 
 The connection check in Settings contacts only the selected service (or
 your server) and sends a fixed test message and a built-in test image, plus

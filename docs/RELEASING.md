@@ -2438,9 +2438,7 @@ captions of `03` and `08` name the app, in `frames.json`).
 
 The iPhone app's Settings › **Help &
 Feedback** opens this page too, at its Chinese part when the app is in
-Chinese, so keep the heading *中文*. The
-string `mealNoteRemoveLabel` stayed for this page alone while it described
-1.9.0; nothing uses it now, so the next change to the app can delete it.
+Chinese, so keep the heading *中文*.
 
 The README has its own list (*Lines tied to a release*, in its maintainer
 notes; go through all of it, for README.zh-CN.md too) and so do the slides

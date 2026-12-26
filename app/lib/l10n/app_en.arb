@@ -1127,6 +1127,22 @@
   "editorFatLabel": "Fat",
   "editorGramsSuffix": "g",
   "editorKcalSuffix": "kcal",
+  "editorGramsSpoken": "grams",
+  "@editorGramsSpoken": {
+    "description": "Edit meal: editorGramsSuffix as a screen reader says it, in editorFieldWithUnit."
+  },
+  "editorFieldWithUnit": "{label}, {unit}",
+  "@editorFieldWithUnit": {
+    "description": "Edit meal: what a screen reader calls a number field that has its unit drawn beside the number (never drawn itself): 'Protein, grams', 'Calories, kcal', 'Portion for Steamed rice, g'. The visible label stays first, for Voice Control.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
   "diagTitle": "Test This Provider",
   "@diagTitle": {
     "description": "The title of the page that the row testProvider opens: the same words. The notes in this file also call the page Test AI provider."
@@ -2206,6 +2222,15 @@
         "type": "String"
       },
       "max": {
+        "type": "String"
+      }
+    }
+  },
+  "editorErrPortionZero": "{label} cannot be 0. If you didn't eat it, remove the item.",
+  "@editorErrPortionZero": {
+    "description": "Edit meal, on Save: 0 typed as the amount of a food. {label} is editorItemFieldPortion. The button that removes an item is editorRemoveItemNamed.",
+    "placeholders": {
+      "label": {
         "type": "String"
       }
     }
@@ -3799,6 +3824,10 @@
         "type": "String"
       }
     }
+  },
+  "mealCheckSaveFirst": "Save now",
+  "@mealCheckSaveFirst": {
+    "description": "Edit meal, on the Quick check card beside its title while the form has unsaved changes (assistEditFirst is the line under it): saves them and stays on the page, so the answers can be tapped. Save closes the page."
   },
   "assistEditFirst": "Save your changes first to use these buttons.",
   "@assistEditFirst": {
@@ -5402,10 +5431,6 @@
   "@mealNoteSavedHeader": {
     "description": "Edit meal: above the notes kept on this meal (sent with a correction and saved), oldest first, each with its date. A later correction sends them again as earlier notes, already applied."
   },
-  "mealNoteRemoveLabel": "Remove this note",
-  "@mealNoteRemoveLabel": {
-    "description": "What the button beside a note kept on a meal was called beside every note, before each was named by its note (mealNoteRemoveNamed, C33). No screen shows it now: docs/SUPPORT.md quotes it for the App Store version, and copy_consistency_test checks the page against it, until a version with mealNoteRemoveNamed is live; then the page names the button as mealNoteRemoveNamed does, and this key can go."
-  },
   "aiConsentUpdateLeadMealNote": "New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal's description, foods and numbers and its earlier notes, and only when you tap Correct with AI or Estimate again. Not now sends no note.",
   "@aiConsentUpdateLeadMealNote": {
     "description": "First paragraph (after aiConsentUpdateLead for a version-1 grant) of the aiConsentUpdateTitle dialog for a grant given before consent text version 3 (core/ai_consent.dart aiConsentMealNoteVersion): asked at the first note sent in Edit meal (ui/ai_consent.dart ensureMealNoteConsent), and in the app shell's question to a version-1 grant. Must stay true to mealNoteFooter and to aiConsentNotNow's label in both places: Not now sends no note. At launch Not now keeps the older grant (photos go on as before), so the line must not say that Not now sends nothing."
@@ -5455,6 +5480,46 @@
   "editorEstimateAgain": "Estimate again",
   "@editorEstimateAgain": {
     "description": "Edit meal, the button under editorOldNumbers: asks the AI for the numbers of the food the row now names, by the path of a note (mealNoteSend), with editorRenamedNote as the note. A screen reader hears the new name after it. Named in aiConsentUpdateLeadMealNote."
+  },
+  "editorNoNumbers": "No numbers yet: counts as 0 kcal.",
+  "@editorNoNumbers": {
+    "description": "Edit meal, under a food added by hand with a name and no number: what Save would store for it. Under it, on a stored meal, the button mealNoteSend asks the AI for its numbers. Gone once a number is typed."
+  },
+  "editorAddedNote": "{food} was added by hand and has no numbers yet. Estimate it and leave the rest as it is.",
+  "@editorAddedNote": {
+    "description": "The note the button under editorNoNumbers sends to the AI, also kept with the meal and shown on the changes card, as editorRenamedNote. {food} is the name as typed, with its portion if it has one.",
+    "placeholders": {
+      "food": {
+        "type": "String"
+      }
+    }
+  },
+  "editorItemRemoved": "Removed {item}",
+  "@editorItemRemoved": {
+    "description": "Edit meal, where a food stood that Remove (editorRemoveItemNamed) took out, with the button assistUndo beside it. {item} is its name without its portion. Not saved yet.",
+    "placeholders": {
+      "item": {
+        "type": "String"
+      }
+    }
+  },
+  "editorItemRemovedNth": "Removed item {n}",
+  "@editorItemRemovedNth": {
+    "description": "editorItemRemoved for a food with no name. {n} is the place it had, from 1.",
+    "placeholders": {
+      "n": {
+        "type": "int"
+      }
+    }
+  },
+  "editorPortionTimes": "Portion, {times, select, half{half} threeQuarters{three quarters} same{as logged} oneAndHalf{one and a half times} other{double}}",
+  "@editorPortionTimes": {
+    "description": "Edit meal, an open item row: what a screen reader calls the buttons ×½ ×¾ ×1 ×1½ ×2 under the Portion field (never drawn). Each writes that multiple of the amount the food was logged with into the field.",
+    "placeholders": {
+      "times": {
+        "type": "String"
+      }
+    }
   },
   "editorRenamedNote": "{before} was actually {after}",
   "@editorRenamedNote": {
@@ -5602,7 +5667,7 @@
   },
   "mealNoteRemoveNamed": "Remove note: {start}",
   "@mealNoteRemoveNamed": {
-    "description": "Edit meal: the tooltip and screen-reader label of the button beside a note kept on this meal, naming the note by how it starts, as editorRemoveItemNamed names an item's Remove. {start} is the note as written, up to about 24 characters, cut where a word ends (Chinese between two characters), with no ellipsis; further into the note where two notes kept on the meal would start the same. It was one 'Remove this note' (mealNoteRemoveLabel) beside every note, so a screen reader or Voice Control could not tell them apart (C33). Removing is an unsaved change: Save removes it from the meal, and the meal's numbers stay as they are.",
+    "description": "Edit meal: the tooltip and screen-reader label of the button beside a note kept on this meal, naming the note by how it starts, as editorRemoveItemNamed names an item's Remove. {start} is the note as written, up to about 24 characters, cut where a word ends (Chinese between two characters), with no ellipsis; further into the note where two notes kept on the meal would start the same. It was one 'Remove this note' beside every note, so a screen reader or Voice Control could not tell them apart (C33). Removing is an unsaved change: Save removes it from the meal, and the meal's numbers stay as they are.",
     "placeholders": {
       "start": {
         "type": "String"
@@ -5919,6 +5984,52 @@
   "@mealCardAte": {
     "description": "A meal card's chip when the user said they ate a part of the meal: {share} is ¼, ½ or ¾ (read aloud with mealCheckShareSpoken). The numbers on the card are that part's. In Edit meal, the same of one food, under its portion; after a leftovers photo it follows leftoverApplied, with {share} an estimate such as ~60%.",
     "placeholders": {
+      "share": {
+        "type": "String",
+        "example": "½"
+      }
+    }
+  },
+  "foodPortionAte": "{portion}, ate {share}",
+  "@foodPortionAte": {
+    "description": "The sheet after a photo, a food's second line, when only a part of it was eaten: the amount that was served, then the part its calories are for. {share} is ¼, ½ or ¾ as in mealCardAte (read aloud with mealCheckShareSpoken), or an estimate such as ~60% after a leftovers photo.",
+    "placeholders": {
+      "portion": {
+        "type": "String",
+        "example": "~280 g"
+      },
+      "share": {
+        "type": "String",
+        "example": "½"
+      }
+    }
+  },
+  "foodNamePortionAte": "{food} ({portion}, ate {share})",
+  "@foodNamePortionAte": {
+    "description": "foodPortionAte on one line with the food's name: the food's line on a meal card and in the picture of the day, before its calories (mealItemLine).",
+    "placeholders": {
+      "food": {
+        "type": "String",
+        "example": "Stir-fried pork"
+      },
+      "portion": {
+        "type": "String",
+        "example": "~280 g"
+      },
+      "share": {
+        "type": "String",
+        "example": "½"
+      }
+    }
+  },
+  "foodNameAte": "{food} (ate {share})",
+  "@foodNameAte": {
+    "description": "foodNamePortionAte for a food whose name states no amount.",
+    "placeholders": {
+      "food": {
+        "type": "String",
+        "example": "Side salad"
+      },
       "share": {
         "type": "String",
         "example": "½"

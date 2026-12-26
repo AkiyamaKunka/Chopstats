@@ -91,7 +91,8 @@ TextSpan unitSpan(AppLocalizations l, String s,
 
 /// A [Text] of [s] that keeps numbers with their units in Chinese. When
 /// nothing changes (English, or no number and unit in [s]) it is the very
-/// `Text(s)` it replaces.
+/// `Text(s)` it replaces. [semanticsLabel]: what a screen reader says in
+/// place of [s].
 Text unitText(
   AppLocalizations l,
   String s, {
@@ -101,6 +102,7 @@ Text unitText(
   bool? softWrap,
   TextOverflow? overflow,
   int? maxLines,
+  String? semanticsLabel,
 }) {
   final span = unitSpan(l, s);
   if (span.semanticsLabel == null) {
@@ -110,7 +112,8 @@ Text unitText(
         textAlign: textAlign,
         softWrap: softWrap,
         overflow: overflow,
-        maxLines: maxLines);
+        maxLines: maxLines,
+        semanticsLabel: semanticsLabel);
   }
   return Text.rich(span,
       key: key,
@@ -118,5 +121,6 @@ Text unitText(
       textAlign: textAlign,
       softWrap: softWrap,
       overflow: overflow,
-      maxLines: maxLines);
+      maxLines: maxLines,
+      semanticsLabel: semanticsLabel);
 }

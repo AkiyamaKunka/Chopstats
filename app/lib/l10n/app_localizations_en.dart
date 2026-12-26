@@ -1320,6 +1320,14 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editorKcalSuffix => 'kcal';
 
   @override
+  String get editorGramsSpoken => 'grams';
+
+  @override
+  String editorFieldWithUnit(String label, String unit) {
+    return '$label, $unit';
+  }
+
+  @override
   String get diagTitle => 'Test This Provider';
 
   @override
@@ -2481,6 +2489,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String editorErrTooLarge(String label, String max) {
     return '$label looks too large (max $max).';
+  }
+
+  @override
+  String editorErrPortionZero(String label) {
+    return '$label cannot be 0. If you didn\'t eat it, remove the item.';
   }
 
   @override
@@ -3903,6 +3916,9 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get mealCheckSaveFirst => 'Save now';
+
+  @override
   String get assistEditFirst => 'Save your changes first to use these buttons.';
 
   @override
@@ -5152,9 +5168,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get mealNoteSavedHeader => 'Notes on this meal';
 
   @override
-  String get mealNoteRemoveLabel => 'Remove this note';
-
-  @override
   String get aiConsentUpdateLeadMealNote =>
       'New: in Edit meal you can tell the AI what was different about a meal. Your note goes with that meal\'s description, foods and numbers and its earlier notes, and only when you tap Correct with AI or Estimate again. Not now sends no note.';
 
@@ -5186,6 +5199,36 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get editorEstimateAgain => 'Estimate again';
+
+  @override
+  String get editorNoNumbers => 'No numbers yet: counts as 0 kcal.';
+
+  @override
+  String editorAddedNote(String food) {
+    return '$food was added by hand and has no numbers yet. Estimate it and leave the rest as it is.';
+  }
+
+  @override
+  String editorItemRemoved(String item) {
+    return 'Removed $item';
+  }
+
+  @override
+  String editorItemRemovedNth(int n) {
+    return 'Removed item $n';
+  }
+
+  @override
+  String editorPortionTimes(String times) {
+    String _temp0 = intl.Intl.selectLogic(times, {
+      'half': 'half',
+      'threeQuarters': 'three quarters',
+      'same': 'as logged',
+      'oneAndHalf': 'one and a half times',
+      'other': 'double',
+    });
+    return 'Portion, $_temp0';
+  }
 
   @override
   String editorRenamedNote(String before, String after) {
@@ -5512,6 +5555,21 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String mealCardAte(String share) {
     return 'Ate $share';
+  }
+
+  @override
+  String foodPortionAte(String portion, String share) {
+    return '$portion, ate $share';
+  }
+
+  @override
+  String foodNamePortionAte(String food, String portion, String share) {
+    return '$food ($portion, ate $share)';
+  }
+
+  @override
+  String foodNameAte(String food, String share) {
+    return '$food (ate $share)';
   }
 
   @override
