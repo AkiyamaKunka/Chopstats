@@ -7375,11 +7375,17 @@ abstract class AppLocalizations {
   /// **'Welcome to Chopstats'**
   String get firstLaunchTitleMainland;
 
-  /// Body of the mainland edition's first dialog. It asks for nothing: the question whether to send anything to the AI company comes later, at the first use (aiConsentTitle). Under it: a link to the privacy policy (settingsRowPrivacy) and one button (firstLaunchButtonMainland).
+  /// Body of the mainland edition's first dialog. It asks for nothing: the question whether to send anything to the AI company comes later, at the first use (aiConsentTitle). iCloud Backup, as in backupRowICloud, is on by default, and its own notice (backupNoticeBody) can follow at once. Under it: a link to the privacy policy (settingsRowPrivacy) and one button (firstLaunchButtonMainland).
   ///
   /// In en, this message translates to:
-  /// **'Your food log is kept on this phone.\n\nPhotos and descriptions are sent to Alibaba Cloud (Qwen) only after you allow it, to estimate calories and nutrition.'**
+  /// **'Your food log is kept on this phone and, while iCloud Backup is on, copied to your own iCloud.\n\nPhotos and descriptions are sent to Alibaba Cloud (Qwen) only after you allow it, to estimate calories and nutrition.'**
   String get firstLaunchBodyMainland;
+
+  /// The last paragraph of the mainland edition's first dialog, for a user who had set up another AI service: that one is not in use, and its key and settings are kept. Names no other AI service.
+  ///
+  /// In en, this message translates to:
+  /// **'This edition uses Qwen only. The AI service you set up before stays saved on this phone.'**
+  String get firstLaunchKeptMainland;
 
   /// The one button that closes the mainland edition's first dialog.
   ///

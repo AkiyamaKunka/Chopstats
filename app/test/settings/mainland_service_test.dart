@@ -107,6 +107,24 @@ void main() {
       expect(s.autoAnalysisBadAddress, isFalse);
     });
 
+    test('whether the choice put aside is set up', () async {
+      final (s, _, _) = await freshSettings();
+      Future<bool> inTheEdition() async {
+        await s.setMainlandStore(true);
+        final setUp = s.putAsideIsSetUp;
+        await s.setMainlandStore(false);
+        return setUp;
+      }
+
+      expect(await inTheEdition(), isFalse, reason: 'Gemini has no key');
+      await s.setGeminiApiKey('gemini-key');
+      expect(s.putAsideIsSetUp, isFalse, reason: 'it is in use');
+      expect(await inTheEdition(), isTrue);
+      await s.setQwenApiKey('qwen-key');
+      await s.setProvider(AiProvider.qwen);
+      expect(await inTheEdition(), isFalse, reason: 'Qwen is the choice');
+    });
+
     test('a load goes by the stored answer, and one in the same engine never '
         'goes back to it', () async {
       final (_, prefs, keys) = await freshSettings(

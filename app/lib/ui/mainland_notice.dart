@@ -21,24 +21,35 @@ import 'theme/app_dialog.dart';
 const String mainlandNoticeSeenPrefsKey = 'mainland_edition.notice_seen';
 
 /// The dialog as the shell owes it. Outside the edition it is never owed,
-/// and nothing about it is stored.
-OwedNotice mainlandNotice(SharedPreferences prefs) => OwedNotice(
-    pending: () =>
-        mainlandEdition &&
-        !(prefs.getBool(mainlandNoticeSeenPrefsKey) ?? false),
-    shown: () => prefs.setBool(mainlandNoticeSeenPrefsKey, true));
+/// and nothing about it is stored. [setUpKept] as in [OwedNotice];
+/// [onClosed] hears that it was closed.
+OwedNotice mainlandNotice(SharedPreferences prefs,
+        {bool Function()? setUpKept, VoidCallback? onClosed}) =>
+    OwedNotice(
+        pending: () =>
+            mainlandEdition &&
+            !(prefs.getBool(mainlandNoticeSeenPrefsKey) ?? false),
+        shown: () async {
+          final stored = prefs.setBool(mainlandNoticeSeenPrefsKey, true);
+          onClosed?.call();
+          await stored;
+        },
+        setUpKept: setUpKept);
 
 /// Shows the dialog; done once it is closed. A tap beside it does not close
-/// it. [openUrl] stands in for the browser in tests.
+/// it. [setUpKept]: it also says that the AI service set up before is kept.
+/// [openUrl] stands in for the browser in tests.
 Future<void> showMainlandNotice(BuildContext context,
-        {Future<bool> Function(Uri url)? openUrl}) =>
+        {bool setUpKept = false, Future<bool> Function(Uri url)? openUrl}) =>
     showDialog<void>(
         context: context,
         barrierDismissible: false,
-        builder: (_) => _MainlandNotice(openUrl: openUrl));
+        builder: (_) =>
+            _MainlandNotice(setUpKept: setUpKept, openUrl: openUrl));
 
 class _MainlandNotice extends StatefulWidget {
-  const _MainlandNotice({this.openUrl});
+  const _MainlandNotice({required this.setUpKept, this.openUrl});
+  final bool setUpKept;
   final Future<bool> Function(Uri url)? openUrl;
 
   @override
@@ -78,6 +89,7 @@ class _MainlandNoticeState extends State<_MainlandNotice> {
         children: [
           Text([
             l.firstLaunchBodyMainland,
+            if (widget.setUpKept) l.firstLaunchKeptMainland,
             if (address != null) l.privacyOpenFailed(address),
           ].join('\n\n')),
           MergeSemantics(

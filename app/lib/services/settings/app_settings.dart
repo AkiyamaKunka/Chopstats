@@ -769,7 +769,8 @@ class AppSettings extends ChangeNotifier {
   /// that one (core/mainland_edition.dart): then the first of its services
   /// that has a key, or the first of them. The choice is only put aside. It
   /// stays stored with its key, model, consent and pauses, and is in use
-  /// again when the edition is off.
+  /// again when the edition is off. Only one pause after a refusal is kept,
+  /// though: a refusal by the service in use replaces that of the choice.
   AiProvider get provider {
     if (!mainlandEdition || mainlandProviders.contains(_provider.name)) {
       return _provider;
@@ -779,13 +780,17 @@ class AppSettings extends ChangeNotifier {
         orElse: () => offered.first);
   }
 
+  /// Whether the choice put aside for that one is set up: it has its key.
+  bool get putAsideIsSetUp =>
+      provider != _provider && _apiKeyOf(_provider) != null;
+
   /// The App Store said whether its country is mainland China. The answer
   /// counts at once, is stored for the next start, and is told to everyone
   /// when it turns the mainland edition on or off.
   ///
   /// It can put another service in use. A refusal of a request still out to
   /// the one before is not about that one, so it is dropped
-  /// ([credentialRevision]). No pause is lifted: each belongs to its own
+  /// ([credentialRevision]). No pause is lifted here: it belongs to its own
   /// service, and holds when that is back.
   Future<void> setMainlandStore(bool yes) async {
     final edition = mainlandEdition, service = provider;

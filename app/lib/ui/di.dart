@@ -281,6 +281,20 @@ class AppServices {
     // gets the ARMED SLOT's date: a Timer delivered late must still report
     // the day it was scheduled for, not the fresh morning's totals.
     late final ReportNotifier notifier;
+    // In the mainland edition it does wait, for its first dialog: iOS asks
+    // for the permission after what the app is and sends was said. Done
+    // once the shell has closed that dialog, or the edition went off.
+    final firstDialogOver = Completer<void>();
+    late final OwedNotice firstDialog;
+    void lookAtFirstDialog() {
+      if (firstDialogOver.isCompleted || firstDialog.pending()) return;
+      firstDialogOver.complete();
+    }
+
+    firstDialog = mainlandNotice(prefs,
+        setUpKept: () => settings.putAsideIsSetUp,
+        onClosed: lookAtFirstDialog);
+    settings.addListener(lookAtFirstDialog);
     // The coach summary (user request 2026-08-06) replaces the long
     // Telegram-parity report as the notification body: a lock screen wants
     // one sentence and two numbers, not a full meal table. The Timer
@@ -300,6 +314,7 @@ class AppServices {
           now: DateTime.now,
         ));
     notifier = ReportNotifier(
+      initAfter: firstDialog.pending() ? firstDialogOver.future : null,
       // Read per post: the channel name Android shows in its Settings
       // follows a language switch without a restart.
       channelStrings: () => notificationChannelFor(settings.appLanguage),
@@ -861,7 +876,7 @@ class AppServices {
           : OwedNotice(
               pending: () => watchRetiredNoticeOwed(prefs),
               shown: () => watchRetiredNoticeShown(prefs)),
-      mainlandNotice: mainlandNotice(prefs),
+      mainlandNotice: firstDialog,
       // A Save to Device that outlived its engine (MainActivity).
       lateSaveResult: Platform.isAndroid ? takeLateSaveResult : null,
       latePick: Platform.isAndroid ? takeLatePick : null,

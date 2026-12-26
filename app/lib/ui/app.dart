@@ -663,7 +663,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     WidgetsBinding.instance.addPostFrameCallback((_) async {
       try {
         if (mounted && !(Navigator.maybeOf(context)?.canPop() ?? false)) {
-          await showMainlandNotice(context);
+          await showMainlandNotice(context,
+              setUpKept: notice.setUpKept?.call() ?? false);
           await notice.shown();
         }
       } catch (_) {

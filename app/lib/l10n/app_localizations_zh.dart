@@ -4570,7 +4570,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get firstLaunchBodyMainland =>
-      '你的饮食记录保存在这台手机上。\n\n照片和文字描述只有在你允许之后，才会发送给阿里云（通义千问），用来估算热量和营养。';
+      '你的饮食记录保存在这台手机上；开启 iCloud 备份时，也会复制到你自己的 iCloud。\n\n照片和文字描述只有在你允许之后，才会发送给阿里云（通义千问），用来估算热量和营养。';
+
+  @override
+  String get firstLaunchKeptMainland => '这个版本只使用通义千问。你之前的 AI 服务设置仍保存在这台手机上。';
 
   @override
   String get firstLaunchButtonMainland => '开始使用';

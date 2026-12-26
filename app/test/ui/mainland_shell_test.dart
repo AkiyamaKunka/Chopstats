@@ -75,6 +75,7 @@ void main() {
             {Listenable? changes,
             BackupCoordinator? backup,
             SharedPhotoConsentGate? shares,
+            bool setUpKept = false,
             Uri? link}) =>
         UiServices(
           dao: FakeDao(),
@@ -84,7 +85,7 @@ void main() {
           picker: FakePicker(),
           requestPhotoPermission: () async => true,
           settingsChanges: changes,
-          mainlandNotice: mainlandNotice(prefs),
+          mainlandNotice: mainlandNotice(prefs, setUpKept: () => setUpKept),
           cloudBackup: backup,
           sharedPhotoConsent: shares,
           initialSetupLink: link == null ? null : () async => link,
@@ -131,6 +132,17 @@ void main() {
         await tester.pumpWidget(const SizedBox());
         await _launch(tester, services(qwen(key: '')), lang: lang);
         expect(dialog, findsNothing);
+      });
+
+      testWidgets('[$lang] says that the AI service set up before is kept, to '
+          'a user who had one', (tester) async {
+        debugMainlandEditionOverride = true;
+        await _launch(tester, services(qwen(key: ''), setUpKept: true),
+            lang: lang);
+        expect(
+            find.text('${l.firstLaunchBodyMainland}\n\n'
+                '${l.firstLaunchKeptMainland}'),
+            findsOneWidget);
       });
     }
 
@@ -290,17 +302,13 @@ void main() {
       semantics.dispose();
     });
 
-    test('the app hands it to the shell', () {
-      expect(File('lib/ui/di.dart').readAsStringSync(),
-          contains('mainlandNotice: mainlandNotice(prefs),'));
-    });
-
     test('its words name no other company', () {
       for (final lang in ['zh', 'en']) {
         final l = _l(lang);
         for (final text in [
           l.firstLaunchTitleMainland,
           l.firstLaunchBodyMainland,
+          l.firstLaunchKeptMainland,
           l.firstLaunchButtonMainland,
         ]) {
           expect(foreignIn(text), isEmpty);

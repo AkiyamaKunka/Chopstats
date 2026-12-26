@@ -141,7 +141,7 @@ void main() {
           Builder(
               builder: (context) => TextButton(
                   onPressed: () => showMainlandNotice(context,
-                      openUrl: (uri) async {
+                      setUpKept: true, openUrl: (uri) async {
                         opened = uri;
                         return true;
                       }),
@@ -156,6 +156,7 @@ void main() {
           [
             l.firstLaunchTitleMainland,
             l.firstLaunchBodyMainland,
+            l.firstLaunchKeptMainland,
             l.settingsRowPrivacy,
             l.firstLaunchButtonMainland,
           ],

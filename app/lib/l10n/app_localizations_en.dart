@@ -5133,7 +5133,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get firstLaunchBodyMainland =>
-      'Your food log is kept on this phone.\n\nPhotos and descriptions are sent to Alibaba Cloud (Qwen) only after you allow it, to estimate calories and nutrition.';
+      'Your food log is kept on this phone and, while iCloud Backup is on, copied to your own iCloud.\n\nPhotos and descriptions are sent to Alibaba Cloud (Qwen) only after you allow it, to estimate calories and nutrition.';
+
+  @override
+  String get firstLaunchKeptMainland =>
+      'This edition uses Qwen only. The AI service you set up before stays saved on this phone.';
 
   @override
   String get firstLaunchButtonMainland => 'Get started';

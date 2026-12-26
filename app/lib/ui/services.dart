@@ -299,9 +299,13 @@ abstract class RecentPhotoPicker {
 /// build's word that it turned Watch Camera Roll off (play_channel.dart),
 /// and the mainland edition's first dialog (mainland_notice.dart).
 class OwedNotice {
-  const OwedNotice({required this.pending, required this.shown});
+  const OwedNotice({required this.pending, required this.shown, this.setUpKept});
   final bool Function() pending;
   final Future<void> Function() shown;
+
+  /// The mainland edition's only: whether an AI service the user had set up
+  /// is put aside for its own, which its dialog then says.
+  final bool Function()? setUpKept;
 }
 
 /// One camera-roll entry, bytes NOT read.

@@ -34,6 +34,8 @@ import 'package:calorie_tracker/ui/di.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart' show AppLifecycleState, SizedBox;
 import 'package:flutter/services.dart';
+import 'package:flutter_local_notifications/flutter_local_notifications.dart'
+    show IOSFlutterLocalNotificationsPlugin;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -495,6 +497,46 @@ void main() {
       final services = await start();
       expect(services.settings.provider, AiProvider.qwen);
       expect((asked, await stored()), (1, true));
+      // The shell is handed the first dialog, and that Gemini is set up.
+      final dialog = services.ui.mainlandNotice!;
+      expect((dialog.pending(), dialog.setUpKept!()), (true, true));
+    });
+
+    // iOS asks for the permission when the app sets its notifications up,
+    // which a start does before the first frame.
+    test('iOS asks for the notification permission after the first dialog',
+        () async {
+      debugDefaultTargetPlatformOverride = TargetPlatform.iOS;
+      const channel = MethodChannel('dexterous.com/flutter/local_notifications');
+      IOSFlutterLocalNotificationsPlugin.registerWith();
+      var questions = 0;
+      messenger.setMockMethodCallHandler(channel, (call) async {
+        if (call.method == 'initialize') questions++;
+        return call.method == 'initialize' ? true : null;
+      });
+      addTearDown(() => messenger.setMockMethodCallHandler(channel, null));
+      for (final (country, over)
+          in <(String, Future<void> Function(AppServices)?)>[
+        ('CHN', (app) => app.ui.mainlandNotice!.shown()),
+        // The App Store is another country's before the dialog was closed.
+        ('CHN', (app) => app.settings.setMainlandStore(false)),
+        // No such dialog.
+        ('USA', null),
+      ]) {
+        SharedPreferences.setMockInitialValues({});
+        mainlandStoreAnswer = null;
+        questions = 0;
+        answer = () async => country;
+        final services = await start();
+        await pumpEventQueue();
+        if (over != null) {
+          expect(questions, 0, reason: 'the first dialog is owed');
+          await over(services);
+          await pumpEventQueue();
+        }
+        expect(questions, 1, reason: country);
+        AppServices.debugForget();
+      }
     });
 
     test('a later one goes by the answer it knows, and not on a wait',
