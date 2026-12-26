@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">动筷日记</string>
+    <string name="shortcut_photos">选照片记录</string>
+    <string name="shortcut_text">文字描述一餐</string>
+    <string name="shortcut_usual">我常吃的</string>
 </resources>

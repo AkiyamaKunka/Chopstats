@@ -1475,10 +1475,13 @@ void main() {
         .allMatches(manifest)
         .map((m) => m.group(0)!)
         .toList();
-    expect(activities, hasLength(1));
-    expect(activities.single, contains('android:name=".MainActivity"'));
-    expect(activities.single,
+    // The other one is never seen: the app icon's shortcuts start in it
+    // (test/app_shortcuts_native_test.dart).
+    expect(activities, hasLength(2));
+    expect(activities.first, contains('android:name=".MainActivity"'));
+    expect(activities.first,
         contains('android:screenOrientation="portrait"'));
+    expect(activities.last, contains('android:name=".ShortcutActivity"'));
     expect(
         RegExp('screenOrientation|enableOnBackInvokedCallback')
             .allMatches(manifest)
@@ -2315,7 +2318,9 @@ void main() {
         _kotlinFunction(code, 'override fun onNewIntent('),
         '{ noteStart(intent) val safe = withSafeShares(intent) val copied = '
         'safe !== intent && safe.action != null if (copied && '
-        '!heldShares.pass(safe)) return super.onNewIntent(safe) }');
+        '!heldShares.pass(safe)) return super.onNewIntent(safe) '
+        'if (PickedShortcut.waits) '
+        'shortcutsChannel?.invokeMethod("picked", null) }');
     expect(code, contains('private val heldShares = ShareHold<Intent>()'));
     expect(
         _kotlinFunction(code, 'private fun releaseHeldShares('),
@@ -3134,7 +3139,7 @@ void main() {
     // keep-alive requests (the keep-alive test below).
     expect(_kotlinFunction(code, 'override fun cleanUpFlutterEngine('),
         '{ contentResolver.unregisterContentObserver(clockFormatObserver) '
-        'appLanguageChannel = null '
+        'appLanguageChannel = null shortcutsChannel = null '
         'AnalysisKeepAlive.drop(applicationContext, keepAliveSession) '
         'super.cleanUpFlutterEngine(flutterEngine) }');
   });
@@ -3566,7 +3571,7 @@ void main() {
     // channel it tells (Q7, above).
     expect(_kotlinFunction(code, 'override fun cleanUpFlutterEngine('),
         '{ contentResolver.unregisterContentObserver(clockFormatObserver) '
-        'appLanguageChannel = null '
+        'appLanguageChannel = null shortcutsChannel = null '
         'AnalysisKeepAlive.drop(applicationContext, keepAliveSession) '
         'super.cleanUpFlutterEngine(flutterEngine) }');
     expect(code, contains('private var keepAliveSession = 0L'));

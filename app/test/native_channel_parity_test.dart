@@ -23,6 +23,8 @@ import 'package:calorie_tracker/services/analysis_keep_alive.dart'
     show keepAliveChannelName;
 import 'package:calorie_tracker/services/analyzer/platform_decode.dart'
     show imageIOChannelName;
+import 'package:calorie_tracker/services/app_shortcuts.dart'
+    show appShortcutsChannelName;
 import 'package:calorie_tracker/services/backup/cloud_backup_channel.dart'
     show cloudBackupChannelName;
 import 'package:calorie_tracker/services/backup/file_pick_channel.dart'
@@ -137,6 +139,9 @@ final Map<String, Map<String, Set<String>>> _senders = {
   'lib/services/analysis_keep_alive.dart': {
     keepAliveChannelName: {'reset', 'begin', 'end'},
   },
+  'lib/services/app_shortcuts.dart': {
+    appShortcutsChannelName: {'take'},
+  },
   'lib/ui/app.dart': {
     systemBarsChannelName: {'navigationBarColor'},
   },
@@ -178,6 +183,10 @@ final Map<String, ({String? swiftPlugin, String? kotlinConst})> _homes = {
   appLanguageChannelName: (
     swiftPlugin: null,
     kotlinConst: 'APP_LANGUAGE_CHANNEL'
+  ),
+  appShortcutsChannelName: (
+    swiftPlugin: 'ShortcutsPlugin',
+    kotlinConst: 'SHORTCUTS_CHANNEL'
   ),
 };
 
@@ -397,9 +406,13 @@ void main() {
       }
     });
 
-    String registerAll() => squeezed(blockAfter(
+    // For both engines, but for the quick actions, which come to the scene:
+    // only the app's own engine has one.
+    String registered(String plugin) => squeezed(blockAfter(
         codeOf(appSource('ios/Runner/AppDelegate.swift')),
-        'static func registerAppPlugins('));
+        plugin == 'ShortcutsPlugin'
+            ? 'func didInitializeImplicitFlutterEngine('
+            : 'static func registerAppPlugins('));
     String kotlin() => squeezed(codeOf(appSource(_mainActivityPath)));
 
     for (final MapEntry(key: channel, value: home) in _homes.entries) {
@@ -421,10 +434,10 @@ void main() {
                 reason: '$plugin.handle has no case "$method": Dart would '
                     'get notImplemented');
           }
-          expect(registerAll(),
+          expect(registered(plugin),
               contains('registrar(forPlugin: "$plugin") { $plugin.register('
                   'with: registrar) }'),
-              reason: 'registered for both engines (registerAppPlugins)');
+              reason: 'registered for its engines');
         });
       }
       final constant = home.kotlinConst;
@@ -451,10 +464,10 @@ void main() {
             in RegExp(r'\.invokeMethod\(\s*"(\w+)"').allMatches(kotlin()))
           m.group(1)!,
       ];
-      expect(calls.toSet(), {'phoneChanged'});
-      // Every native call into Dart is one of those: none from iOS (Runner,
-      // the share extension) or another Kotlin file, and none whose method
-      // name this gate cannot read.
+      expect(calls, {'phoneChanged', 'picked'});
+      // Every native call into Dart is one of those: from iOS (Runner, the
+      // share extension) only the quick actions' own, none from another
+      // Kotlin file, and none whose method name this gate cannot read.
       final callers = <String, int>{};
       for (final dir in const [
         'ios/Runner',
@@ -471,15 +484,18 @@ void main() {
           if (n > 0) callers[f.path.substring(appRoot().path.length + 1)] = n;
         }
       }
-      expect(callers, {_mainActivityPath: calls.length},
+      const quickActions = 'ios/Runner/ShortcutsPlugin.swift';
+      expect(callers, {_mainActivityPath: calls.length, quickActions: 1},
           reason: 'a native call into Dart needs its Dart handler checked '
               'here: name its method with a literal in MainActivity, or '
               'add the new caller to this test');
       final sync = squeezed(
           codeOf(appSource('lib/services/settings/app_language_sync.dart')));
-      for (final method in calls) {
-        expect(sync, contains("call.method == '$method'"));
-      }
+      expect(sync, contains("call.method == 'phoneChanged'"));
+      expect(squeezed(codeOf(appSource(quickActions))),
+          contains('channel?.invokeMethod("picked", arguments: nil)'));
+      expect(squeezed(codeOf(appSource('lib/services/app_shortcuts.dart'))),
+          contains("call.method == 'picked'"));
     });
   });
 }

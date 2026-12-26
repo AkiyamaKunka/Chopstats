@@ -29,6 +29,7 @@ import '../../core/outcome_kind.dart';
 import '../../services/analyzer/api_key_chars.dart'
     show isApiKeyUnsendableMessage;
 import '../../services/analyzer/platform_decode.dart';
+import '../../services/app_shortcuts.dart' show AppShortcut;
 import '../../services/describe_draft.dart';
 import '../../services/photo/filename_dates.dart' show datedForPage;
 import '../../services/photo/system_photo_picker.dart';
@@ -83,6 +84,9 @@ import '../services.dart';
 /// the recent meals, whatever the day. [now] is the clock that says which
 /// day is today; null is the device's (tests inject).
 ///
+/// [shortcut] is one of the app icon's (services/app_shortcuts.dart), which
+/// names its row: that row's page opens at once, with no sheet before it.
+///
 /// Returns the ids of the meals logged from here, or cut by leftovers, in
 /// order: the page of [day] rings the last one it has. Without a photo's
 /// meal of another day, which the app goes to by itself, and without a
@@ -91,6 +95,7 @@ import '../services.dart';
 Future<List<int>> openAddFlow(BuildContext context, UiServices services,
     {String? day,
     DateTime Function()? now,
+    AppShortcut? shortcut,
     Future<void> Function()? onChanged}) async {
   final at = (now ?? DateTime.now)();
   final other = otherDay(day, at);
@@ -105,7 +110,7 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
   // #1C1C1E cells on black) and badge roles that say what each row is:
   // the brand for photos, grey for the plain ways in, indigo for Fix —
   // fixing a meal is not a fault, so not red.
-  final choice = await showGroupedSheet<String>(
+  final choice = shortcut?.name ?? await showGroupedSheet<String>(
     context,
     title: other == null
         ? context.l10n.addSheetTitle
@@ -185,11 +190,16 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
   final taken = services.mealReveals?.taken;
   // Completes once the editor opened from here has left the screen.
   Future<void>? editorGone;
+  // Marks the page as the one its shortcut opens, for the shell to find it
+  // open (app.dart). The page of another day is not that one.
+  RouteSettings marked(AppShortcut page) =>
+      RouteSettings(arguments: day == null ? page : null);
   if (choice == 'photos') {
     // Android: the system Photo Picker (Play's photo policy); null on iOS.
     // A write that lands after Back (the undo of a wrong leftover verdict,
     // the deduction) comes after the reload below, so it reloads again.
     final left = Navigator.of(context).push(MaterialPageRoute<void>(
+        settings: marked(AppShortcut.photos),
         builder: (_) => AddPhotoScreen(
             services: services,
             onLogged: logged.add,
@@ -209,6 +219,7 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
             onChangedAfterClose: onChanged)));
   } else if (choice == 'text') {
     await Navigator.of(context).push(MaterialPageRoute<void>(
+        settings: marked(AppShortcut.text),
         builder: (_) => AddTextScreen(
             line: services.describedMeals ??
                 DescribedMeals(
@@ -222,6 +233,7 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
   } else if (choice == 'usual') {
     // Logged again with saved numbers: no model, so no AI consent.
     await Navigator.of(context).push(MaterialPageRoute<void>(
+        settings: marked(AppShortcut.usual),
         builder: (_) => UsualFoodsScreen(
             usual: services.usualFoods!,
             onLogged: logged.add,

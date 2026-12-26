@@ -267,6 +267,15 @@ class MealReveals {
     return r;
   }
 
+  /// The app is on its way somewhere else: the user picked a shortcut of the
+  /// app icon, and the screens over the tabs close for it. A request still
+  /// waiting is dropped, and a flow closed with them reads in [taken] that it
+  /// asks for no meal of its own.
+  void giveWay() {
+    _waiting = null;
+    _taken++;
+  }
+
   /// Whether the shell could show a meal right now: it is up, nothing open
   /// over it holds unsaved changes or asks a question, and nobody is
   /// typing. The View action is offered only then. False with no shell, or

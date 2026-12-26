@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The shortcut Log a photo (res/xml/shortcuts.xml): photos. A 24 dp drawing in the app's
+     accent colour on the 44 dp light circle of Android's own shortcuts. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="48"
+    android:viewportHeight="48">
+    <path
+        android:fillColor="#FFF5F5F5"
+        android:pathData="M24,2 a22,22 0 1,1 0,44 a22,22 0 1,1 0,-44 Z" />
+    <group
+        android:translateX="12"
+        android:translateY="12">
+        <path
+            android:pathData="M3.5,7.5 V18 a2.5,2.5 0 0,0 2.5,2.5 H16.5"
+            android:strokeColor="#FFA64B2A"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="1.8" />
+        <path
+            android:pathData="M9,3.5 H18.5 a2,2 0 0,1 2,2 V15 a2,2 0 0,1 -2,2 H9 a2,2 0 0,1 -2,-2 V5.5 a2,2 0 0,1 2,-2 Z"
+            android:strokeColor="#FFA64B2A"
+            android:strokeLineCap="round"
+            android:strokeLineJoin="round"
+            android:strokeWidth="1.8" />
+        <path
+            android:fillColor="#FFA64B2A"
+            android:pathData="M9,14.6 L12,10.4 L14.2,13 L15.8,11 L18.5,14.6 Z" />
+    </group>
+</vector>

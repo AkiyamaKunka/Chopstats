@@ -14,6 +14,7 @@ import '../core/contracts.dart';
 import '../core/outcome_kind.dart' show AnalysisErrorKind;
 import '../core/server_transport.dart' show serverKeyForOtherHost;
 import '../services/analysis_keep_alive.dart' show AnalysisKeepAlive;
+import '../services/app_shortcuts.dart' show AppShortcuts;
 import '../services/backup/backup_coordinator.dart';
 import '../services/backup/file_pick_channel.dart' show LatePick;
 import '../services/backup/save_file_channel.dart' show SaveFileStatus;
@@ -567,6 +568,12 @@ class UiServices {
   /// over itself (meal_reveal.dart). Null in most tests.
   final MealReveals? mealReveals;
 
+  /// The app icon's shortcuts (services/app_shortcuts.dart): the shell opens
+  /// the one that was picked, as the Log button would, only over itself.
+  /// Goes with [mealReveals], whose conditions it waits for. Null in most
+  /// tests.
+  final AppShortcuts? appShortcuts;
+
   /// What the automatic photo scan is doing now, for Today's "Checking
   /// photos" row (services/photo/scan_status.dart), and that row's Retry:
   /// the catch-up again, for photos a scan let go unchecked. Null in the
@@ -642,6 +649,7 @@ class UiServices {
     this.latePick,
     this.describeDraft,
     this.mealReveals,
+    this.appShortcuts,
     this.photoScanStatus,
     this.retryPhotoScan,
     this.hashPhoto = _md5OffTheUiIsolate,

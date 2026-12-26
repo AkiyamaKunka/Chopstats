@@ -5,4 +5,9 @@
          not reach, values-b+zh+Hant; the label follows the SYSTEM language.
          It must be the task's title in each (appTitleFor, l10n_test). -->
     <string name="app_name">Chopstats</string>
+    <!-- The app icon's shortcuts (res/xml/shortcuts.xml), in the same files
+         as the label. The iPhone's are in ios/Runner's InfoPlist.strings. -->
+    <string name="shortcut_photos">Log a photo</string>
+    <string name="shortcut_text">Describe a meal</string>
+    <string name="shortcut_usual">My usual foods</string>
 </resources>

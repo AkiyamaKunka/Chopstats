@@ -1,3 +1,7 @@
 /* 与 Android values-zh/strings.xml 的 app_name 保持一致：中文系统下主屏显示 动筷日记。 */
 "CFBundleDisplayName" = "动筷日记";
 "NSPhotoLibraryUsageDescription" = "动筷日记读取你的照片库以找到食物照片：你手动选择的，以及开启「监控相册」后自动发现的新照片。被分析的照片会发送到你在设置中选择的 AI 服务。如果你开启了使用照片位置的餐厅查询，动筷日记还会读取餐厅餐或外卖照片的拍摄位置，仅用于在本机判断照片是否在美国拍摄、向 Apple 地图查询附近的餐厅，以及在本机记住你在那里确认或排除的餐厅。";
+/* 长按 App 图标的快捷操作：键是 Info.plist 里的 UIApplicationShortcutItemTitle，与 Android values-zh/strings.xml 的 shortcut_* 一致。 */
+"Log a photo" = "选照片记录";
+"Describe a meal" = "文字描述一餐";
+"My usual foods" = "我常吃的";

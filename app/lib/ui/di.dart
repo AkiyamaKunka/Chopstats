@@ -27,6 +27,7 @@ import '../services/analysis_keep_alive.dart';
 import '../services/analyzer/platform_decode.dart' show isEngineBackgrounded;
 import '../services/analyzer/provider_analyzers.dart'
     show MultiProviderAnalyzer, ServerAnalyzer;
+import '../services/app_shortcuts.dart' show AppShortcuts;
 import '../services/assist/assist_local_state.dart';
 import '../services/assist/assist_places_store.dart';
 import '../services/assist/meal_assist.dart';
@@ -882,6 +883,8 @@ class AppServices {
       latePick: Platform.isAndroid ? takeLatePick : null,
       describeDraft: describeDraft,
       mealReveals: mealReveals,
+      // Touch and hold on the app icon; the shell opens what was picked.
+      appShortcuts: AppShortcuts()..listen(),
       // Today's "Checking photos" row and its Retry. Not in the Play
       // build, which scans nothing (core/app_channel.dart).
       photoScanStatus: photoLibraryInBuild ? scanStatus : null,
