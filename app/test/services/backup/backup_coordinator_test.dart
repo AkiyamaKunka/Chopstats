@@ -1468,7 +1468,7 @@ void main() {
       expect(s.ok, isTrue);
       expect(s.mealsAdded, 3);
       expect(s.thumbsAdded, 3);
-      expect(imported, 1);
+      expect(imported, 2, reason: 'with the meals, then with the pictures');
       expect(backupHoldsCatchUp(prefs, now), isFalse);
       expect(prefs.getString(BackupPrefs.kAdoptedFrom), _other);
       // The notice comes after the restore; then the adopted file is
@@ -2128,7 +2128,10 @@ void main() {
     expect(c.status.value.other!.installId, _other);
     expect(await c.backUpNow(), BackupState.otherDevice);
     expect(await c.deleteBackup(), isNot(BackupDeleteResult.failed));
-    expect(cloud.files, theirs, reason: 'nothing of it written or deleted');
+    // The copy this phone kept of the backup it once took over is its own to
+    // delete; what the other phone wrote since is not.
+    expect(cloud.files, {...theirs}..remove(kPreviousFileName),
+        reason: 'nothing of it written or deleted');
   });
 
   group('a restore while this iPhone does not back up takes nothing over',

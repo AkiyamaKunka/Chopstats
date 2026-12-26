@@ -48,7 +48,8 @@ class BackupCoordinatorRig {
     databaseFactory = databaseFactoryFfi;
   }
 
-  BackupCoordinator make({bool ui = true}) => BackupCoordinator(
+  BackupCoordinator make({bool ui = true, void Function()? onDataImported}) =>
+      BackupCoordinator(
         dao: dao,
         transport: cloud,
         prefs: prefs,
@@ -56,6 +57,7 @@ class BackupCoordinatorRig {
         uiEngine: ui,
         clock: () => now,
         gatherWait: Duration.zero,
+        onDataImported: onDataImported,
       );
 
   Future<void> setUp() async {

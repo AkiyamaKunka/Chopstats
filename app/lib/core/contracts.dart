@@ -493,6 +493,8 @@ class ImportSummary {
       this.thumbsAdded = 0,
       this.thumbsSkipped = 0,
       this.mealsSkippedDeleted = 0,
+      this.mealsCorrected = 0,
+      this.refused = const {},
       this.noMatchingMeals = false});
   final Map<String, int> added;
 
@@ -510,6 +512,24 @@ class ImportSummary {
   /// Photo meals in the file that were deleted on this phone and so not
   /// brought back; counted in [skipped] too.
   final int mealsSkippedDeleted;
+
+  /// Meals here that nobody had changed and that now have the numbers the
+  /// user corrected in the file's copy; counted in [skipped] too.
+  final int mealsCorrected;
+
+  /// By table, the file's rows this version of the app cannot store;
+  /// counted in [skipped] too.
+  final Map<String, int> refused;
+
+  /// [refused] in the tables whose rows a user knows as records (not the
+  /// list of photos looked at).
+  int get refusedRecords => refused.entries
+      .where((e) => e.key != 'photo_ingestions')
+      .fold(0, (a, e) => a + e.value);
+
+  /// The import changed something here.
+  bool get changedAnything =>
+      totalAdded > 0 || thumbsAdded > 0 || mealsCorrected > 0;
 
   /// A file that held pictures only, none of which belongs to a meal on
   /// this phone (import the records file first).

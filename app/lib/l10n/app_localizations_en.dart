@@ -575,7 +575,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsDataFooter =>
-      'Import merges an exported file into this phone: meals already here are left alone, so importing twice never doubles your calories.';
+      'Import merges an exported file into this phone; importing twice never doubles your calories. Goals, dietary profile, units, API keys and other settings are not in an export.';
 
   @override
   String get settingsRowExport => 'Export Data…';
@@ -2137,6 +2137,24 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get todayRestoring => 'Restoring your meals from iCloud…';
+
+  @override
+  String todayRestoringPictures(int done, int total) {
+    String _temp0 = intl.Intl.pluralLogic(
+      total,
+      locale: localeName,
+      other: '$total months',
+      one: '1 month',
+    );
+    return 'Your meals are back. Restoring pictures: $done of $_temp0';
+  }
+
+  @override
+  String get todayRestoringPicturesLabel =>
+      'Your meals are back. Restoring pictures. Keep Chopstats open.';
+
+  @override
   String todayScanDone(int count) {
     String _temp0 = intl.Intl.pluralLogic(
       count,
@@ -3003,7 +3021,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get importDialogBody =>
-      'Choose an exported file, or paste its contents. Existing meals are kept; only new ones are added.';
+      'Choose an exported file, or paste its contents. New meals are added. Meals already here stay as they are, except that numbers you corrected replace an estimate you never changed.';
 
   @override
   String get importAction => 'Import';
@@ -3013,38 +3031,157 @@ class AppLocalizationsEn extends AppLocalizations {
       'Nothing new to import — everything in that file is already here.';
 
   @override
-  String importDone(int meals, int rows) {
-    String _temp0 = intl.Intl.pluralLogic(
-      meals,
-      locale: localeName,
-      other: '$meals meals',
-      one: '1 meal',
-    );
-    String _temp1 = intl.Intl.pluralLogic(
-      rows,
-      locale: localeName,
-      other: '$rows rows',
-      one: '1 row',
-    );
-    return 'Imported $_temp0 ($_temp1 total).';
+  String importDoneParts(String parts) {
+    return 'Imported $parts.';
   }
 
   @override
-  String importDoneKept(int meals, int rows, int kept) {
+  String importPartMeals(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
     String _temp0 = intl.Intl.pluralLogic(
-      meals,
+      count,
       locale: localeName,
-      other: '$meals meals',
+      other: '$countString meals',
       one: '1 meal',
     );
-    String _temp1 = intl.Intl.pluralLogic(
-      rows,
-      locale: localeName,
-      other: '$rows rows',
-      one: '1 row',
-    );
-    return 'Imported $_temp0 ($_temp1 total); $kept already here.';
+    return '$_temp0';
   }
+
+  @override
+  String importPartPictures(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString pictures',
+      one: '1 picture',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String importPartWeights(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString weigh-ins',
+      one: '1 weigh-in',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String importPartMeasurements(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString days',
+      one: '1 day',
+    );
+    return 'body measurements for $_temp0';
+  }
+
+  @override
+  String importPartWorkouts(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString workouts',
+      one: '1 workout',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String importPartActivities(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString activities',
+      one: '1 activity',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String importPartsComma(String first, String next) {
+    return '$first, $next';
+  }
+
+  @override
+  String importPartsAnd(String first, String last) {
+    return '$first and $last';
+  }
+
+  @override
+  String importMealsKept(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString meals were',
+      one: '1 meal was',
+    );
+    return '$_temp0 already here.';
+  }
+
+  @override
+  String importMealsCorrected(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString meals here now have',
+      one: '1 meal here now has',
+    );
+    return '$_temp0 the numbers you had corrected.';
+  }
+
+  @override
+  String importRefused(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString records in the file could not be read and were',
+      one: '1 record in the file could not be read and was',
+    );
+    return '$_temp0 not imported. If the file is from a newer version of the app, update the app on this phone and import it again.';
+  }
+
+  @override
+  String get importRunning => 'Importing… Keep Chopstats open.';
 
   @override
   String get importFailed => 'Import failed. Try again.';
@@ -3950,7 +4087,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get backupAndroidFooter =>
-      'Android\'s own backup can keep your food log in your Google account, but not your API keys or server upload key: on a new phone you enter them again. On Android 9 and later that backup is end-to-end encrypted with this phone\'s screen lock (PIN, pattern or password); without a screen lock, or on Android 8.1 and earlier, your log is not backed up. To move to a new phone, use Export Data, then Save to Device, and import that file on the new phone. Import merges: meals already here are left alone.';
+      'Android\'s own backup can keep your food log in your Google account, but not your API keys or server upload key: on a new phone you enter them again. On Android 9 and later that backup is end-to-end encrypted with this phone\'s screen lock (PIN, pattern or password); without a screen lock, or on Android 8.1 and earlier, your log is not backed up. To move to a new phone, use Export Data, then Save to Device, and import that file on the new phone. Import merges: importing twice never doubles your calories.';
 
   @override
   String get backupStatusOff => 'Off';
@@ -4149,6 +4286,25 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String backupRestoreRefused(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$countString records in the backup could not be read.',
+      one: '1 record in the backup could not be read.',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get backupRestoreTooNew =>
+      'This version of Chopstats cannot read most of the meals in that backup. The backup was left as it is. Update the app, then restore again.';
+
+  @override
   String get backupRestoreFailed =>
       'Could not read the backup from iCloud. Try again later.';
 
@@ -4343,6 +4499,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String shareConsentDeclinedMany(int count) {
     return '$count shared photos were not analyzed — nothing was sent.';
   }
+
+  @override
+  String get exportNotIncluded =>
+      'Your goals, dietary profile, units, API keys and other settings are not in the file. Set them again on the new phone.';
 
   @override
   String get exportSheetTitle => 'Export Data';

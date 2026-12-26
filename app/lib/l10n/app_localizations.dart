@@ -926,7 +926,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsDataFooter.
   ///
   /// In en, this message translates to:
-  /// **'Import merges an exported file into this phone: meals already here are left alone, so importing twice never doubles your calories.'**
+  /// **'Import merges an exported file into this phone; importing twice never doubles your calories. Goals, dietary profile, units, API keys and other settings are not in an export.'**
   String get settingsDataFooter;
 
   /// No description provided for @settingsRowExport.
@@ -3365,6 +3365,24 @@ abstract class AppLocalizations {
   /// **'{current} of {total}'**
   String todayScanCheckingValue(int current, int total);
 
+  /// Today, the row under the totals while an iCloud backup is being restored, before its meals are here; also the iCloud Backup status line in Settings. todayScanKeepOpen is the line under it on Today.
+  ///
+  /// In en, this message translates to:
+  /// **'Restoring your meals from iCloud…'**
+  String get todayRestoring;
+
+  /// The same row once the meals are here and their pictures still come in, one month of pictures at a time.
+  ///
+  /// In en, this message translates to:
+  /// **'Your meals are back. Restoring pictures: {done} of {total, plural, =1{1 month} other{{total} months}}'**
+  String todayRestoringPictures(int done, int total);
+
+  /// Screen-reader label of the todayRestoringPictures row, said once: without the count, which changes with every month.
+  ///
+  /// In en, this message translates to:
+  /// **'Your meals are back. Restoring pictures. Keep Chopstats open.'**
+  String get todayRestoringPicturesLabel;
+
   /// Today, the status row for a few seconds after the automatic photo scan has finished: how many photos got a verdict (a meal, or not food). Then the row goes away. A screen reader says it once.
   ///
   /// In en, this message translates to:
@@ -4458,7 +4476,7 @@ abstract class AppLocalizations {
   /// Body of the Import Data dialog, above its Choose File… button (the way for a full export with pictures, tens of MB), Import from clipboard and a field for a small paste.
   ///
   /// In en, this message translates to:
-  /// **'Choose an exported file, or paste its contents. Existing meals are kept; only new ones are added.'**
+  /// **'Choose an exported file, or paste its contents. New meals are added. Meals already here stay as they are, except that numbers you corrected replace an estimate you never changed.'**
   String get importDialogBody;
 
   /// No description provided for @importAction.
@@ -4473,17 +4491,83 @@ abstract class AppLocalizations {
   /// **'Nothing new to import — everything in that file is already here.'**
   String get importNothingNew;
 
-  /// No description provided for @importDone.
+  /// Snackbar after an import that added something. {parts} is the list of what came in, made of importPartMeals and the other importPart texts, joined with importPartsComma and importPartsAnd.
   ///
   /// In en, this message translates to:
-  /// **'Imported {meals, plural, =1{1 meal} other{{meals} meals}} ({rows, plural, =1{1 row} other{{rows} rows}} total).'**
-  String importDone(int meals, int rows);
+  /// **'Imported {parts}.'**
+  String importDoneParts(String parts);
 
-  /// No description provided for @importDoneKept.
+  /// One part of importDoneParts.
   ///
   /// In en, this message translates to:
-  /// **'Imported {meals, plural, =1{1 meal} other{{meals} meals}} ({rows, plural, =1{1 row} other{{rows} rows}} total); {kept} already here.'**
-  String importDoneKept(int meals, int rows, int kept);
+  /// **'{count, plural, =1{1 meal} other{{count} meals}}'**
+  String importPartMeals(int count);
+
+  /// One part of importDoneParts: pictures of meals.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 picture} other{{count} pictures}}'**
+  String importPartPictures(int count);
+
+  /// One part of importDoneParts.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 weigh-in} other{{count} weigh-ins}}'**
+  String importPartWeights(int count);
+
+  /// One part of importDoneParts: waist, chest and hips, one set a day.
+  ///
+  /// In en, this message translates to:
+  /// **'body measurements for {count, plural, =1{1 day} other{{count} days}}'**
+  String importPartMeasurements(int count);
+
+  /// One part of importDoneParts.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 workout} other{{count} workouts}}'**
+  String importPartWorkouts(int count);
+
+  /// One part of importDoneParts: burned calories, steps or a run logged for a day.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 activity} other{{count} activities}}'**
+  String importPartActivities(int count);
+
+  /// Joins two parts of importDoneParts that more follow.
+  ///
+  /// In en, this message translates to:
+  /// **'{first}, {next}'**
+  String importPartsComma(String first, String next);
+
+  /// Joins the last part of importDoneParts to those before it.
+  ///
+  /// In en, this message translates to:
+  /// **'{first} and {last}'**
+  String importPartsAnd(String first, String last);
+
+  /// After importDoneParts: meals of the file that this phone had already.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 meal was} other{{count} meals were}} already here.'**
+  String importMealsKept(int count);
+
+  /// After an import or an iCloud restore: this phone had logged the same meals again with the AI's estimate, which nobody had changed; they now have the numbers the user corrected on the other phone.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 meal here now has} other{{count} meals here now have}} the numbers you had corrected.'**
+  String importMealsCorrected(int count);
+
+  /// After an import: rows of the file that this version of the app cannot store.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 record in the file could not be read and was} other{{count} records in the file could not be read and were}} not imported. If the file is from a newer version of the app, update the app on this phone and import it again.'**
+  String importRefused(int count);
+
+  /// Under Import Data… in Settings while a file is being imported.
+  ///
+  /// In en, this message translates to:
+  /// **'Importing… Keep Chopstats open.'**
+  String get importRunning;
 
   /// Settings › Your Data › Import when the import stops on an error that is not one of the parser's refusals (importErr*): the clipboard could not be read (shown in the import dialog), or a chosen file could not be read or the database refused the rows (a snackbar, after the line for what the files before it imported). Importing again adds nothing twice (the raw error goes to the debug log only, its type).
   ///
@@ -5855,7 +5939,7 @@ abstract class AppLocalizations {
   /// Footer of Settings › Your Data on Android (there is no automatic backup file on Android). Says Android's own Auto Backup can restore the food log from the Google account but not the keys, and that Export Data › Save to Device… is how to move phones. The keys part holds together with the backup rules that keep flutter_secure_storage's preference files out of cloud backup and device transfer (res/xml/data_extraction_rules.xml and backup_rules.xml, the native lane's PR #62): on a build without them those encrypted files do travel, though another phone cannot decrypt them. The screen-lock sentence holds together with the same files' end-to-end-only rules (owner decision 5, 2026-11-20): disableIfNoEncryptionCapabilities on the cloud-backup section for Android 12 and later, requireFlags clientSideEncryption on the includes of res/xml-v28/backup_rules.xml for Android 9 to 11, and for Android 8.1 and earlier, which cannot encrypt a backup end to end, res/xml/backup_rules.xml, which includes none of the app's data (a transfer to a new phone carries none there either; from Android 9 a transfer is not affected). Keep this text and those rules in step.
   ///
   /// In en, this message translates to:
-  /// **'Android\'s own backup can keep your food log in your Google account, but not your API keys or server upload key: on a new phone you enter them again. On Android 9 and later that backup is end-to-end encrypted with this phone\'s screen lock (PIN, pattern or password); without a screen lock, or on Android 8.1 and earlier, your log is not backed up. To move to a new phone, use Export Data, then Save to Device, and import that file on the new phone. Import merges: meals already here are left alone.'**
+  /// **'Android\'s own backup can keep your food log in your Google account, but not your API keys or server upload key: on a new phone you enter them again. On Android 9 and later that backup is end-to-end encrypted with this phone\'s screen lock (PIN, pattern or password); without a screen lock, or on Android 8.1 and earlier, your log is not backed up. To move to a new phone, use Export Data, then Save to Device, and import that file on the new phone. Import merges: importing twice never doubles your calories.'**
   String get backupAndroidFooter;
 
   /// Status line under the iCloud Backup switch: the user turned it off.
@@ -6067,6 +6151,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Some pictures ({months, plural, =1{1 month} other{{months} months}}) could not be read from iCloud; the rest came in.'**
   String backupRestorePartial(int months);
+
+  /// After backupRestoreDone: rows of the backup that this version of the app cannot store.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 record in the backup could not be read.} other{{count} records in the backup could not be read.}}'**
+  String backupRestoreRefused(int count);
+
+  /// Snackbar when a restore read a backup most of whose meals this version of the app cannot store.
+  ///
+  /// In en, this message translates to:
+  /// **'This version of Chopstats cannot read most of the meals in that backup. The backup was left as it is. Update the app, then restore again.'**
+  String get backupRestoreTooNew;
 
   /// Snackbar when a restore could not read the file.
   ///
@@ -6355,6 +6451,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count} shared photos were not analyzed — nothing was sent.'**
   String shareConsentDeclinedMany(int count);
+
+  /// Under the title of the Android Export Data sheet (Save to Device, Share).
+  ///
+  /// In en, this message translates to:
+  /// **'Your goals, dietary profile, units, API keys and other settings are not in the file. Set them again on the new phone.'**
+  String get exportNotIncluded;
 
   /// Android: title of the sheet Export Data… opens, offering Save to Device… and Share….
   ///

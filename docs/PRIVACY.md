@@ -359,7 +359,9 @@ server holding it, Chopstats copies it to **your own iCloud Drive**.
 - **Restoring:** after a reinstall, or on a new iPhone signed in to the
   same iCloud account, the app offers to restore. Restoring merges: nothing
   on the phone is removed, and a photo meal you deleted on that phone is
-  not brought back. Your goals, dietary profile, units, API keys and other
+  not brought back. A meal the phone has already logged again takes the
+  numbers you corrected in the backup, unless you changed it there. Your
+  goals, dietary profile, units, API keys and other
   settings are not restored.
 - **Turning it off** asks whether to keep the backup in iCloud or delete
   it.
@@ -575,7 +577,7 @@ date. Questions: see *Who we are* above, or open an issue at
 - **绝不会复制的内容**：API Key、你自己服务器的密钥和地址、设置链接、你的设置和各项同意、Meta 眼镜记录，以及餐厅查询的文件（记住的地点、保存的查询结果）。
 - **保存位置**：你 iCloud 云盘里的「**Chopstats**」文件夹，你可以在「文件」App 里查看、复制或删除：`Chopstats Backup.json`、一份较早的副本 `Chopstats Backup (previous).json`，以及每月一个文件的 `Meal Pictures` 文件夹。Apple 按 Apple 的 iCloud 条款把它们保存在你的 iCloud 账户里；开发者看不到它们，也不为它们运行任何服务器。
 - **备份时间**：你修改记录一段时间后、离开应用时，有时也会在后台进行。每台 iPhone 只会覆盖自己的备份；只有当你在这台 iPhone 上选择恢复、合并或替换另一台 iPhone 的备份时，这台 iPhone 才会接管那份备份并保持更新，另一台 iPhone 之后不再写入它。选择「重新开始」则会删除另一台 iPhone 的备份。
-- **恢复**：重新安装后，或在登录同一 iCloud 账户的新 iPhone 上，应用会询问是否恢复。恢复是合并：手机上的记录都不会被删除，你在这台手机上删除过的照片餐也不会被恢复。目标、饮食偏好、单位、API Key 和其他设置不会被恢复。
+- **恢复**：重新安装后，或在登录同一 iCloud 账户的新 iPhone 上，应用会询问是否恢复。恢复是合并：手机上的记录都不会被删除，你在这台手机上删除过的照片餐也不会被恢复。手机已经重新记录过的同一餐，会换成你在备份里改过的数字，除非你在这台手机上也改过它。目标、饮食偏好、单位、API Key 和其他设置不会被恢复。
 - **关闭时**会询问是保留 iCloud 里的备份还是删除它。
 - **Android** 没有自动备份文件：适用 Android 自带的系统备份（见下文），换手机之前也可以导出一个文件。
 

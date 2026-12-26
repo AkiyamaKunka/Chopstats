@@ -16,6 +16,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/services/photo/photo_library.dart';
+import 'package:calorie_tracker/ui/screens/settings/data_section.dart'
+    show importSummaryText;
 import 'package:calorie_tracker/ui/screens/settings_screen.dart';
 
 import 'fakes.dart';
@@ -57,12 +59,13 @@ const _en = (
       'logging.',
   fix: 'Fix',
   dialogTitle: 'Import exported data',
-  dialogBody: 'Choose an exported file, or paste its contents. Existing '
-      'meals are kept; only new ones are added.',
+  dialogBody: 'Choose an exported file, or paste its contents. New meals are '
+      'added. Meals already here stay as they are, except that numbers you '
+      'corrected replace an estimate you never changed.',
   cancel: 'Cancel',
   importBtn: 'Import',
-  imported: 'Imported 1 meal (1 row total).',
-  importedKept: 'Imported 2 meals (2 rows total); 1 already here.',
+  imported: 'Imported 1 meal.',
+  importedKept: 'Imported 2 meals. 1 meal was already here.',
   nothingNew: 'Nothing new to import — everything in that file is already '
       'here.',
   notJson: "Chopstats can't read this. Choose the file that Export Data saved; "
@@ -81,11 +84,12 @@ const _zh = (
       '请允许访问所有照片，才能自动记录。',
   fix: '去修复',
   dialogTitle: '导入数据',
-  dialogBody: '选择导出的文件，或粘贴文件的内容。已有的餐会保留，只会添加新的。',
+  dialogBody: '选择导出的文件，或粘贴文件的内容。文件里的新餐会加进来，'
+      '这里已有的餐保持不变；只有你没改过的估算，会换成你在文件里改过的数字。',
   cancel: '取消',
   importBtn: '导入',
-  imported: '已导入 1 餐（共 1 行）。',
-  importedKept: '已导入 2 餐（共 2 行）；1 条已存在。',
+  imported: '已导入 1 餐。',
+  importedKept: '已导入 2 餐。有 1 餐这里原来就有。',
   nothingNew: '没有可导入的新内容 —— 那个文件里的记录这里都已经有了。',
   notJson: '动筷日记无法读取这些内容。请选择「导出数据」保存的文件；如果是粘贴的，请粘贴完整。',
   importFailed: '导入失败，请再试一次。',
@@ -186,6 +190,7 @@ void main() {
     await tester.tap(find.byKey(const Key('importButton')));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('importField')), payload);
+    await tester.pump();
     await tester.tap(find.byKey(const Key('importConfirm')));
     await tester.pumpAndSettle();
   }
@@ -392,21 +397,50 @@ void main() {
     expect(find.text(_en.denied), findsOneWidget);
   });
 
-  // Review r171: one imported row read "Imported 1 meal (1 rows total).".
-  // The row count has plural forms now, as the meal count already had.
-  test('both import sentences say 1 row, and N rows for any other count',
-      () {
+  // The message names what the user can check: never rows, and never the
+  // photos the other phone had only looked at.
+  test('an import says what came in, by name', () {
     final en = lookupAppLocalizations(const Locale('en'));
-    expect(en.importDone(1, 1), 'Imported 1 meal (1 row total).');
-    expect(en.importDone(0, 1), 'Imported 0 meals (1 row total).');
-    expect(en.importDone(2, 5), 'Imported 2 meals (5 rows total).');
-    expect(en.importDoneKept(1, 1, 3),
-        'Imported 1 meal (1 row total); 3 already here.');
-    expect(en.importDoneKept(2, 2, 1),
-        'Imported 2 meals (2 rows total); 1 already here.');
-    // Chinese has no plural forms: unchanged.
     final zh = lookupAppLocalizations(const Locale('zh'));
-    expect(zh.importDone(1, 1), '已导入 1 餐（共 1 行）。');
-    expect(zh.importDoneKept(1, 1, 3), '已导入 1 餐（共 1 行）；3 条已存在。');
+    void says(ImportSummary s, String inEnglish, String inChinese) {
+      expect(importSummaryText(en, s), inEnglish);
+      expect(importSummaryText(zh, s), inChinese);
+    }
+
+    says(
+        const ImportSummary({
+          'meals': 4384,
+          'photo_ingestions': 9864,
+          'body_weight': 1096,
+          'activities': 1,
+          'fitness_profile': 1,
+        }, {}, thumbsAdded: 2192),
+        'Imported 4,384 meals, 2,192 pictures, 1,096 weigh-ins and '
+            '1 activity.',
+        '已导入 4,384 餐、2,192 张图片、1,096 条体重记录和 1 条活动记录。');
+    says(const ImportSummary({'body_measurements': 1, 'workouts': 2}, {}),
+        'Imported body measurements for 1 day and 2 workouts.',
+        '已导入 1 天的围度和 2 条健身记录。');
+    says(const ImportSummary({'meals': 0, 'photo_ingestions': 57}, {'meals': 9}),
+        en.importNothingNew, zh.importNothingNew);
+    // Corrected numbers are news, on their own too.
+    says(const ImportSummary({}, {'meals': 5}, mealsCorrected: 1),
+        '1 meal here now has the numbers you had corrected. '
+            '4 meals were already here.',
+        '这里有 1 餐换成了你改过的数字。有 4 餐这里原来就有。');
+  });
+
+  test('nothing is called already here that was left out or not read', () {
+    final en = lookupAppLocalizations(const Locale('en'));
+    expect(
+        importSummaryText(
+            en, const ImportSummary({}, {'meals': 2}, mealsSkippedDeleted: 2)),
+        '2 meals you deleted on this phone were left out.');
+    final newer = importSummaryText(
+        en,
+        const ImportSummary({'photo_ingestions': 3}, {'meals': 25},
+            refused: {'meals': 25, 'photo_ingestions': 4}));
+    expect(newer, startsWith('25 records in the file could not be read'));
+    expect(newer, isNot(contains('already here')));
   });
 }

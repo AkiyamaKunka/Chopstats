@@ -322,6 +322,21 @@ void main() {
         reason: 'three reads of two pages at most');
   });
 
+  test('asked again with nothing changed, the log is not read again',
+      () async {
+    final id = await insert(food('Ramen'));
+    expect(await titles(), ['Ramen']);
+    watched.reads.clear();
+    // The list is the caller's own to sort or empty.
+    (await dao.mealNames()).clear();
+    expect(await titles(), ['Ramen']);
+    expect(watched.mealPages, isEmpty);
+    // Any engine's write counts.
+    await writer.deleteMeal(id);
+    await insert(food('Soup'));
+    expect(await titles(), ['Soup']);
+  });
+
   test('a read that fails says so', () async {
     await insert(food('Ramen'));
     watched.afterRead = () async => throw StateError('disk I/O error');

@@ -1074,8 +1074,7 @@ void main() {
     const s = ImportSummary({'meals': 2}, {},
         thumbsAdded: 2, mealsSkippedDeleted: 1);
     final text = importSummaryText(_en, s);
-    expect(text, contains('Imported 2 meals'));
-    expect(text, contains('Added 2 pictures.'));
+    expect(text, contains('Imported 2 meals and 2 pictures.'));
     expect(text, contains('1 meal you deleted on this phone was left out.'));
     expect(importSummaryText(_en, const ImportSummary({}, {}, noMatchingMeals: true)),
         _en.importNoMatchingMeals);

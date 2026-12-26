@@ -392,10 +392,16 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
     }
   }
 
+  /// The last answer of [mealNames] and the change counter it holds for:
+  /// Search asks again each time it opens and after every meal looked at.
+  (int, List<MealName>)? _lastNames;
+
   @override
   Future<List<MealName>> mealNames() async {
     for (var read = 1;; read++) {
       final change = await _recordsChange();
+      final last = _lastNames;
+      if (last != null && last.$1 == change) return [...last.$2];
       // By id: a meal moved to a later day while the pages are read comes
       // twice, and where it was read last is where it is.
       final names = <int, MealName>{};
@@ -411,7 +417,9 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
       // One moved to an earlier day meanwhile was missed: read again, three
       // times at most, as [dayIntakes].
       if (read == 3 || change == await _recordsChange()) {
-        return names.values.toList()..sort(MealName.newestFirst);
+        final list = names.values.toList()..sort(MealName.newestFirst);
+        if (change != null) _lastNames = (change, list);
+        return [...list];
       }
     }
   }
@@ -1558,7 +1566,9 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
     final tables = envelope.tables;
     final added = <String, int>{};
     final skipped = <String, int>{};
-    var mealsSkippedDeleted = 0;
+    final refused = <String, int>{...envelope.unreadable};
+    void refuse(String table) => refused[table] = (refused[table] ?? 0) + 1;
+    var mealsSkippedDeleted = 0, mealsCorrected = 0;
     var thumbsAdded = 0, thumbsSkipped = 0;
     var thumbsMatched = 0;
 
@@ -1572,7 +1582,9 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
         final fileRows = tables[table];
         if (fileRows == null) continue;
         final columns = await _columnTypes(txn, table);
-        var a = 0, s = 0;
+        final entries = fileRows.length + (envelope.unreadable[table] ?? 0);
+        var a = 0;
+        var s = entries - fileRows.length;
         // The file's rows as this schema stores them: those that write
         // their date in full (or have none), and those whose date gets its
         // zeros here.
@@ -1587,6 +1599,7 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
           final date = importedDate(written);
           if (row == null || (written != null && date == null)) {
             s++;
+            refuse(table);
           } else if (date == written) {
             rows.add(row);
           } else {
@@ -1604,15 +1617,64 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
         if (_importedInBatches.contains(table)) {
           a = await _importBatches(txn, table, rows);
           added[table] = a;
-          skipped[table] = fileRows.length - a;
+          skipped[table] = entries - a;
           continue;
         }
         final loggedHere = table == 'meals'
             ? await _loggedFromAnotherShot(txn, rows)
-            : const <Map<String, Object?>>{};
+            : const <Map<String, Object?>, String?>{};
+        // Meals not here yet, written many to a call: a few years of them
+        // went a row at a time, with two lookups each, while every other
+        // read of the app waited.
+        final here = table == 'meals' ? await _MealsHere.read(txn) : null;
+        final waiting = <_MealKey, Map<String, Object?>>{};
+        Future<void> write() async {
+          if (waiting.isEmpty) return;
+          final meals = [...waiting.values];
+          waiting.clear();
+          for (final (i, id)
+              in (await _insertRows(txn, table, meals)).indexed) {
+            if (id == null) {
+              s++;
+              refuse(table);
+              continue;
+            }
+            a++;
+            await here!.note(txn, id, meals[i]);
+            await _notePhotoless(txn, id, meals[i], photoless);
+          }
+        }
+
         for (final row in rows) {
           try {
+            if (here != null) {
+              final key = _MealsHere.keyOf(row);
+              if (key != null &&
+                  !waiting.containsKey(key) &&
+                  !loggedHere.containsKey(row)) {
+                if (!here.has(key)) {
+                  if (here.wasDeleted(key)) {
+                    s++;
+                    mealsSkippedDeleted++;
+                    continue;
+                  }
+                  waiting[key] = row;
+                  if (waiting.length == _importBatchRows) await write();
+                  continue;
+                }
+                if (key.photo && row['corrected'] != 1) {
+                  s++;
+                  continue;
+                }
+              }
+              // This one is looked up for itself, after those before it.
+              await write();
+            }
             if (await _importRowExists(txn, table, row, photoless)) {
+              if (table == 'meals' &&
+                  await _takeCorrection(txn, row, photoless, here!)) {
+                mealsCorrected++;
+              }
               s++;
               continue;
             }
@@ -1627,7 +1689,13 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
             }
             // A plate logged here from another shot of it, which this
             // meal would count twice.
-            if (loggedHere.contains(row)) {
+            if (loggedHere.containsKey(row)) {
+              final plate = loggedHere[row];
+              if (plate != null &&
+                  await _takeCorrection(txn, row, photoless, here!,
+                      photoHere: plate)) {
+                mealsCorrected++;
+              }
               s++;
               continue;
             }
@@ -1640,12 +1708,13 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
                 conflictAlgorithm: ConflictAlgorithm.ignore);
             if (rowId > 0) {
               a++;
-              final hash = row['image_hash'];
-              if (table == 'meals' && (hash == null || hash == '')) {
+              if (here != null) {
+                await here.note(txn, rowId, row);
                 await _notePhotoless(txn, rowId, row, photoless);
               }
             } else {
               s++;
+              refuse(table);
             }
           } catch (e) {
             // No room for this row, nor for the rest: SQLite has undone
@@ -1659,8 +1728,10 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
             // the whole import down. They only read, so nothing is half
             // written.
             s++;
+            refuse(table);
           }
         }
+        await write();
         added[table] = a;
         skipped[table] = s;
       }
@@ -1712,13 +1783,21 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
       // meals so a file's own meals are here to match. Each goes onto the
       // LOCAL meal of the same photo (chat_id + image_hash) and never
       // replaces a picture already there.
-      for (final raw in tables['meal_thumbs'] ?? const <Map<String, Object?>>[]) {
-        final (inserted, matched) = await _importThumb(txn, raw);
-        if (matched) thumbsMatched++;
-        if (inserted) {
-          thumbsAdded++;
-        } else {
-          thumbsSkipped++;
+      final pictures =
+          tables['meal_thumbs'] ?? const <Map<String, Object?>>[];
+      if (pictures.isNotEmpty) {
+        final mealOf = await _photoMeals(txn);
+        for (var i = 0; i < pictures.length; i += _importBatchThumbs) {
+          final page = pictures.skip(i).take(_importBatchThumbs);
+          final thumbs = [
+            for (final raw in page) ?_thumbRow(raw, mealOf),
+          ];
+          final landed = (await _insertRows(txn, 'meal_thumbs', thumbs))
+              .nonNulls
+              .length;
+          thumbsMatched += thumbs.length;
+          thumbsAdded += landed;
+          thumbsSkipped += page.length - landed;
         }
       }
     });
@@ -1730,6 +1809,8 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
         thumbsAdded: thumbsAdded,
         thumbsSkipped: thumbsSkipped,
         mealsSkippedDeleted: mealsSkippedDeleted,
+        mealsCorrected: mealsCorrected,
+        refused: refused,
         noMatchingMeals: onlyPictures && thumbsMatched == 0);
   }
 
@@ -1749,6 +1830,9 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
   /// round trip to the database's thread.
   static const int _importBatchRows = 200;
 
+  /// Fewer pictures than that: each has up to 64 KB.
+  static const int _importBatchThumbs = 40;
+
   /// Inserts [rows], a file's as this schema stores them, into a table of
   /// [_importedInBatches]; returns how many landed. The rest are here
   /// already, repeat an earlier one, or are refused by SQLite.
@@ -1756,27 +1840,47 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
       List<Map<String, Object?>> rows) async {
     var added = 0;
     for (var i = 0; i < rows.length; i += _importBatchRows) {
-      final batch = txn.batch();
-      final inserts = <int>[];
-      for (final row in rows.skip(i).take(_importBatchRows)) {
-        try {
-          batch.insert(table, row, conflictAlgorithm: ConflictAlgorithm.ignore);
-          inserts.add(batch.length - 1);
-        } catch (_) {
-          // Skipped, never fatal, as in [importJson]: a row without a
-          // single column, for which sqflite makes no insert.
-        }
-      }
-      // A row SQLite refuses is skipped alone: the error is its result, and
-      // the batch goes on. OR IGNORE gives a row it drops no id (null, -1
-      // on Android), so what is counted is what landed.
-      final results = await batch.commit(continueOnError: true);
-      for (final at in inserts) {
-        final id = results[at];
-        if (id is int && id > 0) added++;
-      }
+      final page = [...rows.skip(i).take(_importBatchRows)];
+      added += (await _insertRows(txn, table, page)).nonNulls.length;
     }
     return added;
+  }
+
+  /// Inserts [rows] into [table] in one call to the database, in their
+  /// order; for each its new id, or null when it is here already or SQLite
+  /// refuses it. A phone without room for them throws, as an insert alone
+  /// does.
+  static Future<List<int?>> _insertRows(DatabaseExecutor txn, String table,
+      List<Map<String, Object?>> rows) async {
+    if (rows.isEmpty) return const [];
+    final batch = txn.batch();
+    final at = <int?>[];
+    for (final row in rows) {
+      try {
+        batch.insert(table, row, conflictAlgorithm: ConflictAlgorithm.ignore);
+        at.add(batch.length - 1);
+      } catch (_) {
+        // Skipped, never fatal, as in [importJson]: a row without a
+        // single column, for which sqflite makes no insert.
+        at.add(null);
+      }
+    }
+    // A row SQLite refuses is skipped alone: the error is its result, and
+    // the batch goes on. OR IGNORE gives a row it drops no id (null, -1
+    // on Android), so what is counted is what landed.
+    final results = await batch.commit(continueOnError: true);
+    for (final result in results) {
+      if (result != null && result is! int && isStorageFull(result)) {
+        throw result;
+      }
+    }
+    return [
+      for (final i in at)
+        switch (i == null ? null : results[i]) {
+          final int id when id > 0 => id,
+          _ => null,
+        },
+    ];
   }
 
   /// A copy of [raw] without the ids its phone gave it. The row's own id
@@ -1890,11 +1994,15 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
   /// [MealSource.appWatch]), as a second helping is with Log as a separate
   /// meal: it is not among these, and comes in.
   ///
+  /// Each is given with the photo of its plate's meal here, for
+  /// [_takeCorrection]; null when the file has that photo's own meal too,
+  /// which then is the one that speaks for it.
+  ///
   /// What is logged here is read before a row is added, so the file's order
   /// decides nothing, and a photo without a meal here (deleted, not food,
   /// leftovers) keeps no meal out. No picture is compared: this phone's
   /// recorded near-copies are all it goes by.
-  static Future<Set<Map<String, Object?>>> _loggedFromAnotherShot(
+  static Future<Map<Map<String, Object?>, String?>> _loggedFromAnotherShot(
       DatabaseExecutor txn, List<Map<String, Object?>> rows) async {
     final originalOf = {
       for (final r in await txn.rawQuery(
@@ -1907,12 +2015,12 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
           [localChatId, IngestionStatus.skipped.name]))
         r['image_hash'] as String: r['copy_of'] as String,
     };
-    final out = Set<Map<String, Object?>>.identity();
+    final out = Map<Map<String, Object?>, String?>.identity();
     if (originalOf.isEmpty) return out;
     final originals = originalOf.values.toSet();
     // The plates (by the photo logged here) that one of the file's meals
     // is: the same photo's, or one the scan logged there.
-    final plates = <String>{};
+    final plates = <String>{}, own = <String>{};
     final chosen = <(String, String, Map<String, Object?>)>[];
     for (final row in rows) {
       final photo = row['image_hash'];
@@ -1920,10 +2028,13 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
       final hash = normalizeImageHash(photo);
       final original = originalOf[hash];
       if (original == null) {
-        if (originals.contains(hash)) plates.add(hash);
+        if (originals.contains(hash)) {
+          plates.add(hash);
+          own.add(hash);
+        }
       } else if (row['source'] == MealSource.appWatch) {
         plates.add(original);
-        out.add(row);
+        out[row] = original;
       } else {
         chosen.add((original, hash, row));
       }
@@ -1933,43 +2044,45 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
     final first = <String, String>{};
     for (final (original, hash, row) in chosen) {
       if (plates.contains(original)) continue;
-      if ((first[original] ??= hash) == hash) out.add(row);
+      if ((first[original] ??= hash) == hash) out[row] = original;
     }
+    out.updateAll((_, original) => own.contains(original) ? null : original);
     return out;
   }
 
-  /// One `meal_thumbs` row of a file: `{chat_id, image_hash, jpeg_b64}`.
-  /// (inserted, matched a local meal). A row that is not base64 of a JPEG
-  /// under 64 KB and no larger than a thumbnail ([isThumbJpeg]), or whose
-  /// hash is not text, is refused before any lookup.
-  Future<(bool, bool)> _importThumb(
-      DatabaseExecutor txn, Map<String, Object?> raw) async {
+  /// The photo meals here by (chat_id, image_hash): the first of each.
+  static Future<Map<(Object?, Object?), int>> _photoMeals(
+          DatabaseExecutor txn) async =>
+      {
+        for (final r in await txn.rawQuery(
+            'SELECT MIN(id) AS id, chat_id, image_hash FROM meals '
+            "WHERE IFNULL(image_hash, '') != '' "
+            'GROUP BY chat_id, image_hash'))
+          (r['chat_id'], r['image_hash']): r['id'] as int,
+      };
+
+  /// One `meal_thumbs` row of a file, `{chat_id, image_hash, jpeg_b64}`, as
+  /// it goes onto its meal here ([mealOf]); null for one without a meal
+  /// here, or that is not base64 of a JPEG under 64 KB and no larger than a
+  /// thumbnail ([isThumbJpeg]), or whose hash is not text.
+  static Map<String, Object?>? _thumbRow(
+      Map<String, Object?> raw, Map<(Object?, Object?), int> mealOf) {
     final rawHash = raw['image_hash'];
     final hash = rawHash is String ? normalizeImageHash(rawHash) : '';
     final chat = raw['chat_id'];
     final b64 = raw['jpeg_b64'];
-    if (hash.isEmpty || chat is! int || b64 is! String) return (false, false);
-    if (b64.length > (_maxThumbBytes * 4 ~/ 3) + 8) return (false, false);
+    if (hash.isEmpty || chat is! int || b64 is! String) return null;
+    if (b64.length > (_maxThumbBytes * 4 ~/ 3) + 8) return null;
+    final meal = mealOf[(chat, hash)];
+    if (meal == null) return null;
     final Uint8List jpeg;
     try {
       jpeg = base64Decode(b64);
     } on FormatException {
-      return (false, false);
+      return null;
     }
-    if (jpeg.length > _maxThumbBytes || !isThumbJpeg(jpeg)) {
-      return (false, false);
-    }
-    final meal = await txn.query('meals',
-        columns: const ['id'],
-        where: 'chat_id = ? AND image_hash = ?',
-        whereArgs: [chat, hash],
-        orderBy: 'id',
-        limit: 1);
-    if (meal.isEmpty) return (false, false);
-    final id = await txn.insert(
-        'meal_thumbs', {'meal_id': meal.first['id'], 'jpeg': jpeg},
-        conflictAlgorithm: ConflictAlgorithm.ignore);
-    return (id > 0, true);
+    if (jpeg.length > _maxThumbBytes || !isThumbJpeg(jpeg)) return null;
+    return {'meal_id': meal, 'jpeg': jpeg};
   }
 
   /// services/backup/backup_format.dart kMaxThumbBytes (the data layer
@@ -2091,6 +2204,8 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
   /// are stored as they are), else read back as stored.
   static Future<void> _notePhotoless(DatabaseExecutor txn, int id,
       Map<String, Object?> row, Map<(int, String), bool> stamps) async {
+    final hash = row['image_hash'];
+    if (hash != null && hash != '') return;
     final chat = row['chat_id'], stamp = row['timestamp'];
     if (chat is int && stamp is String && _noSurrogates(stamp)) {
       final key = (chat, stamp);
@@ -2173,6 +2288,70 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
     final hit = await txn.query(table,
         columns: ['1'], where: where, whereArgs: args, limit: 1);
     return hit.isNotEmpty;
+  }
+
+  /// Puts the numbers the user corrected in the file's copy of a meal
+  /// ([row], found here by [_importRowExists]) onto the meal here, when
+  /// nobody has changed that one: on a new phone the photo scan may have
+  /// logged the same photo again before a restore, and its estimate stayed,
+  /// here and then in the next backup. Returns whether it did.
+  ///
+  /// The meal keeps its id, picture, source and ledger row; its day and
+  /// time are the file's, as an edit can move those too. One edited here
+  /// stays as it is, whatever the file says, and so do several that share
+  /// the photo or the stamp: which one was meant is not known. [photoHere]
+  /// is the photo of the meal here when it is another shot of the plate
+  /// ([_loggedFromAnotherShot]).
+  static Future<bool> _takeCorrection(
+      DatabaseExecutor txn,
+      Map<String, Object?> row,
+      Map<(int, String), bool> photoless,
+      _MealsHere mealsHere,
+      {String? photoHere}) async {
+    if (row['corrected'] != 1) return false;
+    final analysis = row['analysis'], date = row['date'], time = row['time'];
+    if (analysis is! String || date is! String || time is! String) {
+      return false;
+    }
+    try {
+      if (jsonDecode(analysis) is! Map) return false;
+    } on FormatException {
+      return false;
+    }
+    // A file may write it as text, which is read as the number 1.0.
+    final chat = switch (row['chat_id']) {
+      final double d when d == d.roundToDouble() => d.toInt(),
+      final other => other,
+    };
+    final stamp = row['timestamp'];
+    final photo = photoHere ?? row['image_hash'];
+    final hasPhoto = photo is String && photo.isNotEmpty;
+    final int? id;
+    if (hasPhoto) {
+      final here = await txn.query('meals',
+          columns: const ['id', 'corrected'],
+          where: 'chat_id = ? AND image_hash = ?',
+          whereArgs: [chat, photo],
+          limit: 2);
+      id = here.length == 1 && here.single['corrected'] != 1
+          ? here.single['id'] as int
+          : null;
+    } else {
+      // No index has the stamp, so it is not asked for row by row.
+      id = chat is int && stamp is String && photoless[(chat, stamp)] == false
+          ? mealsHere.onlyTyped(chat, stamp)
+          : null;
+    }
+    if (id == null) return false;
+    final changed = await txn.update(
+        'meals',
+        {'analysis': analysis, 'date': date, 'time': time, 'corrected': 1},
+        where: 'id = ?',
+        whereArgs: [id]);
+    if (changed > 0 && !hasPhoto) {
+      await _notePhotoless(txn, id, row, photoless);
+    }
+    return changed > 0;
   }
 
   /// Identity per table — the dedup rule that makes re-importing the same
@@ -2267,4 +2446,81 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
 /// whole verdict back, and the method answers false.
 class _MealChanged implements Exception {
   const _MealChanged();
+}
+
+/// What tells one meal of a file from another, for a row in the usual
+/// shape: a photo meal's photo, a typed meal's stamp.
+typedef _MealKey = ({bool photo, int chat, String text});
+
+/// The meals here as an import asks for them, read once. It only ever says
+/// that a meal is surely not here, or that its photo has one: anything less
+/// plain is left to the lookups by row ([SqfliteMealsDao._importRowExists]).
+class _MealsHere {
+  final Set<_MealKey> _keys = {};
+
+  /// Typed meals by key; null where several share it.
+  final Map<_MealKey, int?> _typed = {};
+  final Set<(int, String)> _deleted = {};
+
+  static Future<_MealsHere> read(DatabaseExecutor txn) async {
+    final here = _MealsHere();
+    for (final r in await txn.rawQuery(
+        'SELECT id, chat_id, image_hash, timestamp FROM meals')) {
+      here._add(r['id'] as int, r);
+    }
+    for (final r in await txn.query('photo_ingestions',
+        columns: const ['chat_id', 'image_hash'],
+        where: 'status = ?',
+        whereArgs: [IngestionStatus.deleted.name])) {
+      if ((r['chat_id'], r['image_hash']) case (final int c, final String h)) {
+        here._deleted.add((c, h));
+      }
+    }
+    return here;
+  }
+
+  /// [row]'s key, or null when only SQLite can compare it.
+  static _MealKey? keyOf(Map<String, Object?> row) {
+    final chat = row['chat_id'], stamp = row['timestamp'];
+    final hash = row['image_hash'];
+    if (chat is! int || stamp is! String || (hash != null && hash is! String)) {
+      return null;
+    }
+    final photo = hash is String && hash.isNotEmpty;
+    final text = photo ? hash : stamp;
+    return SqfliteMealsDao._noSurrogates(text)
+        ? (photo: photo, chat: chat, text: text)
+        : null;
+  }
+
+  bool has(_MealKey key) => _keys.contains(key);
+
+  /// A photo meal the user deleted here (its ledger row says so).
+  bool wasDeleted(_MealKey key) =>
+      key.photo && _deleted.contains((key.chat, normalizeImageHash(key.text)));
+
+  /// The one typed meal with this stamp; null when there is none or more
+  /// than one.
+  int? onlyTyped(int chat, String stamp) =>
+      _typed[(photo: false, chat: chat, text: stamp)];
+
+  /// The import added meal [id] from [row]; one in an odd shape is read
+  /// back as it was stored.
+  Future<void> note(
+      DatabaseExecutor txn, int id, Map<String, Object?> row) async {
+    if (keyOf(row) != null) return _add(id, row);
+    for (final r in await txn.query('meals',
+        columns: const ['chat_id', 'image_hash', 'timestamp'],
+        where: 'id = ?',
+        whereArgs: [id])) {
+      _add(id, r);
+    }
+  }
+
+  void _add(int id, Map<String, Object?> row) {
+    final key = keyOf(row);
+    if (key == null) return;
+    final known = !_keys.add(key);
+    if (!key.photo) _typed[key] = known ? null : id;
+  }
 }

@@ -15,6 +15,7 @@ import '../core/contracts.dart';
 import '../core/meal_search.dart' show MealName;
 import '../core/restaurant_assist_logic.dart' show appliedChainNames;
 import '../core/shared_generated.dart';
+import 'db.dart' show kExportTables;
 
 export '../core/coerce.dart' show isFoodTruthy, isoDate;
 
@@ -349,8 +350,12 @@ Object? exportEncodable(Object? value) {
 
 /// A parsed export: the per-table rows plus the stamp for the UI.
 class ParsedExport {
-  const ParsedExport(this.tables, this.exportedAt);
+  const ParsedExport(this.tables, this.exportedAt,
+      {this.unreadable = const {}});
   final Map<String, List<Map<String, Object?>>> tables;
+
+  /// Entries of a table that are no rows at all, by table.
+  final Map<String, int> unreadable;
   final String? exportedAt;
 }
 
@@ -386,13 +391,25 @@ ParsedExport parseExportEnvelope(String json) {
         ExportRefusal.noTables, 'That export has no tables section.');
   }
   final tables = <String, List<Map<String, Object?>>>{};
+  final unreadable = <String, int>{};
   rawTables.forEach((key, value) {
     if (key is! String || value is! List) return;
-    tables[key] = [
+    final rows = tables[key] = [
       for (final row in value)
         if (row is Map) Map<String, Object?>.from(row),
     ];
+    if (rows.length < value.length && kExportTables.contains(key)) {
+      unreadable[key] = value.length - rows.length;
+    }
   });
+  // An export writes every table, an empty one too: without one of them
+  // the file is not whole, which is not "nothing new".
+  if (!kExportTables.any(tables.containsKey) &&
+      !tables.containsKey('meal_thumbs')) {
+    throw const ExportFormatException(
+        ExportRefusal.noTables, 'That export has no tables.');
+  }
   final stamp = decoded['exported_at'];
-  return ParsedExport(tables, stamp is String ? stamp : null);
+  return ParsedExport(tables, stamp is String ? stamp : null,
+      unreadable: unreadable);
 }
