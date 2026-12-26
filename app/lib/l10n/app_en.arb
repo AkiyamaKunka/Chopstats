@@ -2180,6 +2180,18 @@
       }
     }
   },
+  "describedOneTime": "{logged}. Could not match the times: logged at {time}.",
+  "@describedOneTime": {
+    "description": "What is said once a description is logged whose words name the times of several meals (\"eggs for breakfast, soup for lunch\"), when the AI's answer has another number of meals: they all got the first time. {logged} is describedLoggedMany, describedLoggedManyOnDay, outcomeSavedMsg or outcomeSavedOnDayMsg; {time} is a clock, 8:00 AM.",
+    "placeholders": {
+      "logged": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
   "notificationsOffHint": "Notifications are off — the daily summary can't be delivered.",
   "notificationsAllowHint": "To get the daily summary, allow notifications.",
   "@notificationsAllowHint": {

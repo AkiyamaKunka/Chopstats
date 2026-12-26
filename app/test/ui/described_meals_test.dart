@@ -1385,6 +1385,39 @@ void main() {
     });
   });
 
+  testWidgets('an answer with another number of meals than the words name: '
+      'the one time they all got is said', (tester) async {
+    now = DateTime(2026, 12, 21, 21);
+    const words = 'eggs for breakfast, soup for lunch, pizza for dinner';
+    for (final (more, en, zh) in [
+      (const <(String, int)>[],
+        'Meal logged: Eggs — ~200 kcal', '已记录：Eggs —— 约 200 千卡'),
+      (const [('Soup', 300), ('Pizza', 600), ('Chips', 100)],
+        '4 meals logged — ~1,200 kcal', '已记录 4 餐 —— 共约 1,200 千卡'),
+    ]) {
+      final line = open();
+      ai.nextDescribe = _meal('Eggs', 200, more);
+      final entry = line.add(words, day: '2026-12-21', time: '08:00 AM');
+      await tester.pump();
+      expect({for (final meal in entry.meals) meal.time}, {'08:00 AM'});
+      expect(describedLoggedLine(_en, entry, now: now), startsWith(en));
+      expect(describedLoggedLine(_en, entry, now: now),
+          endsWith('Could not match the times: logged at 8:00 AM.'));
+      expect(describedLoggedLine(_zh, entry, now: now), startsWith(zh));
+      expect(describedLoggedLine(_zh, entry, now: now),
+          endsWith('没能分清各餐的时间，都记在 08:00。'));
+    }
+    // Nothing of it where each has its own, or the user chose Now.
+    ai.nextDescribe = _meal('Eggs', 200, [('Soup', 300), ('Pizza', 600)]);
+    final each = open().add(words, day: '2026-12-21', time: '08:00 AM');
+    final atOnce = open().add('$words, chips');
+    await tester.pump();
+    for (final entry in [each, atOnce]) {
+      expect(describedLoggedLine(_en, entry, now: now),
+          '3 meals logged — ~1,100 kcal');
+    }
+  });
+
   group('the time the phone gives an app that is left', () {
     late List<String> runs;
     late Object? armFails;

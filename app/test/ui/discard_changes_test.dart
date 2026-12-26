@@ -1009,16 +1009,29 @@ void main() {
       expect(dao.measurementsByDate, isEmpty);
     });
 
-    // h1213 r3life-1, the sheet's twin: on an unchanged day Back closed
-    // the sheet during its write, and the write's own pop then took the
-    // page under it.
+    // h1213 r3life-1, the sheet's twin: Back closed the sheet during its
+    // write, and the write's own pop then took the page under it. An
+    // unchanged day writes nothing now, so a weight is typed first.
     _GatedBodyDao loggedDay() => _GatedBodyDao()
       ..weightsByDate['2026-08-02'] =
           const WeightEntry('2026-08-02', 72.5, source: 'manual');
 
-    testWidgets('an unchanged day: back while it is saved waits for the '
-        'save; the page stays', (tester) async {
+    testWidgets('an unchanged day: Save writes nothing and closes the sheet '
+        'only', (tester) async {
       final dao = await openSheet(tester, dao: loggedDay());
+      await tester.tap(find.byKey(const Key('bodySheetSave')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const Key('bodySheetSave')), findsNothing);
+      expect(find.byKey(const Key('logBodyButton')), findsOneWidget);
+      expect(dao.savedWeights, isEmpty);
+      expect(dao.weightsByDate['2026-08-02']!.kg, 72.5);
+    });
+
+    testWidgets('back while a day is saved waits for the save; the page stays',
+        (tester) async {
+      final dao = await openSheet(tester, dao: loggedDay());
+      await tester.enterText(find.byKey(const Key('bodyWeightField')), '72.4');
+      await tester.pump();
       final gate = Completer<void>();
       dao.saveGate = gate;
       await tester.tap(find.byKey(const Key('bodySheetSave')));
@@ -1032,7 +1045,7 @@ void main() {
       expect(find.byKey(const Key('bodySheetSave')), findsNothing);
       expect(find.byKey(const Key('logBodyButton')), findsOneWidget,
           reason: 'the save closed the sheet only');
-      expect(dao.savedWeights, [('2026-08-02', 72.5)]);
+      expect(dao.savedWeights, [('2026-08-02', 72.4)]);
     });
 
     testWidgets('a clean day: back while it is deleted waits for the '
@@ -1062,6 +1075,8 @@ void main() {
     testWidgets('a pop past the guard during the save: the page stays',
         (tester) async {
       final dao = await openSheet(tester, dao: loggedDay());
+      await tester.enterText(find.byKey(const Key('bodyWeightField')), '72.4');
+      await tester.pump();
       final gate = Completer<void>();
       dao.saveGate = gate;
       await tester.tap(find.byKey(const Key('bodySheetSave')));
@@ -1076,7 +1091,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('bodySheetSave')), findsNothing);
       expect(find.byKey(const Key('logBodyButton')), findsOneWidget);
-      expect(dao.savedWeights, [('2026-08-02', 72.5)]);
+      expect(dao.savedWeights, [('2026-08-02', 72.4)]);
     });
 
     testWidgets('a pop past the guard during the delete: the page stays',

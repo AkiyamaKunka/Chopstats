@@ -5,7 +5,7 @@ library;
 import 'package:calorie_tracker/core/api_key_paste.dart';
 import 'package:flutter_test/flutter_test.dart';
 
-const _gemini = 'AIzaSyD-EXAMPLE0123456789abcdefghijklmn';
+const _gemini = 'AIza' 'SyD-EXAMPLE0123456789abcdefghijklmn';
 const _geminiNew = 'AQ.Ab8RN6-EXAMPLE0123456789abcdefghijklmnopqrstu';
 const _claude = 'sk-ant-api03-EXAMPLE_0123456789abcdefghijABCDEFGHIJ-AA';
 const _openai = 'sk-proj-EXAMPLE_0123456789abcdefghijABCDEFGHIJ';

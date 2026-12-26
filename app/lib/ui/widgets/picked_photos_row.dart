@@ -31,6 +31,7 @@ import 'package:flutter/material.dart';
 import '../ai_consent.dart' show ensureAiConsent;
 import '../ai_setup.dart' show AiFix, aiFixFor, aiSetUpSince;
 import '../l10n.dart';
+import '../large_text.dart' show isLargeText;
 import '../lighter_model.dart';
 import '../outcome_text.dart';
 import '../picked_photo_queue.dart';
@@ -130,6 +131,38 @@ class _PickedPhotosRowState extends State<PickedPhotosRow> {
     final text = l.todayPickedChecking(current, total);
     // "2 of 3" stays on one line.
     final count = l.todayScanCheckingValue(current, total);
+    // As in [_WaitingRowState._card].
+    final large = isLargeText(context);
+    const spinner = SizedBox.square(
+      dimension: 22,
+      child: Center(
+        child: SmallSpinner(key: Key('pickedPhotosSpinner'), size: 20),
+      ),
+    );
+    final words = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text.rich(
+            TextSpan(
+                text: text.replaceFirst(
+                    count, count.replaceAll(' ', noBreakSpace)),
+                semanticsLabel: text),
+            key: const Key('pickedPhotosRowText'),
+            style:
+                theme.textTheme.bodyMedium?.copyWith(color: colors.label)),
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpace.s2),
+          child: Text(l.todayPickedNote,
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: colors.secondaryLabel)),
+        ),
+      ],
+    );
+    final chevron = onShow == null
+        ? null
+        : Icon(Icons.chevron_right_rounded,
+            size: scaledGlyph(context, 20), color: colors.tertiaryLabel);
     return GroupedCard(
       key: const Key('pickedPhotosRow'),
       margin: const EdgeInsets.fromLTRB(kGroupInset, 8, kGroupInset, 0),
@@ -141,46 +174,28 @@ class _PickedPhotosRowState extends State<PickedPhotosRow> {
         value: total == 1 ? null : l.todayScanCheckingValue(current, total),
         hint: l.todayPickedNote,
         excludeSemantics: true,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            const SizedBox.square(
-              dimension: 22,
-              child: Center(
-                child:
-                    SmallSpinner(key: Key('pickedPhotosSpinner'), size: 20),
-              ),
-            ),
-            const SizedBox(width: AppSpace.s12),
-            Expanded(
-              child: Column(
+        child: large
+            ? Column(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [spinner, const Spacer(), ?chevron]),
+                  const SizedBox(height: AppSpace.s8),
+                  words,
+                ],
+              )
+            : Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text.rich(
-                      TextSpan(
-                          text: text.replaceFirst(
-                              count, count.replaceAll(' ', noBreakSpace)),
-                          semanticsLabel: text),
-                      key: const Key('pickedPhotosRowText'),
-                      style: theme.textTheme.bodyMedium
-                          ?.copyWith(color: colors.label)),
-                  Padding(
-                    padding: const EdgeInsets.only(top: AppSpace.s2),
-                    child: Text(l.todayPickedNote,
-                        style: theme.textTheme.bodySmall
-                            ?.copyWith(color: colors.secondaryLabel)),
-                  ),
+                  spinner,
+                  const SizedBox(width: AppSpace.s12),
+                  Expanded(child: words),
+                  if (chevron != null) ...[
+                    const SizedBox(width: AppSpace.s4),
+                    chevron,
+                  ],
                 ],
               ),
-            ),
-            if (onShow != null) ...[
-              const SizedBox(width: AppSpace.s4),
-              Icon(Icons.chevron_right_rounded,
-                  size: scaledGlyph(context, 20), color: colors.tertiaryLabel),
-            ],
-          ],
-        ),
       ),
     );
   }
@@ -251,6 +266,8 @@ class _WaitingRowState extends State<_WaitingRow> {
         messenger,
         SnackBar(
           key: const Key('pickedRemovedSnack'),
+          // Under the words: beside them, it left room for "logg" of "logged".
+          actionOverflowThreshold: isLargeText(context) ? 0 : null,
           duration: kUsualUndoSnackDuration,
           persist: putBack != null && usualUndoPersists(messenger),
           content: Text(l.todayPickedRemoved(count)),
@@ -267,13 +284,12 @@ class _WaitingRowState extends State<_WaitingRow> {
 
   Widget _card(BuildContext context) {
     final line = widget.line;
-    final stopped = line.stopped;
-    if (stopped == null) return const SizedBox(width: double.infinity);
+    final outcome = line.whyNow;
+    if (outcome == null) return const SizedBox(width: double.infinity);
     final l = context.l10n;
     final theme = Theme.of(context);
     final colors = context.colors;
     final settings = line.settings;
-    final outcome = stopped.outcome;
     final setUpSince = aiSetUpSince(settings, outcome);
     final lighter = lighterModelForPicked(settings, outcome);
     final fix = setUpSince || lighter != null || widget.onFix == null
@@ -290,6 +306,74 @@ class _WaitingRowState extends State<_WaitingRow> {
             ? l.pickedNotSentYet
             : pickedWaitingText(l, outcome,
                 pausedUntil: settings.quotaPauseUntil);
+    // At accessibility text sizes the words have the whole width, under the
+    // sign and the x: between them, a line had no room for "analyzed".
+    final large = isLargeText(context);
+    final sign = ExcludeSemantics(
+      child: SizedBox.square(
+        dimension: 22,
+        child: Icon(Icons.warning_amber_rounded,
+            size: 22, color: colors.warning),
+      ),
+    );
+    final words = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(l.todayPickedWaiting(line.unanswered),
+            key: const Key('pickedWaitingText'),
+            style: theme.textTheme.bodyMedium
+                ?.copyWith(color: colors.label)),
+        Padding(
+          padding: const EdgeInsets.only(top: AppSpace.s2),
+          child: Text(why,
+              key: const Key('pickedWaitingWhy'),
+              style: theme.textTheme.bodySmall
+                  ?.copyWith(color: colors.secondaryLabel)),
+        ),
+        if (canRetry || fix != null || onShow != null) ...[
+          const SizedBox(height: AppSpace.s12),
+          Wrap(
+            spacing: AppSpace.s8,
+            runSpacing: AppSpace.s8,
+            children: [
+              if (fix != null)
+                FilledButton.tonal(
+                  key: const Key('pickedWaitingFix'),
+                  onPressed: () => _fix(fix),
+                  child: Text(fix == AiFix.setUp
+                      ? l.setUpAi
+                      : l.fixAction),
+                ),
+              if (canRetry && fix != null)
+                TextButton(
+                  key: const Key('pickedWaitingRetry'),
+                  onPressed: _retry,
+                  child: Text(l.retry),
+                )
+              else if (canRetry)
+                FilledButton.tonal(
+                  key: const Key('pickedWaitingRetry'),
+                  onPressed: _retry,
+                  child: Text(l.retry),
+                )
+              else if (fix == null)
+                FilledButton.tonal(
+                  key: const Key('pickedWaitingShow'),
+                  onPressed: onShow,
+                  child: Text(l.addPhotosTitle),
+                ),
+            ],
+          ),
+        ],
+      ],
+    );
+    final remove = IconButton(
+      key: const Key('pickedWaitingRemove'),
+      tooltip: l.todayPickedRemove(line.unanswered),
+      icon: const Icon(Icons.close),
+      onPressed: _remove,
+    );
     return GroupedCard(
       key: const Key('pickedWaitingRow'),
       margin: const EdgeInsets.fromLTRB(kGroupInset, 8, kGroupInset, 0),
@@ -297,90 +381,41 @@ class _WaitingRowState extends State<_WaitingRow> {
       // cell's padding on its sides.
       padding: const EdgeInsets.fromLTRB(AppSpace.cardPadding, 4, 4, 4),
       onTap: onShow,
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: Padding(
-              padding: const EdgeInsets.symmetric(
-                  vertical: AppSpace.cardPadding - 4),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  ExcludeSemantics(
-                    child: SizedBox.square(
-                      dimension: 22,
-                      child: Icon(Icons.warning_amber_rounded,
-                          size: 22, color: colors.warning),
-                    ),
-                  ),
-                  const SizedBox(width: AppSpace.s12),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
+      child: large
+          ? Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(children: [sign, const Spacer(), remove]),
+                Padding(
+                  // The x's side of the card has 4 pt of its padding.
+                  padding: const EdgeInsets.only(
+                      right: AppSpace.cardPadding - 4,
+                      bottom: AppSpace.cardPadding - 4),
+                  child: words,
+                ),
+              ],
+            )
+          : Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                        vertical: AppSpace.cardPadding - 4),
+                    child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(l.todayPickedWaiting(line.unanswered),
-                            key: const Key('pickedWaitingText'),
-                            style: theme.textTheme.bodyMedium
-                                ?.copyWith(color: colors.label)),
-                        Padding(
-                          padding: const EdgeInsets.only(top: AppSpace.s2),
-                          child: Text(why,
-                              key: const Key('pickedWaitingWhy'),
-                              style: theme.textTheme.bodySmall
-                                  ?.copyWith(color: colors.secondaryLabel)),
-                        ),
-                        if (canRetry || fix != null || onShow != null) ...[
-                          const SizedBox(height: AppSpace.s12),
-                          Wrap(
-                            spacing: AppSpace.s8,
-                            runSpacing: AppSpace.s8,
-                            children: [
-                              if (fix != null)
-                                FilledButton.tonal(
-                                  key: const Key('pickedWaitingFix'),
-                                  onPressed: () => _fix(fix),
-                                  child: Text(fix == AiFix.setUp
-                                      ? l.setUpAi
-                                      : l.fixAction),
-                                ),
-                              if (canRetry && fix != null)
-                                TextButton(
-                                  key: const Key('pickedWaitingRetry'),
-                                  onPressed: _retry,
-                                  child: Text(l.retry),
-                                )
-                              else if (canRetry)
-                                FilledButton.tonal(
-                                  key: const Key('pickedWaitingRetry'),
-                                  onPressed: _retry,
-                                  child: Text(l.retry),
-                                )
-                              else if (fix == null)
-                                FilledButton.tonal(
-                                  key: const Key('pickedWaitingShow'),
-                                  onPressed: onShow,
-                                  child: Text(l.addPhotosTitle),
-                                ),
-                            ],
-                          ),
-                        ],
+                        sign,
+                        const SizedBox(width: AppSpace.s12),
+                        Expanded(child: words),
                       ],
                     ),
                   ),
-                ],
-              ),
+                ),
+                remove,
+              ],
             ),
-          ),
-          IconButton(
-            key: const Key('pickedWaitingRemove'),
-            tooltip: l.todayPickedRemove(line.unanswered),
-            icon: const Icon(Icons.close),
-            onPressed: _remove,
-          ),
-        ],
-      ),
     );
   }
 }

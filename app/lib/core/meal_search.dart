@@ -203,7 +203,11 @@ final class _Word {
         name.length <= _short && !_joined.contains(name)
             ? _begins + name.split('').join(' ?')
             : '$name|$_begins${name.split('').join(' ?')}';
-    return RegExp('(?:${names.map(find).join('|')})(?:e?s)?(?![a-z0-9])');
+    // Every form begins with the word's first letter. Asked for it first, a
+    // place where none can begin costs little: this runs for each meal of
+    // the log at each letter typed.
+    return RegExp('(?=${word[0]})'
+        '(?:${names.map(find).join('|')})(?:e?s)?(?![a-z0-9])');
   }
 
   static const String _begins = '(?<![a-z0-9])';

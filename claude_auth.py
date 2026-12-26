@@ -339,6 +339,10 @@ def complete_session(code: str, apply_token) -> Dict:
 # folder. Git ignores it, like every .env.*, and only the server's user can
 # read it.
 _ENV_SAVE_PREFIX = ".env.saving-"
+# The token's line in .env, also with "export" or with spaces around the "=":
+# python-dotenv reads those too.
+_TOKEN_LINE_RE = re.compile(
+    r"\s*(export[ \t]+)?CLAUDE_CODE_OAUTH_TOKEN[ \t]*=")
 
 
 def _env_file(env_path: Optional[Path] = None) -> str:
@@ -441,11 +445,12 @@ def apply_token_to_env(token: str, env_path: Optional[Path] = None) -> None:
             lines = []
         key = "CLAUDE_CODE_OAUTH_TOKEN="
         old = [i for i, line in enumerate(lines)
-               if line.strip().startswith(key)]
+               if _TOKEN_LINE_RE.match(line)]
         if old:
             # Of two such lines the last one counts at the next start, so an
             # old token must not stay behind the new one.
-            lines[old[0]] = f"{key}{token}\n"
+            export = _TOKEN_LINE_RE.match(lines[old[0]]).group(1) or ""
+            lines[old[0]] = f"{export}{key}{token}\n"
             for i in reversed(old[1:]):
                 del lines[i]
         else:

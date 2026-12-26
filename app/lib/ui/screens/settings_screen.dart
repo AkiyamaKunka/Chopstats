@@ -561,8 +561,35 @@ class _SettingsScreenState extends State<SettingsScreen>
     super.dispose();
   }
 
+  final _listKey = GlobalKey();
+  final _watchRowKey = GlobalKey();
+
+  /// Today's button leads here for the switch, which on a small phone or at
+  /// a large text size is further down: its question, and a red line about
+  /// the photos when one comes, would be about a row out of sight.
+  Future<void> _showWatchSwitch() async {
+    final list = _listKey.currentContext;
+    if (list == null) return;
+    final position = Scrollable.of(list).position;
+    // A row far from the screen is not built: page down until it is.
+    if (_watchRowKey.currentContext == null) position.jumpTo(0);
+    while (true) {
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted || !position.hasContentDimensions) return;
+      final row = _watchRowKey.currentContext;
+      if (row != null && row.mounted) {
+        return Scrollable.ensureVisible(row, alignment: 0.3);
+      }
+      if (position.pixels >= position.maxScrollExtent) return;
+      position.jumpTo((position.pixels + position.viewportDimension)
+          .clamp(0, position.maxScrollExtent));
+    }
+  }
+
   Future<void> _turnOnWatch() async {
     if (_watcherEnabled) return;
+    await _showWatchSwitch();
+    if (!mounted) return;
     await _toggleWatcher(true);
     if (mounted && _watcherEnabled && !_photosLimited) {
       widget.onWatchTurnedOn?.call();
@@ -856,7 +883,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       child: CustomScrollView(
         slivers: [
           appLargeTitleBar(context, title: context.l10n.tabSettings),
-          SliverList.list(children: [
+          SliverList.list(key: _listKey, children: [
             ..._aiSection(theme),
             // Before the long Photos group: with the key above it, on the
             // first screen of what people come here for.
@@ -1252,6 +1279,7 @@ class _SettingsScreenState extends State<SettingsScreen>
           footer: _photosFooter(),
           children: [
             GroupedToggleRow(
+              key: _watchRowKey,
               switchKey: const Key('watcherToggle'),
               icon: Icons.photo_camera_outlined,
               iconColor: theme.colorScheme.primary,

@@ -33,7 +33,13 @@ import '../services/local_store.dart';
 import '../services/photo/background_time.dart' show appEngineInForeground;
 import 'ai_consent.dart' show aiConsentNeeded;
 import 'coach_strings.dart' show localizationsFor;
-import 'format.dart' show displayTotalCalories, formatKcal, mealDescription;
+import 'format.dart'
+    show
+        displayClock,
+        displayTotalCalories,
+        formatKcal,
+        mealDescription,
+        phoneUses24HourClock;
 import 'l10n.dart' show AppLocalizations;
 import 'lighter_model.dart' show lighterModelFor;
 import 'meal_edit_logic.dart'
@@ -69,7 +75,7 @@ class DescribedMeal {
 
   /// Typed over [text] in Edit text and not sent yet ([DescribedMeals.keepEdit]),
   /// with the day and the clock the page showed.
-  ({String text, String day, String time})? _typed;
+  ({String text, String day, String time, String at})? _typed;
 
   /// The day ('YYYY-MM-DD') and the clock its meal is logged with. Other
   /// words can name another day ([DescribedMeals.replace]).
@@ -89,6 +95,11 @@ class DescribedMeal {
   /// When it was submitted: the timestamp of its meal, which tells it from
   /// every other one, also after the phone has closed the app.
   final String at;
+
+  /// When its words were typed: later than [at] once they were changed. No
+  /// meal of that day is later ([mealTimes]).
+  DateTime get typedAt => DateTime.parse(_typedAt ?? at);
+  String? _typedAt;
 
   DescribedState get state => _state;
   DescribedState _state = DescribedState.estimating;
@@ -177,6 +188,7 @@ class DescribedMeal {
         'day': _typed?.day ?? day,
         'time': _typed?.time ?? time,
         'at': at,
+        'typedAt': ?(_typed?.at ?? _typedAt),
         if (own != (day: _typed?.day ?? day, time: _typed?.time ?? time))
           'own': {'day': own.day, 'time': own.time},
         if ({..._daysBefore, day}..remove(_typed?.day ?? day)
@@ -221,6 +233,10 @@ class DescribedMeal {
     final entry = DescribedMeal._(text, day: day, time: time, at: at, own: own)
       .._sends = sends is int ? sends : 0
       .._maybeLogged = true;
+    if (kept['typedAt'] case final String typedAt
+        when DateTime.tryParse(typedAt) != null) {
+      entry._typedAt = typedAt;
+    }
     if (kept['before'] case final List before) {
       entry._daysBefore.addAll(before.whereType<String>().where(isRealIsoDate));
     }
@@ -404,7 +420,8 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
     if (text.trim() != entry._text) {
       entry
         .._answer = null
-        .._sent = false;
+        .._sent = false
+        .._typedAt = _clock().toIso8601String();
     }
     if (entry._state == DescribedState.failed) {
       entry._moveTo(_dayOr(day, entry.day), _timeOr(time, entry.time));
@@ -426,6 +443,7 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
             text: words,
             day: _dayOr(day, entry.day),
             time: _timeOr(time, entry.time),
+            at: _clock().toIso8601String(),
           );
     if (typed == entry._typed) return;
     entry._typed = typed;
@@ -712,14 +730,21 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
   /// where the words name as many meals and the page showed their times.
   static List<String> _timesOf(DescribedMeal entry, int count) {
     if (count > 1) {
-      final named = [
-        for (final minute in mealTimes(entry.text,
-            day: entry.day, at: DateTime.parse(entry.at)))
-          formatClock(DateTime(2000, 1, 1, 0, minute)),
-      ];
-      if (named.length == count && named.first == entry.time) return named;
+      final named = _timesNamed(entry);
+      if (named.length == count) return named;
     }
     return List.filled(count, entry.time);
+  }
+
+  /// The time of each meal that the words of [entry] name, as the page showed
+  /// them. Empty when they name one meal, or the user chose another time.
+  static List<String> _timesNamed(DescribedMeal entry) {
+    final named = [
+      for (final minute
+          in mealTimes(entry.text, day: entry.day, at: entry.typedAt))
+        formatClock(DateTime(2000, 1, 1, 0, minute)),
+    ];
+    return named.firstOrNull == entry.time ? named : const [];
   }
 
   void _fail(DescribedMeal entry, String? reason,
@@ -900,8 +925,25 @@ Map<String, dynamic>? describedMealToLog(Map<String, dynamic> answer,
 /// What is said of [entry] once it is logged, with its day when that is not
 /// [now]'s: "Meal logged: Beef noodle soup — ~650 kcal". Several meals are
 /// counted and summed.
+///
+/// The page showed a time for each meal that the words name. When the answer
+/// has another number of meals, they all have the first: that is said too.
 String describedLoggedLine(AppLocalizations l, DescribedMeal entry,
     {DateTime? now}) {
+  final line = _loggedLine(l, entry, now: now);
+  final named = DescribedMeals._timesNamed(entry);
+  if (named.toSet().length < 2 ||
+      entry.meals.isEmpty ||
+      entry.meals.length == named.length) {
+    return line;
+  }
+  return l.describedOneTime(
+      line,
+      displayClock(entry.time,
+          localeName: l.localeName, use24h: phoneUses24HourClock()));
+}
+
+String _loggedLine(AppLocalizations l, DescribedMeal entry, {DateTime? now}) {
   final meals = entry.meals;
   if (meals.length > 1) {
     final kcal = meals.fold<num>(

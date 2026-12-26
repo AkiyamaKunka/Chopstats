@@ -431,7 +431,10 @@ final _zhFeastEnds = _re('^$_zhDayEnds');
 final _dotted = _re(r'^\s*(\d{1,2})\.(\d{1,2})(?!\d|[.%/]|\.\d)[日号]?'
     '(?! ?(?:[ap]\\.?m\\b|oz|g\\b|kg|lbs?|ml|l\\b|cups?|k?cal|usd|rmb|dollars?'
     '|[元块刀斤克升]))');
-final _dottedDay = _re(r'^ ?(?::|吃|喝|我|' '$_zhPart|$_zhMeal|$_mealAfter)');
+/// Not "12.24 lunch special", 12.24午餐套餐, "1/2 dinner roll".
+final _dottedDay = _re(r'^ ?(?::|吃|喝|我|' '$_zhPart|(?:$_zhMeal)(?!套餐|[包券])'
+    '|$_mealAfter(?! (?:specials?|combos?|menus?|sets?|deals?|buffets?|box(?:es)?'
+    r'|plates?|platters?|portions?|packs?|rolls?|burritos?|sandwich(?:es)?)\b))');
 
 /// Not a number of something: "Dec 23 oz" is none.
 const _noUnit = r'(?![\d/%]|[:.~-]\d| ?(?:oz|g|kg|lbs?|ml|cups?|pieces?|slices?'
@@ -789,12 +792,19 @@ final _atePart = _re(r'\bthis (?:morning|afternoon)\b|\bat noon\b|今早|今晨'
     '|(?:$_zhPart)[^.,:;!?\\n]{0,6}[吃喝]');
 
 /// A part of the day with what was eaten then: 中午吃了面, 晚上：火锅, "in the
-/// morning I had toast", "pizza tonight".
+/// morning I had toast", "pizza tonight", "a burrito at noon", 晚上番茄炒蛋.
 final _eatenPart = _re(r'\b(morning|noon|afternoon|evening|night|tonight)'
     r'(?::| (?:i |we )?(?:had|ate|drank)\b)|\b(tonight)(?= ?(?:$|[.,;!)\n]))'
     '|(昨早|今早|今晨|昨午|昨晚|前晚|昨夜|今晚|$_zhPart)'
     '(?: ?:|[^.,:;!?\\n想要没不]{0,6}?[吃喝]| ?(?:[0-9一二两三四五六七八九十]{1,3}|半)'
-    '(?:[个碗份盘盒杯块片只串条根包]))');
+    '(?:[个碗份盘盒杯块片只串条根包]))'
+    // "A burrito at noon", as in [_atePart], and 晚上番茄炒蛋: a food right
+    // after it, at the start of a sentence or a part of one.
+    r'|\bat (noon)\b'
+    '|(?<=(?:^|[.,;!?\\n]) ?)(早上|早晨|上午|中午|下午|傍晚|晚上)'
+    '(?! ?(?:$_zhMeal|[我你他她它们有去在要想没不别未加上回很就都还和跟与或睡起跑健运动开看才再又先也'
+    '的到来做买出下打玩忙累困饿胃肚头觉得感是会能可约点后前左右朋同公班课家最更太只好茶饭]))'
+    '(?= ?[^\\x00-\\x7f]{2})');
 final _clauseMark = _re(r'[.,:;!?\n]');
 final _joined = _re(r'^[ ,/&+]*(?:and|or|和|跟|与|加)?[ ,/&+]*$');
 final _together = _re(r'\bleft\s?-?overs?\b|\bbetween\b|\btogether\b|剩|一起吃|一块吃|之间');
@@ -811,7 +821,7 @@ final _together = _re(r'\bleft\s?-?overs?\b|\bbetween\b|\btogether\b|剩|一起�
   ];
   final parts = [
     for (final m in _eatenPart.allMatches(text))
-      (m.start, m.start, _minuteOf[m[1] ?? m[2] ?? m[3]]!),
+      (m.start, m.start, _minuteOf[m[1] ?? m[2] ?? m[3] ?? m[4] ?? m[5]]!),
   ];
   for (final (at, end, minute) in parts) {
     // 晚上的晚饭 is one meal, and so is "breakfast this morning: eggs".
@@ -887,9 +897,10 @@ final _notThen = _re(r"\b(?:skip\w*|missed|no|before|after|until|till?|since"
     r"|\b(?:didn'?t|did not|haven'?t|hadn'?t|never) (?:really |even )?"
     r'(?:eat|have|had|eaten)\b'
     r'|\bbreakfast (?:burritos?|sandwich(?:es)?|wraps?|tacos?|muffins?|cereals?'
-    r'|sausages?|bars?|rolls?|biscuits?|tea|potatoes|pizza)\b'
+    r'|sausages?|bars?|rolls?|biscuits?|tea|potatoes|pizza|blend)\b'
+    r'|\bdinner mints?\b'
     r'|\b(?:english|irish|all[- ]day|tv) (?:breakfast|dinner)\b'
-    '|没(?:有|怎么)?吃(?!完|饱|太|多)|早餐(?:饼|奶|包|肠|麦片|店|机)'
+    '|没(?:有|怎么)?吃(?!完|饱|太|多)|早餐(?:饼|奶|包|肠|麦片|店|机)|晚餐包'
     '|全[日天]早餐'
     '|(?:$_zhMeal|中午|点|点半)(?:之|以)?[前后]');
 

@@ -286,6 +286,46 @@ void main() {
     expect(run.sent[1].capturedAt, then);
   });
 
+  test('those behind it, not read before the line ended, are dated when they '
+      'were picked as well', () async {
+    final then = DateTime.now().subtract(const Duration(hours: 20));
+    var now = then;
+    final run = _Run(root, clock: () => now)
+      ..pick('a')
+      ..pick('b');
+    await until(() => run.sent.isNotEmpty, 'a');
+    run.turns['a']!.complete(offline);
+    await until(() => run.line.stopped != null, 'the end');
+    run.leave();
+    now = DateTime.now();
+    run.line.retry();
+    await until(() => run.sent.length == 2, 'a again');
+    run.turns['a']!.complete(_saved);
+    await until(() => run.sent.length == 3, 'b');
+    expect(run.sent[2].assetId, 'b');
+    expect(run.sent[2].capturedAt, then);
+  });
+
+  test('a kept line with a damaged entry: the others go on, and so does a '
+      'photo picked now', () async {
+    await closedOver(['a', 'b', 'c']);
+    final file = root.listSync(recursive: true).whereType<File>().single;
+    final kept = jsonDecode(file.readAsStringSync()) as Map;
+    (kept['photos'] as List)
+      ..[0]['day'] = 'x'
+      ..[1]['taken'] = 3
+      ..insert(0, null);
+    file.writeAsStringSync(jsonEncode(kept));
+    final next = _Run(root, screen: false);
+    await next.line.resume();
+    next.pick('d');
+    for (final id in ['a', 'c', 'd']) {
+      await until(() => next.turns.containsKey(id), id);
+      next.turns[id]!.complete(_saved);
+    }
+    expect(next.sentIds, ['a', 'c', 'd']);
+  });
+
   test('a photo that waits and cannot be read any more: said after the tap on '
       'Retry', () async {
     final run = _Run(root)..pick('a');

@@ -344,6 +344,24 @@ void main() {
       expect(dao.byId(7).analysis['total_calories'], 350);
     });
 
+    testWidgets('the total of an answer is not shown beside another one typed '
+        'since, and comes back when that is undone', (tester) async {
+      final dao = FakeDao()..seed(checkMeal(date: _day));
+      await _open(tester, dao);
+      await _tap(tester, '½');
+      final line = _key('mealCheckLine');
+      expect(line.hitTestable(), findsOneWidget);
+      final card = tester.getRect(_card).height;
+      final total = _field(tester, 'editorCalories');
+      await tester.enterText(_key('editorCalories'), '900');
+      await tester.pumpAndSettle();
+      expect(line.hitTestable(), findsNothing);
+      expect(tester.getRect(_card).height, greaterThanOrEqualTo(card));
+      await tester.enterText(_key('editorCalories'), total);
+      await tester.pumpAndSettle();
+      expect(line.hitTestable(), findsOneWidget);
+    });
+
     testWidgets('Save now saves the changes and stays: the answers can be '
         'tapped, and nothing is left to save', (tester) async {
       final dao = FakeDao()..seed(checkMeal(date: _day));

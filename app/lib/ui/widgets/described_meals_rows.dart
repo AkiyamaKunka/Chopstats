@@ -315,6 +315,8 @@ class _DescribedRowState extends State<_DescribedRow> {
         messenger,
         SnackBar(
           key: const Key('describedRemovedSnack'),
+          // As in picked_photos_row.dart.
+          actionOverflowThreshold: isLargeText(context) ? 0 : null,
           duration: kUsualUndoSnackDuration,
           persist: usualUndoPersists(messenger),
           content: Text(l.describedRemoved),

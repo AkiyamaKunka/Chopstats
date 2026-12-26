@@ -215,6 +215,59 @@ void main() {
     expect(find.byType(AddPhotoScreen), findsOneWidget);
   });
 
+  testWidgets('the key was removed while they wait: the row says so, with the '
+      'one button that sets up the AI', (tester) async {
+    await pumpShell(tester);
+    await leftWaiting(tester, 2);
+    expect(find.byKey(const Key('todayEmpty')), findsNothing,
+        reason: 'not "No meals logged yet" over photos that wait');
+    settings
+      ..apiKey = ''
+      ..notifyListeners();
+    await some(tester);
+    expect(find.text('Network or service issue.'), findsNothing);
+    expect(find.byKey(retry), findsNothing);
+    expect(find.text('Set up AI'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pickedWaitingFix')));
+    await some(tester);
+    expect(find.byType(ApiKeyProviderPage), findsOneWidget);
+    settings.apiKey = 'a-key';
+    Navigator.of(tester.element(find.byType(ApiKeyProviderPage))).pop();
+    await some(tester);
+    expect(turns, hasLength(2));
+    turns.last.complete(offline);
+    await some(tester);
+  });
+
+  testWidgets('the daily limit is reached while they wait, then over: the row '
+      'and the bar of Recent photos say what holds now', (tester) async {
+    await pumpShell(tester);
+    await leftWaiting(tester, 1);
+    settings
+      ..quotaPauseUntil = DateTime.now().add(const Duration(hours: 3))
+      ..isQuotaPaused = true
+      ..notifyListeners();
+    await some(tester);
+    expect(find.text('Network or service issue.'), findsNothing);
+    await tester.tap(find.byKey(const Key('pickedWaitingShow')));
+    await some(tester);
+    expect(find.byKey(const Key('pickedPhotosUseLighter')), findsOneWidget);
+    Navigator.of(tester.element(find.byType(AddPhotoScreen))).pop();
+    await some(tester);
+
+    line.clear();
+    await leftWaiting(tester, 1,
+        outcome: const PhotoOutcome(PhotoOutcomeKind.failed, 'limit',
+            retryable: true, errorKind: AnalysisErrorKind.quotaPaused));
+    settings
+      ..isQuotaPaused = false
+      ..quotaPauseUntil = null
+      ..notifyListeners();
+    await some(tester);
+    expect(find.byKey(retry), findsOneWidget);
+    expect(find.text('This photo has not been sent yet.'), findsOneWidget);
+  });
+
   testWidgets('a double tap on Retry does not open the page of the photos',
       (tester) async {
     await pumpShell(tester);
@@ -352,4 +405,66 @@ void main() {
     }
     handle.dispose();
   });
+
+  testWidgets('zh: one photo taken away is not "these photos"',
+      (tester) async {
+    await pumpShell(tester, lang: 'zh');
+    await leftWaiting(tester, 1);
+    expect(find.byTooltip('不再记录这张照片'), findsOneWidget);
+    await tester.tap(find.byKey(const Key('pickedWaitingRemove')));
+    await some(tester);
+    expect(find.text('不会再记录这张照片。'), findsOneWidget);
+  });
+
+  // Beside the sign and the x a line was narrower than "analyzed": it broke
+  // off as "not anal / yzed yet" on a small phone.
+  for (final waits in [true, false]) {
+    testWidgets(
+        'at the largest text the words of the '
+        '${waits ? 'waiting' : 'running'} row have the width of the card',
+        (tester) async {
+      await pumpApp(
+          tester,
+          HomeShell(
+              services: makeServices(settings: settings, pickedPhotos: line)),
+          size: const Size(320, 1700),
+          scale: 53 / 17);
+      if (waits) {
+        await leftWaiting(tester, 2);
+      } else {
+        pick(2);
+        await some(tester);
+      }
+      final card = tester.getRect(find.byKey(waits ? waiting : _row));
+      final words = tester.getRect(find
+          .ancestor(
+              of: find.byKey(Key(waits ? 'pickedWaitingText' : 'pickedPhotosRowText')),
+              matching: find.byType(Column))
+          .first);
+      expect(words.left - card.left, lessThanOrEqualTo(33));
+      expect(card.right - words.right, lessThanOrEqualTo(33));
+      if (!waits) {
+        for (var left = 2; left > 0; left--) {
+          turns.last.complete(const PhotoOutcome(PhotoOutcomeKind.skipped, ''));
+          await some(tester);
+        }
+        return;
+      }
+      // The x is over the words, not among them.
+      final x = find.byKey(const Key('pickedWaitingRemove'));
+      expect(tester.getRect(x).bottom, lessThanOrEqualTo(words.top + 1));
+      await tester.ensureVisible(x);
+      await some(tester);
+      await tester.tap(x);
+      await some(tester);
+      // Undo is under the message, not beside it.
+      final snack = find.byKey(const Key('pickedRemovedSnack'));
+      final undo = find.descendant(
+          of: snack, matching: find.byType(SnackBarAction));
+      final message = find.descendant(
+          of: snack, matching: find.text('These photos will not be logged.'));
+      expect(tester.getRect(undo).top,
+          greaterThanOrEqualTo(tester.getRect(message).bottom));
+    });
+  }
 }

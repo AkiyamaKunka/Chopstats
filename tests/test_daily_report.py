@@ -1583,11 +1583,28 @@ def test_an_answer_that_may_pass_counts_on_the_second_night(
     def fetch(date_str):
         garmin._sign_in_refused, garmin._unsure_since = None, 1.0
     monkeypatch.setattr(garmin, "fetch_daily_activity", fetch)
+    night_before = (datetime.now() - timedelta(days=1)).isoformat(timespec="seconds")
+    monkeypatch.setattr(daily_report.service_health, "timestamp", lambda: night_before)
     for day in (20, 20, 21):
         monkeypatch.setattr(daily_report, "get_local_time",
                             lambda tz_str, day=day: datetime(2026, 12, day, 23, 30))
         garmin_night.night(*(["2026-12-20"] if day == 20 else []))
     assert ["Garmin" in text for text in garmin_night.texts] == [False, False, True]
+
+
+def test_two_days_asked_for_in_one_outage_do_not_count(
+        garmin_night, monkeypatch):
+    """/report and /report yesterday while Garmin is down said that the
+    sign-in is no longer accepted."""
+    import garmin
+
+    def fetch(date_str):
+        garmin._sign_in_refused, garmin._unsure_since = None, 1.0
+    monkeypatch.setattr(garmin, "fetch_daily_activity", fetch)
+    monkeypatch.setattr(garmin, "_unsure_since", None)
+    garmin_night.night("2026-12-20")
+    garmin_night.night("2026-12-19")
+    assert ["Garmin" in text for text in garmin_night.texts] == [False, False]
 
 
 def test_an_app_only_server_says_it_once_not_every_night(

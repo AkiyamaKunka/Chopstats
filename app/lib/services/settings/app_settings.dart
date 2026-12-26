@@ -871,14 +871,25 @@ class AppSettings extends ChangeNotifier {
           .contains(provider.name);
 
   /// The service [asked] judged [key], which a request carried. Nothing is
-  /// noted once another key is saved.
+  /// noted once another key is saved, in this engine or in the other one:
+  /// a background run goes on with the key it loaded. A key that works also
+  /// ends the scan's pause for a refused one.
   Future<void> noteKeyJudged(AiProvider asked, String key,
       {required bool refused}) async {
     if (asked == AiProvider.server ||
         key.trim() != (_apiKeyOf(asked) ?? '').trim()) {
       return;
     }
+    if (refused) {
+      await _prefs.reload();
+      if (credentialsChangedSince(_credentialRevision)) return;
+    }
     await _setKeyRefused(asked, refused);
+    if (!refused &&
+        asked == provider &&
+        analysisBlockedKind == 'rejectedKey') {
+      await credentialsProven(reachedGeneration: false);
+    }
   }
 
   Future<void> _setKeyRefused(AiProvider owner, bool refused) async {
