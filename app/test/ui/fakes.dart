@@ -278,6 +278,9 @@ class FakeSettings with ChangeNotifier implements SettingsStore {
   Future<void> credentialsProven({required bool reachedGeneration}) async =>
       credentialsProvenCalls.add(reachedGeneration);
 
+  @override
+  bool activeKeyRefused = false;
+
   /// AI consent routes (core/ai_consent.dart). Every recipient is allowed
   /// by default — an install that agreed before these questions existed —
   /// so suites about something else see no dialog; the consent suites

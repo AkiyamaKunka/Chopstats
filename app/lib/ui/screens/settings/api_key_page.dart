@@ -96,6 +96,10 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   bool _checking = false;
   KeyProbe? _answer;
   bool _nothingPasted = false;
+
+  /// [_answer] is an earlier one, about the saved key: for a photo or words.
+  bool _refusedBefore = false;
+
   /// Whose key it is, null when only the user can tell.
   ({String? provider, String key})? _othersKey;
 
@@ -158,6 +162,8 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
       if (!_modelFocus.hasFocus) _saveModelEdit();
     });
     _changes = widget.settings.changes..addListener(_onSettingsChanged);
+    // It stands below the list of services on most phones.
+    if (_refusedBefore) _show(_statusPlace);
   }
 
   /// Fills the fields with the key and the model of the provider in use.
@@ -169,6 +175,16 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     _keyEdited = false;
     _replacedKey = null;
     _forgetCheck();
+    if (_apiActive && _knownKey.isNotEmpty && !mainlandEdition) {
+      if (!apiKeySendable(_knownKey.trim())) {
+        _answer = KeyProbe(KeyProbeResult.rejected,
+            message: apiKeyUnsendableMessage(
+                providerLabel(_shownFor), apiKeySites[_shownFor]!));
+      } else if (settings.activeKeyRefused) {
+        _answer = const KeyProbe(KeyProbeResult.rejected);
+        _refusedBefore = true;
+      }
+    }
     _modelController.text = settings.model;
     _customModel = !isCuratedModel(settings.provider, settings.model);
     _modelEditFor = null;
@@ -205,6 +221,7 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     _checkRun++;
     _checking = false;
     _answer = null;
+    _refusedBefore = false;
     _nothingPasted = false;
     _othersKey = null;
     _notAllowed = false;
@@ -835,6 +852,17 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
               key: const Key('apiKeyRetry'),
               onPressed: () => _check(provider, again: true),
               child: Text(l.retry)),
+          // It can have been put right at the service since.
+          KeyStep.paste when _refusedBefore && widget.analyzer != null => Wrap(
+              spacing: AppSpace.s8,
+              runSpacing: AppSpace.s8,
+              children: [
+                pasteButton(),
+                FilledButton.tonal(
+                    key: const Key('apiKeyCheck'),
+                    onPressed: () => _check(provider, again: true),
+                    child: Text(l.apiKeyCheck)),
+              ]),
           KeyStep.paste => switch (_replacedKey) {
               null => pasteButton(),
               final old => Wrap(

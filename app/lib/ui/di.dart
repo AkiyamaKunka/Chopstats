@@ -1359,6 +1359,8 @@ class _AppSettingsStore implements SettingsStore {
   Future<void> declineAiConsentUpdate(String route) =>
       _s.declineAiConsentUpdate(route);
   @override
+  bool get activeKeyRefused => _s.activeKeyRefused;
+  @override
   bool get mealLogged => _s.mealLogged;
   @override
   Future<void> markMealLogged() => _s.markMealLogged();

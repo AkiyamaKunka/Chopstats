@@ -14,7 +14,8 @@ import '../../core/contracts.dart';
 import '../../core/leftover_logic.dart' show formatRecentMealsBlock;
 import '../../core/prompts.dart';
 import '../../core/shared_generated.dart';
-import '../assist/clients/http_failure.dart' show providerSentence;
+import '../assist/clients/http_failure.dart' 
+    show isServiceDown, providerSentence;
 import '../connect_limit.dart';
 import '../http_reply.dart';
 import '../settings/app_settings.dart';
@@ -163,7 +164,9 @@ GeminiErrorClass classifyGeminiError(String errorText) {
   // Any other 5xx (500 INTERNAL, a 502/504 HTML page from Google's front
   // end) is service trouble, never a verdict on the key — checked before
   // auth, whose bare 401/403 digits an HTML error page can contain.
-  if (RegExp(r'^HTTP 5\d\d').hasMatch(up)) {
+  // Nor is a redirect or an HTML page in the place of a 404, which Google
+  // never sends here: a Wi-Fi sign-in or a proxy answered.
+  if (RegExp(r'^HTTP (5\d\d|3\d\d|404: *<)').hasMatch(up)) {
     return GeminiErrorClass.networkService;
   }
   // Auth: Google's JSON statuses / API_KEY_* reasons, or an HTTP 401/403
@@ -875,7 +878,10 @@ class GeminiAnalyzer
           // A DEADLINE/CONNECTION failure is a network problem, not a
           // rejected key — do not send the user to regenerate a fine key.
           return KeyProbe(KeyProbeResult.rateLimited,
-              message: _userMessageFor(e.message));
+              message: _userMessageFor(e.message),
+              serviceDown: isServiceDown(int.tryParse(
+                  RegExp(r'^HTTP (\d+)').firstMatch(e.message)?.group(1) ??
+                      '')));
         // A wrong model name is not a rejected key: classifyGeminiError
         // tests API_KEY/401/403 first, so every key complaint is `auth`.
         case GeminiErrorClass.modelError:

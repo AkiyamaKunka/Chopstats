@@ -3631,6 +3631,18 @@ abstract class AppLocalizations {
   /// **'Doubao cannot find this model — Ark needs the exact versioned ID from its model list, and the model must be activated in the Volcengine console.'**
   String get errBadModelDoubao;
 
+  /// The failure line for a photo, a described meal or a chat message, and the key row of Test AI provider, when Volcengine accepts the key but the account has not activated the model (开通管理). Never says that the key was rejected or that the model does not exist. The API Key page says the same in apiKeyModelNotActivated and apiKeyActivateDoubao.
+  ///
+  /// In en, this message translates to:
+  /// **'The key is fine, but this Doubao model is not activated yet. Activate it on the model activation page of the Volcengine console.'**
+  String get errModelNotActivatedDoubao;
+
+  /// A photo was not analyzed: the AI service refused the request for a reason the app does not know. {code} is the HTTP status, e.g. 400. A model that takes no photos is a likely cause. 'AI Provider' is settingsRowAiProvider.
+  ///
+  /// In en, this message translates to:
+  /// **'The AI service could not handle this request (HTTP {code}). If this happens every time, choose another model in Settings › AI Provider.'**
+  String errRequestFailed(String code);
+
   /// The failure line for a photo or a chat message, and the key row of Test AI provider, when Qwen accepts the key but does not let it use the selected model: Alibaba Cloud Model Studio is not activated yet, the key's workspace has no permission for the model, or the key is limited to other models. Never says the key was rejected or that the model does not exist.
   ///
   /// In en, this message translates to:
@@ -8582,6 +8594,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The key is saved, but it could not be checked.'**
   String get apiKeySavedNotChecked;
+
+  /// Under apiKeySavedNotChecked, over the button Retry: the AI service answered with an error of its own (too busy, or broken), so neither the key nor the connection is to blame. {provider} is a name like 'Gemini'.
+  ///
+  /// In en, this message translates to:
+  /// **'{provider} was reached, but it is not working properly right now. Your connection is fine. Try again in a few minutes.'**
+  String apiKeyServiceDown(String provider);
 
   /// No description provided for @apiKeyPickModel.
   ///

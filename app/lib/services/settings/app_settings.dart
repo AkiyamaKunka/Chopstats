@@ -406,6 +406,7 @@ class AppSettings extends ChangeNotifier {
   static const String _kAnalysisBlockedProvider =
       'settings.analysis_blocked_provider';
   static const String _kAnalysisBlockedSaid = 'settings.analysis_blocked_said';
+  static const String _kRefusedKeys = 'settings.refused_keys';
   static const String _kScanWait = 'settings.scan_wait';
   static const String _kCredentialRevision = 'settings.credential_revision';
   static const String _kAiConsentRoutes = 'settings.ai_consent_routes';
@@ -738,6 +739,7 @@ class AppSettings extends ChangeNotifier {
       _geminiApiKey = v;
       await _keys.write(_kApiKey, v);
     }
+    if (changed) await _setKeyRefused(AiProvider.gemini, false);
     if (changed && _quotaPauseUntil != null) {
       // The pause latch belongs to the PREVIOUS key's quota. A different
       // key (fresh project, fresh quota) must not inherit up to 12 h of
@@ -858,6 +860,36 @@ class AppSettings extends ChangeNotifier {
         AiProvider.server =>
           _serverBaseUrl.isEmpty ? null : _serverApiKey,
       };
+
+  /// Whether the service in use refused the key saved for it, the last time
+  /// it was asked: for a photo, words or a check, by hand or not. The key
+  /// page says so when it is opened. Only the services' names are stored,
+  /// never anything of a key.
+  bool get activeKeyRefused =>
+      analysisBlockedKind == 'rejectedKey' ||
+      (_prefs.getStringList(_kRefusedKeys) ?? const [])
+          .contains(provider.name);
+
+  /// The service [asked] judged [key], which a request carried. Nothing is
+  /// noted once another key is saved.
+  Future<void> noteKeyJudged(AiProvider asked, String key,
+      {required bool refused}) async {
+    if (asked == AiProvider.server ||
+        key.trim() != (_apiKeyOf(asked) ?? '').trim()) {
+      return;
+    }
+    await _setKeyRefused(asked, refused);
+  }
+
+  Future<void> _setKeyRefused(AiProvider owner, bool refused) async {
+    final names = _prefs.getStringList(_kRefusedKeys) ?? const [];
+    if (names.contains(owner.name) == refused) return;
+    await _prefs.setStringList(_kRefusedKeys, [
+      for (final name in names)
+        if (name != owner.name) name,
+      if (refused) owner.name,
+    ]);
+  }
 
   /// Human-readable name of the active provider — for user-facing
   /// messages ("No Qwen key yet…"), NOT for wire values.
@@ -1550,6 +1582,7 @@ class AppSettings extends ChangeNotifier {
       await _keys.write(storeKey, v);
     }
     if (chosen) await _prefs.setString(_kProvider, owner.name);
+    if (changed) await _setKeyRefused(owner, false);
     // Same rule as the Gemini setter: a changed key on the ACTIVE provider
     // must not inherit the previous key's quota pause. (Of the user's
     // choice: the pause of one the mainland edition put aside stays.)

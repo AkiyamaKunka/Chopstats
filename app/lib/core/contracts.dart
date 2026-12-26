@@ -833,9 +833,13 @@ enum KeyProbeResult {
 }
 
 class KeyProbe {
-  const KeyProbe(this.result, {this.message});
+  const KeyProbe(this.result, {this.message, this.serviceDown = false});
   final KeyProbeResult result;
   final String? message;
+
+  /// [KeyProbeResult.rateLimited] only: the service was reached and failed
+  /// itself. The connection, or a VPN, has nothing to do with it.
+  final bool serviceDown;
 }
 
 /// One executed NL action's user-visible result (spec §4).

@@ -58,9 +58,11 @@ KeyVerdict keyVerdict(
       // No answer at all judged no key.
       return kind == AnalysisErrorKind.network
           ? KeyVerdict(KeyNews.wait, l.apiKeySavedNotChecked,
-              detail: providersBehindVpn.contains(provider)
-                  ? l.diagFixVpn
-                  : l.diagFixNetwork,
+              detail: probe.serviceDown
+                  ? joinCjkSpaces(l.apiKeyServiceDown(name))
+                  : providersBehindVpn.contains(provider)
+                      ? l.diagFixVpn
+                      : l.diagFixNetwork,
               step: KeyStep.retry)
           : KeyVerdict(KeyNews.wait, l.diagRateLimited, step: KeyStep.retry);
     case KeyProbeResult.modelNotFound:

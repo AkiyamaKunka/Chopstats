@@ -2228,6 +2228,15 @@ class AppLocalizationsZh extends AppLocalizations {
       '豆包找不到这个模型 —— 方舟需要模型列表里带版本号的完整 ID，并要先在火山引擎控制台的「开通管理」里开通。';
 
   @override
+  String get errModelNotActivatedDoubao =>
+      'Key 有效，但这个豆包模型还没有开通。请到火山引擎控制台的「开通管理」里开通它。';
+
+  @override
+  String errRequestFailed(String code) {
+    return 'AI 服务没能处理这次请求（HTTP $code）。如果每次都这样，请在「设置 › AI 服务」里换一个模型。';
+  }
+
+  @override
   String get errBadModelQwen =>
       'Key 有效，但阿里云不允许它使用这个模型。请到百炼控制台确认服务已开通，并且这个 Key 有权使用该模型；也可以在设置里换一个模型。';
 
@@ -5505,6 +5514,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get apiKeySavedNotChecked => 'Key 已保存，但没能检查是否有效。';
+
+  @override
+  String apiKeyServiceDown(String provider) {
+    return '已经连上 $provider，但它现在出了问题或太忙，与你的网络无关。请过几分钟再试。';
+  }
 
   @override
   String get apiKeyPickModel => '请在下面换一个模型。';

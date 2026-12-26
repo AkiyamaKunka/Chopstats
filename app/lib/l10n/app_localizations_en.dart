@@ -2430,6 +2430,15 @@ class AppLocalizationsEn extends AppLocalizations {
       'Doubao cannot find this model — Ark needs the exact versioned ID from its model list, and the model must be activated in the Volcengine console.';
 
   @override
+  String get errModelNotActivatedDoubao =>
+      'The key is fine, but this Doubao model is not activated yet. Activate it on the model activation page of the Volcengine console.';
+
+  @override
+  String errRequestFailed(String code) {
+    return 'The AI service could not handle this request (HTTP $code). If this happens every time, choose another model in Settings › AI Provider.';
+  }
+
+  @override
   String get errBadModelQwen =>
       'The key is fine, but Alibaba Cloud does not let it use this model. In the Model Studio console, check that the service is activated and that this key has access to the model, or choose another model in Settings.';
 
@@ -6262,6 +6271,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get apiKeySavedNotChecked =>
       'The key is saved, but it could not be checked.';
+
+  @override
+  String apiKeyServiceDown(String provider) {
+    return '$provider was reached, but it is not working properly right now. Your connection is fine. Try again in a few minutes.';
+  }
 
   @override
   String get apiKeyPickModel => 'Pick another model below.';
