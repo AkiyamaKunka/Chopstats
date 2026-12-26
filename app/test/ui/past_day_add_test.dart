@@ -1146,6 +1146,11 @@ void main() {
         await tester.tapAt(Offset(
             chart.left + chart.width / bars * (bar + 0.5), chart.center.dy));
         await tester.pumpAndSettle();
+        // Ten bars are narrower than a finger: the first tap reads one.
+        if (range == 'All') {
+          await tester.tap(_key('historyChosen'));
+          await tester.pumpAndSettle();
+        }
         final onPeriod = find.descendant(
             of: find.byType(SliverAppBar), matching: find.text(title));
         expect(onPeriod, findsWidgets, reason: range);

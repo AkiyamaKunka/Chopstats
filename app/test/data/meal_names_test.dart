@@ -100,9 +100,33 @@ void main() {
     await insert(suggestedBigMac(), time: '11:00 AM');
     expect([for (final m in await dao.mealNames()) m.otherNames], [
       ['Big Mac', "McDonald's", '麦当劳'],
-      ['Big Mac'],
-      ['Big Mac'],
+      // The brand on the package stays.
+      ['Big Mac', "McDonald's"],
+      ['Big Mac', "McDonald's"],
     ]);
+  });
+
+  test('the restaurant on a receipt and the brand on a package, once each, '
+      'whether or not any published numbers are in use', () async {
+    await insert({
+      ...food('Chicken burrito bowl', items: [
+        {'name': 'Burrito bowl', 'brand': 'Chipotle'},
+        {'name': 'Iced latte', 'brand': ' Starbucks '},
+        {'name': 'Cold brew', 'brand': 'Starbucks'},
+        {'name': 'Water', 'brand': 42},
+      ]),
+      'order_merchant': 'Chipotle',
+    });
+    final meals = await dao.mealNames();
+    expect(meals.single.otherNames, [
+      'Burrito bowl', 'Iced latte', 'Cold brew', 'Water', //
+      'Chipotle', 'Starbucks',
+    ]);
+    final query = MealQuery('chipotle');
+    expect(query.matches(meals.single), isTrue);
+    expect(query.why(meals.single), ['Chipotle'],
+        reason: 'what its row says it was found by');
+    expect(MealQuery('starbucks latte').matches(meals.single), isTrue);
   });
 
   test('a restaurant the chain table no longer holds, by the name its numbers '
@@ -115,7 +139,8 @@ void main() {
     };
     await insert({...meal, 'assist': assist});
     final found = (await dao.mealNames()).where(MealQuery('hanks').matches);
-    expect(found.single.otherNames, ['Big Mac', 'Hank’s Burgers']);
+    expect(found.single.otherNames,
+        ['Big Mac', 'Hank’s Burgers', "McDonald's"], reason: 'and its brand');
   });
 
   test('no name is none: missing, blank or the placeholder Edit meal stores',

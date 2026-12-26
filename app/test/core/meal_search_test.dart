@@ -31,6 +31,36 @@ void main() {
       expect(_finds('  beef   soup ', 'Beef noodle soup'), isTrue);
     });
 
+    test('by an English plural or its singular', () {
+      for (final (typed, name) in const [
+        ('eggs', 'Fried egg'),
+        ('eggs', 'Fried eggs'),
+        ('Eggs', 'Egg & cheese'),
+        ('noodles', 'Beef noodle soup'),
+        ('dumplings', 'Pork dumpling'),
+        ('potatoes', 'Baked potato'),
+        ('sandwiches', 'Ham sandwich'),
+        ('strawberries', 'Strawberry yogurt'),
+        ('strawberry', 'Strawberries and cream'),
+        ('cherry', 'Cherries'),
+        ('fried eggs', 'Rice, egg, fried'),
+        ('burgers', 'Cheeseburger'),
+      ]) {
+        expect(_finds(typed, name), isTrue, reason: '$typed in $name');
+      }
+      for (final (typed, name) in const [
+        ('eggs', 'Eggplant parmesan'),
+        ('peas', 'Peanut butter'),
+        ('fries', 'Chicken stir-fry'),
+        ('swiss', 'Swi'),
+        ('pies', 'Pickles'),
+        ('gas', 'Gazpacho'),
+        ('eggs', '炒蛋'),
+      ]) {
+        expect(_finds(typed, name), isFalse, reason: '$typed in $name');
+      }
+    });
+
     test('by its foods and its restaurant, the words shared among them', () {
       const names = ['Shoyu ramen, small', 'Boiled egg', "McDonald's", '麦当劳'];
       expect(_finds('egg', 'Lunch set', names), isTrue);
@@ -164,6 +194,12 @@ void main() {
     List<String> why(String typed, String title,
             [List<String> otherNames = const []]) =>
         MealQuery(typed).why(_meal(title, otherNames));
+
+    test('is not said when the name has the word in its other number', () {
+      expect(MealQuery('eggs').why(_meal('Fried egg', ['Boiled eggs'])), isEmpty);
+      expect(MealQuery('eggs').why(_meal('Lunch', ['Rice', 'Fried egg'])),
+          ['Fried egg']);
+    });
 
     test('is not said when the name says it', () {
       expect(why('ramen', 'Tonkotsu ramen', ['Ramen egg', 'Pork']), isEmpty);

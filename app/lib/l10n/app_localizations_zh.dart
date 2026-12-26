@@ -100,12 +100,34 @@ class AppLocalizationsZh extends AppLocalizations {
   String get shareDayFailed => '没能把今天分享为图片，请再试一次。';
 
   @override
+  String get shareThisDayTooltip => '把这一天分享为图片';
+
+  @override
+  String get shareThisDayFailed => '没能把这一天分享为图片，请再试一次。';
+
+  @override
   String historyAverage(String kcal) {
     return '平均：约 $kcal 千卡 / 天';
   }
 
   @override
   String get historyAverageWithoutToday => '暂不含今天。';
+
+  @override
+  String historyAverageChange(String direction, String change, int days) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': '比之前 $days 天多 $change 千卡。',
+      'down': '比之前 $days 天少 $change 千卡。',
+      'other': '和之前 $days 天一样。',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get historyAveragePerDay => '日均';
+
+  @override
+  String get historyGoToDay => '跳到某一天';
 
   @override
   String get historyNoMeals => '无记录';
@@ -116,16 +138,46 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get historyEmptyLog => '还没有记录。记录过的每一天都会列在这里。';
+
+  @override
   String get historyRangeAll => '全部';
 
   @override
-  String get historyBarsWeekly => '每根柱子代表一周的日均值。';
+  String get historyBarsWeekly => '每根柱子代表一周的日均值，点一下可以看那一周。';
 
   @override
   String get historyBarsMonthly => '每根柱子代表一个月的日均值。';
 
   @override
   String get historySearch => '搜索餐食';
+
+  @override
+  String get historySearchHint => '菜名、食材或餐厅';
+
+  @override
+  String historySearchFound(String meals, int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '上次是 $days 天前',
+      one: '上次是昨天',
+      zero: '上次是今天',
+    );
+    return '$meals，$_temp0';
+  }
+
+  @override
+  String historySearchFoundOne(String meals, int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '$days 天前',
+      one: '昨天',
+      zero: '今天',
+    );
+    return '$meals，$_temp0';
+  }
 
   @override
   String historySearchNone(String query) {
@@ -2021,6 +2073,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get dayAddMealTooltip => '给这一天加一餐';
+
+  @override
+  String get dayBefore => '前一天';
+
+  @override
+  String get dayAfter => '后一天';
+
+  @override
+  String mealMovedToDay(String day) {
+    return '已移到$day。';
+  }
 
   @override
   String get notFoodTag => '非食物';

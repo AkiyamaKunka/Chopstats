@@ -271,7 +271,7 @@ class BaseFakeDao implements MealsDao, NearCopyStore {
   Future<List<DayIntake>> dayIntakes({String? from, String? to}) async {
     final days = <String, DayIntake>{};
     for (final m in await mealsBetween(from ?? '', to ?? '\uFFFF')) {
-      addToDayIntakes(days, m.date, m.analysis);
+      addToDayIntakes(days, m.date, m.analysis, time: m.time);
     }
     return days.values.toList()..sort((a, b) => a.date.compareTo(b.date));
   }

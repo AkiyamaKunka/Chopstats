@@ -108,12 +108,35 @@ class AppLocalizationsEn extends AppLocalizations {
   String get shareDayFailed => 'Couldn\'t share today as an image. Try again.';
 
   @override
+  String get shareThisDayTooltip => 'Share this day as an image';
+
+  @override
+  String get shareThisDayFailed =>
+      'Couldn\'t share this day as an image. Try again.';
+
+  @override
   String historyAverage(String kcal) {
     return 'Average: ~$kcal kcal / day';
   }
 
   @override
   String get historyAverageWithoutToday => 'Doesn\'t include today yet.';
+
+  @override
+  String historyAverageChange(String direction, String change, int days) {
+    String _temp0 = intl.Intl.selectLogic(direction, {
+      'up': 'Up $change kcal from the $days days before.',
+      'down': 'Down $change kcal from the $days days before.',
+      'other': 'The same as the $days days before.',
+    });
+    return '$_temp0';
+  }
+
+  @override
+  String get historyAveragePerDay => 'Average per day';
+
+  @override
+  String get historyGoToDay => 'Go to a day';
 
   @override
   String get historyNoMeals => 'no meals logged';
@@ -124,16 +147,48 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String get historyEmptyLog =>
+      'No meals yet. Every day you log will be listed here.';
+
+  @override
   String get historyRangeAll => 'All';
 
   @override
-  String get historyBarsWeekly => 'Each bar is one week\'s daily average.';
+  String get historyBarsWeekly =>
+      'Each bar is one week\'s daily average. Tap a bar to see that week.';
 
   @override
   String get historyBarsMonthly => 'Each bar is one month\'s daily average.';
 
   @override
   String get historySearch => 'Search meals';
+
+  @override
+  String get historySearchHint => 'Food, meal or restaurant';
+
+  @override
+  String historySearchFound(String meals, int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: 'the last one $days days ago',
+      one: 'the last one yesterday',
+      zero: 'the last one today',
+    );
+    return '$meals, $_temp0';
+  }
+
+  @override
+  String historySearchFoundOne(String meals, int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '$days days ago',
+      one: 'yesterday',
+      zero: 'today',
+    );
+    return '$meals, $_temp0';
+  }
 
   @override
   String historySearchNone(String query) {
@@ -2206,6 +2261,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get dayAddMealTooltip => 'Add a meal to this day';
+
+  @override
+  String get dayBefore => 'Day before';
+
+  @override
+  String get dayAfter => 'Day after';
+
+  @override
+  String mealMovedToDay(String day) {
+    return 'Moved to $day.';
+  }
 
   @override
   String get notFoodTag => 'not food';

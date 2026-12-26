@@ -246,6 +246,18 @@ abstract class AppLocalizations {
   /// **'Couldn\'t share today as an image. Try again.'**
   String get shareDayFailed;
 
+  /// shareDayTooltip on the page of a day in History.
+  ///
+  /// In en, this message translates to:
+  /// **'Share this day as an image'**
+  String get shareThisDayTooltip;
+
+  /// shareDayFailed on the page of a day in History.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t share this day as an image. Try again.'**
+  String get shareThisDayFailed;
+
   /// No description provided for @historyAverage.
   ///
   /// In en, this message translates to:
@@ -257,6 +269,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Doesn\'t include today yet.'**
   String get historyAverageWithoutToday;
+
+  /// History: on the line under historyAverage, how it differs from the average of as many days before the range; shown when both have enough days with meals. It is a plain fact: neither direction is praised. The kcal are whole and never below zero.
+  ///
+  /// In en, this message translates to:
+  /// **'{direction, select, up{Up {change} kcal from the {days} days before.} down{Down {change} kcal from the {days} days before.} other{The same as the {days} days before.}}'**
+  String historyAverageChange(String direction, String change, int days);
+
+  /// History: under the calories of the chart's bar that was tapped, when the bar stands for a week or a month.
+  ///
+  /// In en, this message translates to:
+  /// **'Average per day'**
+  String get historyAveragePerDay;
+
+  /// Tooltip of the calendar button in History's title bar: it opens a calendar, and the day chosen there opens.
+  ///
+  /// In en, this message translates to:
+  /// **'Go to a day'**
+  String get historyGoToDay;
 
   /// No description provided for @historyNoMeals.
   ///
@@ -270,29 +300,53 @@ abstract class AppLocalizations {
   /// **'No meals logged in the past {days} days.'**
   String historyEmpty(int days);
 
+  /// History before the first meal was ever logged, in place of historyEmpty.
+  ///
+  /// In en, this message translates to:
+  /// **'No meals yet. Every day you log will be listed here.'**
+  String get historyEmptyLog;
+
   /// History, and Body's weight chart: the last of the four ranges above it (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays.
   ///
   /// In en, this message translates to:
   /// **'All'**
   String get historyRangeAll;
 
-  /// History: under the calorie chart when a bar stands for a week: the average of that week's days with meals, without today while it is not over.
+  /// History: under the calorie chart when a bar stands for a week: the average of that week's days with meals, without today while it is not over. The rows below are days, so a bar is the only way to a week's page.
   ///
   /// In en, this message translates to:
-  /// **'Each bar is one week\'s daily average.'**
+  /// **'Each bar is one week\'s daily average. Tap a bar to see that week.'**
   String get historyBarsWeekly;
 
-  /// historyBarsWeekly for a bar that stands for a month.
+  /// The first sentence of historyBarsWeekly, for a bar that stands for a month: each month has a row below that opens it.
   ///
   /// In en, this message translates to:
   /// **'Each bar is one month\'s daily average.'**
   String get historyBarsMonthly;
 
-  /// Finds logged meals by name: the title of the page, the hint in its search field, and the tooltip of the button in History's title bar that opens it.
+  /// Finds logged meals by name: the title of the page, and the tooltip of the button in History's title bar that opens it.
   ///
   /// In en, this message translates to:
   /// **'Search meals'**
   String get historySearch;
+
+  /// The hint in the search field of Search meals: what can be typed.
+  ///
+  /// In en, this message translates to:
+  /// **'Food, meal or restaurant'**
+  String get historySearchHint;
+
+  /// Over the meals that Search meals found: how many, and how long ago the newest one was. meals is reportMeals ('168 meals').
+  ///
+  /// In en, this message translates to:
+  /// **'{meals}, {days, plural, =0{the last one today} =1{the last one yesterday} other{the last one {days} days ago}}'**
+  String historySearchFound(String meals, int days);
+
+  /// historySearchFound for a single meal.
+  ///
+  /// In en, this message translates to:
+  /// **'{meals}, {days, plural, =0{today} =1{yesterday} other{{days} days ago}}'**
+  String historySearchFoundOne(String meals, int days);
 
   /// Under the search field, in place of the list, when no logged meal has the words typed. query is what is typed.
   ///
@@ -3424,6 +3478,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add a meal to this day'**
   String get dayAddMealTooltip;
+
+  /// Tooltip of the left arrow beside the total on a day's page: goes to the page of the day before.
+  ///
+  /// In en, this message translates to:
+  /// **'Day before'**
+  String get dayBefore;
+
+  /// No description provided for @dayAfter.
+  ///
+  /// In en, this message translates to:
+  /// **'Day after'**
+  String get dayAfter;
+
+  /// Snackbar on Today and on the page of a day in History, after Edit meal saved a meal of that day with another date: the meal has left the list. {day} is the new day as its page is titled: 'Tuesday, Dec 15', with the year for another year's ('Sat, Dec 20, 2025'), or tabToday. Its button is mealViewAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Moved to {day}.'**
+  String mealMovedToDay(String day);
 
   /// No description provided for @notFoodTag.
   ///
@@ -6854,7 +6926,7 @@ abstract class AppLocalizations {
   /// **'In Settings › AI Provider › Your own server, paste this server\'s upload key, or use the saved key for it.'**
   String get diagFixServerKeyOtherHost;
 
-  /// The action on the snackbar that says a photo was logged (outcomeSavedMsg) or that its leftovers were deducted (outcomeLeftoverMsg): a shared photo on Android, and on both phones a photo picked in the app whose screen was closed before the answer came. Goes to that meal: any screen open over the app's tabs with nothing unsaved closes, then Today scrolls to the meal and briefly outlines it, or the meal's day opens in History when it was logged for another day. Offered only while the app can go there at once (no screen holding unsaved changes, no dialog or sheet open, nobody typing), and taken away when that stops.
+  /// The action on the snackbar that says a photo was logged (outcomeSavedMsg) or that its leftovers were deducted (outcomeLeftoverMsg): a shared photo on Android, and on both phones a photo picked in the app whose screen was closed before the answer came. Also on the one that says a meal's day was changed (mealMovedToDay). Goes to that meal: any screen open over the app's tabs with nothing unsaved closes, then Today scrolls to the meal and briefly outlines it, or the meal's day opens in History when it was logged for another day. Offered only while the app can go there at once (no screen holding unsaved changes, no dialog or sheet open, nobody typing), and taken away when that stops.
   ///
   /// In en, this message translates to:
   /// **'View'**

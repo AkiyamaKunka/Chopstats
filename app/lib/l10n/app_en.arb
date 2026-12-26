@@ -108,6 +108,14 @@
   "@shareDayFailed": {
     "description": "Today: snackbar when Share today as an image fails (drawing the image, saving it, or opening the share sheet); the button can be tapped again (the raw error goes to the debug log only)."
   },
+  "shareThisDayTooltip": "Share this day as an image",
+  "@shareThisDayTooltip": {
+    "description": "shareDayTooltip on the page of a day in History."
+  },
+  "shareThisDayFailed": "Couldn't share this day as an image. Try again.",
+  "@shareThisDayFailed": {
+    "description": "shareDayFailed on the page of a day in History."
+  },
   "historyAverage": "Average: ~{kcal} kcal / day",
   "@historyAverage": {
     "placeholders": {
@@ -120,6 +128,31 @@
   "@historyAverageWithoutToday": {
     "description": "History: under historyAverage at the top of the card, while today has meals that are left out of that average because the day is not over. Also on the page of this week or month."
   },
+  "historyAverageChange": "{direction, select, up{Up {change} kcal from the {days} days before.} down{Down {change} kcal from the {days} days before.} other{The same as the {days} days before.}}",
+  "@historyAverageChange": {
+    "description": "History: on the line under historyAverage, how it differs from the average of as many days before the range; shown when both have enough days with meals. It is a plain fact: neither direction is praised. The kcal are whole and never below zero.",
+    "placeholders": {
+      "direction": {
+        "type": "String"
+      },
+      "change": {
+        "type": "String",
+        "example": "51"
+      },
+      "days": {
+        "type": "int",
+        "example": "30"
+      }
+    }
+  },
+  "historyAveragePerDay": "Average per day",
+  "@historyAveragePerDay": {
+    "description": "History: under the calories of the chart's bar that was tapped, when the bar stands for a week or a month."
+  },
+  "historyGoToDay": "Go to a day",
+  "@historyGoToDay": {
+    "description": "Tooltip of the calendar button in History's title bar: it opens a calendar, and the day chosen there opens."
+  },
   "historyNoMeals": "no meals logged",
   "historyEmpty": "No meals logged in the past {days} days.",
   "@historyEmpty": {
@@ -129,21 +162,55 @@
       }
     }
   },
+  "historyEmptyLog": "No meals yet. Every day you log will be listed here.",
+  "@historyEmptyLog": {
+    "description": "History before the first meal was ever logged, in place of historyEmpty."
+  },
   "historyRangeAll": "All",
   "@historyRangeAll": {
     "description": "History, and Body's weight chart: the last of the four ranges above it (7 days, 30 days, 90 days, All), every day ever logged. The other three are lookbackDays."
   },
-  "historyBarsWeekly": "Each bar is one week's daily average.",
+  "historyBarsWeekly": "Each bar is one week's daily average. Tap a bar to see that week.",
   "@historyBarsWeekly": {
-    "description": "History: under the calorie chart when a bar stands for a week: the average of that week's days with meals, without today while it is not over."
+    "description": "History: under the calorie chart when a bar stands for a week: the average of that week's days with meals, without today while it is not over. The rows below are days, so a bar is the only way to a week's page."
   },
   "historyBarsMonthly": "Each bar is one month's daily average.",
   "@historyBarsMonthly": {
-    "description": "historyBarsWeekly for a bar that stands for a month."
+    "description": "The first sentence of historyBarsWeekly, for a bar that stands for a month: each month has a row below that opens it."
   },
   "historySearch": "Search meals",
   "@historySearch": {
-    "description": "Finds logged meals by name: the title of the page, the hint in its search field, and the tooltip of the button in History's title bar that opens it."
+    "description": "Finds logged meals by name: the title of the page, and the tooltip of the button in History's title bar that opens it."
+  },
+  "historySearchHint": "Food, meal or restaurant",
+  "@historySearchHint": {
+    "description": "The hint in the search field of Search meals: what can be typed."
+  },
+  "historySearchFound": "{meals}, {days, plural, =0{the last one today} =1{the last one yesterday} other{the last one {days} days ago}}",
+  "@historySearchFound": {
+    "description": "Over the meals that Search meals found: how many, and how long ago the newest one was. meals is reportMeals ('168 meals').",
+    "placeholders": {
+      "meals": {
+        "type": "String",
+        "example": "168 meals"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "historySearchFoundOne": "{meals}, {days, plural, =0{today} =1{yesterday} other{{days} days ago}}",
+  "@historySearchFoundOne": {
+    "description": "historySearchFound for a single meal.",
+    "placeholders": {
+      "meals": {
+        "type": "String",
+        "example": "1 meal"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
   },
   "historySearchNone": "No meals match “{query}”.",
   "@historySearchNone": {
@@ -1911,6 +1978,20 @@
   },
   "dayEmpty": "Nothing logged on this day yet. Tap + to add a meal.",
   "dayAddMealTooltip": "Add a meal to this day",
+  "dayBefore": "Day before",
+  "@dayBefore": {
+    "description": "Tooltip of the left arrow beside the total on a day's page: goes to the page of the day before."
+  },
+  "dayAfter": "Day after",
+  "mealMovedToDay": "Moved to {day}.",
+  "@mealMovedToDay": {
+    "description": "Snackbar on Today and on the page of a day in History, after Edit meal saved a meal of that day with another date: the meal has left the list. {day} is the new day as its page is titled: 'Tuesday, Dec 15', with the year for another year's ('Sat, Dec 20, 2025'), or tabToday. Its button is mealViewAction.",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      }
+    }
+  },
   "notFoodTag": "not food",
   "correctedBadge": "Corrected",
   "@correctedBadge": {
@@ -4915,7 +4996,7 @@
   },
   "mealViewAction": "View",
   "@mealViewAction": {
-    "description": "The action on the snackbar that says a photo was logged (outcomeSavedMsg) or that its leftovers were deducted (outcomeLeftoverMsg): a shared photo on Android, and on both phones a photo picked in the app whose screen was closed before the answer came. Goes to that meal: any screen open over the app's tabs with nothing unsaved closes, then Today scrolls to the meal and briefly outlines it, or the meal's day opens in History when it was logged for another day. Offered only while the app can go there at once (no screen holding unsaved changes, no dialog or sheet open, nobody typing), and taken away when that stops."
+    "description": "The action on the snackbar that says a photo was logged (outcomeSavedMsg) or that its leftovers were deducted (outcomeLeftoverMsg): a shared photo on Android, and on both phones a photo picked in the app whose screen was closed before the answer came. Also on the one that says a meal's day was changed (mealMovedToDay). Goes to that meal: any screen open over the app's tabs with nothing unsaved closes, then Today scrolls to the meal and briefly outlines it, or the meal's day opens in History when it was logged for another day. Offered only while the app can go there at once (no screen holding unsaved changes, no dialog or sheet open, nobody typing), and taken away when that stops."
   },
   "shareSkippedPhotoType": "{count, plural, =1{One shared file was skipped} other{{count} shared files were skipped}}: Chopstats can't read {type} photos yet.",
   "@shareSkippedPhotoType": {

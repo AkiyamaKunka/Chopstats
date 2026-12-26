@@ -15,6 +15,7 @@ import 'dart:ui' as ui;
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
+import 'package:calorie_tracker/ui/screens/day_detail_screen.dart';
 import 'package:calorie_tracker/ui/screens/today_screen.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -118,13 +119,18 @@ void main() {
     return dao;
   }
 
-  /// Today opened on [day] and Share day tapped; returns once Share day is
-  /// over. Drawing and writing the image are real, so real time is waited.
-  Future<void> shareDay(WidgetTester tester, FakeDao dao, DateTime day) async {
+  /// Today opened on [day] and Share day tapped, or, at [now], that past
+  /// day's own page; returns once Share day is over. Drawing and writing the
+  /// image are real, so real time is waited.
+  Future<void> shareDay(WidgetTester tester, FakeDao dao, DateTime day,
+      {DateTime? now}) async {
     await pumpApp(
         tester,
-        Scaffold(
-            body: TodayScreen(key: UniqueKey(), dao: dao, now: () => day)),
+        now == null
+            ? Scaffold(
+                body: TodayScreen(key: UniqueKey(), dao: dao, now: () => day))
+            : DayDetailScreen(
+                key: UniqueKey(), dao: dao, date: isoDate(day), now: () => now),
         size: const Size(800, 2400));
     final before = shared.length;
     await tester.runAsync(() async {
@@ -189,6 +195,29 @@ void main() {
 
     await shareDay(tester, dao, day2);
     expect(files(), [...others, 'intake_2026-12-02.png']..sort());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('a past day is shared from its page, and swept as Today\'s is',
+      (tester) async {
+    shareAs(TargetPlatform.iOS);
+    final dao = dayDao((await tester.runAsync(_thumb))!);
+    leftBefore();
+
+    await shareDay(tester, dao, day1, now: day2);
+    expect(files(), [...others, 'intake_2026-12-01.png']..sort());
+    expect(find.byTooltip('Share this day as an image'), findsOneWidget);
+
+    await shareDay(tester, dao, day2);
+    expect(files(), [...others, 'intake_2026-12-02.png']..sort());
+  }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+  testWidgets('a past day that cannot be shared says so', (tester) async {
+    shareAs(TargetPlatform.iOS, fails: true);
+    final dao = dayDao((await tester.runAsync(_thumb))!);
+    await shareDay(tester, dao, day1, now: day2);
+    expect(find.text("Couldn't share this day as an image. Try again."),
+        findsOneWidget);
+    expect(files(), isEmpty);
   }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
   testWidgets('an image the sheet never got goes at once', (tester) async {
