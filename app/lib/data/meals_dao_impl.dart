@@ -315,6 +315,14 @@ class SqfliteMealsDao
     return rows.map(mealFromRow).toList();
   }
 
+  /// Bytes, from an old import, are no clock: one such meal kept every other
+  /// one out of Search.
+  static String _storedClock(Map<String, Object?> row) =>
+      switch (row['time']) {
+        final String time => time,
+        _ => '',
+      };
+
   /// Meals per page of [_mealPages]: a month is one read, and years of them
   /// leave the event loop room to draw a frame between two pages.
   static const int _mealsPage = 250;
@@ -368,11 +376,7 @@ class SqfliteMealsDao
       for (final row in page) {
         addToDayIntakes(days, row['date'] as String,
             coerceStoredAnalysis(row['analysis']),
-            // Bytes, from an import: a meal without a clock.
-            time: switch (row['time']) {
-              final String time => time,
-              _ => '',
-            });
+            time: _storedClock(row));
       }
     }
     return List.unmodifiable(days.values);
@@ -425,7 +429,7 @@ class SqfliteMealsDao
         for (final row in page) {
           final id = row['id'] as int;
           final name = mealNameOf(id, row['date'] as String,
-              row['time'] as String, coerceStoredAnalysis(row['analysis']));
+              _storedClock(row), coerceStoredAnalysis(row['analysis']));
           if (name != null) names[id] = name;
         }
       }

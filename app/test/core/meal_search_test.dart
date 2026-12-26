@@ -48,6 +48,16 @@ void main() {
         ('berries', 'Strawberry yogurt'),
         ('apples', 'Green apple'),
         ('nuts', 'Mixed nut bar'),
+        ('leaves', 'Leaf salad'),
+        ('loaves', 'Meatloaf'),
+        ('half', 'Two halves of a bagel'),
+        // Joined words that are the same food.
+        ('cakes', 'Cheesecake'),
+        ('cakes', 'Pancake with syrup'),
+        ('melons', 'Watermelon'),
+        ('peas', 'Chickpea curry'),
+        ('steaks', 'Cheesesteak'),
+        ('sticks', 'Breadstick'),
       ]) {
         expect(_finds(typed, name), isTrue, reason: '$typed in $name');
       }
@@ -67,6 +77,36 @@ void main() {
       ]) {
         expect(_finds(typed, name), isFalse, reason: '$typed in $name');
       }
+    });
+
+    test('in one word or in two', () {
+      for (final (typed, name) in const [
+        ('hotdog', 'Hot dog with mustard'),
+        ('hot dog', 'Hotdog'),
+        ('hotdogs', 'Hot dog'),
+        ('icecream', 'Vanilla ice cream'),
+        ('meatballs', 'Meat ball sub'),
+        ('cocacola', 'Coca-Cola'),
+        ('7up', '7-Up'),
+        ('7 up', '7UP'),
+      ]) {
+        expect(_finds(typed, name), isTrue, reason: '$typed in $name');
+      }
+      for (final (typed, name) in const [
+        ('hotdog', 'Hot, dog'),
+        ('eggrolls', 'Fried egg, roll'),
+        ('scone', 'Ice cones'),
+      ]) {
+        expect(_finds(typed, name), isFalse, reason: '$typed in $name');
+      }
+    });
+
+    test('without the "and" or "with" between its foods', () {
+      expect(_finds('chicken with rice', 'Chicken rice'), isTrue);
+      expect(_finds('chicken and rice', 'Rice, chicken'), isTrue);
+      expect(_finds('chicken with rice', 'Chicken noodles'), isFalse);
+      expect(_finds('and', 'Andouille'), isTrue);
+      expect(_finds('and', 'Rice'), isFalse, reason: 'alone it is a word');
     });
 
     test('by its foods and its restaurant, the words shared among them', () {
@@ -186,6 +226,46 @@ void main() {
       expect(_finds('Whopper™', 'Whopper'), isTrue);
       expect(_finds('麦当劳巨无霸', '麦当劳®巨无霸'), isTrue);
     });
+  });
+
+  test('a word is told from its letters inside another', () {
+    bool names(String typed, String title,
+            [List<String> others = const []]) =>
+        MealQuery(typed).names(_meal(title, others));
+    for (final (typed, name) in const [
+      ('egg', 'Fried eggs'),
+      ('eggs', 'Fried egg'),
+      ('burger', 'Hamburger'),
+      ('cake', 'Cheesecake'),
+      ('berry', 'Strawberries'),
+      ('tomato', 'Tomatoes'),
+      ('noodle soup', 'Soup with noodles'),
+      ('hot dog', 'Hotdogs'),
+      ('ice cream', 'Icecream'),
+      ('KFC', 'kfc bucket'),
+      ('牛肉', '红烧牛肉面'),
+      ('🍜', 'Lunch 🍜'),
+      ('щ', 'Борщ'),
+    ]) {
+      expect(names(typed, name), isTrue, reason: '$typed in $name');
+    }
+    for (final (typed, name) in const [
+      ('egg', 'Eggplant parmesan'),
+      ('egg', 'Veggie burger'),
+      ('ice', 'Fried rice'),
+      ('tea', 'Steamed bun'),
+      ('apple', 'Pineapple'),
+      ('ham', 'Graham cracker'),
+      ('pie', 'Piece of toast'),
+      ('ram', 'Ramen'), // on its way
+      ('egg ramen', 'Eggplant ramen'),
+      ('2', '250 ml milk'),
+    ]) {
+      expect(names(typed, name), isFalse, reason: '$typed in $name');
+      expect(_finds(typed, name), isTrue, reason: '$typed in $name');
+    }
+    expect(names('egg', 'Lunch set', ['Eggplant', 'Boiled egg']), isTrue);
+    expect(names('', 'Lunch set'), isTrue);
   });
 
   test('nothing typed asks for nothing, and every meal is listed', () {

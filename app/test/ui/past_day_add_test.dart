@@ -698,6 +698,41 @@ void main() {
       expect(_key('describedRow'), findsNothing);
     });
 
+    testWidgets('Describe: a meal the AI service refused has Fix on the page '
+        'of its day, as on Today', (tester) async {
+      final dao = _usualDao();
+      final executor = FakeExecutor()
+        ..nextDescribe = const DescribeOutcome(
+            error: '⚠️ The key was refused.', help: DescribeHelp.settings);
+      final settings = FakeSettings();
+      final services =
+          await _services(dao, executor: executor, settings: settings);
+      var opened = 0;
+      await pumpApp(
+          tester,
+          HistoryScreen(
+              dao: dao,
+              clock: _clock,
+              described: services.describedMeals,
+              onOpenAiProvider: () {
+                opened++;
+                settings.apiKey = 'another-key';
+              }),
+          size: const Size(800, 1600));
+      await tester.tap(find.byKey(const Key('historyDay$_sunday')));
+      await tester.pumpAndSettle();
+      services.describedMeals!.add('a bowl of noodles', day: _sunday);
+      await _frames(tester);
+      expect(_key('describedFix'), findsOneWidget);
+      executor.nextDescribe = FakeExecutor().nextDescribe;
+      await tester.tap(_key('describedFix'));
+      await _frames(tester);
+      expect(opened, 1);
+      expect(_on(dao, _sunday).single.title, 'Beef noodle soup');
+      await tester.pump(DescribedMeals.loggedFor);
+      await tester.pumpAndSettle();
+    });
+
     testWidgets('Describe from the end of a long day: the page goes to the '
         'row; one for another day leaves it where it is', (tester) async {
       final dao = _usualDao();

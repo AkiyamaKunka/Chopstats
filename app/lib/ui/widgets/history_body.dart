@@ -25,9 +25,22 @@ String periodName(BuildContext context, HistoryEntry period, DateTime? now) {
   if (period.step == HistoryStep.month) {
     return AppFormats.month(context, period.first);
   }
-  final first = AppFormats.shortDate(context, period.first, now: now);
-  if (period.first == period.last) return first;
-  return '$first – ${AppFormats.shortDate(context, period.last, now: now)}';
+  return _span(context, period, now);
+}
+
+/// 'Dec 8 – Dec 14'. The year of days of another year is said once, where the
+/// language has it: 'Dec 24 – Dec 30, 2026', '2026年12月24日 – 12月30日'.
+String _span(BuildContext context, HistoryEntry period, DateTime? now) {
+  final HistoryEntry(:first, :last) = period;
+  String day(String date, DateTime? now) =>
+      AppFormats.shortDate(context, date, now: now);
+  if (first == last) return day(first, now);
+  if (first.substring(0, 4) != last.substring(0, 4)) {
+    return '${day(first, now)} – ${day(last, now)}';
+  }
+  final year = DateTime.parse(first);
+  final zh = Localizations.localeOf(context).languageCode == 'zh';
+  return '${day(first, zh ? now : year)} – ${day(last, zh ? year : now)}';
 }
 
 /// The most bars that are each as wide as a finger, on a phone: a week, and
@@ -149,6 +162,16 @@ class SliverHistoryBody extends StatelessWidget {
                             padding: const EdgeInsets.only(top: AppSpace.s2),
                             child: unitText(l, change,
                                 key: const Key('historyChange'), style: quiet),
+                          ),
+                        if (average.unfinished case final some?)
+                          Padding(
+                            padding: const EdgeInsets.only(top: AppSpace.s2),
+                            child: unitText(
+                                l,
+                                l.historyAverageUnfinished(some.days,
+                                    l.kcalAmount(formatKcal(some.without))),
+                                key: const Key('historyUnfinished'),
+                                style: quiet),
                           ),
                         if (average.leavesOutToday)
                           Padding(
@@ -370,10 +393,8 @@ class SliverHistoryBody extends StatelessWidget {
   /// reader.
   String _weekName(BuildContext context, HistoryEntry week) {
     final l = context.l10n;
-    final first = AppFormats.shortDate(context, week.first, now: now);
-    final last = AppFormats.shortDate(context, week.last, now: now);
     final kcal = week.kcal;
-    return '${week.first == week.last ? first : '$first – $last'}, '
+    return '${_span(context, week, now)}, '
         '${kcal == null ? l.historyNoMeals : l.historyAverage(formatKcal(kcal))}';
   }
 

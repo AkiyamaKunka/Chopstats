@@ -168,7 +168,10 @@ Meal mealFromRow(Map<String, Object?> row) => Meal(
       id: (row['id'] as num?)?.toInt() ?? 0,
       chatId: (row['chat_id'] as num?)?.toInt() ?? localChatId,
       date: (row['date'] as String?) ?? '',
-      time: (row['time'] as String?) ?? '',
+      time: switch (row['time']) {
+        final String time => time,
+        _ => '', // bytes, from an old import
+      },
       timestamp: (row['timestamp'] as String?) ?? '',
       source: (row['source'] as String?) ?? '',
       imageHash: normalizeImageHash(row['image_hash'] as String?),

@@ -133,6 +133,11 @@ class AppLocalizationsZh extends AppLocalizations {
   String get historyAverageWithoutToday => '暂不含今天。';
 
   @override
+  String historyAverageUnfinished(int days, String kcal) {
+    return '有 $days 天记录很少，不计入的话约 $kcal。';
+  }
+
+  @override
   String historyAverageChange(String direction, String change, int days) {
     String _temp0 = intl.Intl.selectLogic(direction, {
       'up': '比之前 $days 天多 $change 千卡。',
@@ -200,6 +205,9 @@ class AppLocalizationsZh extends AppLocalizations {
     );
     return '$meals，$_temp0';
   }
+
+  @override
+  String get historySearchInWords => '包含在其他词里';
 
   @override
   String historySearchNone(String query) {

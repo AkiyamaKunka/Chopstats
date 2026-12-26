@@ -5,7 +5,7 @@
 /// (ui/share_day.dart).
 library;
 
-import 'dart:async' show Timer, unawaited;
+import 'dart:async' show FutureOr, Timer, unawaited;
 import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
@@ -81,6 +81,7 @@ class DayDetailScreen extends StatefulWidget {
     this.onAddMeal,
     this.onShowMeal,
     this.described,
+    this.onOpenAiProvider,
   });
 
   /// Handed to the editor: the meal's near-copies (similar_photos.dart);
@@ -123,6 +124,10 @@ class DayDetailScreen extends StatefulWidget {
   /// have a row each under its total (widgets/described_meals_rows.dart).
   /// Null shows none.
   final DescribedMeals? described;
+
+  /// Opens AI Provider for one of them that its AI service refused, as on
+  /// Today. Null shows no button for it.
+  final FutureOr<void> Function()? onOpenAiProvider;
 
   @override
   State<DayDetailScreen> createState() => _DayDetailScreenState();
@@ -312,7 +317,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
         .textTheme
         .bodyMedium
         ?.copyWith(color: AppColors.of(context).secondaryLabel);
-    final none = _meals.isEmpty;
+    final none = meals == 0; // a photo that was no food is no meal
     final count = Text(none ? l.dayNoMeals : l.reportMeals(meals),
         key: const Key('dayMealCount'), style: quiet);
     final apart =
@@ -506,7 +511,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
                                 children: [
                                   _head(context,
                                       kcal: totals.cal, meals: totals.meals),
-                                  if (_meals.isNotEmpty) ...[
+                                  if (totals.meals > 0) ...[
                                     const SizedBox(height: AppSpace.s12),
                                     MacroBreakdownBar(
                                       proteinG: totals.protein,
@@ -538,6 +543,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
                                 margin:
                                     const EdgeInsets.only(top: AppSpace.s8),
                                 now: widget.now,
+                                onOpenAiProvider: widget.onOpenAiProvider,
                                 onShow: (entry) => _load()
                                     .then((_) => _ring(entry.meals.first.id)),
                               ),

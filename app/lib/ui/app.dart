@@ -1619,6 +1619,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                     day: day, onChanged: () async => signalMealsChanged()),
                 onShowMeal: (id) => s.mealReveals?.request(MealReveal(id)),
                 described: s.describedMeals,
+                onOpenAiProvider: () => openAiProvider(context, s)
+                    .then((_) => _onAiSetUpClosed()),
                 noteCorrector: noteCorrectorOf(s.executor)),
             BodyScreen(key: _bodyKey, dao: s.dao, settings: s.settings),
             SettingsScreen(

@@ -165,6 +165,19 @@
   "@historyAverageWithoutToday": {
     "description": "History: under historyAverage at the top of the card, while today has meals that are left out of that average because the day is not over. Also on the page of this week or month."
   },
+  "historyAverageUnfinished": "{days, plural, =1{1 day has little logged. Without it: ~{kcal}.} other{{days} days have little logged. Without them: ~{kcal}.}}",
+  "@historyAverageUnfinished": {
+    "description": "History: under historyAverage at the top of the card, when some of its days have less than a third of the calories of a usual one, as a day does on which only breakfast was logged. How many they are, and the average without them. It speaks of the log, not of the person. kcal is kcalAmount ('1,950 kcal').",
+    "placeholders": {
+      "days": {
+        "type": "int"
+      },
+      "kcal": {
+        "type": "String",
+        "example": "1,950 kcal"
+      }
+    }
+  },
   "historyAverageChange": "{direction, select, up{Up {change} kcal from the {days} days before.} down{Down {change} kcal from the {days} days before.} other{The same as the {days} days before.}}",
   "@historyAverageChange": {
     "description": "History: on the line under historyAverage, how it differs from the average of as many days before the range; shown when both have enough days with meals. It is a plain fact: neither direction is praised. The kcal are whole and never below zero.",
@@ -252,6 +265,10 @@
         "type": "int"
       }
     }
+  },
+  "historySearchInWords": "Inside another word",
+  "@historySearchInWords": {
+    "description": "Search meals: the heading over the meals that have the letters typed only as a part of another word, below those that have the word itself. 'egg' is typed: 'Fried egg' is above it, 'Eggplant' under it."
   },
   "historySearchNone": "No meals match “{query}”.",
   "@historySearchNone": {

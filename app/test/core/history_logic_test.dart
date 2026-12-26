@@ -733,6 +733,67 @@ void main() {
     });
   });
 
+  group('days with little logged', () {
+    AverageDay of(List<num> kcals) => HistorySummary.range(
+        HistoryRange.days30,
+        [
+          for (final (i, kcal) in kcals.indexed)
+            _day(isoDate(DateTime(2026, 12, 20 - i)), kcal),
+        ],
+        now).average!;
+
+    test('are in the average, which says how many and what it is without', () {
+      final average = of([2000, 1900, 300, 2100, 0]);
+      expect(average.kcal, 1260);
+      expect(average.days, 5);
+      expect(average.unfinished, (days: 2, without: 2000));
+    });
+
+    test('are less than a third of the middle day', () {
+      expect(of([1800, 1800, 600]).unfinished, isNull);
+      expect(of([1800, 1800, 599]).unfinished, (days: 1, without: 1800));
+      expect(of([300, 300, 12000]).unfinished, isNull,
+          reason: 'a feast makes no other day short');
+      expect(of([12000, 1500, 1600]).unfinished, isNull);
+    });
+
+    test('are not told among fewer than three', () {
+      expect(of([2000, 100]).unfinished, isNull);
+      expect(of([100]).unfinished, isNull);
+      expect(of([0, 0, 0]).unfinished, isNull);
+    });
+
+    test('do not pass for a change from the days before', () {
+      // Every day is the same; in one half some were not logged to the end.
+      ({int days, int kcal})? change(int shortNow, int shortBefore) =>
+          HistorySummary.range(
+              HistoryRange.days30,
+              [
+                for (var i = 1; i < 60; i++)
+                  _day(
+                      isoDate(DateTime(2026, 12, 21 - i)),
+                      i <= shortNow || i >= 60 - shortBefore ? 200 : 2000),
+              ],
+              now).change;
+      expect(change(0, 0), (days: 30, kcal: 0));
+      expect(change(0, 6), isNull);
+      expect(change(6, 0), isNull);
+      expect(change(6, 6)!.kcal.abs(), lessThan(20));
+      expect(change(0, 1), isNotNull, reason: 'one of thirty');
+    });
+
+    test('do not count today, which is not in the average', () {
+      final days = [
+        ..._every(DateTime(2026, 12, 10), DateTime(2026, 12, 20), kcal: 2000),
+        _day('2026-12-21', 200),
+      ];
+      final average =
+          HistorySummary.range(HistoryRange.days30, days, now).average!;
+      expect(average.leavesOutToday, isTrue);
+      expect(average.unfinished, isNull);
+    });
+  });
+
   group('the average day\'s protein, carbs and fat', () {
     test('is over the days the calories are averaged over', () {
       final s = _all([
