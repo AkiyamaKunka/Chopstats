@@ -114,6 +114,33 @@
   "@todayPickedNote": {
     "description": "Today, the second, smaller line of the todayPickedChecking row. A tap on the row opens Recent photos."
   },
+  "todayPickedWaiting": "{count, plural, =1{1 picked photo not analyzed yet} other{{count} picked photos not analyzed yet}}",
+  "@todayPickedWaiting": {
+    "description": "Today, the first line of the row for photos picked in Recent photos that could not be sent (no connection, a refused key) once that screen was left. The reason stands under it, then retry; a tap on the row opens Recent photos. No full stop.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "todayPickedRemove": "{count, plural, =1{Don't log this photo} other{Don't log these photos}}",
+  "@todayPickedRemove": {
+    "description": "Today, the x of the todayPickedWaiting row, for a screen reader and as its tooltip: the app forgets that these photos were picked. The photos themselves stay in the library.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "todayPickedRemoved": "{count, plural, =1{This photo will not be logged.} other{These photos will not be logged.}}",
+  "@todayPickedRemoved": {
+    "description": "The message after the x of the todayPickedWaiting row, with assistUndo.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
   "todayEmptyTitle": "No meals logged yet today.",
   "todayEmptyHint": "Tap \"Log\" below to add one from a photo, a description or by hand. With \"Watch Camera Roll\" on, new food photos log themselves.",
   "@todayEmptyHint": {
@@ -3272,6 +3299,27 @@
     "placeholders": {
       "reason": {
         "type": "String"
+      }
+    }
+  },
+  "pickedNotYetMsg": "Not analyzed yet ({reason}).",
+  "@pickedNotYetMsg": {
+    "description": "The first sentence of outcomePickWaitsMsg. reason is reasonNetwork or another reason*, with no full stop of its own.",
+    "placeholders": {
+      "reason": {
+        "type": "String"
+      }
+    }
+  },
+  "outcomePickWaitsMsg": "{line} {count, plural, =1{The photo waits on Today.} other{The {count} photos wait on Today.}}",
+  "@outcomePickWaitsMsg": {
+    "description": "Message about photos picked in Recent photos that could not be sent while the user was elsewhere in the app. line is pickedNotYetMsg or another whole sentence that says why. Today has the row todayPickedWaiting for them, with Retry.",
+    "placeholders": {
+      "line": {
+        "type": "String"
+      },
+      "count": {
+        "type": "int"
       }
     }
   },

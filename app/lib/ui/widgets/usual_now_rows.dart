@@ -10,17 +10,23 @@
 /// way to one would log a food: they go above the others, with as many foods
 /// as the sheet has room to grow by, two, one or none. Where there is no room
 /// for both, the foods give way to the photos: My usual foods has a row of its
-/// own in the sheet. The foods stand alone where not even the photos fit. At
+/// own in the sheet. On a small phone the photos join as one low row. The
+/// foods stand alone where not even that fits. At
 /// large text the foods are the last section instead, without the photos, and
 /// the sheet keeps its height.
+///
+/// The photos are read again when the user comes back from the Camera (or any
+/// other app) to the open sheet.
 ///
 /// With nothing usual at this hour and no photo just taken, or lists that
 /// cannot be read, the sheet stays as it opened; My usual foods has the rest
 /// and its own Retry, and Recent photos every photo.
 library;
 
+import 'dart:async' show unawaited;
 import 'dart:typed_data' show Uint8List;
 
+import 'package:flutter/foundation.dart' show listEquals;
 import 'package:flutter/material.dart';
 
 import '../../services/usual/usual_foods.dart';
@@ -56,7 +62,11 @@ class SheetPhotos {
 }
 
 /// What may join the sheet.
-typedef _Joined = ({List<UsualMeal> meals, List<RecentAsset> photos});
+typedef _Joined = ({
+  List<UsualMeal> meals,
+  List<RecentAsset> photos,
+  bool small,
+});
 
 class UsualNowRows extends StatefulWidget {
   const UsualNowRows({
@@ -83,7 +93,8 @@ class UsualNowRows extends StatefulWidget {
   State<UsualNowRows> createState() => _UsualNowRowsState();
 }
 
-class _UsualNowRowsState extends State<UsualNowRows> {
+class _UsualNowRowsState extends State<UsualNowRows>
+    with WidgetsBindingObserver {
   static const int _maxRows = 2;
 
   /// The sheet's opening, once it is watched.
@@ -94,6 +105,12 @@ class _UsualNowRowsState extends State<UsualNowRows> {
 
   /// How long the foods wait for the photos, once the sheet is open.
   static const _photosWait = Duration(milliseconds: 400);
+
+  /// The usual foods that may join, once they are read.
+  List<UsualMeal>? _meals;
+
+  /// The app was out of view, behind the Camera perhaps.
+  bool _wasHidden = false;
 
   /// What may join, the most first: the first one that fits does. Empty
   /// until it is read.
@@ -124,6 +141,7 @@ class _UsualNowRowsState extends State<UsualNowRows> {
     if (_opening != null || (widget.usual == null && widget.photos == null)) {
       return;
     }
+    WidgetsBinding.instance.addObserver(this);
     _photos = _readPhotos();
     final opening = _opening = ModalRoute.of(context)!.animation!;
     if (opening.isCompleted) {
@@ -136,7 +154,39 @@ class _UsualNowRowsState extends State<UsualNowRows> {
   @override
   void dispose() {
     _opening?.removeStatusListener(_onOpening);
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.hidden) _wasHidden = true;
+    if (state != AppLifecycleState.resumed || !_wasHidden) return;
+    _wasHidden = false;
+    unawaited(_lookAgain());
+  }
+
+  /// Whoever opens the sheet and has no photo yet goes to the Camera and comes
+  /// back to it: that photo is there then. What stands there changes only when
+  /// the photos did.
+  Future<void> _lookAgain() async {
+    if (_meals == null || widget.photos == null) return;
+    final photos = await _readPhotos();
+    final meals = _meals;
+    if (!mounted || _logging || meals == null || _measuring) return;
+    final joined = _tries.firstOrNull;
+    final now = joined?.photos ?? const <RecentAsset>[];
+    if (listEquals([for (final p in photos) p.id], [for (final p in now) p.id])) {
+      return;
+    }
+    if (photos.isNotEmpty && now.isNotEmpty) {
+      setState(() => _tries = [
+            (meals: joined!.meals, photos: photos, small: joined.small)
+          ]);
+      return;
+    }
+    _above = null;
+    _measure(_triesOf(meals, photos));
   }
 
   void _onOpening(AnimationStatus status) {
@@ -177,21 +227,30 @@ class _UsualNowRowsState extends State<UsualNowRows> {
     final photos =
         await _photos!.timeout(_photosWait, onTimeout: () => const []);
     if (!mounted) return;
-    _measure([
+    _meals = meals;
+    _measure(_triesOf(meals, photos));
+  }
+
+  static List<_Joined> _triesOf(
+          List<UsualMeal> meals, List<RecentAsset> photos) =>
+      [
       if (photos.isNotEmpty) ...[
         for (var n = meals.length; n > 0; n--)
-          (meals: meals.sublist(0, n), photos: photos),
-        (meals: const [], photos: photos),
+          (meals: meals.sublist(0, n), photos: photos, small: false),
+        (meals: const [], photos: photos, small: false),
+        (meals: const [], photos: photos, small: true),
       ],
       for (var n = meals.length; n > 0; n--)
-        (meals: meals.sublist(0, n), photos: const []),
-    ]);
-  }
+        (meals: meals.sublist(0, n), photos: const [], small: false),
+      ];
+
+  bool _measuring = false;
 
   /// Lays the first of [tries] out, out of sight, for [_place]. None:
   /// nothing joins.
   void _measure(List<_Joined> tries) {
     setState(() => _tries = tries);
+    _measuring = tries.isNotEmpty;
     if (tries.isEmpty) return;
     WidgetsBinding.instance.addPostFrameCallback((_) => _place());
   }
@@ -213,6 +272,7 @@ class _UsualNowRowsState extends State<UsualNowRows> {
       _measure(_tries.sublist(1));
       return;
     }
+    _measuring = false;
     setState(() {
       _above = above;
       if (!above && room > 0) _height = height(_sectionsKey);
@@ -280,7 +340,7 @@ class _UsualNowRowsState extends State<UsualNowRows> {
   }
 
   Widget _sections(BuildContext context, _Joined joined) {
-    final (:meals, :photos) = joined;
+    final (:meals, :photos, :small) = joined;
     final from = widget.photos;
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -293,6 +353,7 @@ class _UsualNowRowsState extends State<UsualNowRows> {
             photos: photos,
             thumbnail: from.thumbnail,
             now: from.now,
+            small: small,
             onTap: (photo) {
               // A food is being logged: the sheet closes with it.
               if (!_logging) from.onTap(photo);

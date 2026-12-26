@@ -13,23 +13,38 @@
 /// photo of the system picker is in no line, and nothing shows it: its row is
 /// no button, as a tap would only open the picker again.
 ///
+/// When the line has ended early (no connection, a refused key) and its screen
+/// was left, the row says how many photos are not analyzed yet and why, with
+/// Retry and an x ([PickedPhotoQueue.waitsOnToday]). They were dropped then,
+/// and a meal was missing from the day without a word.
+///
 /// Screen readers: its name does not count, as with the photo scan's row. A
 /// live region is read out again when its name changes, and that would be
 /// once for every photo.
 library;
 
+import 'dart:async' show Timer;
+
+import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/material.dart';
 
+import '../ai_consent.dart' show ensureAiConsent;
+import '../ai_setup.dart' show AiFix, aiFixFor, aiSetUpSince;
 import '../l10n.dart';
+import '../lighter_model.dart';
+import '../outcome_text.dart';
 import '../picked_photo_queue.dart';
 import '../theme/tokens.dart';
 import '../unit_text.dart' show noBreakSpace;
 import 'grouped.dart' show GroupedCard, kGroupInset;
 import 'meal_parts.dart' show scaledGlyph;
 import 'small_spinner.dart';
+import 'usual_offer_card.dart'
+    show kUsualUndoSnackDuration, showUsualSnack, usualUndoPersists;
 
-class PickedPhotosRow extends StatelessWidget {
-  const PickedPhotosRow({super.key, required this.line, this.onShow});
+class PickedPhotosRow extends StatefulWidget {
+  const PickedPhotosRow(
+      {super.key, required this.line, this.onShow, this.onFix});
 
   final PickedPhotoQueue line;
 
@@ -37,13 +52,59 @@ class PickedPhotosRow extends StatelessWidget {
   /// button.
   final VoidCallback? onShow;
 
+  /// Opens the page of this fix, and completes when the user is back; null:
+  /// the way there is that of Recent photos.
+  final Future<void> Function(AiFix fix)? onFix;
+
+  @override
+  State<PickedPhotosRow> createState() => _PickedPhotosRowState();
+}
+
+class _PickedPhotosRowState extends State<PickedPhotosRow> {
+  PickedPhotoQueue get line => widget.line;
+
+  /// While it runs, Retry or the x was just tapped and something else stands
+  /// there: the second tap of a double tap is not meant for that. The row
+  /// keeps its height for as long, so it is not for a meal under it either.
+  Timer? _tapped;
+  double _height = 0;
+
+  void _onTapped() {
+    _tapped?.cancel();
+    final box = context.findRenderObject();
+    setState(() {
+      _height = box is RenderBox && box.hasSize ? box.size.height : 0;
+      _tapped = Timer(kDoubleTapTimeout, () => setState(() => _tapped = null));
+    });
+  }
+
+  @override
+  void dispose() {
+    _tapped?.cancel();
+    super.dispose();
+  }
+
   @override
   Widget build(BuildContext context) => ListenableBuilder(
         listenable: line,
         builder: (context, _) {
-          final child = line.checking || line.checkingOutside
+          final row = line.checking || line.checkingOutside
               ? _row(context)
-              : const SizedBox(width: double.infinity);
+              : line.waitsOnToday
+                  ? _WaitingRow(
+                      line: line,
+                      onShow: widget.onShow,
+                      onFix: widget.onFix,
+                      onTapped: _onTapped)
+                  : const SizedBox(width: double.infinity);
+          final child = IgnorePointer(
+            ignoring: _tapped != null,
+            child: ConstrainedBox(
+              constraints:
+                  BoxConstraints(minHeight: _tapped == null ? 0 : _height),
+              child: row,
+            ),
+          );
           // As the other rows here open and close: the meals under it slide
           // instead of jumping. (An AnimatedSize of zero duration asserts in
           // its layout.)
@@ -63,7 +124,7 @@ class PickedPhotosRow extends StatelessWidget {
     final theme = Theme.of(context);
     final colors = context.colors;
     final inLine = line.checking;
-    final onShow = inLine ? this.onShow : null;
+    final onShow = inLine ? widget.onShow : null;
     final current = inLine ? line.current : 1;
     final total = inLine ? line.total : 1;
     final text = l.todayPickedChecking(current, total);
@@ -120,6 +181,205 @@ class PickedPhotosRow extends StatelessWidget {
             ],
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// The photos of a line that ended early and was left: how many, why, and
+/// Retry; Fix or Set up AI first where only the AI's settings can put it right.
+/// Under the daily limit a tap opens Recent photos, whose bar has the way on.
+class _WaitingRow extends StatefulWidget {
+  const _WaitingRow(
+      {required this.line,
+      required this.onShow,
+      required this.onFix,
+      required this.onTapped});
+
+  final PickedPhotoQueue line;
+  final VoidCallback? onShow;
+  final Future<void> Function(AiFix fix)? onFix;
+
+  /// Retry or the x was tapped, and the row is about to change.
+  final VoidCallback onTapped;
+
+  @override
+  State<_WaitingRow> createState() => _WaitingRowState();
+}
+
+class _WaitingRowState extends State<_WaitingRow> {
+  bool _asking = false;
+
+  /// The consent first, as before every send: the AI service may be another
+  /// one than the user allowed when they picked the photos.
+  Future<void> _retry() async {
+    if (_asking) return;
+    _asking = true;
+    final line = widget.line;
+    final allowed = await ensureAiConsent(context, line.settings);
+    _asking = false;
+    if (!allowed || !line.waitsOnToday) return;
+    if (mounted) widget.onTapped();
+    line.retry();
+  }
+
+  /// The key, the model or the AI service is put right there, and the photos go
+  /// on. Back without a change, nothing is sent: it would be refused the same.
+  Future<void> _fix(AiFix fix) async {
+    final settings = widget.line.settings;
+    Object now() => (
+          settings.provider,
+          settings.apiKey,
+          settings.model,
+          settings.serverBaseUrl,
+          settings.serverBackend,
+          settings.serverModel,
+        );
+    final before = now();
+    await widget.onFix!(fix);
+    if (mounted && widget.line.waitsOnToday && now() != before) await _retry();
+  }
+
+  void _remove() {
+    final line = widget.line;
+    final count = line.unanswered;
+    widget.onTapped();
+    final putBack = line.takeAway();
+    final l = context.l10n;
+    final messenger = ScaffoldMessenger.of(context);
+    showUsualSnack(
+        messenger,
+        SnackBar(
+          key: const Key('pickedRemovedSnack'),
+          duration: kUsualUndoSnackDuration,
+          persist: putBack != null && usualUndoPersists(messenger),
+          content: Text(l.todayPickedRemoved(count)),
+          action: putBack == null
+              ? null
+              : SnackBarAction(label: l.assistUndo, onPressed: putBack),
+        ));
+  }
+
+  @override
+  Widget build(BuildContext context) => ListenableBuilder(
+      listenable: widget.line.settings.changes,
+      builder: (context, _) => _card(context));
+
+  Widget _card(BuildContext context) {
+    final line = widget.line;
+    final stopped = line.stopped;
+    if (stopped == null) return const SizedBox(width: double.infinity);
+    final l = context.l10n;
+    final theme = Theme.of(context);
+    final colors = context.colors;
+    final settings = line.settings;
+    final outcome = stopped.outcome;
+    final setUpSince = aiSetUpSince(settings, outcome);
+    final lighter = lighterModelForPicked(settings, outcome);
+    final fix = setUpSince || lighter != null || widget.onFix == null
+        ? null
+        : aiFixFor(outcome);
+    // A key can have been put right in Settings: Retry stands beside Fix.
+    final canRetry = lighter == null &&
+        settings.canAnalyze &&
+        (setUpSince || fix != null || aiFixFor(outcome) == null);
+    final onShow = widget.onShow;
+    final why = lighter != null
+        ? lighterModelPickedText(l, settings, lighter)
+        : setUpSince
+            ? l.pickedNotSentYet
+            : pickedWaitingText(l, outcome,
+                pausedUntil: settings.quotaPauseUntil);
+    return GroupedCard(
+      key: const Key('pickedWaitingRow'),
+      margin: const EdgeInsets.fromLTRB(kGroupInset, 8, kGroupInset, 0),
+      // The x is as large as a finger needs: its own space stands in for the
+      // cell's padding on its sides.
+      padding: const EdgeInsets.fromLTRB(AppSpace.cardPadding, 4, 4, 4),
+      onTap: onShow,
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(
+                  vertical: AppSpace.cardPadding - 4),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  ExcludeSemantics(
+                    child: SizedBox.square(
+                      dimension: 22,
+                      child: Icon(Icons.warning_amber_rounded,
+                          size: 22, color: colors.warning),
+                    ),
+                  ),
+                  const SizedBox(width: AppSpace.s12),
+                  Expanded(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(l.todayPickedWaiting(line.unanswered),
+                            key: const Key('pickedWaitingText'),
+                            style: theme.textTheme.bodyMedium
+                                ?.copyWith(color: colors.label)),
+                        Padding(
+                          padding: const EdgeInsets.only(top: AppSpace.s2),
+                          child: Text(why,
+                              key: const Key('pickedWaitingWhy'),
+                              style: theme.textTheme.bodySmall
+                                  ?.copyWith(color: colors.secondaryLabel)),
+                        ),
+                        if (canRetry || fix != null || onShow != null) ...[
+                          const SizedBox(height: AppSpace.s12),
+                          Wrap(
+                            spacing: AppSpace.s8,
+                            runSpacing: AppSpace.s8,
+                            children: [
+                              if (fix != null)
+                                FilledButton.tonal(
+                                  key: const Key('pickedWaitingFix'),
+                                  onPressed: () => _fix(fix),
+                                  child: Text(fix == AiFix.setUp
+                                      ? l.setUpAi
+                                      : l.fixAction),
+                                ),
+                              if (canRetry && fix != null)
+                                TextButton(
+                                  key: const Key('pickedWaitingRetry'),
+                                  onPressed: _retry,
+                                  child: Text(l.retry),
+                                )
+                              else if (canRetry)
+                                FilledButton.tonal(
+                                  key: const Key('pickedWaitingRetry'),
+                                  onPressed: _retry,
+                                  child: Text(l.retry),
+                                )
+                              else if (fix == null)
+                                FilledButton.tonal(
+                                  key: const Key('pickedWaitingShow'),
+                                  onPressed: onShow,
+                                  child: Text(l.addPhotosTitle),
+                                ),
+                            ],
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          IconButton(
+            key: const Key('pickedWaitingRemove'),
+            tooltip: l.todayPickedRemove(line.unanswered),
+            icon: const Icon(Icons.close),
+            onPressed: _remove,
+          ),
+        ],
       ),
     );
   }

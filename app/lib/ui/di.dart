@@ -21,6 +21,7 @@ import '../core/contracts.dart';
 import '../core/mainland_edition.dart' show asksAppStoreCountry;
 import '../core/near_copy.dart' show NearCopyStore;
 import '../core/outcome_kind.dart' show AnalysisErrorKind;
+import '../core/photo_marks.dart' show PhotoMarkStore;
 import '../data/meals_dao_impl.dart';
 import '../l10n/app_localizations.dart' show AppLocalizations;
 import '../services/analysis_keep_alive.dart';
@@ -688,8 +689,18 @@ class AppServices {
                 notify: notify,
                 reveals: mealReveals,
                 notifyView: notifyView),
+        sayUnreadable: () => notify?.call(
+            localizationsFor(settings.appLanguage).addPhotoUnreadable),
         store: LocalNoBackupStore.platform(),
         keepAlive: keepAlive);
+    // Photos that wait on Today for a Retry: the scan may have logged one.
+    Future<void> dropLoggedPicks() async {
+      if (dao case final PhotoMarkStore marks) {
+        await pickedPhotos.dropLogged(marks.photoMarks);
+      }
+    }
+
+    mealsChangedSignal.addListener(() => unawaited(dropLoggedPicks()));
     // The meals described in words, estimated and logged one after another
     // while the user goes on. One line for the app: what was in it when the
     // phone closed the app goes on at the next start ([startWatching]).
@@ -1024,6 +1035,8 @@ class AppServices {
     Future<void> startWatching() async {
       unawaited(describedMeals.resume());
       unawaited(pickedPhotos.resume());
+      // Of those that wait again, one may be logged by now.
+      unawaited(pickedPhotos.resume().then((_) => dropLoggedPicks()));
       // Photos' question can wait for its answer as long as the user likes,
       // and a launch iOS makes in the background cannot even show it. The
       // job below is how most photos are logged, so it does not wait with

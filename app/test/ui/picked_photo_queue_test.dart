@@ -9,6 +9,7 @@ import 'dart:async';
 import 'package:calorie_tracker/core/coerce.dart' show isoDate;
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/outcome_kind.dart';
+import 'package:calorie_tracker/core/photo_marks.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
 import 'package:calorie_tracker/services/analysis_keep_alive.dart';
@@ -845,7 +846,7 @@ void main() {
     });
 
     test('it ends early: said once, with the number of photos that were not '
-        'sent, and they are dropped', () async {
+        'sent, and they wait on Today', () async {
       final w = _World();
       w
         ..pick('a')
@@ -861,15 +862,17 @@ void main() {
       expect(said.retryable, isTrue);
       expect(said.picked, isTrue);
       expect(said.unsent, 2);
-      expect(w.queue.stopped, isNull);
-      expect(w.queue.stateOf('b'), isNull);
+      expect(said.waits, isTrue);
+      expect(w.queue.waitsOnToday, isTrue);
+      expect(w.queue.unanswered, 3);
       w.queue.retry();
       await settle();
-      expect(w.sentIds, ['a']);
+      expect(w.queue.waitsOnToday, isFalse);
+      expect(w.sentIds, ['a', 'a']);
     });
 
-    test('it ends early while the screen closes: said, and a screen opened '
-        'right after finds no line', () async {
+    test('it ends early while the screen closes: said, and it waits on Today',
+        () async {
       final w = _World();
       w
         ..pick('a')
@@ -878,8 +881,9 @@ void main() {
       w.there = false; // gone back, and still drawn for a moment
       await w.answer('a', _offline);
       expect(w.said.single.unsent, 1);
-      expect(w.queue.stopped, isNull);
-      expect(w.queue.stateOf('b'), isNull);
+      w.queue.leave(w._take);
+      expect(w.queue.waitsOnToday, isTrue);
+      expect(w.queue.stateOf('b'), PickedPhotoState.waiting);
     });
 
     test('a failure for good that ends it says so too', () async {
@@ -937,8 +941,8 @@ void main() {
       expect(w.queue.checked, 3);
     });
 
-    test('a line that stands still is dropped as the screen closes, and so is '
-        'one that is over', () async {
+    test('a line that stands still waits on Today as the screen closes; one '
+        'that is over is dropped', () async {
       final w = _World();
       w.answers['a'] = [_offline];
       w
@@ -946,9 +950,10 @@ void main() {
         ..pick('b');
       await settle();
       expect(w.queue.stopped, isNotNull);
+      expect(w.queue.waitsOnToday, isFalse, reason: 'its bar shows it');
       w.leave();
-      expect(w.queue.stopped, isNull);
-      expect(w.queue.stateOf('b'), isNull);
+      expect(w.queue.waitsOnToday, isTrue);
+      expect(w.queue.unanswered, 2);
       expect(w.said, isEmpty, reason: 'the screen has shown it');
 
       final done = _World();
@@ -959,6 +964,78 @@ void main() {
       done.leave();
       expect(done.queue.checked, 0);
       expect(done.queue.lastMeal, isNull);
+    });
+  });
+
+  group('photos that wait on Today', () {
+    /// a and b, of which a could not be sent, and the screen left.
+    Future<_World> waiting() async {
+      final w = _World();
+      w.answers['a'] = [_offline];
+      w
+        ..pick('a')
+        ..pick('b');
+      await settle();
+      w.answers.clear();
+      w.leave();
+      return w;
+    }
+
+    test('another photo is picked: they go along, the first one first',
+        () async {
+      final w = await waiting();
+      w.there = true;
+      w.queue.enter(w._take);
+      w.pick('c');
+      await settle();
+      expect(w.sentIds, ['a', 'a']);
+      await w.answer('a', _saved(1));
+      await w.answer('b', _saved(2));
+      await w.answer('c', _saved(3));
+      expect(w.queue.cameTo(PhotoOutcomeKind.saved), 3);
+    });
+
+    test('taken away, nothing is sent; Undo puts them back as they were',
+        () async {
+      final w = await waiting();
+      final undo = w.queue.takeAway()!;
+      expect(w.queue.waitsOnToday, isFalse);
+      expect(w.queue.unanswered, 0);
+      undo();
+      expect(w.queue.waitsOnToday, isTrue);
+      expect(w.queue.unanswered, 2);
+      expect(w.queue.stateOf('a'), PickedPhotoState.stopped);
+      await settle();
+      expect(w.sentIds, ['a']);
+    });
+
+    test('Undo while another photo is checked: they come after it', () async {
+      final w = await waiting();
+      final undo = w.queue.takeAway()!;
+      w.pick('c');
+      await settle();
+      undo();
+      expect(w.queue.unanswered, 3);
+      await w.answer('c', _saved(3));
+      expect(w.sentIds, ['a', 'c', 'a']);
+      await w.answer('a', _saved(1));
+      await w.answer('b', _saved(2));
+      expect(w.queue.waitsOnToday, isFalse);
+    });
+
+    test('the scan has logged one meanwhile: it leaves, the others wait',
+        () async {
+      final w = await waiting();
+      Future<Map<String, PhotoMark>> marks(Map<String, DateTime> at) async => {
+            'a': const PhotoMark(PhotoMarkKind.logged, mealId: 4),
+            'b': const PhotoMark(PhotoMarkKind.nearCopy, mealId: 4),
+          };
+      await w.queue.dropLogged(marks);
+      expect(w.queue.unanswered, 1);
+      expect(w.queue.waitsOnToday, isTrue);
+      w.queue.retry();
+      await settle();
+      expect(w.sentIds, ['a', 'b']);
     });
   });
 

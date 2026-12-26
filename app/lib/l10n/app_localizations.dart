@@ -204,6 +204,24 @@ abstract class AppLocalizations {
   /// **'The result shows here when it is ready.'**
   String get todayPickedNote;
 
+  /// Today, the first line of the row for photos picked in Recent photos that could not be sent (no connection, a refused key) once that screen was left. The reason stands under it, then retry; a tap on the row opens Recent photos. No full stop.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 picked photo not analyzed yet} other{{count} picked photos not analyzed yet}}'**
+  String todayPickedWaiting(int count);
+
+  /// Today, the x of the todayPickedWaiting row, for a screen reader and as its tooltip: the app forgets that these photos were picked. The photos themselves stay in the library.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{Don\'t log this photo} other{Don\'t log these photos}}'**
+  String todayPickedRemove(int count);
+
+  /// The message after the x of the todayPickedWaiting row, with assistUndo.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{This photo will not be logged.} other{These photos will not be logged.}}'**
+  String todayPickedRemoved(int count);
+
   /// No description provided for @todayEmptyTitle.
   ///
   /// In en, this message translates to:
@@ -4768,6 +4786,18 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This photo was not analyzed ({reason}) — pick it again later.'**
   String outcomePickRetryMsg(String reason);
+
+  /// The first sentence of outcomePickWaitsMsg. reason is reasonNetwork or another reason*, with no full stop of its own.
+  ///
+  /// In en, this message translates to:
+  /// **'Not analyzed yet ({reason}).'**
+  String pickedNotYetMsg(String reason);
+
+  /// Message about photos picked in Recent photos that could not be sent while the user was elsewhere in the app. line is pickedNotYetMsg or another whole sentence that says why. Today has the row todayPickedWaiting for them, with Retry.
+  ///
+  /// In en, this message translates to:
+  /// **'{line} {count, plural, =1{The photo waits on Today.} other{The {count} photos wait on Today.}}'**
+  String outcomePickWaitsMsg(String line, int count);
 
   /// Snackbar for several photos picked on Recent photos, when the user has left the screen and the checking ended early. {line} is the snackbar of the photo it ended at, a whole sentence (outcomePickRetryMsg or outcomeFailedKeptMsg); {count} is how many photos behind it were dropped without being sent.
   ///

@@ -95,6 +95,39 @@ class AppLocalizationsEn extends AppLocalizations {
   String get todayPickedNote => 'The result shows here when it is ready.';
 
   @override
+  String todayPickedWaiting(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count picked photos not analyzed yet',
+      one: '1 picked photo not analyzed yet',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String todayPickedRemove(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'Don\'t log these photos',
+      one: 'Don\'t log this photo',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String todayPickedRemoved(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'These photos will not be logged.',
+      one: 'This photo will not be logged.',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get todayEmptyTitle => 'No meals logged yet today.';
 
   @override
@@ -3332,6 +3365,22 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String outcomePickRetryMsg(String reason) {
     return 'This photo was not analyzed ($reason) — pick it again later.';
+  }
+
+  @override
+  String pickedNotYetMsg(String reason) {
+    return 'Not analyzed yet ($reason).';
+  }
+
+  @override
+  String outcomePickWaitsMsg(String line, int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'The $count photos wait on Today.',
+      one: 'The photo waits on Today.',
+    );
+    return '$line $_temp0';
   }
 
   @override

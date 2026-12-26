@@ -73,6 +73,7 @@ class JustTakenPhotos extends StatelessWidget {
     required this.thumbnail,
     required this.now,
     required this.onTap,
+    this.small = false,
   });
 
   final List<RecentAsset> photos;
@@ -82,11 +83,49 @@ class JustTakenPhotos extends StatelessWidget {
   final DateTime now;
   final ValueChanged<RecentAsset> onTap;
 
+  /// For a small phone: the newest two, smaller, with the words beside them
+  /// and not over them.
+  final bool small;
+  static const int _smallMost = 2;
+  static const double _smallSide = 48;
+
   /// The side of a square, where four fit beside each other.
   static const double _side = 76;
 
   @override
-  Widget build(BuildContext context) => GroupedSection(
+  Widget build(BuildContext context) => small ? _small(context) : _row(context);
+
+  Widget _small(BuildContext context) {
+    final shown = photos.take(_smallMost).toList();
+    return GroupedSection(
+      children: [
+        GroupedRow.custom(
+          showChevron: false,
+          child: Row(
+            children: [
+              for (final (i, photo) in shown.indexed) ...[
+                SizedBox.square(
+                  dimension: _smallSide,
+                  child: _square(context, i, photo),
+                ),
+                const SizedBox(width: AppSpace.s8),
+              ],
+              const SizedBox(width: AppSpace.s4),
+              Expanded(
+                child: Text(
+                  context.l10n.addJustTaken,
+                  style: Theme.of(context).textTheme.bodySmall
+                      ?.copyWith(color: context.colors.secondaryLabel),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _row(BuildContext context) => GroupedSection(
     header: context.l10n.addJustTaken,
     children: [
       GroupedRow.custom(
@@ -121,7 +160,7 @@ class JustTakenPhotos extends StatelessWidget {
       label: photoTileLabel(
         context,
         index: i,
-        total: photos.length,
+        total: small ? min(photos.length, _smallMost) : photos.length,
         takenAt: photo.createdAt,
         now: now,
       ),
