@@ -777,13 +777,26 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
     if (_entries.contains(entry) != inLine || entry._state != state) return;
     final logged = state == DescribedState.logged;
     if (inLine && _inView(entry)) {
-      if (logged) entry._shown = Timer(loggedFor, () => _drop(entry));
+      if (logged) _showFor(entry);
       return;
     }
     try {
       announce?.call(this, entry);
     } catch (_) {}
     if (logged) _drop(entry);
+  }
+
+  /// The row of a logged meal stays for [loggedFor] with the app in front.
+  /// From behind the question for notifications, which the first meal brings
+  /// up, nobody has read it: it has the whole time again after the answer.
+  void _showFor(DescribedMeal entry, [Duration left = loggedFor]) {
+    if (left <= Duration.zero) return _drop(entry);
+    const step = Duration(seconds: 1);
+    entry._shown = Timer(step, () {
+      final state = WidgetsBinding.instance.lifecycleState;
+      final inFront = state == null || state == AppLifecycleState.resumed;
+      _showFor(entry, inFront ? left - step : loggedFor);
+    });
   }
 
   void _drop(DescribedMeal entry) {

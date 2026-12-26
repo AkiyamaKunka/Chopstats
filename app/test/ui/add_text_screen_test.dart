@@ -452,6 +452,21 @@ void main() {
       expect(await sent(tester), ('2026-12-31', '07:00 PM'));
     });
 
+    testWidgets('a whole day told the next morning: the day before is offered, '
+        'each meal at its time', (tester) async {
+      now = DateTime(2026, 12, 22, 9, 59);
+      await open(tester);
+      await tester.enterText(_field,
+          'oatmeal for breakfast, a burrito at noon, pasta for dinner');
+      await tester.pumpAndSettle();
+      expect(choices(tester),
+          ['Yesterday, Dec 21, 8:00 AM, 12:00 PM, 7:00 PM', 'Today']);
+      expect(chosen(tester, '2026-12-22'), isTrue);
+      await tester.tap(_choice('2026-12-21'));
+      await tester.pumpAndSettle();
+      expect(await sent(tester), ('2026-12-21', '08:00 AM'));
+    });
+
     testWidgets('a time that may not be the meal\'s is only offered',
         (tester) async {
       await open(tester);

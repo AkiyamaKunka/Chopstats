@@ -1292,6 +1292,24 @@ void main() {
       expect(line.entries, isEmpty);
     });
 
+    testWidgets('a logged row behind a question of the phone has its whole '
+        'time after the answer', (tester) async {
+      final line = open();
+      final entry = line.add('eggs');
+      line.enter(entry, () => true);
+      await drawn(tester);
+      expect(line.entries.single.state, DescribedState.logged);
+      // The question for notifications, at the first meal.
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.inactive);
+      await tester.pump(DescribedMeals.loggedFor * 3);
+      expect(line.entries, [entry]);
+      tester.binding.handleAppLifecycleStateChanged(AppLifecycleState.resumed);
+      await tester.pump(DescribedMeals.loggedFor - const Duration(seconds: 1));
+      expect(line.entries, [entry]);
+      await tester.pump(const Duration(seconds: 1));
+      expect(line.entries, isEmpty);
+    });
+
     testWidgets('a row out of view says nothing: it is told', (tester) async {
       final line = open();
       final entry = line.add('eggs');

@@ -11,8 +11,9 @@
 ///  * It could be another one: "last Monday" on a Thursday, 24号火鸡, "Christmas
 ///    dinner".
 ///
-/// Before 4 AM "tonight" (今晚) is the evening that has just ended, and a time
-/// that is still to come ("ramen at 8 pm") may be one of the day before.
+/// Before 4 AM "tonight" (今晚) is the evening that has just ended. A time that
+/// is still to come may be one of the day before: "ramen at 8 pm" typed at
+/// midnight, "pasta for dinner" typed in the morning.
 ///
 /// A meal of the day the words were typed on has a time of its own as well,
 /// [MealWhen.earlier]: "an apple at 3 pm", 午饭吃了面, typed in the evening.
@@ -121,6 +122,22 @@ MealWhen mealWhen(String words, DateTime now) {
           counted: true,
           minute: time.minute);
     }
+    // "Pasta for dinner", 晚饭吃了面, typed in the morning: dinner is still to
+    // come today, and was probably the one of last night.
+    if (earlier != null &&
+        now.hour >= _nightEnds &&
+        _farAhead(time.meals.lastOrNull ?? earlier, now, clock: time.clock) &&
+        time.todaySure &&
+        !_notThen.hasMatch(text) &&
+        !_justNow.hasMatch(text) &&
+        !_together.hasMatch(text) &&
+        _daysNamed(text, now).isEmpty) {
+      return MealWhen(
+          day: isoDate(addCalendarDays(now, -1)),
+          sure: false,
+          counted: true,
+          minute: time.minute);
+    }
     return MealWhen(
         minute: time.minute,
         earlier: earlier,
@@ -132,6 +149,15 @@ MealWhen mealWhen(String words, DateTime now) {
   }
   return MealWhen(
       day: isoDate(day), sure: sure, counted: counted, minute: time.minute);
+}
+
+/// Whether [minute] of the day is so far ahead of [now] that a meal of today
+/// cannot have been eaten then: a clock by an hour, the usual time of a meal
+/// from noon on by four. Lunch at ten and dinner at four are early ones of
+/// today.
+bool _farAhead(int minute, DateTime now, {required bool clock}) {
+  final ahead = minute - (now.hour * 60 + now.minute);
+  return clock ? ahead > 60 : ahead > 240 && minute >= 12 * 60;
 }
 
 /// The usual times of the meals in [words] that name two or more, in the order
@@ -898,7 +924,7 @@ final _notThen = _re(r"\b(?:skip\w*|missed|no|before|after|until|till?|since"
     r'(?:eat|have|had|eaten)\b'
     r'|\bbreakfast (?:burritos?|sandwich(?:es)?|wraps?|tacos?|muffins?|cereals?'
     r'|sausages?|bars?|rolls?|biscuits?|tea|potatoes|pizza|blend)\b'
-    r'|\bdinner mints?\b'
+    r'|\bdinner (?:mints?|rolls?)\b'
     r'|\b(?:english|irish|all[- ]day|tv) (?:breakfast|dinner)\b'
     '|没(?:有|怎么)?吃(?!完|饱|太|多)|早餐(?:饼|奶|包|肠|麦片|店|机)|晚餐包'
     '|全[日天]早餐'
