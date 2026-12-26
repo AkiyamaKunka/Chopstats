@@ -4,7 +4,7 @@ This version makes the first steps easier, reads the day and the time out of wha
 • Log: when Chopstats may see all your photos, the ones you just took are on the Log sheet, one tap away. Touch and hold the app icon to log a photo, describe a meal or open My usual foods.
 • Describe a meal: write "last night", "on Monday", "Christmas Eve" or "at 3 pm", and the page offers that day and time before anything is logged. Describe a whole day at once, and each meal gets a time of its own.
 • Gemini's daily limit: go on with a simpler Gemini model in one tap. What was waiting is sent too.
-• Edit meal: take half of a food or double it, remove one with Undo, and see every number while you do. Right after a photo, Correct with a note takes you there.
+• Edit meal: take half of a food or double it, remove one with Undo, and see every number while you do. Right after a photo, tap Correct with a note to tell your AI what was different.
 • History: each day names its meals. Touch the chart to read a day, open any day from the calendar, search for a food, share a past day.
 • Body: your 7-day average runs through your weigh-ins, and waist, chest and hip have pages of their own.
 • Today: protein, carbs and fat by name; swipe a meal to the left to delete it. When photos are not being logged, Today says why and opens the fix.
