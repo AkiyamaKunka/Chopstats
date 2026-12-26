@@ -261,7 +261,7 @@ void main() {
       analyzer.nextError = 'Doubao does not let this account use the model '
           "yet: activate it in the provider's console.";
       expect((await zh().handleText('x')).single.text,
-          '❌ ${AppLocalizationsZh().errBadModelDoubao}');
+          '❌ ${AppLocalizationsZh().errModelNotActivatedDoubao}');
       analyzer.nextError = 'Qwen does not let this account use the model '
           "yet: activate it in the provider's console.";
       expect((await zh().handleText('x')).single.text,

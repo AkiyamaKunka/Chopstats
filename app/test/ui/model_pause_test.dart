@@ -612,7 +612,7 @@ void main() {
           inInclusiveRange(115, 120));
       for (final l in [AppLocalizationsEn(), AppLocalizationsZh()]) {
         expect(outcomeSnackbar(l, notes.single),
-            contains(l.errBadModelDoubao));
+            contains(l.errModelNotActivatedDoubao));
         expect(
             autoScanPausedLine(l,
                 kind: s.analysisBlockedKind,

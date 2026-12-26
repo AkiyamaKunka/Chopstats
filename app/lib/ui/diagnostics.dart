@@ -415,6 +415,13 @@ class ProviderDiagnostics {
       yield DiagResult(
           l.diagStagePhoto, DiagStatus.fail, l.diagPhotoPermFail,
           detail: photo.error, fix: l.errServerSignInText);
+    } else if (!isServer &&
+        classifyAnalysisError(photo.error) == AnalysisErrorKind.billing) {
+      // The photo is kept until there is credit, but no minute of waiting
+      // brings any.
+      yield DiagResult(
+          l.diagStagePhoto, DiagStatus.fail, l.diagPhotoPermFail,
+          detail: photo.error, fix: topUpFix(l, provider));
     } else if (serverLimitText(l, photo.error) case final limit?) {
       // Not photo.error: its time is written for the app to read.
       yield DiagResult(

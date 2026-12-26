@@ -582,6 +582,25 @@ void main() {
       expect(auth.detail, empty);
       expect(auth.fix, l.diagFixTopUp);
     });
+
+    // The photo row called it a busy server, to be tried in a minute.
+    test('a photo refused for the balance says the same ($locale)', () async {
+      const empty = 'Provider balance or credits exhausted — check your '
+          'Gemini billing.';
+      final results = await _diag(
+        analyzer: _okAnalyzer()
+          ..onProbeKey = ((_) async =>
+              const KeyProbe(KeyProbeResult.outOfCredit, message: empty))
+          ..nextPhotoOutcome =
+              const AnalysisOutcome(
+                  error: empty, retryable: true, wall: Duration.zero),
+        l10n: l,
+      ).run().toList();
+      final photo = results.singleWhere((r) => r.stage == l.diagStagePhoto);
+      expect(photo.status, DiagStatus.fail);
+      expect(photo.summary, l.diagPhotoPermFail);
+      expect(photo.fix, l.diagFixTopUp);
+    });
   }
 
   test('a rate-limited key warns differently from an empty account',

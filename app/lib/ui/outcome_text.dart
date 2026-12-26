@@ -197,9 +197,19 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
         AnalysisErrorKind.modelRefused =>
           l.errServerModelRefused(serverReason(o.message) ?? _bare(o.message)),
         AnalysisErrorKind.serverNotReady => serverNotReadyText(l, o.message),
-        AnalysisErrorKind.none || AnalysisErrorKind.unknown => o.message,
+        AnalysisErrorKind.none ||
+        AnalysisErrorKind.unknown =>
+          requestFailedText(l, o.message),
       };
   }
+}
+
+/// A refusal the app knows no reason for, by its HTTP status; any other
+/// [message] as it came.
+String requestFailedText(AppLocalizations l, String message) {
+  final status =
+      RegExp(r'^Provider request failed: HTTP (\d{3})$').firstMatch(message);
+  return status == null ? message : l.errRequestFailed(status.group(1)!);
 }
 
 /// Why the picked photo [o] was not analyzed, and what to do about it: in
@@ -214,7 +224,9 @@ String pickedFailureText(AppLocalizations l, PhotoOutcome o,
     {required DateTime? pausedUntil}) {
   if (o.reason == notSentYetReason) return l.pickedNotSentYet;
   if (o.errorKind == AnalysisErrorKind.noApiKey) return l.pickedNoAiYet;
-  if (o.errorKind == AnalysisErrorKind.billing) return l.errBillingText;
+  if (o.errorKind == AnalysisErrorKind.billing) {
+    return billingText(l, o.message, photo: false);
+  }
   if (o.errorKind != AnalysisErrorKind.quotaPaused) {
     // As a photo picked here: the own server's final lines name Photo
     // Coverage for other photos, and that page may not list this one.
@@ -785,11 +797,10 @@ bool isModelNotFree(String? message) =>
 
 /// The line for a key whose account or project may not use the service
 /// ([AnalysisErrorKind.accountBlocked]): Google's project, a Doubao model
-/// that is not activated, which its bad-model line explains, or a Qwen model
-/// that is not open to the key.
+/// that is not activated, or a Qwen model that is not open to the key.
 String accountBlockedText(AppLocalizations l, String? message) {
   final m = message ?? '';
-  if (m.startsWith('Doubao')) return l.errBadModelDoubao;
+  if (m.startsWith('Doubao')) return l.errModelNotActivatedDoubao;
   if (m.startsWith('Qwen')) return l.errBadModelQwen;
   return l.errProjectBlocked;
 }

@@ -42,7 +42,11 @@ const _wrapped = <String, List<String>>{
   'apiKeyNotOfThis': ['lib/ui/screens/settings/api_key_page.dart'],
   'apiKeyOfOther': ['lib/ui/screens/settings/api_key_page.dart'],
   'apiKeyOfOtherNotSaved': ['lib/ui/screens/settings/api_key_page.dart'],
-  'apiKeyRefused': ['lib/ui/screens/settings/api_key_status.dart'],
+  'apiKeyRefused': [
+    'lib/ui/screens/settings/api_key_status.dart',
+    'lib/ui/screens/settings/provider_page.dart',
+  ],
+  'apiKeyServiceDown': ['lib/ui/screens/settings/api_key_status.dart'],
   'apiKeySwitchTo': ['lib/ui/screens/settings/api_key_page.dart'],
   'assistVia': ['lib/ui/widgets/assist_source_card.dart'],
   'assistViaSaved': ['lib/ui/widgets/assist_source_card.dart'],
