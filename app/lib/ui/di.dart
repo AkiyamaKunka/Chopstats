@@ -206,6 +206,9 @@ class AppServices {
         // A repair must never block startup.
       }
     }
+    // Before the catch-up below: a photo the app was checking when it was
+    // closed is checked again now.
+    await releaseInterruptedPhotos(dao);
     // The app's daily restaurant-lookup ledger (design R6b: 20 a day, in
     // shared_preferences): every lookup client counts against it.
     final assistBudget =
@@ -244,6 +247,7 @@ class AppServices {
         ledgerStatus: (hash) async => (await dao.photoStatus(hash))?.status,
         resting: () => settings.autoScanRestKind,
         held: () => settings.autoScanHeldKind,
+        watching: () => settings.watcherEnabled,
         settledIds: dao is NearCopyStore
             ? (dao as NearCopyStore).settledAssetIds
             : null);

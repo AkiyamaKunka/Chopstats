@@ -123,6 +123,12 @@ class TodayScreen extends StatefulWidget {
   /// over. Null shows no Retry.
   final Future<void> Function()? onRetryScan;
 
+  /// That row's way to AI Provider, while a pause that is ended there holds
+  /// the scan; and its way to full photo access, while the app cannot see
+  /// every photo. Null shows no button.
+  final VoidCallback? onOpenAiProvider;
+  final Future<void> Function()? onFixPhotoAccess;
+
   /// That row's Photo Coverage button, for photos no scan sends by itself.
   /// Null shows no button.
   final VoidCallback? onShowUncheckedPhotos;
@@ -154,6 +160,8 @@ class TodayScreen extends StatefulWidget {
       this.scanStatus,
       this.restoring,
       this.onRetryScan,
+      this.onOpenAiProvider,
+      this.onFixPhotoAccess,
       this.onShowUncheckedPhotos,
       this.similarPhotos,
       this.described,
@@ -771,7 +779,14 @@ class TodayScreenState extends State<TodayScreen>
                   null => null,
                   final settings => (model) =>
                       useLighterModel(context, settings, model),
-                }),
+                },
+                pausedFix: () => switch (widget.settings) {
+                      final settings?
+                          when autoScanFixedInProvider(settings) =>
+                        widget.onOpenAiProvider,
+                      _ => null,
+                    },
+                onFixAccess: widget.onFixPhotoAccess),
           if (widget.restoring case final restoring?)
             RestoringRow(progress: restoring),
           if (widget.described case final line?)

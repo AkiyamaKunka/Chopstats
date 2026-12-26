@@ -45,8 +45,8 @@ import 'ai_consent.dart'
         confirmAiRecipientChange,
         ensureAiConsent,
         watchedRecipientUnasked;
-import 'ai_setup.dart' show openAiSetup;
-import 'background_glue.dart' show foregroundCatchUp;
+import 'ai_setup.dart' show openAiProvider, openAiSetup;
+import 'background_glue.dart' show foregroundCatchUp, tellPhotoAccess;
 import 'backup_sheets.dart';
 import 'coverage_route.dart' show photoCoverageRoute;
 import 'format.dart' show PhoneClockScope, isoDate;
@@ -58,6 +58,7 @@ import 'l10n.dart';
 import 'theme/app_dialog.dart' show appAlertDialog;
 import 'theme/app_theme.dart';
 import 'screens/history_screen.dart';
+import 'screens/meal_editor_screen.dart' show MealEditorScreen;
 import 'screens/meal_search_page.dart' show MealSearchPage;
 import 'screens/settings/data_section.dart' show saveStatusLine;
 import 'screens/settings/provider_page.dart';
@@ -69,6 +70,7 @@ import 'widgets/grouped.dart' show ContentWidthCap;
 import 'widgets/meal_result_sheet.dart' show showMealCheckSheet;
 import 'widgets/nav_bar_band.dart';
 import 'widgets/nav_bar_dimming.dart';
+import 'widgets/photo_access.dart' show fixPhotoAccess;
 import 'widgets/restaurant_consent_sheet.dart';
 import 'widgets/route_stack.dart';
 import 'widgets/shared_photos_back_guard.dart';
@@ -1392,6 +1394,10 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     try {
       await s.settings.reloadAutoScanBlock();
     } catch (_) {}
+    // Today says so while a pause met there holds the scan, or while the
+    // phone shows the app only some of the photos.
+    s.photoScanStatus?.refresh();
+    unawaited(tellPhotoAccess(s.photoIntake));
     // One predicate for "an automatic analysis could succeed" (key, no
     // quota latch, no rejected-key/region latch): don't read photo bytes
     // for nothing.
@@ -1436,16 +1442,23 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     });
   }
 
+  /// The button of Today's line about photos the app cannot see.
+  Future<void> _fixPhotoAccess() async {
+    final s = widget.services;
+    await fixPhotoAccess(s.openSystemSettings);
+    await tellPhotoAccess(s.photoIntake);
+  }
+
   /// Today's line about photos no scan sends by itself
   /// (PhotoScanStatus.unchecked): Photo Coverage, back to the day the first
-  /// of them was taken. The line goes: it has told the user.
+  /// of them was taken, checked as it opens. The line goes once the photos
+  /// are on that page; a look at it alone, or a check left half-way, leaves
+  /// it.
   void _showUncheckedPhotos() {
     final s = widget.services;
     final status = s.photoScanStatus;
     final photos = status?.unchecked;
     if (status == null || photos == null) return;
-    status.unchecked = null;
-    unawaited(forgetUncheckedPhotos());
     unawaited(Navigator.of(context).push(photoCoverageRoute(
       auditor: s.coverage!,
       processPhoto: s.processPhoto!,
@@ -1456,7 +1469,33 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
           calendarDaysBetween(photos.from, DateTime.now()) + 1),
       library: s.photoLibrary,
       keepAlive: s.analysisKeepAlive,
+      openMeal: _editMeal,
+      checkNow: true,
+      onChecked: () {
+        status.unchecked = null;
+        unawaited(forgetUncheckedPhotos());
+      },
     )));
+  }
+
+  /// Edit meal, opened from Photo Coverage as Today's cards open it.
+  Future<void> _editMeal(BuildContext context, Meal meal) async {
+    final s = widget.services;
+    await Navigator.of(context).push(MaterialPageRoute<void>(
+      builder: (_) => MealEditorScreen(
+          dao: s.dao,
+          meal: meal,
+          inUse: s.mealInUse,
+          assist: s.restaurantAssist,
+          settings: s.settings,
+          noteCorrector: noteCorrectorOf(s.executor),
+          usual: s.usualFoods,
+          mealsChanged: mealsChangedSignal,
+          similarPhotos: s.similarPhotos,
+          thumbs: s.thumbs),
+    ));
+    s.thumbs?.evict(meal.id);
+    signalMealsChanged();
   }
 
   /// The tab widgets as last placed in the IndexedStack.
@@ -1513,6 +1552,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 scanStatus: s.photoScanStatus,
                 restoring: s.cloudBackup?.restoring,
                 onRetryScan: s.retryPhotoScan,
+                onOpenAiProvider: () => openAiProvider(context, s)
+                    .then((_) => _onAiSetUpClosed()),
+                onFixPhotoAccess: _fixPhotoAccess,
                 onShowUncheckedPhotos:
                     s.coverage == null || s.processPhoto == null
                         ? null
@@ -1548,6 +1590,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
               coverage: s.coverage,
               processPhoto: s.processPhoto,
               photoLibrary: s.photoLibrary,
+              openMeal: _editMeal,
               analysisKeepAlive: s.analysisKeepAlive,
               startClaudeAuth: s.startClaudeAuth,
               completeClaudeAuth: s.completeClaudeAuth,

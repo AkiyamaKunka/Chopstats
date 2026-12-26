@@ -3,11 +3,31 @@
 /// Android's own picker is the photo step.
 library;
 
+import 'package:flutter/foundation.dart'
+    show TargetPlatform, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../../services/photo/photo_library.dart'
     show PhotoAccessFix, reselectPhotoAccess;
 import '../l10n.dart';
+
+/// Whether the phone's own dialog can widen the app's photo access without
+/// leaving the app: Android 14 and later. On an iPhone only the Settings app
+/// gives access to every photo.
+bool get fixesPhotoAccessInPlace =>
+    defaultTargetPlatform == TargetPlatform.android;
+
+/// The way to full photo access for Watch Camera Roll: on Android the
+/// reselect dialog, or system settings ([open]) when it cannot help (no
+/// access before or after it: a permanent denial, below Android 14, an
+/// error); on iPhone system settings.
+Future<void> fixPhotoAccess(Future<void> Function()? open) async {
+  if (fixesPhotoAccessInPlace &&
+      await reselectPhotoAccess() != PhotoAccessFix.openSettings) {
+    return;
+  }
+  await open?.call();
+}
 
 /// Says why photos are missing and offers the rest. Shown above the photos
 /// AND in place of "no recent photos": with none chosen, the camera roll is

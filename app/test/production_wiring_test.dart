@@ -506,6 +506,7 @@ void main() {
           r'async => \(await dao\.photoStatus\(hash\)\)\?\.status, '
           r'resting: \(\) => settings\.autoScanRestKind, '
           r'held: \(\) => settings\.autoScanHeldKind, '
+          r'watching: \(\) => settings\.watcherEnabled, '
           r'settledIds: dao is NearCopyStore '
           r'\? \(dao as NearCopyStore\)\.settledAssetIds : null\);',
         ),
@@ -2125,6 +2126,14 @@ void main() {
           reason: '${file.path} sets the test override',
         );
       }
+    });
+
+    test('di.dart lets go of the photos a closed app left in work before '
+        'any scan starts', () {
+      final body = init();
+      final at = body.indexOf('await releaseInterruptedPhotos(dao);');
+      expect(at, greaterThan(body.indexOf('await openFoodLog();')));
+      expect(at, lessThan(body.indexOf('createPhotoIntake(')));
     });
 
     // After the notification ask's settling (which must see the launch's

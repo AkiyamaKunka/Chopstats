@@ -111,7 +111,7 @@ void main() {
       reason: 'mid-run the tiles show no edit affordance',
     );
 
-    await tester.tap(find.text('S3.jpg'), warnIfMissed: false);
+    await tester.tap(find.byKey(const ValueKey('coveragePhoto_s3')), warnIfMissed: false);
     await tester.pump();
     await tester.pump();
     expect(manualCalls, 0);
@@ -298,10 +298,13 @@ void main() {
           await tester.pumpAndSettle();
           expect(tester.takeException(), isNull, reason: key);
         }
-        // File names wrap at AX5 instead of 'IMG_00…'.
+        // Day and time wrap at AX5 instead of 'Jul 2…'.
         // Bottom (failed) to top (never scanned).
-        for (final name in const ['IMG_0003.jpg', 'IMG_0001.jpg']) {
-          final text = find.text(name);
+        for (final name in const ['f3', 'm1']) {
+          final text = find.descendant(
+            of: find.byKey(ValueKey('coveragePhoto_$name')),
+            matching: find.byType(Text),
+          );
           await tester.scrollUntilVisible(
             text,
             -200,

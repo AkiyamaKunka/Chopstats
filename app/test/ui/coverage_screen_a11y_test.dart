@@ -14,6 +14,7 @@
 library;
 
 import 'dart:async';
+import 'dart:ui' show CheckedState;
 
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
@@ -64,12 +65,12 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// A photo row as it is read: its name, then its date line as drawn.
-  String rowLabel(WidgetTester tester, String name) {
-    final tile = tester.widget<ListTile>(
-        find.ancestor(of: find.text(name), matching: find.byType(ListTile)));
-    return '$name\n${(tile.subtitle! as Text).data}';
-  }
+  /// A photo row as it is read: when it was taken.
+  String rowLabel(WidgetTester tester, String id) => tester
+      .widget<Text>(find.descendant(
+          of: find.byKey(ValueKey('coveragePhoto_$id')),
+          matching: find.byType(Text)))
+      .data!;
 
   void expectStop(WidgetTester tester, String text,
       {required String label, bool header = false, bool button = false}) {
@@ -92,24 +93,41 @@ void main() {
     await runCheck(tester);
 
     final header = l.covJudgedNotFood(1);
-    final row = rowLabel(tester, 'Screenshot_order.jpg');
+    final row = rowLabel(tester, 'a9');
     expectStop(tester, header, label: header, header: true);
     expectStop(tester, l.covAnalyzeAgain,
         label: l.covAnalyzeAgain, button: true);
-    expectStop(tester, 'Screenshot_order.jpg', label: row, button: true);
+    expectStop(tester, row, label: row, button: true);
+    // To pick, and picked once tapped; the pencil is a stop of its own.
+    CheckedState checked() => tester
+        .getSemantics(find.text(row))
+        .getSemanticsData()
+        .flagsCollection
+        .isChecked;
+    expect(checked(), CheckedState.isFalse);
+    await tester.tap(find.text(row));
+    await tester.pumpAndSettle();
+    expect(checked(), CheckedState.isTrue);
+    await tester.tap(find.text(row));
+    await tester.pumpAndSettle();
+    expect(checked(), CheckedState.isFalse);
+    final pencil =
+        tester.getSemantics(find.byTooltip(l.covEnterYourself));
+    expect(pencil.id, isNot(tester.getSemantics(find.text(row)).id));
+    expect(pencil.getSemanticsData().flagsCollection.isButton, isTrue);
     expectStop(tester, l.covNotFoodHelp, label: l.covNotFoodHelp);
     expect(
         spokenLabels(tester),
         containsAllInOrder([
           header,
           l.covAnalyzeAgain,
-          row.replaceAll('\n', ' | '),
+          row,
           l.covNotFoodHelp,
         ]));
     handle.dispose();
   });
 
-  testWidgets('rows that open nothing are stops of their own too, and the '
+  testWidgets('rows without a pencil are stops of their own too, and the '
       '"…and N more" line is the last stop', (tester) async {
     final handle = tester.ensureSemantics();
     // A tall screen: every row and the line under them on it.
@@ -119,8 +137,7 @@ void main() {
     // 61 never scanned: 60 rows drawn, one more counted under them.
     library.assets = [
       for (var i = 1; i <= 61; i++)
-        FakeAsset('m$i', 'IMG_$i.jpg', DateTime(2026, 7, 26, 8, i % 60),
-            bytesOf(i)),
+        FakeAsset('m$i', 'IMG_$i.jpg', DateTime(2026, 7, 26, 8, i), bytesOf(i)),
     ];
     await runCheck(tester, manual: false);
 
@@ -134,7 +151,7 @@ void main() {
     ];
     expect(names, hasLength(60));
     for (final name in [names.first, names[30], names.last]) {
-      expectStop(tester, name, label: rowLabel(tester, name));
+      expectStop(tester, name, label: name, button: true);
     }
     expectStop(tester, more, label: more);
     final spoken = spokenLabels(tester);
@@ -143,8 +160,8 @@ void main() {
         containsAllInOrder([
           header,
           l.covLogAll,
-          for (final name in names)
-            rowLabel(tester, name).replaceAll('\n', ' | '),
+          ...names,
+          l.covMissingHelp,
           more,
         ]));
     expect(spoken.last, more);

@@ -3839,6 +3839,18 @@ abstract class AppLocalizations {
   /// **'Log all'**
   String get covLogAll;
 
+  /// Photo Coverage, the button of the never scanned photos in place of Log all (covLogAll) while the user has picked some of them.
+  ///
+  /// In en, this message translates to:
+  /// **'Log {count}'**
+  String covLogPicked(int count);
+
+  /// No description provided for @covMissingHelp.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap the photos that show a meal to log only those. Each photo is one AI request.'**
+  String get covMissingHelp;
+
   /// No description provided for @covMoreLogAll.
   ///
   /// In en, this message translates to:
@@ -3857,10 +3869,22 @@ abstract class AppLocalizations {
   /// **'Analyze again'**
   String get covAnalyzeAgain;
 
+  /// Photo Coverage, in place of Analyze again (covAnalyzeAgain) while the user has picked some of the photos judged not food.
+  ///
+  /// In en, this message translates to:
+  /// **'Analyze {count} again'**
+  String covAnalyzePicked(int count);
+
+  /// The name of the pencil button on a photo row in Photo Coverage: opens the form to type the meal in, without the AI.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter it yourself'**
+  String get covEnterYourself;
+
   /// No description provided for @covNotFoodHelp.
   ///
   /// In en, this message translates to:
-  /// **'The AI saw no food in these photos. If one was a meal, tap it to enter it yourself, or use \"Analyze again\" to ask the AI again.'**
+  /// **'The AI saw no food in these photos. \"Analyze again\" asks it about all of them. If one was a meal, tap that photo to ask about it alone, or its pencil to enter it yourself.'**
   String get covNotFoodHelp;
 
   /// No description provided for @covFailedEarlier.
@@ -3875,10 +3899,16 @@ abstract class AppLocalizations {
   /// **'Retry all'**
   String get covRetryAll;
 
+  /// Photo Coverage, in place of Retry all (covRetryAll) while the user has picked some of the photos that failed.
+  ///
+  /// In en, this message translates to:
+  /// **'Retry {count}'**
+  String covRetryPicked(int count);
+
   /// No description provided for @covFailedHelp.
   ///
   /// In en, this message translates to:
-  /// **'\"Retry all\" asks the AI again (the same error often comes back); tap a row to enter it yourself.'**
+  /// **'\"Retry all\" asks the AI again (the same error often comes back). Tap photos to retry only those, or a pencil to enter that one yourself.'**
   String get covFailedHelp;
 
   /// No description provided for @covMoreRetryAll.
@@ -3999,11 +4029,17 @@ abstract class AppLocalizations {
   /// **'…and {count} more.'**
   String covMoreNotFood(int count);
 
-  /// No description provided for @covUnnamedPhoto.
+  /// Photo Coverage, the header over the photos that became meals.
   ///
   /// In en, this message translates to:
-  /// **'(unnamed photo)'**
-  String get covUnnamedPhoto;
+  /// **'Logged ({count})'**
+  String covLogged(int count);
+
+  /// No description provided for @covShowLogged.
+  ///
+  /// In en, this message translates to:
+  /// **'Show logged photos'**
+  String get covShowLogged;
 
   /// No description provided for @covDone.
   ///

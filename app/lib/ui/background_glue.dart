@@ -503,6 +503,47 @@ DateTime? cachedBackgroundWatermark(SharedPreferences prefs,
         {DateTime Function() clock = DateTime.now}) =>
     _usableWatermark(prefs.getString(backgroundWatermarkPrefsKey), clock());
 
+/// At the app's start: lets go of the photo the app was checking when it was
+/// closed. Its place in the ledger said "in work" for the next 20 minutes
+/// (SqfliteMealsDao.staleProcessingAge), as a background run might hold it:
+/// opened again before that, the app logged the photo neither by itself, nor
+/// on Retry, nor when the user picked it ("still being analyzed").
+///
+/// Background runs say when they begin and end (background_runs.dart), so
+/// the wait is only for one that may still be at work. One that begins while
+/// this looks takes its photos later than that, and keeps them. Should the
+/// record miss a run, the photo is sent once more, never logged twice (the
+/// ownership stamp, core/contracts.dart PhotoReservationResult).
+Future<void> releaseInterruptedPhotos(MealsDao dao,
+    {DateTime Function() clock = DateTime.now,
+    Future<List<BackgroundRunRecord>> Function() loadRuns = readBackgroundRuns,
+    bool? iPhone}) async {
+  if (dao is! InterruptedPhotoStore) return;
+  try {
+    final before = clock();
+    final limit =
+        (iPhone ?? Platform.isIOS) ? iosRunDeadline : androidRunDeadline;
+    if (backgroundRunMayBeAlive(await loadRuns(),
+        now: before, limit: limit + const Duration(minutes: 1))) {
+      return;
+    }
+    await (dao as InterruptedPhotoStore).releaseInterrupted(before);
+  } catch (_) {
+    // The photo waits its 20 minutes, as before.
+  }
+}
+
+/// Tells Today's row (scan_status.dart) whether the app may read every photo
+/// now, as the phone says it; nothing changes when it does not say. At each
+/// return to the app: a catch-up asks it too, but none runs while a pause
+/// holds the scan. [LibraryPhotoIntake.start] tells it at launch.
+Future<void> tellPhotoAccess(PhotoIntake? intake) async {
+  if (intake is! ReachesBack || intake is! ReportsPhotoScans) return;
+  final access = await (intake as ReachesBack).hasFullAccess();
+  if (access == null) return;
+  (intake as ReportsPhotoScans).scanStatus?.blind = !access;
+}
+
 /// The app's launch/resume catch-up over the full lookback window — the
 /// pipeline [PhotoPipeline.bind] attached processes each photo — which
 /// also moves the BACKGROUND watermark over what it covered. It used to

@@ -40,7 +40,12 @@ Future<MealsDao> openFoodLog() async {
   }
 }
 
-class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
+class SqfliteMealsDao
+    implements
+        MealsDao,
+        NearCopyStore,
+        PhotoMarkStore,
+        InterruptedPhotoStore {
   SqfliteMealsDao(this._db, {DateTime Function()? clock})
       : _clock = clock ?? DateTime.now;
 
@@ -894,6 +899,17 @@ class SqfliteMealsDao implements MealsDao, NearCopyStore, PhotoMarkStore {
     // whatever Skip near-copy photos says: off, no claim deletes them.
     await _pruneNearCopies(_db);
   }
+
+  @override
+  Future<void> releaseInterrupted(DateTime before) => _releaseProcessing(
+        'chat_id = ? AND status = ? AND source = ? AND last_seen_at < ?',
+        [
+          localChatId,
+          IngestionStatus.processing.name,
+          MealSource.appWatch,
+          before.toIso8601String(),
+        ],
+      );
 
   /// Shared ledger upsert: UPDATE the (chat_id, image_hash) row; if absent,
   /// INSERT it. Runs on a [DatabaseExecutor] so saveMeal can call it inside

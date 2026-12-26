@@ -132,13 +132,23 @@ class PhotoScanStatus extends ChangeNotifier {
   /// [settledIds]: those of some library ids whose photo is known to have a
   /// verdict (NearCopyStore.settledAssetIds). The scan leaves them out of
   /// the photos it says look unchecked.
+  ///
+  /// [watching]: whether Watch Camera Roll is on. While it is, a [held] scan
+  /// is worth a word even when no photo is known to wait ([paused]): a pause
+  /// met before the app was opened keeps the scan from looking at all. Null:
+  /// never.
   PhotoScanStatus(
-      {this.ledgerStatus, this.resting, this.held, this.settledIds});
+      {this.ledgerStatus,
+      this.resting,
+      this.held,
+      this.settledIds,
+      this.watching});
 
   final Future<IngestionStatus?> Function(String hash)? ledgerStatus;
   final AnalysisErrorKind? Function()? resting;
   final AnalysisErrorKind? Function()? held;
   final Future<Set<String>> Function(List<String> assetIds)? settledIds;
+  final bool Function()? watching;
 
   /// Scans running now. They nest: the catch-up holds one around the
   /// window scan and the late-import pass, and a scan the live watcher
@@ -209,6 +219,19 @@ class PhotoScanStatus extends ChangeNotifier {
   UncheckedPhotos? _unchecked;
   set unchecked(UncheckedPhotos? value) => _update(() => _unchecked = value);
 
+  /// The app may not read every photo of the library, while Watch Camera
+  /// Roll is on: photos taken now are never logged. Set from what the phone
+  /// says when the watcher starts and at each return to the app; [reset]
+  /// clears it.
+  bool get blind => _blind && _watching;
+  bool _blind = false;
+  set blind(bool value) => _update(() => _blind = value);
+
+  /// Watch Camera Roll is on and something holds every photo ([held]).
+  bool get paused => _watching && !canRetry;
+
+  bool get _watching => watching?.call() ?? false;
+
   /// Why they wait: what holds them all now ([held]), else why the newest
   /// of them that has a reason was let go; null when there is none to give.
   AnalysisErrorKind? get waitingKind {
@@ -225,7 +248,12 @@ class PhotoScanStatus extends ChangeNotifier {
 
   /// What the row shows now: records and enum values compare by value.
   Object get _shown => switch (phase) {
-        PhotoScanPhase.idle => (PhotoScanPhase.idle, unchecked),
+        PhotoScanPhase.idle => (
+            PhotoScanPhase.idle,
+            unchecked,
+            blind,
+            paused ? held?.call() : null
+          ),
         PhotoScanPhase.checking => (PhotoScanPhase.checking, current, total),
         PhotoScanPhase.waiting =>
           (PhotoScanPhase.waiting, waitingCount, waitingKind, canRetry),
@@ -233,7 +261,7 @@ class PhotoScanStatus extends ChangeNotifier {
 
   /// What the listeners were told last. A pause begins and ends outside of
   /// this object ([held]).
-  Object _told = (PhotoScanPhase.idle, null);
+  Object _told = (PhotoScanPhase.idle, null, false, null);
 
   /// Runs [change], then tells the listeners if what the row shows moved.
   void _update(void Function() change) {
@@ -440,6 +468,7 @@ class PhotoScanStatus extends ChangeNotifier {
       _done.clear();
       _waiting.clear();
       _unchecked = null;
+      _blind = false;
       _checking = null;
       _found = false;
     });

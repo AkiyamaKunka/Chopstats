@@ -2296,6 +2296,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get covLogAll => '全部记录';
 
   @override
+  String covLogPicked(int count) {
+    return '记录 $count 张';
+  }
+
+  @override
+  String get covMissingHelp => '点选拍了食物的照片，就只记录选中的。每张照片会向 AI 发送一次请求。';
+
+  @override
   String covMoreLogAll(int count) {
     return '…还有 $count 张 ——「全部记录」会覆盖全部。';
   }
@@ -2309,7 +2317,16 @@ class AppLocalizationsZh extends AppLocalizations {
   String get covAnalyzeAgain => '重新分析';
 
   @override
-  String get covNotFoodHelp => 'AI 认为这些照片里没有食物。如果其中有一餐，点它手动记录，或用「重新分析」再问一次 AI。';
+  String covAnalyzePicked(int count) {
+    return '重新分析 $count 张';
+  }
+
+  @override
+  String get covEnterYourself => '手动记录';
+
+  @override
+  String get covNotFoodHelp =>
+      'AI 认为这些照片里没有食物。「重新分析」会全部再问一次 AI。如果其中有一餐，点选那张照片就只分析它，或点铅笔手动记录。';
 
   @override
   String covFailedEarlier(int count) {
@@ -2320,7 +2337,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get covRetryAll => '全部重试';
 
   @override
-  String get covFailedHelp => '「全部重试」会再问一次 AI（同样的错误多半会重现）；点某一行可以手动记录。';
+  String covRetryPicked(int count) {
+    return '重试 $count 张';
+  }
+
+  @override
+  String get covFailedHelp =>
+      '「全部重试」会再问一次 AI（同样的错误多半会重现）。点选照片就只重试选中的，或点铅笔手动记录。';
 
   @override
   String covMoreRetryAll(int count) {
@@ -2432,7 +2455,12 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get covUnnamedPhoto => '（未命名照片）';
+  String covLogged(int count) {
+    return '已记录（$count）';
+  }
+
+  @override
+  String get covShowLogged => '显示已记录的照片';
 
   @override
   String covDone(String label, int count) {
