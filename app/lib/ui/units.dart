@@ -12,11 +12,13 @@ library;
 
 import 'package:flutter/widgets.dart';
 
+import '../l10n/app_localizations.dart';
 import 'format.dart' show formatOneDecimal;
 import 'services.dart' show SettingsStore;
 
 const double _kgPerLb = 0.45359237; // exact, by definition
 const double _cmPerIn = 2.54; // exact, by definition
+const double _kmPerMile = 1.609344; // exact, by definition
 
 double kgToLb(double kg) => kg / _kgPerLb;
 double lbToKg(double lb) => lb * _kgPerLb;
@@ -45,6 +47,15 @@ double weightFromInput(double value, bool imperial) =>
 
 double girthFromInput(double value, bool imperial) =>
     imperial ? inToCm(value) : value;
+
+/// The distance of an activity, '5.25 km' or '3 mi': stored in km, and a run
+/// of 3 miles that the AI wrote down as 4.83 km is 3 miles again.
+String distanceText(AppLocalizations l, num km, {required bool imperial}) {
+  final shown = (imperial ? km / _kmPerMile : km)
+      .toStringAsFixed(2)
+      .replaceFirst(RegExp(r'\.?0+$'), '');
+  return imperial ? l.nlMilesAmount(shown) : l.nlKmAmount(shown);
+}
 
 /// Whole numbers bare, otherwise one decimal — the Body screen's format.
 String fmtBodyValue(double v) => formatOneDecimal(v);

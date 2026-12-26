@@ -1921,12 +1921,13 @@ void planTuningTests() {
       await tester.pumpAndSettle();
       final hint = find.byKey(const Key('mealCardsOffHint'));
       expect(tester.widget<Text>(hint).data,
-          'To get meal alerts, allow notifications.');
+          'To be told when a meal is logged, allow notifications.');
       await tester.tap(find.byKey(const Key('mealCardsOffOpenSettings')));
       await tester.pumpAndSettle();
       expect(opened, 1);
       expect(tester.widget<Text>(hint).data,
-          'Notifications are off, so there are no meal alerts.');
+          'Notifications are off, so nothing tells you when a meal is '
+              'logged.');
 
       await tester.tap(find.byKey(const Key('mealCardsToggle')));
       await tester.pumpAndSettle();

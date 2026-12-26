@@ -545,6 +545,7 @@ class _DayDetailScreenState extends State<DayDetailScreen>
                             LoggedActivityRows(
                               dao: widget.dao,
                               activities: _activities,
+                              settings: widget.settings,
                               margin: const EdgeInsets.only(top: AppSpace.s8),
                               onDeleted: () async {
                                 if (mounted) await _load();

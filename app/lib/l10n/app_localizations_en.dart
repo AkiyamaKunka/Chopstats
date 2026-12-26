@@ -627,10 +627,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get mealCardsOffHint =>
-      'Notifications are off, so there are no meal alerts.';
+      'Notifications are off, so nothing tells you when a meal is logged.';
 
   @override
-  String get mealCardsAllowHint => 'To get meal alerts, allow notifications.';
+  String get mealCardsAllowHint =>
+      'To be told when a meal is logged, allow notifications.';
 
   @override
   String get settingsRowSkipNearCopies => 'Skip Near-Copy Photos';
@@ -3992,6 +3993,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String nlWeightLoggedLb(String lb, String date) {
+    return '⚖️ Logged $lb lb for $date.';
+  }
+
+  @override
   String get nlActivityUnreadable =>
       '🏃 I couldn\'t find any activity numbers to log. Try “burned 450 kcal running 5 km”.';
 
@@ -4008,6 +4014,11 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String nlKmAmount(String km) {
     return '$km km';
+  }
+
+  @override
+  String nlMilesAmount(String miles) {
+    return '$miles mi';
   }
 
   @override

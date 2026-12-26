@@ -738,7 +738,10 @@ class TodayScreenState extends State<TodayScreen>
               ? const SizedBox(width: double.infinity)
               : _totalsHeader(context, foodMeals),
           LoggedActivityRows(
-              dao: widget.dao, activities: _activities, onDeleted: _reloadIfHere),
+              dao: widget.dao,
+              activities: _activities,
+              settings: widget.settings,
+              onDeleted: _reloadIfHere),
           // Under the totals, so they never move when it comes and goes.
           if (widget.scanStatus case final status?)
             PhotoScanRow(

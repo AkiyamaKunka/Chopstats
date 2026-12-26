@@ -107,6 +107,36 @@ void main() {
     });
   }
 
+  // As the Body tab shows pounds: in the English UI only.
+  testWidgets('its distance is in miles for a user whose units are imperial',
+      (tester) async {
+    for (final (locale, shown) in const [
+      (Locale('en'), '3 mi'),
+      (Locale('zh'), '4.83公里'),
+    ]) {
+      for (final page in <Widget Function(FakeDao, FakeSettings)>[
+        (dao, settings) => Scaffold(
+            body: TodayScreen(dao: dao, settings: settings, now: () => _now)),
+        (dao, settings) => DayDetailScreen(
+            dao: dao, date: _day, settings: settings, now: () => _now),
+      ]) {
+        final dao = FakeDao();
+        dao.seed(foodMeal(
+            id: 1,
+            date: _day,
+            description: 'Tomato egg rice',
+            items: [foodItem('Rice', 400)]));
+        await dao.saveActivity(_day, distanceKm: 4.83); // "ran 3 miles"
+        await pumpApp(
+            tester, page(dao, FakeSettings(apiKey: 'k')..units = 'imperial'),
+            locale: locale);
+        expect(rows(tester).single.replaceAll(RegExp(r'\u00a0|\u2060'), ' '),
+            anyOf(shown, shown.replaceAll('公里', ' 公里')));
+        await tester.pumpWidget(const SizedBox());
+      }
+    }
+  });
+
   testWidgets('it is there on a day without a meal, in Chinese, and at the '
       'largest text on a small phone', (tester) async {
     for (final size in const [Size(390, 844), Size(320, 568)]) {

@@ -862,13 +862,13 @@ abstract class AppLocalizations {
   /// Settings > Photos: red hint under Notify When Logged while that is on, the daily summary is off and the phone does not allow the app's notifications. Followed by the openSystemSettings button.
   ///
   /// In en, this message translates to:
-  /// **'Notifications are off, so there are no meal alerts.'**
+  /// **'Notifications are off, so nothing tells you when a meal is logged.'**
   String get mealCardsOffHint;
 
   /// As mealCardsOffHint, in grey, while the app has not asked for the permission. Followed by the notificationsAllowAction button.
   ///
   /// In en, this message translates to:
-  /// **'To get meal alerts, allow notifications.'**
+  /// **'To be told when a meal is logged, allow notifications.'**
   String get mealCardsAllowHint;
 
   /// Settings > Photos switch under Meta glasses photos (the near-copy rule, on by default): an automatic photo that looks the same as one taken within 3 minutes of it, which already has a verdict, is not sent or logged; Edit meal shows it under that meal (editorSimilarPhotos). Off: every photo is sent as before. Photos added on purpose are never skipped. Kept short: the title shares its line with the switch, and 'Skip near-copies of a photo' was cut at 375 and 390 pt (row_fit_layout_test).
@@ -5482,6 +5482,12 @@ abstract class AppLocalizations {
   /// **'⚖️ Logged {kg} kg for {date}.'**
   String nlWeightLogged(String kg, String date);
 
+  /// nlWeightLogged for a user whose units are imperial; only in English.
+  ///
+  /// In en, this message translates to:
+  /// **'⚖️ Logged {lb} lb for {date}.'**
+  String nlWeightLoggedLb(String lb, String date);
+
   /// No description provided for @nlActivityUnreadable.
   ///
   /// In en, this message translates to:
@@ -5505,6 +5511,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{km} km'**
   String nlKmAmount(String km);
+
+  /// nlKmAmount for a user whose units are imperial; only in English.
+  ///
+  /// In en, this message translates to:
+  /// **'{miles} mi'**
+  String nlMilesAmount(String miles);
 
   /// No description provided for @nlChatFallback.
   ///
