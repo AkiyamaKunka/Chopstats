@@ -36,6 +36,12 @@ const _wrapped = <String, List<String>>{
   'aiStopSharingDoneWithLookups': ['lib/ui/screens/settings_screen.dart'],
   'aiStopSharingRow': ['lib/ui/screens/settings_screen.dart'],
   'aiStopSharingTitle': ['lib/ui/screens/settings_screen.dart'],
+  'apiKeyGet': ['lib/ui/screens/settings/api_key_page.dart'],
+  'apiKeyHowTo': ['lib/ui/screens/settings/api_key_page.dart'],
+  'apiKeyOfOther': ['lib/ui/screens/settings/api_key_page.dart'],
+  'apiKeyOfOtherNotSaved': ['lib/ui/screens/settings/api_key_page.dart'],
+  'apiKeyRefused': ['lib/ui/screens/settings/api_key_status.dart'],
+  'apiKeySwitchTo': ['lib/ui/screens/settings/api_key_page.dart'],
   'assistVia': ['lib/ui/widgets/assist_source_card.dart'],
   'assistViaSaved': ['lib/ui/widgets/assist_source_card.dart'],
   // {brand} is the chain's zh name (assistBrandLabel: 麦当劳); no chain name
@@ -56,6 +62,7 @@ const _wrapped = <String, List<String>>{
     'lib/services/nl/executor.dart',
     'lib/ui/diagnostics.dart',
     'lib/ui/outcome_text.dart',
+    'lib/ui/screens/settings/api_key_status.dart',
   ],
   'errRegionBlockedMainland': [
     'lib/services/nl/executor.dart',

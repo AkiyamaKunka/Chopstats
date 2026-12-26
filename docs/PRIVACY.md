@@ -228,6 +228,12 @@ your server) and sends a fixed test message and a built-in test image, plus
 your dietary profile with the test image if you wrote one. None of your
 photos or meals are sent.
 
+When you paste or type an AI provider's API key in Settings, the app asks
+that provider at once whether the key works. This request carries the key
+and the word "ping", and nothing about you, your profile, your photos or
+your meals. The app reads the clipboard on that page only when you tap
+**Paste**.
+
 ### Restaurant nutrition lookup (off unless you turn it on)
 
 When a meal photo looks like it came from a chain restaurant, the app can
@@ -533,6 +539,8 @@ date. Questions: see *Who we are* above, or open an issue at
 - *在「编辑这一餐」里用一句话修正*（例如「米饭只吃了一半」或「加一个煎蛋」）：你写的说明、你以前为这一餐发送过的说明（标明已经应用，不会再次应用），以及编辑页上显示的这一餐的描述、食物和各自的热量、蛋白质、碳水、脂肪估算。不发送照片、日期或时间，也不发送其他餐食。AI 的结果会填进编辑页，你点「**保存**」之前不会保存。给一种食物改名后，点它下面的「**重新估算**」会发送同样的内容，其中的说明由应用根据新旧两个名称写成。
 
 设置中的连接检测只会访问所选服务（或你的服务器），发送一条固定的测试消息和一张内置的测试图片；如果你填写了饮食档案，它会随测试图片一起发送。不会发送你的任何照片或餐食。
+
+你在设置里粘贴或输入某个 AI 服务商的 API Key 后，应用会马上向这家服务商检查 Key 是否有效。这次请求只包含这个 Key 和「ping」这个词，不包含你的个人信息、饮食档案、照片或餐食。在这个页面上，应用只在你点「**粘贴**」时读取剪贴板。
 
 ### 餐厅营养查询（只有你开启后才会使用）
 

@@ -324,7 +324,7 @@
   "cancel": "Cancel",
   "delete": "Delete",
   "settingsWelcomeTitle": "Set up AI to start logging",
-  "settingsWelcomeBody": "Pick a provider and paste its API key (it saves as you type), then tap Test This Provider.\nThen turn on Watch Camera Roll and new food photos log themselves.",
+  "settingsWelcomeBody": "Pick a provider, get its API key and paste it. You see at once whether the key works.\nThen turn on Watch Camera Roll and new food photos log themselves.",
   "settingsSectionAi": "AI",
   "settingsAiFooterPaused": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider on the AI Provider page.",
   "providerQuotaPaused": "Analyses are paused — Gemini's daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.",
@@ -665,16 +665,88 @@
       }
     }
   },
+  "apiKeyGet": "Get your {provider} key",
+  "@apiKeyGet": {
+    "description": "The button above the key field: opens, in the browser, the page where the service makes keys.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyHowTo": "Opens {site} in your browser. Sign in, create a key, copy it, then come back and tap Paste. The key is then checked with {provider}; no meal data is sent.",
+  "@apiKeyHowTo": {
+    "placeholders": {
+      "site": {
+        "type": "String"
+      },
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyPaste": "Paste",
+  "apiKeyPasteNew": "Paste a new key",
+  "apiKeyPasteNothing": "No API key found to paste",
+  "apiKeyPasteNothingFix": "Copy the key at {site}, then tap Paste again.",
+  "@apiKeyPasteNothingFix": {
+    "placeholders": {
+      "site": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyOfOther": "This is a key for {provider}",
+  "@apiKeyOfOther": {
+    "description": "The key that was pasted belongs to another AI service than the one chosen.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyOfOtherNotSaved": "It does not work with {provider}, so it was not saved.",
+  "@apiKeyOfOtherNotSaved": {
+    "description": "Under apiKeyOfOther; {provider} is the one chosen.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeySwitchTo": "Switch to {provider}",
+  "@apiKeySwitchTo": {
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyChecking": "Checking the key…",
+  "apiKeyWorks": "Key works",
+  "apiKeyWorksNext": "You can now log meals from a photo or a description.",
+  "apiKeyRefused": "{provider} did not accept this key",
+  "@apiKeyRefused": {
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyRefusedFix": "Copy the whole key again, or create a new one, and paste it.",
+  "apiKeySavedNotChecked": "The key is saved, but it could not be checked.",
+  "apiKeyPickModel": "Pick another model below.",
   "apiKeyFooterDefault": "The key saves as you type. Stored securely on this phone.",
-  "apiKeyFooterGemini": "From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this phone.",
-  "apiKeyFooterOpenai": "From platform.openai.com/api-keys. Pay as you go. Stored securely on this phone.",
-  "apiKeyFooterAnthropic": "From console.anthropic.com (API keys). Pay as you go. Stored securely on this phone.",
-  "apiKeyFooterQwen": "From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.",
-  "apiKeyFooterDoubao": "From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this phone.",
-  "apiKeyFooterGlm": "From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this phone.",
-  "apiKeyFooterDeepseek": "From platform.deepseek.com (API keys). Pay as you go. Stored securely on this phone.",
-  "apiKeyFooterXai": "From console.x.ai (API keys). Pay as you go. Stored securely on this phone.",
-  "apiKeyFooterOpenrouter": "From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this phone.",
+  "apiKeyFooterGemini": "Gemini has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Google's terms: you must be 18 or older; in the European Economic Area, the UK and Switzerland, apps may use only the paid tier. Stored securely on this phone.",
+  "apiKeyFooterOpenai": "Pay as you go. Stored securely on this phone.",
+  "apiKeyFooterAnthropic": "Pay as you go. Stored securely on this phone.",
+  "apiKeyFooterQwen": "New accounts get ~1M free tokens per model. Stored securely on this phone.",
+  "apiKeyFooterQwenMainland": "From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.",
+  "apiKeyFooterDoubao": "After creating the key, activate the models you want to use there. 500k free tokens per model. Stored securely on this phone.",
+  "apiKeyFooterGlm": "Real-name verification is required. The default flash model is free. Stored securely on this phone.",
+  "apiKeyFooterDeepseek": "Pay as you go. Stored securely on this phone.",
+  "apiKeyFooterXai": "Pay as you go. Stored securely on this phone.",
+  "apiKeyFooterOpenrouter": "One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this phone.",
   "modelHeader": "Model",
   "modelCustomRow": "Custom — type a model name…",
   "modelCustomLabel": "Custom model name",
@@ -4388,7 +4460,7 @@
   "@todayEmptyHintPlay": {
     "description": "Google Play build: todayEmptyHint without Watch Camera Roll, which the Play version does not have. Uses fabLog."
   },
-  "settingsWelcomeBodyPlay": "Pick a provider and paste its API key (it saves as you type), then tap Test This Provider.\nThen tap \"Log\" on Today to add a meal from a photo, or share a food photo to Chopstats from your gallery app.",
+  "settingsWelcomeBodyPlay": "Pick a provider, get its API key and paste it. You see at once whether the key works.\nThen tap \"Log\" on Today to add a meal from a photo, or share a food photo to Chopstats from your gallery app.",
   "@settingsWelcomeBodyPlay": {
     "description": "Google Play build: settingsWelcomeBody without Watch Camera Roll, which the Play version does not have. Uses tabToday and fabLog."
   },

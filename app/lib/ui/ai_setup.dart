@@ -47,7 +47,7 @@ Future<void> openAiSetup(BuildContext context, UiServices services) async {
             startClaudeAuth: services.startClaudeAuth,
             completeClaudeAuth: services.completeClaudeAuth,
             serverLoginState: services.serverLoginState)
-        : ApiKeyProviderPage(settings: settings),
+        : ApiKeyProviderPage(settings: settings, analyzer: services.analyzer),
   );
   await Navigator.of(context).push(page);
   // The page saves what was typed last (a server address, a custom model)

@@ -21,19 +21,37 @@ library;
 bool apiKeySendable(String key) =>
     key.codeUnits.every((c) => c > 0x20 && c < 0x7F);
 
-/// Where each key-paste provider's key is copied from, by provider id: the
-/// sites the Settings key field's footer names (apiKeyFooter* in the ARB
-/// files).
+/// Where each key-paste provider's key is copied from, by provider id, as a
+/// person reads and types it: named beside the button that opens
+/// [apiKeyPages], and in the line about a key no request can carry.
 const Map<String, String> apiKeySites = {
   'gemini': 'aistudio.google.com/apikey',
   'openai': 'platform.openai.com/api-keys',
-  'anthropic': 'console.anthropic.com',
+  'anthropic': 'platform.claude.com',
   'qwen': 'bailian.console.aliyun.com',
-  'doubao': 'console.volcengine.com/ark',
-  'glm': 'open.bigmodel.cn',
+  'doubao': 'ark.volcengine.com',
+  'glm': 'bigmodel.cn',
   'deepseek': 'platform.deepseek.com',
   'xai': 'console.x.ai',
   'openrouter': 'openrouter.ai/keys',
+};
+
+/// The page of each key-paste provider where a key is made, by provider id,
+/// as the service's own documentation gives it. The API Key page opens it in
+/// the browser.
+///
+/// Never a page where one pays, adds credit or picks a plan: the App Store
+/// does not allow an app to lead there in most countries.
+const Map<String, String> apiKeyPages = {
+  'gemini': 'https://aistudio.google.com/apikey',
+  'openai': 'https://platform.openai.com/api-keys',
+  'anthropic': 'https://platform.claude.com/keys/api-keys',
+  'qwen': 'https://bailian.console.aliyun.com/cn-beijing/model/settings/api-key',
+  'doubao': 'https://ark.volcengine.com/region:cn-beijing/apiKey',
+  'glm': 'https://bigmodel.cn/usercenter/proj-mgmt/apikeys',
+  'deepseek': 'https://platform.deepseek.com/api_keys',
+  'xai': 'https://console.x.ai/team/default/api-keys',
+  'openrouter': 'https://openrouter.ai/keys',
 };
 
 /// The words [isApiKeyUnsendableMessage] and classifyAnalysisError

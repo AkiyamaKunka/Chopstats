@@ -296,7 +296,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsWelcomeBody =>
-      '选择一家 AI 服务并粘贴它的 API Key（输入即保存），然后点「测试当前服务」。\n之后打开「监控相册」，新的食物照片会自动记录。\n中国大陆用户请选择 DeepSeek 深度求索、Qwen 通义千问、Doubao 豆包或 GLM 智谱（GLM 默认模型免费）——Gemini、OpenAI、Claude、Grok 需要 VPN。';
+      '选择一家 AI 服务，获取它的 API Key 并粘贴进来，马上就能看到 Key 是否有效。\n之后打开「监控相册」，新的食物照片会自动记录。\n中国大陆用户请选择 DeepSeek 深度求索、Qwen 通义千问、Doubao 豆包或 GLM 智谱（GLM 默认模型免费）——Gemini、OpenAI、Claude、Grok 需要 VPN。';
 
   @override
   String get settingsSectionAi => 'AI';
@@ -661,42 +661,103 @@ class AppLocalizationsZh extends AppLocalizations {
   String get apiKeyHide => '隐藏 Key';
 
   @override
+  String apiKeyGet(String provider) {
+    return '获取 $provider API Key';
+  }
+
+  @override
+  String apiKeyHowTo(String site, String provider) {
+    return '会在浏览器中打开 $site。登录后创建一个 Key 并复制，再回到这里点「粘贴」。之后会向 $provider 检查 Key 是否有效，不会发送饮食数据。';
+  }
+
+  @override
+  String get apiKeyPaste => '粘贴';
+
+  @override
+  String get apiKeyPasteNew => '粘贴新的 Key';
+
+  @override
+  String get apiKeyPasteNothing => '没有找到可以粘贴的 API Key';
+
+  @override
+  String apiKeyPasteNothingFix(String site) {
+    return '请先在 $site 复制 Key，再点「粘贴」。';
+  }
+
+  @override
+  String apiKeyOfOther(String provider) {
+    return '这是 $provider 的 Key';
+  }
+
+  @override
+  String apiKeyOfOtherNotSaved(String provider) {
+    return '它不能用于 $provider，所以没有保存。';
+  }
+
+  @override
+  String apiKeySwitchTo(String provider) {
+    return '改用 $provider';
+  }
+
+  @override
+  String get apiKeyChecking => '正在检查 Key…';
+
+  @override
+  String get apiKeyWorks => 'Key 有效';
+
+  @override
+  String get apiKeyWorksNext => '现在可以用照片或文字描述来记录了。';
+
+  @override
+  String apiKeyRefused(String provider) {
+    return '$provider 不接受这个 Key';
+  }
+
+  @override
+  String get apiKeyRefusedFix => '请重新完整复制 Key，或者新建一个，再粘贴进来。';
+
+  @override
+  String get apiKeySavedNotChecked => 'Key 已保存，但没能检查是否有效。';
+
+  @override
+  String get apiKeyPickModel => '请在下面换一个模型。';
+
+  @override
   String get apiKeyFooterDefault => '输入即保存。安全存储在本机。';
 
   @override
   String get apiKeyFooterGemini =>
-      '从 aistudio.google.com/apikey 获取（Google AI Studio）。有免费额度，中国大陆需 VPN。免费额度每天只能处理有限的照片，而且 Google 可能用你发送的内容改进其 AI，并可能由人工查看；在 AI Studio 开通付费可解除限制并避免这些 —— 自动记录照片前值得开通。安全存储在本机。';
+      'Gemini 有免费额度，中国大陆需 VPN。免费额度每天只能处理有限的照片，而且 Google 可能用你发送的内容改进其 AI，并可能由人工查看；在 AI Studio 开通付费可解除限制并避免这些 —— 自动记录照片前值得开通。Google 的条款要求使用者年满 18 岁；在欧洲经济区、英国和瑞士，应用只能使用付费服务。安全存储在本机。';
 
   @override
-  String get apiKeyFooterOpenai =>
-      '从 platform.openai.com/api-keys 获取。按量付费。安全存储在本机。';
+  String get apiKeyFooterOpenai => '按量付费。安全存储在本机。';
 
   @override
-  String get apiKeyFooterAnthropic =>
-      '从 console.anthropic.com 获取（API keys）。按量付费。安全存储在本机。';
+  String get apiKeyFooterAnthropic => '按量付费。安全存储在本机。';
 
   @override
-  String get apiKeyFooterQwen =>
+  String get apiKeyFooterQwen => '新账户每个模型约有 100 万免费 tokens。安全存储在本机。';
+
+  @override
+  String get apiKeyFooterQwenMainland =>
       '从 bailian.console.aliyun.com（阿里云百炼 → API-KEY）获取。新账户每个模型约有 100 万免费 tokens。安全存储在本机。';
 
   @override
   String get apiKeyFooterDoubao =>
-      '从 console.volcengine.com/ark 获取（API Key + 开通管理里激活模型）。每个模型 50 万免费 tokens。安全存储在本机。';
+      '创建 Key 后，还要在那里的「开通管理」中激活要用的模型。每个模型 50 万免费 tokens。安全存储在本机。';
 
   @override
-  String get apiKeyFooterGlm =>
-      '从 open.bigmodel.cn 获取（需实名认证）。默认 flash 模型免费。安全存储在本机。';
+  String get apiKeyFooterGlm => '需实名认证。默认 flash 模型免费。安全存储在本机。';
 
   @override
-  String get apiKeyFooterDeepseek =>
-      '从 platform.deepseek.com 获取（API keys）。按量付费，中国大陆可直连。安全存储在本机。';
+  String get apiKeyFooterDeepseek => '按量付费，中国大陆可直连。安全存储在本机。';
 
   @override
-  String get apiKeyFooterXai => '从 console.x.ai 获取（API keys）。按量付费。安全存储在本机。';
+  String get apiKeyFooterXai => '按量付费。安全存储在本机。';
 
   @override
   String get apiKeyFooterOpenrouter =>
-      '从 openrouter.ai/keys 获取。一个 Key 可用 GPT、Claude、Gemini、Grok、DeepSeek 等多家模型，部分模型免费。安全存储在本机。';
+      '一个 Key 可用 GPT、Claude、Gemini、Grok、DeepSeek 等多家模型，部分模型免费。安全存储在本机。';
 
   @override
   String get modelHeader => '模型';
@@ -3889,7 +3950,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsWelcomeBodyPlay =>
-      '选择一家 AI 服务并粘贴它的 API Key（输入即保存），然后点「测试当前服务」。\n之后在「今天」页点「记录」用照片添加一餐，或者在相册应用里把食物照片分享给动筷日记。\n中国大陆用户请选择 DeepSeek 深度求索、Qwen 通义千问、Doubao 豆包或 GLM 智谱（GLM 默认模型免费）——Gemini、OpenAI、Claude、Grok 需要 VPN。';
+      '选择一家 AI 服务，获取它的 API Key 并粘贴进来，马上就能看到 Key 是否有效。\n之后在「今天」页点「记录」用照片添加一餐，或者在相册应用里把食物照片分享给动筷日记。\n中国大陆用户请选择 DeepSeek 深度求索、Qwen 通义千问、Doubao 豆包或 GLM 智谱（GLM 默认模型免费）——Gemini、OpenAI、Claude、Grok 需要 VPN。';
 
   @override
   String aiStopSharingBodyPlay(String provider) {

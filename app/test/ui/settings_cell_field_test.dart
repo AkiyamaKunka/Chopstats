@@ -35,9 +35,9 @@ void main() {
         ApiKeyProviderPage(
             settings: FakeSettings(apiKey: 'k', model: 'my-own-model')),
         size: const Size(390, 1600));
-    // The key is the only field in its cell.
+    // The key is the only field in its cell, under the button to get one.
     final key = _gapsInCell(tester, const Key('apiKeyField'));
-    expect(key, (left: 16.0, top: 10.0, right: 16.0, bottom: 10.0));
+    expect((key.left, key.right, key.bottom), (16.0, 16.0, 10.0));
     // The picker opens the model cell; the custom model closes it.
     final picker = _gapsInCell(tester, const Key('modelPicker'));
     expect((picker.left, picker.top, picker.right), (16.0, 10.0, 16.0));

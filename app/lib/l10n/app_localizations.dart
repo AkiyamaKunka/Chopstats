@@ -548,7 +548,7 @@ abstract class AppLocalizations {
   /// No description provided for @settingsWelcomeBody.
   ///
   /// In en, this message translates to:
-  /// **'Pick a provider and paste its API key (it saves as you type), then tap Test This Provider.\nThen turn on Watch Camera Roll and new food photos log themselves.'**
+  /// **'Pick a provider, get its API key and paste it. You see at once whether the key works.\nThen turn on Watch Camera Roll and new food photos log themselves.'**
   String get settingsWelcomeBody;
 
   /// No description provided for @settingsSectionAi.
@@ -1121,6 +1121,102 @@ abstract class AppLocalizations {
   /// **'Hide key'**
   String get apiKeyHide;
 
+  /// The button above the key field: opens, in the browser, the page where the service makes keys.
+  ///
+  /// In en, this message translates to:
+  /// **'Get your {provider} key'**
+  String apiKeyGet(String provider);
+
+  /// No description provided for @apiKeyHowTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Opens {site} in your browser. Sign in, create a key, copy it, then come back and tap Paste. The key is then checked with {provider}; no meal data is sent.'**
+  String apiKeyHowTo(String site, String provider);
+
+  /// No description provided for @apiKeyPaste.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste'**
+  String get apiKeyPaste;
+
+  /// No description provided for @apiKeyPasteNew.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste a new key'**
+  String get apiKeyPasteNew;
+
+  /// No description provided for @apiKeyPasteNothing.
+  ///
+  /// In en, this message translates to:
+  /// **'No API key found to paste'**
+  String get apiKeyPasteNothing;
+
+  /// No description provided for @apiKeyPasteNothingFix.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy the key at {site}, then tap Paste again.'**
+  String apiKeyPasteNothingFix(String site);
+
+  /// The key that was pasted belongs to another AI service than the one chosen.
+  ///
+  /// In en, this message translates to:
+  /// **'This is a key for {provider}'**
+  String apiKeyOfOther(String provider);
+
+  /// Under apiKeyOfOther; {provider} is the one chosen.
+  ///
+  /// In en, this message translates to:
+  /// **'It does not work with {provider}, so it was not saved.'**
+  String apiKeyOfOtherNotSaved(String provider);
+
+  /// No description provided for @apiKeySwitchTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to {provider}'**
+  String apiKeySwitchTo(String provider);
+
+  /// No description provided for @apiKeyChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking the key…'**
+  String get apiKeyChecking;
+
+  /// No description provided for @apiKeyWorks.
+  ///
+  /// In en, this message translates to:
+  /// **'Key works'**
+  String get apiKeyWorks;
+
+  /// No description provided for @apiKeyWorksNext.
+  ///
+  /// In en, this message translates to:
+  /// **'You can now log meals from a photo or a description.'**
+  String get apiKeyWorksNext;
+
+  /// No description provided for @apiKeyRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'{provider} did not accept this key'**
+  String apiKeyRefused(String provider);
+
+  /// No description provided for @apiKeyRefusedFix.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy the whole key again, or create a new one, and paste it.'**
+  String get apiKeyRefusedFix;
+
+  /// No description provided for @apiKeySavedNotChecked.
+  ///
+  /// In en, this message translates to:
+  /// **'The key is saved, but it could not be checked.'**
+  String get apiKeySavedNotChecked;
+
+  /// No description provided for @apiKeyPickModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick another model below.'**
+  String get apiKeyPickModel;
+
   /// No description provided for @apiKeyFooterDefault.
   ///
   /// In en, this message translates to:
@@ -1130,55 +1226,61 @@ abstract class AppLocalizations {
   /// No description provided for @apiKeyFooterGemini.
   ///
   /// In en, this message translates to:
-  /// **'From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this phone.'**
+  /// **'Gemini has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Google\'s terms: you must be 18 or older; in the European Economic Area, the UK and Switzerland, apps may use only the paid tier. Stored securely on this phone.'**
   String get apiKeyFooterGemini;
 
   /// No description provided for @apiKeyFooterOpenai.
   ///
   /// In en, this message translates to:
-  /// **'From platform.openai.com/api-keys. Pay as you go. Stored securely on this phone.'**
+  /// **'Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterOpenai;
 
   /// No description provided for @apiKeyFooterAnthropic.
   ///
   /// In en, this message translates to:
-  /// **'From console.anthropic.com (API keys). Pay as you go. Stored securely on this phone.'**
+  /// **'Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterAnthropic;
 
   /// No description provided for @apiKeyFooterQwen.
   ///
   /// In en, this message translates to:
-  /// **'From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.'**
+  /// **'New accounts get ~1M free tokens per model. Stored securely on this phone.'**
   String get apiKeyFooterQwen;
+
+  /// No description provided for @apiKeyFooterQwenMainland.
+  ///
+  /// In en, this message translates to:
+  /// **'From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.'**
+  String get apiKeyFooterQwenMainland;
 
   /// No description provided for @apiKeyFooterDoubao.
   ///
   /// In en, this message translates to:
-  /// **'From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this phone.'**
+  /// **'After creating the key, activate the models you want to use there. 500k free tokens per model. Stored securely on this phone.'**
   String get apiKeyFooterDoubao;
 
   /// No description provided for @apiKeyFooterGlm.
   ///
   /// In en, this message translates to:
-  /// **'From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this phone.'**
+  /// **'Real-name verification is required. The default flash model is free. Stored securely on this phone.'**
   String get apiKeyFooterGlm;
 
   /// No description provided for @apiKeyFooterDeepseek.
   ///
   /// In en, this message translates to:
-  /// **'From platform.deepseek.com (API keys). Pay as you go. Stored securely on this phone.'**
+  /// **'Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterDeepseek;
 
   /// No description provided for @apiKeyFooterXai.
   ///
   /// In en, this message translates to:
-  /// **'From console.x.ai (API keys). Pay as you go. Stored securely on this phone.'**
+  /// **'Pay as you go. Stored securely on this phone.'**
   String get apiKeyFooterXai;
 
   /// No description provided for @apiKeyFooterOpenrouter.
   ///
   /// In en, this message translates to:
-  /// **'From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this phone.'**
+  /// **'One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this phone.'**
   String get apiKeyFooterOpenrouter;
 
   /// No description provided for @modelHeader.
@@ -6371,7 +6473,7 @@ abstract class AppLocalizations {
   /// Google Play build: settingsWelcomeBody without Watch Camera Roll, which the Play version does not have. Uses tabToday and fabLog.
   ///
   /// In en, this message translates to:
-  /// **'Pick a provider and paste its API key (it saves as you type), then tap Test This Provider.\nThen tap \"Log\" on Today to add a meal from a photo, or share a food photo to Chopstats from your gallery app.'**
+  /// **'Pick a provider, get its API key and paste it. You see at once whether the key works.\nThen tap \"Log\" on Today to add a meal from a photo, or share a food photo to Chopstats from your gallery app.'**
   String get settingsWelcomeBodyPlay;
 
   /// Google Play build: aiStopSharingBody without Watch Camera Roll, which the Play version does not have.

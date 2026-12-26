@@ -306,7 +306,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsWelcomeBody =>
-      'Pick a provider and paste its API key (it saves as you type), then tap Test This Provider.\nThen turn on Watch Camera Roll and new food photos log themselves.';
+      'Pick a provider, get its API key and paste it. You see at once whether the key works.\nThen turn on Watch Camera Roll and new food photos log themselves.';
 
   @override
   String get settingsSectionAi => 'AI';
@@ -701,44 +701,112 @@ class AppLocalizationsEn extends AppLocalizations {
   String get apiKeyHide => 'Hide key';
 
   @override
+  String apiKeyGet(String provider) {
+    return 'Get your $provider key';
+  }
+
+  @override
+  String apiKeyHowTo(String site, String provider) {
+    return 'Opens $site in your browser. Sign in, create a key, copy it, then come back and tap Paste. The key is then checked with $provider; no meal data is sent.';
+  }
+
+  @override
+  String get apiKeyPaste => 'Paste';
+
+  @override
+  String get apiKeyPasteNew => 'Paste a new key';
+
+  @override
+  String get apiKeyPasteNothing => 'No API key found to paste';
+
+  @override
+  String apiKeyPasteNothingFix(String site) {
+    return 'Copy the key at $site, then tap Paste again.';
+  }
+
+  @override
+  String apiKeyOfOther(String provider) {
+    return 'This is a key for $provider';
+  }
+
+  @override
+  String apiKeyOfOtherNotSaved(String provider) {
+    return 'It does not work with $provider, so it was not saved.';
+  }
+
+  @override
+  String apiKeySwitchTo(String provider) {
+    return 'Switch to $provider';
+  }
+
+  @override
+  String get apiKeyChecking => 'Checking the key…';
+
+  @override
+  String get apiKeyWorks => 'Key works';
+
+  @override
+  String get apiKeyWorksNext =>
+      'You can now log meals from a photo or a description.';
+
+  @override
+  String apiKeyRefused(String provider) {
+    return '$provider did not accept this key';
+  }
+
+  @override
+  String get apiKeyRefusedFix =>
+      'Copy the whole key again, or create a new one, and paste it.';
+
+  @override
+  String get apiKeySavedNotChecked =>
+      'The key is saved, but it could not be checked.';
+
+  @override
+  String get apiKeyPickModel => 'Pick another model below.';
+
+  @override
   String get apiKeyFooterDefault =>
       'The key saves as you type. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterGemini =>
-      'From aistudio.google.com/apikey (Google AI Studio). Has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Stored securely on this phone.';
+      'Gemini has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Google\'s terms: you must be 18 or older; in the European Economic Area, the UK and Switzerland, apps may use only the paid tier. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterOpenai =>
-      'From platform.openai.com/api-keys. Pay as you go. Stored securely on this phone.';
+      'Pay as you go. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterAnthropic =>
-      'From console.anthropic.com (API keys). Pay as you go. Stored securely on this phone.';
+      'Pay as you go. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterQwen =>
+      'New accounts get ~1M free tokens per model. Stored securely on this phone.';
+
+  @override
+  String get apiKeyFooterQwenMainland =>
       'From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterDoubao =>
-      'From console.volcengine.com/ark (create an API key, then activate the models you want to use). 500k free tokens per model. Stored securely on this phone.';
+      'After creating the key, activate the models you want to use there. 500k free tokens per model. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterGlm =>
-      'From open.bigmodel.cn (real-name verification required). The default flash model is free. Stored securely on this phone.';
+      'Real-name verification is required. The default flash model is free. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterDeepseek =>
-      'From platform.deepseek.com (API keys). Pay as you go. Stored securely on this phone.';
+      'Pay as you go. Stored securely on this phone.';
 
   @override
-  String get apiKeyFooterXai =>
-      'From console.x.ai (API keys). Pay as you go. Stored securely on this phone.';
+  String get apiKeyFooterXai => 'Pay as you go. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterOpenrouter =>
-      'From openrouter.ai/keys. One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this phone.';
+      'One key reaches GPT, Claude, Gemini, Grok, DeepSeek and more; a few models are free. Stored securely on this phone.';
 
   @override
   String get modelHeader => 'Model';
@@ -4330,7 +4398,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsWelcomeBodyPlay =>
-      'Pick a provider and paste its API key (it saves as you type), then tap Test This Provider.\nThen tap \"Log\" on Today to add a meal from a photo, or share a food photo to Chopstats from your gallery app.';
+      'Pick a provider, get its API key and paste it. You see at once whether the key works.\nThen tap \"Log\" on Today to add a meal from a photo, or share a food photo to Chopstats from your gallery app.';
 
   @override
   String aiStopSharingBodyPlay(String provider) {

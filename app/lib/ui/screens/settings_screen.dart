@@ -55,6 +55,7 @@ import 'settings/about_section.dart';
 import 'settings/background_scan_page.dart';
 import 'settings/data_section.dart';
 import 'settings/profile_page.dart';
+import 'settings/api_key_page.dart';
 import 'settings/provider_page.dart';
 import 'settings/restaurant_section.dart';
 
@@ -159,6 +160,10 @@ class SettingsScreen extends StatefulWidget {
   /// The user is back from the AI Provider page.
   final VoidCallback? onProviderPageClosed;
 
+  /// The user came through the first-run card and is done, with a key that
+  /// works: the next thing is a meal, which is logged on Today.
+  final VoidCallback? onFirstKeyWorks;
+
   /// The restaurant assist (design R7a): its Settings group and consent
   /// sheets. Null hides the group (most tests).
   final RestaurantAssistControls? restaurantAssist;
@@ -196,6 +201,7 @@ class SettingsScreen extends StatefulWidget {
     this.backgroundSchedule,
     this.changes,
     this.onProviderPageClosed,
+    this.onFirstKeyWorks,
     this.restaurantAssist,
     this.cloudBackup,
     this.androidBackupNote = false,
@@ -783,9 +789,9 @@ class _SettingsScreenState extends State<SettingsScreen>
     );
   }
 
-  /// The first-run card: what to do first, and a tap that goes there (the
-  /// AI Provider page, where the Test This Provider row is). Without a
-  /// button the card was a paragraph pointing at a row below it.
+  /// The first-run card: what to do first, and a tap that goes there
+  /// ([_openFirstKey]). Without a button the card was a paragraph pointing at
+  /// a row below it.
   Widget _firstRunCard(ThemeData theme) {
     final colors = context.colors;
     final title = Text(context.l10n.settingsWelcomeTitle,
@@ -842,24 +848,27 @@ class _SettingsScreenState extends State<SettingsScreen>
       margin: const EdgeInsets.fromLTRB(
           kGroupInset, AppSpace.s16, kGroupInset, 0),
       padding: const EdgeInsets.all(AppSpace.cardPadding),
-      onTap: _openProviderPage,
+      onTap: _openFirstKey,
       child: content,
     );
   }
 
-  /// The AI Provider page, from the AI Provider row and the first-run card
-  /// alike (the card's own copy had no assist: Test This Provider lost its
-  /// restaurant and confidence sections, and nothing asked on the way back).
-  Future<void> _openProviderPage() async {
-    // Who a restaurant lookup would reach before the visit: a new provider
-    // or server pauses the assist until the user agrees to it (design R7a).
-    // Read from the assist itself, not its group's state: the list builds
-    // that group lazily, and at large text sizes it is not built up here.
-    final assist = widget.restaurantAssist;
-    final stampBefore =
-        assist == null ? null : restaurantLookupSupport(assist).recipientStamp;
-    await Navigator.of(context).push(MaterialPageRoute(
-      builder: (_) => ProviderSettingsPage(
+  /// The page the first key goes into, straight from the first-run card: AI
+  /// Provider in between only asked which kind of connection it is, and who
+  /// has the user's own server chosen already goes there still. The mainland
+  /// edition's card names the steps on that page.
+  Future<void> _openFirstKey() async {
+    if (mainlandEdition || widget.settings.provider == 'server') {
+      return _openProviderPage();
+    }
+    final works = await _openAiPage<bool>(ApiKeyProviderPage(
+        settings: widget.settings,
+        analyzer: widget.analyzer,
+        openUrl: widget.openUrl));
+    if (mounted && works == true) widget.onFirstKeyWorks?.call();
+  }
+
+  Future<void> _openProviderPage() => _openAiPage<void>(ProviderSettingsPage(
         settings: widget.settings,
         analyzer: widget.analyzer,
         startClaudeAuth: widget.startClaudeAuth,
@@ -868,16 +877,30 @@ class _SettingsScreenState extends State<SettingsScreen>
         openUrl: widget.openUrl,
         dao: widget.dao,
         restaurantAssist: widget.restaurantAssist,
-      ),
-    ));
-    if (!mounted) return;
+      ));
+
+  /// Opens [page], where another AI service can be chosen, and returns what
+  /// it was closed with. The first-run card and the AI Provider row both go
+  /// through here: the card's own way had no question on the way back.
+  Future<T?> _openAiPage<T>(Widget page) async {
+    // Who a restaurant lookup would reach before the visit: a new provider
+    // or server pauses the assist until the user agrees to it (design R7a).
+    // Read from the assist itself, not its group's state: the list builds
+    // that group lazily, and at large text sizes it is not built up here.
+    final assist = widget.restaurantAssist;
+    final stampBefore =
+        assist == null ? null : restaurantLookupSupport(assist).recipientStamp;
+    final result = await Navigator.of(context)
+        .push<T>(MaterialPageRoute<T>(builder: (_) => page));
+    if (!mounted) return result;
     // The provider label; the card hides once a key is set.
     setState(() {});
     widget.onProviderPageClosed?.call();
-    if (assist == null || stampBefore == null) return;
+    if (assist == null || stampBefore == null) return result;
     await promptIfRestaurantRecipientChanged(context,
         settings: widget.settings, controls: assist, stampBefore: stampBefore);
     if (mounted) setState(() {}); // the group's paused row, if answered
+    return result;
   }
 
   /// One row of STATE (Apple progressive disclosure): choosing and

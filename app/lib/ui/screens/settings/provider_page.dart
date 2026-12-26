@@ -343,7 +343,10 @@ class _ProviderSettingsPageState extends State<ProviderSettingsPage> {
               showChevron: true,
               onTap: () async {
                 await Navigator.of(context).push(MaterialPageRoute(
-                  builder: (_) => ApiKeyProviderPage(settings: settings),
+                  builder: (_) => ApiKeyProviderPage(
+                      settings: settings,
+                      analyzer: widget.analyzer,
+                      openUrl: widget.openUrl),
                 ));
                 if (mounted) setState(() {});
               },
