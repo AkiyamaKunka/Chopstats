@@ -638,6 +638,7 @@ void main() {
           FixMealScreen(executor: executor, settings: FakeSettings()));
       await tester.enterText(
           find.byKey(const Key('fixMealField')), 'the latte was oat milk');
+      await tester.pump(); // the button waits for words
       await tester.tap(find.byKey(const Key('fixMealSend')));
       await tester.pump();
       expect(executor.handledTexts, ['the latte was oat milk']);
@@ -684,6 +685,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.enterText(
             find.byKey(const Key('fixMealField')), 'the latte was oat milk');
+        await tester.pump(); // the button waits for words
         await tester.tap(find.byKey(const Key('fixMealSend')));
         await tester.pump();
         await _systemBack(tester);
@@ -740,6 +742,7 @@ void main() {
         await tester.pumpAndSettle();
         await tester.enterText(
             find.byKey(const Key('fixMealField')), 'the latte was oat milk');
+        await tester.pump(); // the button waits for words
         await tester.tap(find.byKey(const Key('fixMealSend')));
         await tester.pump();
         // Back, and one frame of the exit transition only.
@@ -778,6 +781,7 @@ void main() {
           FixMealScreen(executor: executor, settings: FakeSettings()));
       await tester.enterText(
           find.byKey(const Key('fixMealField')), 'the latte was oat milk');
+      await tester.pump(); // the button waits for words
       await tester.tap(find.byKey(const Key('fixMealSend')));
       await tester.pumpAndSettle();
       expect(executor.handledTexts, ['the latte was oat milk']);

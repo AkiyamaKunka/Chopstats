@@ -256,7 +256,8 @@ void main() {
           await open(tester, step,
               granted: false, locale: locale, size: small, scale: 53 / 17);
           await reach(find.text(instead));
-          await reach(find.byType(FilledButton));
+          // The one that opens the settings: Leftovers has the shares above.
+          await reach(find.byType(FilledButton).last);
         });
       }
     });

@@ -332,8 +332,8 @@ void main() {
     }
   });
 
-  // The Log sheet for another day has the day in its title, the sheet after
-  // a photo has the meal's day under its title.
+  // The Log sheet for another day has the day under its title, the sheet
+  // after a photo the meal's day and time.
   testWidgets("a sheet's title and the line under it keep a date and a weekday "
       'whole, and read as they stand', (tester) async {
     final handle = tester.ensureSemantics();

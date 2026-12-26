@@ -271,6 +271,7 @@ void main() {
               executor: executor, settings: FakeSettings(), inUse: registry)));
       await tester.enterText(
           find.byKey(const Key('fixMealField')), 'the soup was 300');
+      await tester.pump(); // the button waits for words
       await tester.tap(find.byKey(const Key('fixMealSend')));
       await tester.pump();
       expect(executor.handledTexts, ['the soup was 300']);

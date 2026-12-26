@@ -23,6 +23,7 @@
 library;
 
 import 'dart:convert';
+import 'dart:math' show max, min;
 
 import 'package:crypto/crypto.dart' show sha256;
 
@@ -1980,52 +1981,126 @@ Map<String, dynamic> usualLogAnalysis(UsualMeal m, UsualIndex index,
 
 // ─── "Logged it already?" (spec §4.3, P12) ─────────────────────────────
 
-/// Latin tokens sharing a word: equal, or one starts or ends the other
-/// (oat / oatmeal, berry / blueberry); the shorter has 3+ letters.
-bool _latinShared(Set<String> a, Set<String> b) {
-  for (final x in a) {
-    if (_isCjkToken(x) || _latinLetters(x) < 3) continue;
-    for (final y in b) {
-      if (_isCjkToken(y) || _latinLetters(y) < 3) continue;
-      if (x == y ||
-          x.startsWith(y) ||
-          x.endsWith(y) ||
-          y.startsWith(x) ||
-          y.endsWith(x)) {
-        return true;
-      }
+/// Words that say how a food is made or served, or how much of it there is.
+/// Two foods that have no more than one of them in common are two foods:
+/// "Greek salad" after a Greek yogurt, 红烧牛肉面 after 红烧茄子.
+final Set<String> _looseModifiers = {
+  for (final word in const [
+    'black', 'white', 'green', 'red', 'yellow', 'brown', 'dark', 'light', //
+    'iced', 'hot', 'cold', 'warm', 'frozen', 'fresh', 'raw', 'dried', //
+    'fried', 'stir', 'deep', 'pan', 'grilled', 'baked', 'roast', 'roasted', //
+    'steamed', 'boiled', 'braised', 'smoked', 'mashed', 'toasted', //
+    'scrambled', 'poached', 'homemade', 'organic', 'plain', 'mixed', //
+    'spicy', 'sweet', 'sour', 'salted', 'unsweetened', 'sugar', 'free', //
+    'diet', 'zero', 'low', 'fat', 'nonfat', 'whole', 'half', 'mini', //
+    'large', 'small', 'medium', 'big', 'cup', 'bowl', 'glass', 'bottle', //
+    'can', 'plate', 'slice', 'piece', 'serving', 'pack', 'side', //
+    'greek', 'french', 'chinese', 'japanese', 'korean', 'thai', 'indian', //
+    'italian', 'mexican', 'american', 'style',
+  ])
+    ...usualNameTokens(word),
+};
+
+/// The same in Chinese: ways to cook, sweetness and fat, and amounts (一碗,
+/// 半份, 大杯).
+final RegExp _looseModifiersZh = RegExp('红烧|清炒|爆炒|干煸|水煮|凉拌|清蒸|香煎|油炸|'
+    '炭烤|白灼|麻辣|香辣|酸辣|糖醋|蒜蓉|无糖|低糖|少糖|低脂|脱脂|全脂|全麦|'
+    '[一二两三四五六七八九十半几][个碗杯份盘片块根只包瓶勺袋颗串]|[大中小][碗杯份盘]');
+
+/// One food by two names, for [usualLooselyShares] only.
+const Map<String, String> _looseSameZh = {
+  '西红柿': '番茄',
+  '鸡蛋': '蛋',
+  '马铃薯': '土豆',
+};
+
+/// One food of a meal as [usualLooselyShares] reads it: its tokens, and of
+/// those what can name the food. [words] are the Latin ones, [pairs] the
+/// Chinese characters that stand side by side.
+class _LooseFood {
+  _LooseFood(String name, Object? kcal)
+      : tokens = usualNameTokens(name),
+        kcal = max(0, safeNumber(kcal)) {
+    for (final t in tokens) {
+      if (_isCjkToken(t) || _latinLetters(t) < 3) continue;
+      if (!_looseModifiers.contains(t)) words.add(t == 'oatmeal' ? 'oat' : t);
+    }
+    var cut = nfkcLite(name).replaceAll(assistMeasureRe, ' ');
+    for (final MapEntry(:key, :value) in _looseSameZh.entries) {
+      cut = cut.replaceAll(key, value);
+    }
+    String? before;
+    for (final rune in cut.replaceAll(_looseModifiersZh, ' ').runes) {
+      final c = String.fromCharCode(rune);
+      final counts = _isCjkToken(c) && !_stopTokens.contains(c);
+      if (counts && before != null) pairs.add('$before$c');
+      before = counts ? c : null;
     }
   }
-  return false;
+
+  final Set<String> tokens;
+  final num kcal;
+  final Set<String> words = {};
+  final Set<String> pairs = {};
+
+  bool sharesWith(_LooseFood other) =>
+      tokens.containsAll(other.tokens) ||
+      other.tokens.containsAll(tokens) ||
+      pairs.any(other.pairs.contains) ||
+      words.any((x) => other.words.any((y) => _sameWord(x, y)));
+
+  /// Equal, or the longer one ends with the other: a blueberry is a berry.
+  /// One that begins with it is another food (ham and hamburger, egg and
+  /// eggplant), and three letters at the end say nothing (ice and rice).
+  static bool _sameWord(String x, String y) =>
+      x == y ||
+      min(x.length, y.length) > 3 && (x.endsWith(y) || y.endsWith(x));
 }
 
-List<Set<String>> _foodTokens(Map<String, dynamic> analysis) {
+List<_LooseFood> _looseFoods(Map<String, dynamic> analysis) {
   final items = safeFoodItems(analysis);
-  if (items.isEmpty) {
-    final d = usualNameTokens(analysis['meal_description']);
-    return d.isEmpty ? const [] : [d];
-  }
   return [
-    for (final it in items)
-      if (usualNameTokens(it['name']).isNotEmpty) usualNameTokens(it['name']),
+    for (final (name, kcal) in items.isEmpty
+        ? [(analysis['meal_description'], analysis['total_calories'])]
+        : [for (final it in items) (it['name'], it['estimated_calories'])])
+      if (name is String && usualNameTokens(name).isNotEmpty)
+        _LooseFood(name, kcal),
   ];
 }
 
-/// Whether two meals LOOSELY share a food, for the "Log it again?" check
-/// only (a false yes costs one tap): some pair of their items shares a
-/// Latin word of 3+ letters (or one word starts or ends the other), or 2
-/// CJK characters, or one item's tokens are all in the other's. Tokens are
+/// Whether the foods that are [shared] carry at least half of the calories
+/// of [foods], or are half of the foods when no calories are known.
+bool _halfShared(List<_LooseFood> foods, List<bool> shared) {
+  num all = 0, both = 0;
+  for (final (i, food) in foods.indexed) {
+    all += food.kcal;
+    if (shared[i]) both += food.kcal;
+  }
+  return all > 0
+      ? both * 2 >= all
+      : shared.where((s) => s).length * 2 >= foods.length;
+}
+
+/// Whether two meals LOOSELY are one, for the "Log it again?" check only: a
+/// false yes costs one tap, and too many of them teach the user to tap
+/// without reading.
+///
+/// Two foods are taken for one when a word that names a food is in both (or
+/// ends one of the other: berry, blueberry), or two Chinese characters side
+/// by side are, or when all tokens of one are the other's. Words such as
+/// "iced" or 红烧 name none ([_looseModifiers]). Tokens are
 /// [usualNameTokens], so reworded names ("Steel-cut oats with berries",
 /// "Blueberry oatmeal") still meet.
+///
+/// Of meals with several foods, every food of one is in the other, or what
+/// they share is at least half of each: a bowl of rice beside two different
+/// dishes does not make them one meal.
 bool usualLooselyShares(Map<String, dynamic> a, Map<String, dynamic> b) {
-  final xs = _foodTokens(a);
-  final ys = _foodTokens(b);
-  for (final x in xs) {
-    for (final y in ys) {
-      if (_latinShared(x, y)) return true;
-      if (x.where(_isCjkToken).where(y.contains).length >= 2) return true;
-      if (x.containsAll(y) || y.containsAll(x)) return true;
-    }
-  }
-  return false;
+  final xs = _looseFoods(a);
+  final ys = _looseFoods(b);
+  final ofA = [for (final x in xs) ys.any(x.sharesWith)];
+  final ofB = [for (final y in ys) xs.any(y.sharesWith)];
+  if (!ofA.contains(true)) return false;
+  if (!ofA.contains(false) || !ofB.contains(false)) return true;
+  return _halfShared(xs, ofA) && _halfShared(ys, ofB);
 }

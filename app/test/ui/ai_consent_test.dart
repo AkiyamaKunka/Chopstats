@@ -433,6 +433,7 @@ void main() {
           _app(FixMealScreen(executor: executor, settings: settings)));
       await tester.enterText(
           find.byKey(const Key('fixMealField')), 'the soup was 400 kcal');
+      await tester.pump(); // the button waits for words
       await tester.tap(find.byKey(const Key('fixMealSend')));
       await tester.pumpAndSettle();
       expect(find.textContaining('mainland China'), findsOneWidget);
@@ -576,6 +577,7 @@ void main() {
       await fromSheet('addFixMeal');
       await tester.enterText(
           find.byKey(const Key('fixMealField')), 'the soup was 400 kcal');
+      await tester.pump(); // the button waits for words
       await tester.tap(find.byKey(const Key('fixMealSend')));
       await tester.pumpAndSettle();
       expect(_dialog, findsOneWidget, reason: 'Fix a meal');

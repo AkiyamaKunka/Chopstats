@@ -122,11 +122,6 @@ void main() {
     await tester.pumpAndSettle();
   }
 
-  /// [day] as the screen's own context.friendlyDay writes it.
-  String friendly(WidgetTester tester, String day) => tester
-      .element(find.byType(UsualFoodsScreen))
-      .friendlyDay(day, now: clock());
-
   Finder row(String title) => find.ancestor(
       of: find.text(title), matching: find.byType(InkWell)).first;
 
@@ -144,11 +139,11 @@ void main() {
           items: [foodItem('Greek yogurt', 150, p: 8.5, c: 12.34, f: 4.0)]));
     }
     await pump(tester, await makeUsualFoods(dao, clock: clock));
-    expect(find.text('150 kcal · P: 8.5g · C: 12g · F: 4g'), findsOneWidget);
+    expect(find.text('~150 kcal · P: 8.5g · C: 12g · F: 4g'), findsOneWidget);
   });
 
-  testWidgets('rows: the title, the numbers a log writes, how often and '
-      'when; Around this time first; logged today says so', (tester) async {
+  testWidgets('rows: the title and the numbers a log writes; Around this '
+      'time first; logged today says so', (tester) async {
     final dao = usualDao();
     await pump(tester, await makeUsualFoods(dao, clock: clock));
     expect(find.text('My usual foods'), findsOneWidget);
@@ -158,15 +153,16 @@ void main() {
       tester.getTopLeft(find.text('Chicken salad')).dy,
       lessThan(tester.getTopLeft(find.text('Oatmeal with blueberries')).dy),
     );
-    expect(find.text('450 kcal · P: 40g · C: 12g · F: 22g'), findsOneWidget);
+    expect(find.text('~450 kcal · P: 40g · C: 12g · F: 22g'), findsOneWidget);
     expect(find.text('Logged today at 11:50 AM'), findsOneWidget);
-    expect(find.text('320 kcal · P: 10g · C: 55g · F: 6g'), findsOneWidget);
+    expect(find.text('~320 kcal · P: 10g · C: 55g · F: 6g'), findsOneWidget);
+    expect(find.textContaining('of the last 90 days'), findsNothing);
+    // A tap logs: each row has the Log sheet's plus, and the line that says
+    // so stands over the foods, in sight however many they are.
+    expect(find.byIcon(Icons.add_circle_outline_rounded), findsWidgets);
     expect(
-      find.text('2 of the last 90 days · last logged '
-          '${friendly(tester, '2026-11-05')}'),
-      findsOneWidget,
-    );
-    expect(friendly(tester, '2026-11-05'), 'Thursday, Nov 5');
+        tester.getTopLeft(find.textContaining('Tap a food to log it now')).dy,
+        lessThan(tester.getTopLeft(find.text('Around this time')).dy));
     expect(
       find.text('Tap a food to log it now with these numbers. No photo, no '
           'AI.'),
@@ -229,7 +225,7 @@ void main() {
     expect(m.fileId, '');
     expect(m.corrected, isFalse);
     expect(m.analysis['total_calories'], 320);
-    expect(find.text('Logged Oatmeal with blueberries · 320 kcal'),
+    expect(find.text('Logged Oatmeal with blueberries · ~320 kcal'),
         findsOneWidget);
     expect(find.byKey(const Key('usualLoggedCheck')), findsOneWidget);
     expect(find.byType(UsualFoodsScreen), findsOneWidget,
@@ -306,7 +302,7 @@ void main() {
 
     await tester.tap(row('Oatmeal with blueberries'));
     await tester.pumpAndSettle();
-    const logged = 'Logged Oatmeal with blueberries · 320 kcal';
+    const logged = 'Logged Oatmeal with blueberries · ~320 kcal';
     expect(find.text(logged), findsOneWidget);
     // A second action while that snackbar is still up: its own snackbar
     // shows now. Queued behind the first (which never timed out), it was
@@ -383,7 +379,7 @@ void main() {
     await tester.tap(find.text('Log again'));
     await tester.pumpAndSettle();
     expect(relogs(dao), hasLength(1));
-    expect(find.text('Logged Chicken salad · 450 kcal'), findsOneWidget);
+    expect(find.text('Logged Chicken salad · ~450 kcal'), findsOneWidget);
   });
 
   testWidgets('the "Log it again?" check reads the meals at the tap: a '
@@ -574,10 +570,10 @@ void main() {
       final usual = await makeUsualFoods(dao, clock: clock);
       await pump(tester, usual);
       expect(headings(tester), [
+        'Tap a food to log it now with these numbers. No photo, no AI.',
         'Around this time',
         'Since yesterday',
         'More',
-        'Tap a food to log it now with these numbers. No photo, no AI.',
       ]);
       double top(String text) => tester.getTopLeft(find.text(text)).dy;
       expect(top('Since yesterday'), greaterThan(top('Chicken salad')));
@@ -587,7 +583,7 @@ void main() {
       expect(top('More'), greaterThan(top('Lamb stew')));
       Finder inStew(Finder f) =>
           find.descendant(of: row('Lamb stew'), matching: f);
-      expect(inStew(find.text('640 kcal · P: 38g · C: 42g · F: 30g')),
+      expect(inStew(find.text('~640 kcal · P: 38g · C: 42g · F: 30g')),
           findsOneWidget);
       expect(inStew(find.text('Yesterday 7:10 PM')), findsOneWidget);
       expect(
@@ -604,7 +600,7 @@ void main() {
       final again = relogs(dao).single;
       expect((again.date, again.time), ('2026-11-07', '12:30 PM'));
       expect(again.analysis['total_calories'], 640);
-      expect(find.text('Logged Lamb stew · 640 kcal'), findsOneWidget);
+      expect(find.text('Logged Lamb stew · ~640 kcal'), findsOneWidget);
       expect(inStew(find.byKey(const Key('usualLoggedCheck'))),
           findsOneWidget);
       await tester.tap(find.text('Undo'));
@@ -642,14 +638,14 @@ void main() {
           'Tap a food to log it now with these numbers. No photo, no AI.';
       await pump(tester,
           await makeUsualFoods(onceDao(usual: false), clock: clock));
-      expect(headings(tester), ['Since yesterday', hint]);
+      expect(headings(tester), [hint, 'Since yesterday']);
       expect(find.byKey(const Key('usualEmpty')), findsNothing);
       // At 5 PM no food is around this time.
       await pump(
           tester,
           await makeUsualFoods(onceDao(),
               clock: () => DateTime(2026, 11, 7, 17)));
-      expect(headings(tester), ['Since yesterday', 'More', hint]);
+      expect(headings(tester), [hint, 'Since yesterday', 'More']);
     });
 
     testWidgets('zh', (tester) async {

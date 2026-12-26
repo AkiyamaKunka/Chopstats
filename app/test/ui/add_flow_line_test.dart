@@ -143,6 +143,10 @@ class _World {
           WidgetTester tester, int photo, PhotoOutcome outcome) =>
       answerTo(tester, 'a$photo', outcome);
 
+  /// The answer is there; the test draws what follows, frame by frame.
+  void answerNow(int photo, PhotoOutcome outcome) =>
+      _turns.remove('a$photo')!.complete(outcome);
+
   /// The system picker's photo has the id ''.
   Future<void> answerTo(
       WidgetTester tester, String id, PhotoOutcome outcome) async {
@@ -243,7 +247,7 @@ void main() {
       expect(_on(tester, 0), 'checking');
       expect(find.byType(AnalyzingOverlay), findsNothing);
       expect(_barSays(tester),
-          [_en.todayScanChecking(1, 1), _en.analyzingLeaveNote]);
+          [_en.todayScanChecking(1, 1), _en.pickedPhotosMoreNote]);
       await _tap(tester, _tile(1));
       await _tap(tester, _tile(2));
       expect([for (var i = 0; i < 4; i++) _on(tester, i)],
@@ -265,7 +269,7 @@ void main() {
       expect([for (var i = 0; i < 4; i++) _on(tester, i)],
           [Icons.check_rounded, Icons.no_meals_rounded, Icons.check_rounded, null]);
       expect(_barSays(tester),
-          ['3 photos checked.', 'Meal logged: Toast — ~250 kcal']);
+          ['3 photos checked.', '2 meals logged · 1 without food']);
       expect(_spinner, findsNothing);
       expect(_sheet, findsNothing);
       expect(_dialog, findsNothing);
@@ -277,6 +281,36 @@ void main() {
       expect(find.text('home'), findsOneWidget);
       expect(w.reveals.waiting, const MealReveal(12));
     });
+
+    for (final (l, says) in [
+      (
+        _en,
+        '1 meal logged · 1 with leftovers · 1 already logged · '
+            '1 without food · 1 not analyzed'
+      ),
+      (_zh, '已记录 1 餐 · 1 张是剩菜 · 1 张之前已记录 · 1 张没有食物 · 1 张没能分析'),
+    ]) {
+      testWidgets('all of them checked: what they came to, not only the last '
+          'one (${l.localeName})', (tester) async {
+        final w = _World();
+        await _open(tester, w, locale: Locale(l.localeName));
+        for (var i = 0; i < 5; i++) {
+          await _tap(tester, _tile(i));
+        }
+        await w.answer(tester, 0, _ramen);
+        await w.answer(tester, 1, _loggedOn(_today, 12,
+            kind: PhotoOutcomeKind.leftoverApplied));
+        await w.answer(tester, 2, _otherFiles);
+        await w.answer(tester, 3, _badPhoto);
+        await w.answer(tester, 4, _notFood);
+        expect(_barSays(tester), [l.todayScanDone(5), says]);
+        // The next line counts from the start.
+        await _tap(tester, _tile(4));
+        await _tap(tester, find.byKey(const Key('analyzeAgainButton')));
+        await w.answer(tester, 4, _notFood);
+        expect(_bar, findsNothing);
+      });
+    }
 
     testWidgets('a photo of another day: the bar names it', (tester) async {
       final w = _World();
@@ -528,8 +562,8 @@ void main() {
       await w.answer(tester, 1, _notFood);
       await _tap(tester, _tile(0));
       expect(_dialog, findsOneWidget);
-      expect(find.textContaining(_en.outcomeNotFoodMsg), findsNWidgets(2),
-          reason: 'the bar under it says it of the last photo');
+      expect(find.textContaining(_en.outcomeNotFoodMsg), findsOneWidget,
+          reason: 'the bar under it counts the two');
       await _tap(tester, _again);
       expect(w.sentIds, ['a0', 'a1', 'a0']);
       expect(_on(tester, 0), 'checking');
@@ -856,6 +890,9 @@ void main() {
       expect(_dialog, findsOneWidget);
       expect(find.text(_en.outcomeFailed), findsOneWidget);
       expect(_dialogRetry, findsOneWidget);
+      // Trying again can work, so it is the main button.
+      expect(tester.widget(_dialogRetry), isA<FilledButton>());
+      expect(tester.widget(_manual), isA<TextButton>());
       expect(_manual, findsOneWidget);
       expect(_again, findsNothing);
       await _tap(tester, find.text(_en.okButton));
@@ -896,6 +933,33 @@ void main() {
       await w.answer(tester, 1, _notFood);
       await w.answer(tester, 2, _notFood);
       expect(_barSays(tester).first, '3 photos checked.');
+    });
+
+    testWidgets('Retry shows that it tries, also when that is over at once',
+        (tester) async {
+      final w = _World();
+      await _open(tester, w);
+      await _tap(tester, _tile(0));
+      await w.answer(tester, 0, _offline);
+      await tester.tap(_dialogRetry);
+      await tester.pump();
+      expect(w.sentIds, ['a0', 'a0']);
+      w.answerNow(0, _offline);
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(_dialog, findsNothing);
+      expect(_barSays(tester).first, 'Checking 1 photo');
+      await tester.pump(const Duration(milliseconds: 300));
+      await tester.pumpAndSettle();
+      expect(_dialog, findsOneWidget);
+      expect(_retry, findsOneWidget);
+      // A meal is not kept waiting.
+      await tester.tap(_dialogRetry);
+      await tester.pump();
+      w.answerNow(0, _ramen);
+      await tester.pump(const Duration(milliseconds: 50));
+      await tester.pump(const Duration(milliseconds: 400));
+      expect(_sheet, findsOneWidget);
+      await tester.pumpAndSettle();
     });
 
     testWidgets('logged by hand: the photos behind it still wait, so this '

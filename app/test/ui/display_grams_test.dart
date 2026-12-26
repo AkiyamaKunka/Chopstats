@@ -149,9 +149,9 @@ void main() {
         UsualFoodsScreen(
             usual: await makeUsualFoods(dao, clock: _clock), now: _clock));
     expect(
-        find.text('514 kcal · P: 48g · C: 59g · F: 9.4g'), findsOneWidget);
+        find.text('~514 kcal · P: 48g · C: 59g · F: 9.4g'), findsOneWidget);
     expect(spokenLabels(tester).join(' | '),
-        contains('514 kcal · Protein 48 g · Carbs 59 g · Fat 9.4 g'));
+        contains('~514 kcal · Protein 48 g · Carbs 59 g · Fat 9.4 g'));
     handle.dispose();
   });
 

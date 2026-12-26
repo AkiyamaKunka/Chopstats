@@ -204,7 +204,7 @@ void main() {
               matching: find.byType(PhotoCheckingVeil)),
           findsOneWidget);
       expect(find.byType(PhotoCheckingVeil), findsOneWidget);
-      expect(find.text(_en.analyzingLeaveNote), findsOneWidget);
+      expect(find.text(_en.pickedPhotosMoreNote), findsOneWidget);
       expect(w.processed, isEmpty, reason: 'premise: still being read');
       w.picker.hold!.complete();
       await tester.pump();

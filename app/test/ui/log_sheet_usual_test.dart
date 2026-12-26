@@ -178,7 +178,7 @@ void main() {
     expect(top(bowl), lessThan(top(_photos)));
     expect(find.text('Tomato soup'), findsNothing);
     expect(find.text('Oatmeal'), findsNothing);
-    expect(find.text('450 kcal'), findsOneWidget);
+    expect(find.text('~450 kcal'), findsOneWidget);
     expect(find.byIcon(Icons.add_circle_outline_rounded), findsNWidgets(2));
 
     await tester.tap(find.text('Chicken salad'));
@@ -190,7 +190,7 @@ void main() {
     expect(changes, 1);
     final snack = tester.widget<SnackBar>(find.byType(SnackBar));
     expect(snack.duration, kUsualUndoSnackDuration);
-    expect(find.text('Logged Chicken salad · 450 kcal'), findsOneWidget);
+    expect(find.text('Logged Chicken salad · ~450 kcal'), findsOneWidget);
     await tester.tap(find.text('Undo'));
     await tester.pumpAndSettle();
     expect(dao.relogs, isEmpty);
@@ -204,7 +204,7 @@ void main() {
     expect(
         tester.getSemantics(find.text('Chicken salad')),
         isSemantics(
-            label: 'Chicken salad\n450 kcal',
+            label: 'Chicken salad\n~450 kcal',
             isButton: true,
             hasTapAction: true));
     handle.dispose();
@@ -222,7 +222,7 @@ void main() {
           items: [foodItem('Chicken salad', 450)]));
     await pumpHost(tester, dao);
     await openSheet(tester);
-    expect(find.text('450 kcal · Logged today at 11:50 AM'), findsOneWidget);
+    expect(find.text('~450 kcal · Logged today at 11:50 AM'), findsOneWidget);
     // Asked once, also for a double tap while the meals are still read.
     final salad = tester.getCenter(find.text('Chicken salad'));
     dao.readGate = Completer<void>();
@@ -274,7 +274,7 @@ void main() {
               items: [foodItem('Chicken salad', 450)])));
     await openSheet(tester);
     expect(_foods(tester), ['Chicken salad', _bowl]);
-    expect(find.text('450 kcal · Logged today at 7:10 AM'), findsOneWidget);
+    expect(find.text('~450 kcal · Logged today at 7:10 AM'), findsOneWidget);
   });
 
   testWidgets('a save that fails says why in the sheet, and the next tap '
@@ -290,7 +290,7 @@ void main() {
     // Under the two rows.
     expect(
         tester.getTopLeft(find.text("Couldn't log it. Try again.")).dy,
-        greaterThan(tester.getBottomLeft(find.text('610 kcal')).dy));
+        greaterThan(tester.getBottomLeft(find.text('~610 kcal')).dy));
     // No room on the phone: another try does not help.
     dao.saveError = full;
     await tester.tap(find.text('Chicken salad'));
@@ -433,16 +433,16 @@ void main() {
   // The sheet closes over Today, where the message stands above the + Log
   // button, which grows with the text, and the tab bar.
   for (final (locale, name, said) in const [
-    ('en', 'Chicken salad', 'Logged Chicken salad · 450 kcal'),
+    ('en', 'Chicken salad', 'Logged Chicken salad · ~450 kcal'),
     (
       'en',
       'Grilled salmon with quinoa and roasted vegetables',
-      'Logged Grilled salmon with quinoa and roasted vegetables · 450 kcal',
+      'Logged Grilled salmon with quinoa and roasted vegetables · ~450 kcal',
     ),
     (
       'zh',
       '香煎三文鱼藜麦沙拉配烤时蔬和一小碗南瓜浓汤',
-      '已记录「香煎三文鱼藜麦沙拉配烤时蔬和一小碗南瓜浓汤」· 450 千卡',
+      '已记录「香煎三文鱼藜麦沙拉配烤时蔬和一小碗南瓜浓汤」· ~450 千卡',
     ),
   ]) {
     testWidgets("$locale: at 320 pt and the largest text the message on "

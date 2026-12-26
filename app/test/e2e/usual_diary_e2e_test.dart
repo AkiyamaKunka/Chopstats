@@ -356,18 +356,10 @@ void main() {
       expect(
           find.descendant(
               of: row,
-              matching: find.text('${l.kcalAmount('360')} · '
+              matching: find.text('~${l.kcalAmount('360')} · '
                   '${l.nlMacroAmount(l.macroProteinShort, '12')} · '
                   '${l.nlMacroAmount(l.macroCarbsShort, '53')} · '
                   '${l.nlMacroAmount(l.macroFatShort, '9.4')}')),
-          findsOneWidget);
-      // (The Log sheet's screen labels days with the device clock; no
-      // story day is ever the device's today, so the label is the same.)
-      expect(
-          find.descendant(
-              of: row,
-              matching: find.text(l.usualRowStats(
-                  6, shownDay(l, '2026-10-24', phone.now)))),
           findsOneWidget);
       expect(find.text(l.usualScreenHint), findsOneWidget);
 
@@ -420,7 +412,7 @@ void main() {
           'qty': 1,
         },
       });
-      expect(find.text(l.usualLoggedSnack(w.description, '360')),
+      expect(find.text(l.usualLoggedSnack(w.description, '~360')),
           findsOneWidget);
       expect(find.byKey(const Key('usualLoggedCheck')), findsOneWidget);
 

@@ -889,11 +889,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get addSheetTitle => 'Log a meal';
 
   @override
-  String addSheetDayTitle(String date) {
-    return 'Log a meal · $date';
-  }
-
-  @override
   String get addFromPhotos => 'From recent photos';
 
   @override
@@ -916,6 +911,12 @@ class AppLocalizationsEn extends AppLocalizations {
       '\"the noodles were roast duck rice\" · \"delete the coffee I just logged\"';
 
   @override
+  String get addPhotosHint => 'Tap a photo to log it. You can tap several.';
+
+  @override
+  String get addJustTaken => 'Just taken · tap to log';
+
+  @override
   String get addPhotosTip =>
       'Tip: chopsticks or a hand in the shot helps the AI judge portion sizes.';
 
@@ -935,6 +936,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get analyzingLeaveNote =>
       'You can go back. The result is shown when it is ready.';
+
+  @override
+  String get pickedPhotosMoreNote =>
+      'Tap more photos if you like, or go back. The result is shown when it is ready.';
 
   @override
   String get reportTitle => 'Daily intake';
@@ -1015,6 +1020,17 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get leftoverPickPhoto =>
       'Pick the photo of what\'s left over — the meal\'s calories shrink to what you ate.';
+
+  @override
+  String get leftoverShareHeader => 'How much did you eat?';
+
+  @override
+  String get leftoverOrPhoto =>
+      'Or pick a photo of what\'s left, and the AI estimates it.';
+
+  @override
+  String get leftoverPhotoNeedsAi =>
+      'To estimate it from a photo of what\'s left, set up AI first.';
 
   @override
   String get leftoverChangeMeal => 'Change';
@@ -1721,6 +1737,72 @@ class AppLocalizationsEn extends AppLocalizations {
   String get addPhotosTitle => 'Recent photos';
 
   @override
+  String pickedPhotosMeals(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count meals logged',
+      one: '1 meal logged',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pickedPhotosLeftovers(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count with leftovers',
+      one: '1 with leftovers',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pickedPhotosAlready(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count already logged',
+      one: '1 already logged',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pickedPhotosNoFood(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count without food',
+      one: '1 without food',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pickedPhotosInFlight(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count still being analyzed',
+      one: '1 still being analyzed',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String pickedPhotosFailed(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count not analyzed',
+      one: '1 not analyzed',
+    );
+    return '$_temp0';
+  }
+
+  @override
   String get addPhotoUnreadable =>
       'That photo could not be read (too large or removed).';
 
@@ -2125,6 +2207,12 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get fixIntro =>
       'Say what to change or delete — describe the meal however you like (\"the noodles\", \"breakfast\", \"the 600 kcal one\"), in any language. To move a meal to another day or time, tap it on Today or in History and change its date or time.';
+
+  @override
+  String get fixPickHeader => 'Tap a meal to change or delete it';
+
+  @override
+  String get fixSayHeader => 'Or type it, and the AI changes it';
 
   @override
   String get fixNamingTip =>
@@ -3710,11 +3798,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get usualMoreHeader => 'More';
 
   @override
-  String usualRowStats(int days, String day) {
-    return '$days of the last 90 days · last logged $day';
-  }
-
-  @override
   String usualLoggedToday(String time) {
     return 'Logged today at $time';
   }
@@ -3752,6 +3835,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get usualUnhide => 'Show again';
+
+  @override
+  String get usualEmptyTitle => 'No usual foods yet';
 
   @override
   String get usualEmpty =>

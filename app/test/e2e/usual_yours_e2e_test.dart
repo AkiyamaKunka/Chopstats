@@ -98,6 +98,7 @@ void main() {
       await tester.pumpAndSettle();
       expect(find.byType(FixMealScreen), findsOneWidget);
       await tester.enterText(find.byKey(const Key('fixMealField')), sentence);
+      await tester.pump(); // the button waits for words
       await tester.tap(find.byKey(const Key('fixMealSend')));
       await tester.pumpAndSettle();
       // A long reply is a dialog, a short one a snackbar.
@@ -607,7 +608,7 @@ void main() {
     await tester.tap(
         find.byKey(ValueKey('usualRow:${usualNameKey('Granola bar')}')));
     await tester.pumpAndSettle();
-    expect(find.text(l.usualLoggedSnack('Granola bar', '200')), findsOneWidget);
+    expect(find.text(l.usualLoggedSnack('Granola bar', '~200')), findsOneWidget);
     expect(phone.ai.calls, callsBefore);
     final bar = await phone.lastMealId();
     expect((await phone.row(bar))['source'], MealSource.appRepeat);

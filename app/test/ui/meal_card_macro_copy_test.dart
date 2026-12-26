@@ -105,12 +105,12 @@ void main() {
 
     testWidgets('zh: no ASCII colon after the labels', (tester) async {
       await pump(tester, const Locale('zh'));
-      expect(find.text('150 千卡 · 蛋白 8.5g · 碳水 12g · 脂肪 4g'), findsOneWidget);
+      expect(find.text('~150 千卡 · 蛋白 8.5g · 碳水 12g · 脂肪 4g'), findsOneWidget);
     });
 
     testWidgets('en: unchanged', (tester) async {
       await pump(tester, const Locale('en'));
-      expect(find.text('150 kcal · P: 8.5g · C: 12g · F: 4g'), findsOneWidget);
+      expect(find.text('~150 kcal · P: 8.5g · C: 12g · F: 4g'), findsOneWidget);
     });
   });
 }

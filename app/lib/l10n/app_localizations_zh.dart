@@ -861,11 +861,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get addSheetTitle => '记录一餐';
 
   @override
-  String addSheetDayTitle(String date) {
-    return '记录一餐 · $date';
-  }
-
-  @override
   String get addFromPhotos => '从最近照片选择';
 
   @override
@@ -887,6 +882,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get addFixFooter => '「那碗面其实是烧鸭饭」 · 「删除刚才那杯咖啡」';
 
   @override
+  String get addPhotosHint => '点一下照片就会记录，可以连续点几张。';
+
+  @override
+  String get addJustTaken => '刚拍的 · 点一下就记录';
+
+  @override
   String get addPhotosTip => '小提示：照片里带上筷子或手，AI 估算份量更准。';
 
   @override
@@ -903,6 +904,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get analyzingLeaveNote => '可以先返回，分析完成后会提示结果。';
+
+  @override
+  String get pickedPhotosMoreNote => '可以继续点其他照片，也可以先返回，分析完成后会提示结果。';
 
   @override
   String get reportTitle => '饮食记录';
@@ -975,6 +979,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get leftoverPickPhoto => '选择剩下食物的照片 — 这餐的热量会减为实际吃掉的部分。';
+
+  @override
+  String get leftoverShareHeader => '你吃了多少？';
+
+  @override
+  String get leftoverOrPhoto => '或者选一张剩菜的照片，让 AI 估算。';
+
+  @override
+  String get leftoverPhotoNeedsAi => '想用剩菜的照片估算，需要先设置 AI。';
 
   @override
   String get leftoverChangeMeal => '更换';
@@ -1636,6 +1649,36 @@ class AppLocalizationsZh extends AppLocalizations {
   String get addPhotosTitle => '最近照片';
 
   @override
+  String pickedPhotosMeals(int count) {
+    return '已记录 $count 餐';
+  }
+
+  @override
+  String pickedPhotosLeftovers(int count) {
+    return '$count 张是剩菜';
+  }
+
+  @override
+  String pickedPhotosAlready(int count) {
+    return '$count 张之前已记录';
+  }
+
+  @override
+  String pickedPhotosNoFood(int count) {
+    return '$count 张没有食物';
+  }
+
+  @override
+  String pickedPhotosInFlight(int count) {
+    return '$count 张还在分析';
+  }
+
+  @override
+  String pickedPhotosFailed(int count) {
+    return '$count 张没能分析';
+  }
+
+  @override
   String get addPhotoUnreadable => '无法读取这张照片（太大或已被删除）。';
 
   @override
@@ -1983,6 +2026,12 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String get fixIntro =>
       '说出要改或要删的内容 —— 用你习惯的方式描述那一餐（「那碗面」、「早餐」、「600 千卡那个」），任何语言都可以。要把某餐挪到别的日期或时间，请在「今天」或「历史」里点开那一餐，修改日期或时间。';
+
+  @override
+  String get fixPickHeader => '点一餐来修改或删除';
+
+  @override
+  String get fixSayHeader => '也可以写一句话，让 AI 来改';
 
   @override
   String get fixNamingTip => '最近 7 天的餐都可以修改或删除。说出食物名最稳妥。';
@@ -3381,11 +3430,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get usualMoreHeader => '其他';
 
   @override
-  String usualRowStats(int days, String day) {
-    return '最近 90 天里有 $days 天 · 上次 $day';
-  }
-
-  @override
   String usualLoggedToday(String time) {
     return '今天 $time 已记录';
   }
@@ -3422,6 +3466,9 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get usualUnhide => '重新显示';
+
+  @override
+  String get usualEmptyTitle => '还没有常吃的食物';
 
   @override
   String get usualEmpty => '昨天和今天记的餐，以及最近 90 天里至少有 2 天记过的食物，会出现在这里。照常记录就好。';

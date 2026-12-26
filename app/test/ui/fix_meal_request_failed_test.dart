@@ -99,6 +99,7 @@ void main() {
       await tester.pumpAndSettle();
       const request = 'add a latte and delete the duck rice';
       await tester.enterText(find.byKey(const Key('fixMealField')), request);
+      await tester.pump(); // the button waits for words
       final debugPrintBefore = debugPrint;
       debugPrint = (String? message, {int? wrapWidth}) {};
       try {
@@ -131,6 +132,7 @@ void main() {
         ));
         await tester.pumpAndSettle();
         await tester.enterText(find.byKey(const Key('fixMealField')), _request);
+        await tester.pump(); // the button waits for words
         final logged = <String>[];
         final debugPrintBefore = debugPrint;
         debugPrint = (String? message, {int? wrapWidth}) {
