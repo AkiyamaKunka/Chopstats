@@ -766,9 +766,8 @@ step. Revisit if the app is ever published with a developer-run service.
   the reviewer. No provider marks in the name, subtitle or keywords; no
   Android, APK or Telegram mentions; no accuracy claims about the calorie
   numbers.
-- **Screenshots**: the zh-Hans pictures still name the app 筷拍 in the
-  captions of `03` and `08`; make them again before they are used (§ 12).
-  App Store Connect → Screenshot specifications has the
+- **Screenshots**: en-US, and since 1.12.0 zh-Hans as well, each in both
+  size classes. App Store Connect → Screenshot specifications has the
   current list (re-read 2026-11-25; on 2026-10-25 it read the other way
   round). For an app that runs on iPhone the **medium** Dynamic Island set
   is required: "At least one screenshot for iPhone with Dynamic Island
@@ -827,45 +826,54 @@ step. Revisit if the app is ever published with a developer-run service.
   > on the phone in a local database, apart from iCloud Backup and the
   > restaurant lookup (below).
   >
-  > To test: a fresh install opens on Settings. Tap AI Provider › API Key;
-  > Google Gemini is already selected; paste the key below into "Gemini API
-  > key". Go to Today › "Log" › "From recent photos", allow Photos access,
-  > pick a food photo and tap Allow in the consent dialog; the meal opens
-  > after a few seconds. Without food photos on the test device, use "Log" ›
-  > "Describe a meal" (e.g. "a bowl of beef noodle soup"), or share a food
-  > image from Safari or Photos into Chopstats. There is no in-app camera.
+  > To test: a fresh install opens on Settings. Tap "Set up AI to start
+  > logging"; Google Gemini is already selected. Copy the key below, tap
+  > "Paste", then "Allow" in the consent dialog; the app says "Key works". Tap
+  > "Done", then "Log" › "From recent photos", allow Photos access and pick a
+  > food photo; the meal opens after a few seconds. Without food photos on the
+  > test device, use "Log" › "Describe a meal" (e.g. "a bowl of beef noodle
+  > soup"), or share a food image from Safari or Photos into Chopstats. There
+  > is no in-app camera.
   >
-  > New in 1.11.0 (works with the demo key)
+  > New in 1.12.0 (works with the demo key)
   >
-  > "Log" › "Describe a meal": "Estimate and log" closes the page at once. A
-  > row on Today says "Estimating…"; then the meal is in the list, with no
-  > preview to save. Without an answer the row says why, with "Retry" and "Edit
-  > text". What is sent is the same as before: the text and today's date.
+  > The clipboard is read only on a tap on "Paste". The check after "Allow"
+  > sends the key and the word "ping".
+  >
+  > "Log": with full Photos access, up to four photos of the last 3 hours stand
+  > in the sheet. Showing them sends nothing; a tap sends that one.
+  >
+  > "Describe a meal": a day or time in the text ("last night", "at 3 pm") is
+  > read on the phone and shown before "Estimate and log".
+  >
+  > When Gemini's daily limit is reached, "Use simpler model" switches to
+  > gemini-3.5-flash-lite.
+  >
+  > iOS asks about notifications after the first meal, not at the start.
+  >
+  > In Chinese the app has a new name: 动筷日记.
   >
   > Also in the app
   >
-  > Quick check: the meal that opens after a photo asks "I ate", and "Oil &
-  > sauces" or "Sugar in the drink" when the AI counted enough of it. A tap
-  > changes the numbers on the phone; nothing is sent.
+  > Quick check (a meal just logged from a photo) and a food's "Portion" in Edit
+  > meal change the numbers on the phone; nothing is sent.
   >
-  > Edit meal: a food's "Portion" scales its numbers on the phone. After a food
-  > is renamed, "Estimate again" sends both names and what a note sends (see
-  > below); no photo.
-  >
-  > Up to 10 photos can be shared into the app at once.
+  > Correct with a note (Edit meal): type "only half the rice" and tap "Correct
+  > with AI". Sent: the note plus that meal's text, foods, numbers and earlier
+  > notes; no photo. Nothing is saved until "Save". "Estimate again", after a
+  > food is renamed, sends the same and both names.
   >
   > Settings › Watch Camera Roll (optional) shows the same consent with a
-  > notice and needs full Photos access (limited access only shows a hint).
-  > Once on, it sends the photos from the last 2 days, then new ones, to the
-  > selected provider, using Background App Refresh while the app is closed.
-  > Photos that had to wait, e.g. without a network, are checked later, up to
-  > 30 days back.
+  > notice and needs full Photos access. Once on, it sends the photos from the
+  > last 2 days, then new ones, to the selected provider, using Background App
+  > Refresh while the app is closed. Photos that had to wait are checked later,
+  > up to 30 days back.
   >
   > AI Provider › Your own server is for people who run the open-source server
   > from the same repository; it cannot be tested without one, and choosing an
-  > AI there switches the app away from the Gemini key. Nothing is sold in the
-  > app: no in-app purchases, and this unlocks nothing. The bitewise://setup
+  > AI there switches the app away from the Gemini key. The bitewise://setup
   > link fills in that server's address and key after a confirmation dialog.
+  > Nothing is sold in the app: no in-app purchases.
   >
   > Restaurant nutrition (Settings, off by default) is grayed out with the
   > demo key: it needs an Anthropic or OpenRouter key or the user's own
@@ -879,10 +887,6 @@ step. Revisit if the app is ever published with a developer-run service.
   > we cannot read it, and API keys and settings are never in it. Signed in to
   > iCloud, launch shows "iCloud Backup is on" (Keep On / Turn Off); nothing
   > uploads before an answer. The app does not use HealthKit.
-  >
-  > Correct with a note (end of Edit meal): type "only half the rice" and tap
-  > "Correct with AI". Sent: the note plus that meal's text, foods, numbers
-  > and earlier notes; no photo. Nothing is saved until "Save".
   >
   > Demo key (Gemini, capped, revoked after review): <key>
 
