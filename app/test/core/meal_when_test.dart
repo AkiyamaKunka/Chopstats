@@ -634,7 +634,39 @@ void main() {
       'cake at 11:55 am tomorrow', '刚刚吃了面']) {
       expect(dayOf(words, now: late), isNull, reason: words);
     }
-    expect(dayOf('ramen at 8 pm', now: DateTime(2027, 1, 1, 4)), isNull);
+    // From four on, the words are read as in the daytime (below).
+    expect(dayOf('ramen at 8 pm', now: DateTime(2027, 1, 1, 4)), '2026-12-31');
+    expect(dayOf('cake at 5 am', now: DateTime(2027, 1, 1, 4)), isNull);
+  });
+
+  test('in the daytime, a meal still to come may be one of the day before', () {
+    final morning = DateTime(2026, 12, 26, 9, 59);
+    for (final (words, minute) in [
+      ('pasta for dinner', _at(19)),
+      ('dinner: pasta', _at(19)),
+      ('晚饭吃了火锅', _at(19)),
+      ('夜宵吃了烧烤', _at(22, 30)),
+      ('ramen at 8 pm', _at(20)),
+      ('oatmeal for breakfast, a burrito at noon, pasta for dinner', null),
+      ('早饭吃了包子，晚饭吃了火锅', null),
+    ]) {
+      expect(mealWhen(words, morning),
+          MealWhen(day: '2026-12-25', sure: false, counted: true, minute: minute),
+          reason: words);
+    }
+    // An early one, one of today by its words, or none at that time.
+    for (final words in ['lunch: a sandwich', 'eggs for breakfast', 'pasta', //
+      'soup for dinner today', '今天晚饭吃火锅', '今晚吃火锅', 'tonight: pasta',
+      'steak for dinner tomorrow', 'skipped dinner, had toast', '晚饭前吃了苹果',
+      'leftovers from dinner', '晚饭剩的面', 'just had dinner', 'a dinner roll',
+      'coffee at 9', 'breakfast blend coffee']) {
+      expect(dayOf(words, now: morning), isNull, reason: words);
+    }
+    // Dinner from three on, and a clock within the hour, may be now.
+    final afternoon = DateTime(2026, 12, 26, 16, 5);
+    expect(dayOf('pasta for dinner', now: afternoon), isNull);
+    expect(dayOf('pasta at 5 pm', now: afternoon), isNull);
+    expect(dayOf('pasta at 8 pm', now: afternoon), '2026-12-25');
   });
 
   test('a date in January can be one day only', () {
