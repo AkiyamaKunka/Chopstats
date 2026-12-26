@@ -356,11 +356,17 @@ class _LogBodySheetState extends State<LogBodySheet> {
       _error = null;
     });
     var wrote = false;
+    // Only what was typed is written. A backup restored while the sheet is
+    // open brings the day values that its fields do not show, and a waist
+    // saved from here wiped the chest and the hip.
+    final typed = _typed();
     try {
       // Weight: save or (when this edit cleared a previously present
       // value) delete — leaving the stale row would resurrect it on next
       // load.
-      if (kg != null) {
+      if (typed.weight == null) {
+        // As stored.
+      } else if (kg != null) {
         await widget.dao.saveBodyWeight(widget.date, kg, source: 'manual');
         wrote = true;
         widget.onWrote?.call();
@@ -376,11 +382,16 @@ class _LogBodySheetState extends State<LogBodySheet> {
       // to another day (Android review 2026-11-19). The text itself, not
       // the stored value's display form: '81,6' is stored as 81.6.
       if (wrote) _storedWeight = weightText;
-      // Measurements: full-row upsert; all-empty deletes (DAO contract).
-      if (waist != null || chest != null || hip != null ||
-          widget.existing != null) {
+      // Measurements: full-row upsert, a field left alone as the day holds
+      // it now; all-empty deletes (DAO contract).
+      if (typed.waist != null || typed.chest != null || typed.hip != null) {
+        final now =
+            (await widget.dao.listBodyMeasurements(widget.date, widget.date))
+                .firstOrNull;
         await widget.dao.saveBodyMeasurements(widget.date,
-            waistCm: waist, chestCm: chest, hipCm: hip);
+            waistCm: typed.waist == null ? now?.waistCm : waist,
+            chestCm: typed.chest == null ? now?.chestCm : chest,
+            hipCm: typed.hip == null ? now?.hipCm : hip);
         widget.onWrote?.call();
       }
     } catch (e) {

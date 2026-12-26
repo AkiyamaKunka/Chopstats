@@ -68,6 +68,25 @@ WeightTrendPainter _chart(WidgetTester tester) => tester
 void main() {
   setUpAll(loadIphoneFonts);
 
+  testWidgets('no line goes over a break in measuring, whichever range is '
+      'chosen', (tester) async {
+    String ago(int days) => DateTime.utc(2026, 12, 25 - days)
+        .toIso8601String()
+        .substring(0, 10);
+    await _pump(
+        tester,
+        _dao([
+          for (final days in const [90, 83, 76, 69, 62, 0])
+            BodyMeasurements(ago(days), waistCm: 80 + days / 10),
+        ]));
+    await _open(tester);
+    expect(_chart(tester).pauses, [false, false, false, false, true],
+        reason: 'it opens on 90 days');
+    await tester.tap(_key('girthRangeAll'));
+    await tester.pumpAndSettle();
+    expect(_chart(tester).pauses, [false, false, false, false, false, true]);
+  });
+
   testWidgets('Waist opens its line, its change and its days, newest first',
       (tester) async {
     await _pump(tester, _twoYears());

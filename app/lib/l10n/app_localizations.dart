@@ -2112,6 +2112,24 @@ abstract class AppLocalizations {
   /// **'Fable — frontier'**
   String get planModelFable;
 
+  /// Over the numbers of an activity logged in Fix a meal (450 kcal · 5 km), in a row under the day's totals.
+  ///
+  /// In en, this message translates to:
+  /// **'Activity you logged'**
+  String get activityLogged;
+
+  /// No description provided for @activityDeleteTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Delete this activity?'**
+  String get activityDeleteTitle;
+
+  /// No description provided for @activityDeleteBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Your meals and totals stay as they are. This cannot be undone.'**
+  String get activityDeleteBody;
+
   /// No description provided for @garminIdleLine.
   ///
   /// In en, this message translates to:

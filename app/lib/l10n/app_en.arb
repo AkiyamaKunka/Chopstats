@@ -1303,6 +1303,12 @@
   "planEffortLowShort": "Low",
   "planEffortHighShort": "High",
   "planModelFable": "Fable — frontier",
+  "activityLogged": "Activity you logged",
+  "@activityLogged": {
+    "description": "Over the numbers of an activity logged in Fix a meal (450 kcal · 5 km), in a row under the day's totals."
+  },
+  "activityDeleteTitle": "Delete this activity?",
+  "activityDeleteBody": "Your meals and totals stay as they are. This cannot be undone.",
   "garminIdleLine": "Garmin connected · no activity recorded yet today",
   "coachTitle": "Today: {kcal} kcal",
   "@coachTitle": {

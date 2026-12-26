@@ -396,6 +396,56 @@ void main() {
   });
 
   group('what the chart says', () {
+    testWidgets('back after a break, the line stays the average up to it, and '
+        'the sentence is of the weigh-ins', (tester) async {
+      final handle = tester.ensureSemantics();
+      final log = {
+        for (final MapEntry(key: days, value: kg) in _daily(60).entries)
+          days + 21: kg + 4,
+      };
+      await _pump(tester, _dao({...log, 0: 80}));
+      for (final range in const [30, 90, 'All']) {
+        await _pick(tester, range);
+        final chart = _chart(tester);
+        expect(
+            WeightTrendPainter.drawsAverage(
+                chart.entries, chart.averages, chart.pauses),
+            isTrue);
+        expect(chart.pauses.last, isTrue);
+        expect(_text(tester, 'bodyRangeChange'), startsWith('Down '));
+        expect(_text(tester, 'bodyChartLineLabel'), '7-day average');
+      }
+      expect(_text(tester, 'bodyRangeChange'), 'Down 3.4 kg since Oct 2');
+      final spoken = spokenLabels(tester);
+      expect(spoken.last, isNot(contains('7-day average')));
+      expect(spoken.where((s) => s.startsWith('Weight chart')).single,
+          isNot(contains('average from')),
+          reason: 'that one ended three weeks ago');
+      // Three weigh-ins since: the average is of now again.
+      await _pump(tester, _dao({...log, 0: 80, 1: 80, 2: 80}));
+      expect(_text(tester, 'bodyRangeChange'),
+          startsWith('7-day average down '));
+      expect(find.byKey(const Key('bodyChartLineLabel')), findsNothing);
+      handle.dispose();
+    });
+
+    testWidgets('a weigh-in dated tomorrow, after a flight west, is there',
+        (tester) async {
+      await _pump(tester, _dao(const {-1: 78}));
+      expect(find.byKey(const Key('bodyEmpty')), findsNothing);
+      expect(_text(tester, 'bodyWeightDate'), 'on Dec 22');
+      await _pump(tester, _dao(const {-1: 78, 1: 78.6, 2: 78.2}));
+      expect(_text(tester, 'bodyWeightHeadline'), '78');
+      expect(_drawn(tester), (3, 'Dec 19', 'Dec 22'));
+      // Its average is of the 7 days that end with it, as the line's end is.
+      await _pump(tester, _dao({-1: 80, for (var i = 0; i < 9; i++) i: 78}));
+      expect(_text(tester, 'bodyWeightAverage'), '78.3 kg');
+      expect(_chart(tester).averages.last, closeTo(78.29, 0.01));
+      // An import can hold a date years ahead: that is not the latest.
+      await _pump(tester, _dao(const {-400: 90, 1: 78.6}));
+      expect(_text(tester, 'bodyWeightHeadline'), '78.6');
+    });
+
     testWidgets('over it stands how the weight changed in the range chosen, '
         'between the two ends of its line', (tester) async {
       final log = {

@@ -484,6 +484,38 @@ void main() {
       expect(row['external_id'], isNull, reason: 'manual rows always insert');
     });
 
+    test('activitiesOn: what was logged that day, not a watch\'s, and '
+        'deleteActivity takes one away', () async {
+      await dao.saveActivity('2026-07-17',
+          activeCalories: 450, steps: 8000, distanceKm: 5.25);
+      await dao.saveActivity('2026-07-17', distanceKm: 3);
+      await dao.saveActivity('2026-07-16', activeCalories: 99);
+      // Rows an import can bring.
+      Future<void> row(String source, Object? kcal, String? raw) =>
+          db.insert('activities', {
+            'chat_id': 1,
+            'date': '2026-07-17',
+            'source': source,
+            'active_calories': kcal,
+            'raw': raw,
+            'logged_at': '2026-07-17T20:00:00',
+          });
+      await row('garmin', 700, null);
+      await row('manual', 'many', '[1]');
+      await row('manual', -5, '{');
+      final day = await dao.activitiesOn('2026-07-17');
+      expect([for (final a in day) (a.kcal, a.steps, a.km)], [
+        (450.0, 8000, 5.25),
+        (null, null, 3.0),
+        (null, null, null),
+        (null, null, null),
+      ]);
+      await dao.deleteActivity(day.first.id);
+      expect([for (final a in await dao.activitiesOn('2026-07-17')) a.id],
+          [for (final a in day.skip(1)) a.id]);
+      expect(await db.query('activities'), hasLength(5));
+    });
+
     test('a zero step count leaves raw NULL', () async {
       await dao.saveActivity('2026-07-17', activeCalories: 300, steps: 0);
       final row = (await db.query('activities')).single;

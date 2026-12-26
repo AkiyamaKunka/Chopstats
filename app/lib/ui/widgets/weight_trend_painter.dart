@@ -11,7 +11,8 @@ import '../../core/contracts.dart';
 import '../units.dart';
 
 /// Weight over time: a line through date-proportional x positions (a gap in
-/// logging shows as a long segment, not a lie of continuity), a dot on each
+/// logging shows as a long segment, not a lie of continuity, and one that
+/// breaks a habit as a hole: [pausesIn]), a dot on each
 /// weigh-in with room for one, the numbers of the highest and the lowest,
 /// and the first and last dates under the baseline (U18: the window can be
 /// a week or a year). The latest weight is the card's own big number.
@@ -40,6 +41,7 @@ class WeightTrendPainter extends CustomPainter {
     this.endLabel,
     this.imperial = false,
     this.averages = const [],
+    this.pauses = const [],
     this.picked,
     this.pickedLabels = const [],
     this.pickedColor,
@@ -78,6 +80,10 @@ class WeightTrendPainter extends CustomPainter {
   /// day whose week holds too few weigh-ins for one. Empty: none is known.
   final List<double?> averages;
 
+  /// Whether the weighing had stopped before each of [entries]
+  /// ([pausesIn]): no line goes from the one before to it. Empty: never.
+  final List<bool> pauses;
+
   /// The weigh-in pointed at, as its index in [entries]: a line down to the
   /// axis, a larger dot, and one of [pickedLabels] where the highest's
   /// number stands otherwise.
@@ -93,14 +99,22 @@ class WeightTrendPainter extends CustomPainter {
   /// Whether the chart's line is the average: on every one of [entries], or
   /// on a week of them at least and on most, over half of the time shown and
   /// up to a week before the latest. In a first week, in a log with weeks
-  /// between the weigh-ins, and right after a break, the line joins the
-  /// weigh-ins.
-  static bool drawsAverage(
-      List<WeightEntry> entries, List<double?> averages) {
+  /// between the weigh-ins, the line joins the weigh-ins. The time in which
+  /// nobody weighed in ([pauses]) does not count: the first weigh-in after
+  /// three weeks away turned months of a smooth line into a zigzag.
+  static bool drawsAverage(List<WeightEntry> entries, List<double?> averages,
+      [List<bool> pauses = const []]) {
     final days = <int>[], known = <int>[];
+    var away = 0;
+    int? before;
     for (final (i, e) in entries.indexed) {
-      final day = _dayNumber(e.date);
-      if (day == null) continue;
+      final date = _dayNumber(e.date);
+      if (date == null) continue;
+      if (before != null && i < pauses.length && pauses[i]) {
+        away += date - before;
+      }
+      before = date;
+      final day = date - away;
       days.add(day);
       if (i < averages.length && averages[i] != null) known.add(day);
     }
@@ -110,6 +124,31 @@ class WeightTrendPainter extends CustomPainter {
             known.length * 3 >= days.length * 2 &&
             (known.last - known.first) * 2 >= days.last - days.first &&
             days.last - known.last <= 7);
+  }
+
+  /// Before which of [entries] the weighing had stopped: more than a week
+  /// went by, and more than four times what lay between any of the four
+  /// weigh-ins before. Three weeks after daily weigh-ins are a break; a month
+  /// between monthly ones is not.
+  static List<bool> pausesIn(List<WeightEntry> entries) {
+    final gaps = <int>[];
+    int? before;
+    return [
+      for (final e in entries)
+        () {
+          final day = _dayNumber(e.date);
+          if (day == null) return false;
+          final last = before;
+          before = day;
+          if (last == null) return false;
+          final gap = day - last;
+          final usual = gaps.length < 3
+              ? null
+              : gaps.sublist(gaps.length - 3).reduce(math.max);
+          gaps.add(gap);
+          return usual != null && gap > 7 && gap > 4 * usual;
+        }(),
+    ];
   }
 
   /// The weigh-in nearest to [dx] on a chart [width] wide, as its index in
@@ -190,6 +229,7 @@ class WeightTrendPainter extends CustomPainter {
     final charted = <WeightEntry>[];
     final days = <int>[];
     final means = <double?>[];
+    final paused = <bool>[];
     int? pointed;
     for (final (i, e) in entries.indexed) {
       final day = _dayNumber(e.date);
@@ -198,9 +238,19 @@ class WeightTrendPainter extends CustomPainter {
       charted.add(e);
       days.add(day);
       means.add(i < averages.length ? averages[i] : null);
+      paused.add(charted.length > 1 && i < pauses.length && pauses[i]);
     }
     if (charted.length < 2) return;
-    final trend = drawsAverage(charted, means);
+    final trend = drawsAverage(charted, means, paused);
+    // Weighed in since a break, and no average yet: single values, which
+    // nothing joins.
+    var single = charted.length;
+    if (trend) {
+      final back = paused.lastIndexOf(true);
+      if (back > 0 && means.skip(back).every((mean) => mean == null)) {
+        single = back;
+      }
+    }
     final band = labelBand(labelStyle, textScaler);
     final hasDates = startLabel != null || endLabel != null;
     // Inset by a dot's reach so the end dots are not cut by the box.
@@ -251,10 +301,12 @@ class WeightTrendPainter extends CustomPainter {
     }
     // Joined through every weigh-in, or through every average: at three
     // weigh-ins a week one missed day leaves two of them without one, and
-    // a line that stopped there was in pieces.
+    // a line that stopped there was in pieces. Not over a break: nothing is
+    // known of the weeks in it.
     final path = Path();
     var open = false;
     for (var i = 0; i < charted.length; i++) {
+      if (paused[i]) open = false;
       final kg = trend ? means[i] : values[i];
       if (kg == null) continue;
       final p = point(i, kg);
@@ -289,7 +341,10 @@ class WeightTrendPainter extends CustomPainter {
         (i == last || at(i + 1).dx - at(i).dx >= 2 * reach);
     final dots = [
       for (var i = 0; i <= last; i++)
-        if (i == minI || i == maxI || i == last || (!trend && roomy(i)))
+        if (i == minI ||
+            i == maxI ||
+            i == last ||
+            ((!trend || i >= single) && roomy(i)))
           at(i),
     ];
     if (dotRing case final color?) {
@@ -411,6 +466,7 @@ class WeightTrendPainter extends CustomPainter {
         old.pickedColor != pickedColor ||
         !listEquals(old.pickedLabels, pickedLabels) ||
         !listEquals(old.averages, averages) ||
+        !listEquals(old.pauses, pauses) ||
         old.entries.length != entries.length) {
       return true;
     }
