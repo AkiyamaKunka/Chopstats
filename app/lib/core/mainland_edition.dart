@@ -31,7 +31,8 @@ const List<String> mainlandHosts = ['dashscope.aliyuncs.com'];
 const String mainlandFilingNumber = '';
 
 /// The base address of the edition's help and privacy pages, without a slash
-/// at the end. Filled in when they are up; '' = the GitHub pages, as
+/// at the end. Not on the domain of the app's filing, where a web page needs
+/// a filing of its own. Filled in when they are up; '' = the GitHub pages, as
 /// everywhere.
 const String mainlandSite = '';
 

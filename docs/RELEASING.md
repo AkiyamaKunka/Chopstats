@@ -1942,13 +1942,26 @@ the README, not this page.
   use again when the App Store country changes. To see it in a debug build:
   `flutter run --dart-define=CHOPSTATS_MAINLAND=true` (a release build
   ignores this).
+- **Not built yet, and due before that release:**
+  - The filed domain has to be in use, or the filing is cancelled, and the
+    app loads nothing from it so far. An app's filing covers data for the
+    app only, such as a notice and the text of the privacy policy. A web
+    page on that domain needs a website filing of its own.
+  - Whether an app that calls a registered AI model has to be registered
+    itself (生成式人工智能服务登记), and whether a private person can do that,
+    is for the internet office of the filer's province to say. Until it has,
+    the edition goes out without AI, which still needs a switch, or not at
+    all. A number of the app's own is shown beside the model's.
+  - The day picture and the exported file say that their numbers are the
+    AI's. The labelling rules also ask for a mark in the file's own data.
 - **The day it is turned on**, all in one release:
   1. `mainlandFilingNumber`: the number as granted, with its ending; and
      `mainlandEditionReleased = true`. About then has the number's row.
   2. `mainlandSite`: the base address of a site that opens in mainland China
      (`https://…`, no slash at the end), with `help.html` and `privacy.html`
-     on it, both naming no AI service but Qwen. While it is empty, the app
-     opens the GitHub pages, which name them all.
+     on it, both naming no AI service but Qwen. Not on the filed domain (see
+     above). While it is empty, the app opens the GitHub pages, which name
+     them all.
   3. The photo permission text (`NSPhotoLibraryUsageDescription`), one for
      every country: the edition has no restaurant lookup, so after its name
      comes "(not offered in every country)" / 「（仅部分国家或地区提供）」, and
@@ -1961,7 +1974,8 @@ the README, not this page.
      not on that store.
   5. The store texts and screenshots: no AI service but Qwen, in either
      language. A text is per language, not per country, so everybody gets
-     these.
+     these. The description gives the model's name and registration number:
+     the regulator wants both in a prominent place or on the product page.
   6. App Store Connect → App Compliance: the filing number. The Simplified
      Chinese app name must be the filed one, character by character. Then
      both questions. The edition has an AI service, so the first is *Yes*,
