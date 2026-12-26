@@ -510,7 +510,8 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
       box.showOnScreen(
           rect: Rect.fromLTWH(0, 0, box.size.width,
               box.size.height + MediaQuery.paddingOf(context).bottom + 8),
-          duration: const Duration(milliseconds: 200),
+          duration:
+              AppMotion.of(context, const Duration(milliseconds: 200)),
           curve: Curves.easeOut);
     });
   }

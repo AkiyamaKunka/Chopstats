@@ -287,6 +287,35 @@ void main() {
       await tester.pumpAndSettle();
     });
 
+    // Between the sign and the x a line had no room for a long word: it
+    // broke before its last letters.
+    testWidgets('at the largest text the words have the width of the row, '
+        'under the sign and the x', (tester) async {
+      await pumpTheApp(tester, size: const Size(320, 3000), scale: 3.1);
+      await describe(tester, 'Yesterday I had a bowl of ramen');
+      final row = tester.getRect(_row);
+      final x = tester.getRect(_key('describedRemove'));
+      final status = tester.getRect(_key('describedStatus'));
+      final words = tester.renderObject<RenderBox>(_key('describedWords'));
+      // The cell's inset from the page and its own padding, on both sides.
+      expect(words.constraints.maxWidth, row.width - 4 * 16);
+      expect(tester.getRect(_key('describedWords')).top,
+          greaterThanOrEqualTo(x.bottom));
+      expect(status.right, lessThanOrEqualTo(row.right - 2 * 16));
+      expect(x.size.shortestSide, greaterThanOrEqualTo(44));
+      expect(tester.takeException(), isNull);
+      // Read as at every size: the words, then the x.
+      final handle = tester.ensureSemantics();
+      await tester.pump();
+      final said = spokenLabels(tester);
+      final at = said.indexWhere((l) => l.startsWith('Yesterday I had'));
+      expect(at, isNonNegative, reason: '$said');
+      handle.dispose();
+      await tester.tap(_key('describedRemove'));
+      await tester.pumpAndSettle();
+      expect(line.entries, isEmpty);
+    });
+
     // A meal comes up to the finger as the row goes.
     for (final still in [false, true]) {
       testWidgets('nor does it open the meal under the only row'

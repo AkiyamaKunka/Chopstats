@@ -14,6 +14,7 @@ import '../large_text.dart';
 import '../meal_edit_logic.dart' show isRealIsoDate;
 import '../refresh_signal.dart';
 import '../theme/tokens.dart';
+import '../widgets/field_name.dart';
 import '../widgets/grouped.dart';
 import '../widgets/headings.dart';
 import '../widgets/history_body.dart';
@@ -184,7 +185,7 @@ class _MealSearchPageState extends State<MealSearchPage> {
         ),
       );
 
-  Widget _searchField(BuildContext context) => TextField(
+  Widget _searchField(BuildContext context) => FieldName(field: TextField(
         key: const Key('mealSearchField'),
         controller: _field,
         focusNode: _focus,
@@ -204,7 +205,7 @@ class _MealSearchPageState extends State<MealSearchPage> {
                 ),
           isDense: true,
         ),
-      );
+      ));
 
   List<Widget> _below(BuildContext context) {
     final l = context.l10n;

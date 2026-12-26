@@ -196,6 +196,18 @@ class AppLocalizationsEn extends AppLocalizations {
   String get historyBarsMonthly => 'Each bar is one month\'s daily average.';
 
   @override
+  String historyChartSemantics(
+    String from,
+    String to,
+    String highest,
+    String highestOn,
+    String lowest,
+    String lowestOn,
+  ) {
+    return 'Calorie chart from $from to $to: highest $highest ($highestOn), lowest $lowest ($lowestOn)';
+  }
+
+  @override
   String get historySearch => 'Search meals';
 
   @override
@@ -482,6 +494,17 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get bodyFieldWeight => 'Weight';
+
+  @override
+  String bodyFieldWithUnit(String label, String unit) {
+    String _temp0 = intl.Intl.selectLogic(unit, {
+      'kg': 'kilograms',
+      'lb': 'pounds',
+      'cm': 'centimeters',
+      'other': 'inches',
+    });
+    return '$label, $_temp0';
+  }
 
   @override
   String get save => 'Save';

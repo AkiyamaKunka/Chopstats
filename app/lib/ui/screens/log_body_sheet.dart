@@ -468,8 +468,12 @@ class _LogBodySheetState extends State<LogBodySheet> {
         scrollPadding: EdgeInsets.fromLTRB(20, 20, 20, below),
         keyboardType: const TextInputType.numberWithOptions(decimal: true),
         decoration: InputDecoration(
-          labelText: label,
-          suffixText: unit,
+          // Its name to a screen reader has the unit in words; the unit
+          // drawn beside the number is no stop of its own.
+          label: Text(label,
+              overflow: TextOverflow.ellipsis,
+              semanticsLabel: context.l10n.bodyFieldWithUnit(label, unit)),
+          suffix: ExcludeSemantics(child: Text(unit)),
           helper: note,
           // In-sheet cell colour: the theme's page-cell fill is the dark
           // sheet's own colour, so a field there showed no fill at all.
