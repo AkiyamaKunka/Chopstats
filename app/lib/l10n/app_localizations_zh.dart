@@ -177,6 +177,18 @@ class AppLocalizationsZh extends AppLocalizations {
   String get historyBarsMonthly => '每根柱子代表一个月的日均值。';
 
   @override
+  String historyChartSemantics(
+    String from,
+    String to,
+    String highest,
+    String highestOn,
+    String lowest,
+    String lowestOn,
+  ) {
+    return '$from到$to的热量图：最高 $highest（$highestOn），最低 $lowest（$lowestOn）';
+  }
+
+  @override
   String get historySearch => '搜索餐食';
 
   @override
@@ -449,6 +461,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get bodyFieldWeight => '体重';
+
+  @override
+  String bodyFieldWithUnit(String label, String unit) {
+    String _temp0 = intl.Intl.selectLogic(unit, {
+      'kg': '公斤',
+      'lb': '磅',
+      'cm': '厘米',
+      'other': '英寸',
+    });
+    return '$label，$_temp0';
+  }
 
   @override
   String get save => '保存';

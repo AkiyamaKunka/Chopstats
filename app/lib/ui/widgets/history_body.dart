@@ -361,7 +361,7 @@ class SliverHistoryBody extends StatelessWidget {
     };
     return [
       const SizedBox(height: AppSpace.s12),
-      CalorieTrendChart(
+      _said(context, CalorieTrendChart(
         dayTotals: {for (final bar in bars) bar.first: bar.kcal ?? 0},
         average: average,
         startLabel: start,
@@ -381,12 +381,48 @@ class SliverHistoryBody extends StatelessWidget {
         barNames: summary.step != HistoryStep.week
             ? null
             : [for (final week in bars) _weekName(context, week)],
-      ),
+      )),
       if (caption != null) ...[
         const SizedBox(height: AppSpace.s8),
         Text(caption, style: quiet),
       ],
     ];
+  }
+
+  /// [chart] as a picture with a sentence for a screen reader: its span and
+  /// its highest and lowest bar. Bars of weeks are read one by one
+  /// ([_weekName]) and of fewer than two bars the average says it all. Today
+  /// is not called the lowest while the average leaves it out: its day is
+  /// still going on.
+  Widget _said(BuildContext context, Widget chart) {
+    if (summary.step == HistoryStep.week) return chart;
+    final l = context.l10n;
+    final bars = summary.bars;
+    final today = summary.average?.leavesOutToday ?? false ? isoDate(now) : null;
+    final whole = [
+      for (final bar in bars)
+        if (bar.kcal != null && bar.first != today) bar,
+    ];
+    if (whole.length < 2) return chart;
+    var high = whole.first, low = whole.first;
+    for (final bar in whole) {
+      if (bar.kcal! > high.kcal!) high = bar;
+      if (bar.kcal! < low.kcal!) low = bar;
+    }
+    String day(String date) => AppFormats.shortDate(context, date, now: now);
+    String kcal(HistoryEntry bar) => '~${l.kcalAmount(formatKcal(bar.kcal!))}';
+    return Semantics(
+      container: true,
+      image: true,
+      label: l.historyChartSemantics(
+          day(bars.first.first),
+          day(bars.last.last),
+          kcal(high),
+          periodName(context, high, now),
+          kcal(low),
+          periodName(context, low, now)),
+      child: chart,
+    );
   }
 
   /// 'Dec 8 – Dec 14, Average: ~1,107 kcal / day': a week's bar for a screen

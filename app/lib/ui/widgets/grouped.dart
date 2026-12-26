@@ -1010,6 +1010,7 @@ class _SheetDragHandleState extends State<SheetDragHandle> {
       key: const Key('sheetDragHandle'),
       label: MaterialLocalizations.of(context).modalBarrierDismissLabel,
       container: true,
+      button: true,
       onTap: _close,
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,

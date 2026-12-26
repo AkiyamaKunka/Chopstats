@@ -296,6 +296,30 @@ void main() {
       });
     }
 
+    testWidgets('with animations off, the page is at once where what is said '
+        'about the key shows', (tester) async {
+      tester.platformDispatcher.accessibilityFeaturesTestValue =
+          const FakeAccessibilityFeatures(disableAnimations: true);
+      addTearDown(
+          tester.platformDispatcher.clearAccessibilityFeaturesTestValue);
+      _Clipboard(tester).text = _shared;
+      await _Page().open(tester, size: const Size(375, 667), scale: 2);
+      // At the foot of the screen: what is said comes under it.
+      await Scrollable.ensureVisible(tester.element(_paste), alignment: 1);
+      await tester.pumpAndSettle();
+      final position = Scrollable.of(tester.element(_paste)).position;
+      final before = position.pixels;
+      await tester.tap(_paste);
+      while (find.text(_en.apiKeyNotOfThisFix).evaluate().isEmpty) {
+        await tester.pump();
+      }
+      await tester.pump(const Duration(milliseconds: 1));
+      final soon = position.pixels;
+      await tester.pumpAndSettle();
+      expect(position.pixels, isNot(before), reason: 'premise: it moves');
+      expect(soon, position.pixels);
+    });
+
     for (final id in ['openai', 'deepseek', 'qwen']) {
       testWidgets('$id: takes the key that begins with sk-', (tester) async {
         _Clipboard(tester).text = _shared;

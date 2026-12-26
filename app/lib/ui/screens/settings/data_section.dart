@@ -34,6 +34,7 @@ import '../../l10n.dart';
 import '../../overflow_scroll_physics.dart';
 import '../../theme/app_dialog.dart';
 import '../../theme/tokens.dart';
+import '../../widgets/field_name.dart';
 import '../../widgets/grouped.dart';
 import '../../widgets/message_bar.dart';
 import '../../widgets/small_spinner.dart';
@@ -292,7 +293,7 @@ class _DataSectionState extends State<DataSection>
               ),
             if (clipboardPayload == null) ...[
               const SizedBox(height: 12),
-              TextField(
+              FieldName(field: TextField(
                 key: const Key('importField'),
                 controller: _importController,
                 maxLines: 4,
@@ -303,7 +304,7 @@ class _DataSectionState extends State<DataSection>
                 decoration: InputDecoration(
                   hintText: l10n.importFieldHint,
                 ),
-              ),
+              )),
             ],
           ],
         ),

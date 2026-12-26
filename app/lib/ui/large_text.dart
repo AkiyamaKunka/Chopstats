@@ -18,6 +18,12 @@ import 'package:flutter/widgets.dart';
 bool isLargeText(BuildContext context) =>
     MediaQuery.textScalerOf(context).scale(1) > 1.5;
 
+/// [text] as the label on a field's border, drawn smaller where the field is
+/// too narrow for it: at the largest sizes the question was cut to "What did
+/// you …", and the border has one line for it.
+Widget fieldLabel(String text) =>
+    FittedBox(fit: BoxFit.scaleDown, child: Text(text));
+
 /// [address] as drawn in a text: at the large sizes, where a line may be too
 /// short for it, it breaks after a dot or a slash, not inside a word. For the
 /// eye only, never for a link that is opened or copied.

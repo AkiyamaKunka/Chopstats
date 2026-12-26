@@ -1930,6 +1930,7 @@ class _AddPhotoScreenState extends State<AddPhotoScreen>
       // action stays on the same node, and covers the placeholder too.
       child: Semantics(
         image: true,
+        button: true,
         label: photoTileLabel(context,
             index: i,
             total: _photos.length,
@@ -2507,7 +2508,7 @@ class _AddTextScreenState extends State<AddTextScreen>
               autofocus: true,
               textInputAction: TextInputAction.newline,
               decoration: InputDecoration(
-                labelText: context.l10n.describeLabel,
+                label: fieldLabel(context.l10n.describeLabel),
                 hintText: context.l10n.describeHint,
               ),
             ),

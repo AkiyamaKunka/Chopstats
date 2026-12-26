@@ -411,7 +411,7 @@ class _FixMealScreenState extends State<FixMealScreen> with IgnoresOpeningTap {
           textInputAction: TextInputAction.send,
           onSubmitted: (_) => _send(),
           decoration: InputDecoration(
-            labelText: context.l10n.fixLabel,
+            label: fieldLabel(context.l10n.fixLabel),
             hintText: context.l10n.fixHint,
             // Under the meals the example is what says how it works.
             floatingLabelBehavior: listed ? FloatingLabelBehavior.always : null,

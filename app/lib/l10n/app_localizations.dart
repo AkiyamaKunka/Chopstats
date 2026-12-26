@@ -354,6 +354,19 @@ abstract class AppLocalizations {
   /// **'Each bar is one month\'s daily average.'**
   String get historyBarsMonthly;
 
+  /// History: what a screen reader says for the bar chart, a picture, where each bar is a day or a month (not shown on screen). The first and the last day drawn, the highest and the lowest bar with its unit, and the day or month of each.
+  ///
+  /// In en, this message translates to:
+  /// **'Calorie chart from {from} to {to}: highest {highest} ({highestOn}), lowest {lowest} ({lowestOn})'**
+  String historyChartSemantics(
+    String from,
+    String to,
+    String highest,
+    String highestOn,
+    String lowest,
+    String lowestOn,
+  );
+
   /// Finds logged meals by name: the title of the page, and the tooltip of the button in History's title bar that opens it.
   ///
   /// In en, this message translates to:
@@ -677,6 +690,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Weight'**
   String get bodyFieldWeight;
+
+  /// Log weight sheet: what a screen reader calls a number field, whose unit (kg, lb, cm, in) is drawn beside the number: 'Weight, kilograms'. Never drawn itself. The visible label stays first, for Voice Control.
+  ///
+  /// In en, this message translates to:
+  /// **'{label}, {unit, select, kg{kilograms} lb{pounds} cm{centimeters} other{inches}}'**
+  String bodyFieldWithUnit(String label, String unit);
 
   /// No description provided for @save.
   ///

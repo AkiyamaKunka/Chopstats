@@ -21,6 +21,7 @@
 library;
 
 import 'dart:async' show FutureOr, Timer, unawaited;
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart' show kDoubleTapTimeout;
 import 'package:flutter/material.dart';
@@ -209,14 +210,17 @@ class _DescribedRowState extends State<_DescribedRow> {
       (ModalRoute.of(context)?.isCurrent ?? true) &&
       TickerMode.valuesOf(context).enabled;
 
-  /// Of a reason longer than the page, in large text, its first lines.
+  /// Of a line in large text, or a reason longer than the page, its first
+  /// lines: what one meal came to can take most of a small phone.
   bool _inView() {
     if (!mounted) return false;
     final status = _status.currentContext;
     if (status == null || !_pageInFront) return false;
-    final rest = longerThanView(status)
-        ? (status.findRenderObject()! as RenderBox).size.height -
-            MediaQuery.textScalerOf(context).scale(40)
+    final rest = longerThanView(status) || isLargeText(context)
+        ? math.max(
+            0.0,
+            (status.findRenderObject()! as RenderBox).size.height -
+                MediaQuery.textScalerOf(context).scale(40))
         : 0.0;
     return wholeInView(status, inset: EdgeInsets.only(bottom: rest));
   }
@@ -352,25 +356,28 @@ class _DescribedRowState extends State<_DescribedRow> {
     final fix = entry.help == DescribeHelp.settings &&
         widget.onOpenAiProvider != null;
 
+    // At accessibility text sizes the words have the whole width, under the
+    // sign and the x: between them, a line had no room for "Yesterday".
+    final large = isLargeText(context);
+    final sign = ExcludeSemantics(
+      child: SizedBox(
+        width: 22,
+        height: 22,
+        child: Center(
+          child: switch (entry.state) {
+            DescribedState.estimating => const SmallSpinner(size: 20),
+            DescribedState.failed => Icon(Icons.warning_amber_rounded,
+                size: 22, color: colors.warning),
+            DescribedState.logged => Icon(Icons.check_circle_rounded,
+                size: 22, color: colors.success),
+          },
+        ),
+      ),
+    );
     final line = Row(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        ExcludeSemantics(
-          child: SizedBox(
-            width: 22,
-            height: 22,
-            child: Center(
-              child: switch (entry.state) {
-                DescribedState.estimating => const SmallSpinner(size: 20),
-                DescribedState.failed => Icon(Icons.warning_amber_rounded,
-                    size: 22, color: colors.warning),
-                DescribedState.logged => Icon(Icons.check_circle_rounded,
-                    size: 22, color: colors.success),
-              },
-            ),
-          ),
-        ),
-        const SizedBox(width: AppSpace.s12),
+        if (!large) ...[sign, const SizedBox(width: AppSpace.s12)],
         Expanded(
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -379,7 +386,7 @@ class _DescribedRowState extends State<_DescribedRow> {
               if (!logged)
                 Text(entry.text,
                     key: const Key('describedWords'),
-                    maxLines: isLargeText(context) ? 4 : 2,
+                    maxLines: large ? 4 : 2,
                     overflow: TextOverflow.ellipsis,
                     style: main),
               // One node through every state (its key), so that a change is
@@ -463,45 +470,68 @@ class _DescribedRowState extends State<_DescribedRow> {
         margin: widget.margin,
         padding: const EdgeInsets.all(AppSpace.cardPadding),
         onTap: () => widget.onShow(entry),
-        child: line,
+        child: large
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [sign, const SizedBox(height: AppSpace.s8), line],
+              )
+            : line,
       );
     }
+    // A screen reader comes to the x last, though it stands at the top.
+    final words = Semantics(
+      container: true,
+      explicitChildNodes: true,
+      sortKey: const OrdinalSortKey(0),
+      child: line,
+    );
+    final remove = Semantics(
+      sortKey: const OrdinalSortKey(1),
+      child: IconButton(
+        key: const Key('describedRemove'),
+        tooltip: l.describedRemove,
+        icon: const Icon(Icons.close),
+        onPressed: _remove,
+      ),
+    );
     return GroupedCard(
       key: const Key('describedRow'),
       margin: widget.margin,
       // The x is as large as a finger needs: its own space stands in for the
       // cell's padding on its sides.
       padding: const EdgeInsets.fromLTRB(AppSpace.cardPadding, 4, 4, 4),
-      // A screen reader comes to the x last, though it stands at the top.
       child: Semantics(
         container: true,
         explicitChildNodes: true,
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Expanded(
-              child: Semantics(
-                container: true,
-                explicitChildNodes: true,
-                sortKey: const OrdinalSortKey(0),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                      vertical: AppSpace.cardPadding - 4),
-                  child: line,
-                ),
+        child: large
+            ? Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Row(children: [sign, const Spacer(), remove]),
+                  Padding(
+                    // The x's side of the card has 4 pt of its padding.
+                    padding: const EdgeInsets.only(
+                        right: AppSpace.cardPadding - 4,
+                        bottom: AppSpace.cardPadding - 4),
+                    child: words,
+                  ),
+                ],
+              )
+            : Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                          vertical: AppSpace.cardPadding - 4),
+                      child: words,
+                    ),
+                  ),
+                  remove,
+                ],
               ),
-            ),
-            Semantics(
-              sortKey: const OrdinalSortKey(1),
-              child: IconButton(
-                key: const Key('describedRemove'),
-                tooltip: l.describedRemove,
-                icon: const Icon(Icons.close),
-                onPressed: _remove,
-              ),
-            ),
-          ],
-        ),
       ),
     );
   }

@@ -232,6 +232,36 @@
   "@historyBarsMonthly": {
     "description": "The first sentence of historyBarsWeekly, for a bar that stands for a month: each month has a row below that opens it."
   },
+  "historyChartSemantics": "Calorie chart from {from} to {to}: highest {highest} ({highestOn}), lowest {lowest} ({lowestOn})",
+  "@historyChartSemantics": {
+    "description": "History: what a screen reader says for the bar chart, a picture, where each bar is a day or a month (not shown on screen). The first and the last day drawn, the highest and the lowest bar with its unit, and the day or month of each.",
+    "placeholders": {
+      "from": {
+        "type": "String",
+        "example": "Nov 27"
+      },
+      "to": {
+        "type": "String",
+        "example": "Dec 26"
+      },
+      "highest": {
+        "type": "String",
+        "example": "~2,310 kcal"
+      },
+      "highestOn": {
+        "type": "String",
+        "example": "Dec 13"
+      },
+      "lowest": {
+        "type": "String",
+        "example": "~1,120 kcal"
+      },
+      "lowestOn": {
+        "type": "String",
+        "example": "Dec 2"
+      }
+    }
+  },
   "historySearch": "Search meals",
   "@historySearch": {
     "description": "Finds logged meals by name: the title of the page, and the tooltip of the button in History's title bar that opens it."
@@ -621,6 +651,18 @@
   "bodySheetSwitchBody": "That day already has an entry. What you typed here is not saved and will be discarded.",
   "bodySheetDiscard": "Discard",
   "bodyFieldWeight": "Weight",
+  "bodyFieldWithUnit": "{label}, {unit, select, kg{kilograms} lb{pounds} cm{centimeters} other{inches}}",
+  "@bodyFieldWithUnit": {
+    "description": "Log weight sheet: what a screen reader calls a number field, whose unit (kg, lb, cm, in) is drawn beside the number: 'Weight, kilograms'. Never drawn itself. The visible label stays first, for Voice Control.",
+    "placeholders": {
+      "label": {
+        "type": "String"
+      },
+      "unit": {
+        "type": "String"
+      }
+    }
+  },
   "save": "Save",
   "saving": "Saving…",
   "bodyErrNotNumber": "{label}: \"{raw}\" is not a number.",
