@@ -92,6 +92,9 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('restaurantRow')));
+      await tester.tap(find.byKey(const Key('restaurantRow')));
+      await tester.pumpAndSettle();
       expect(find.byType(RestaurantAssistSection), findsOneWidget);
     }
 
@@ -218,9 +221,12 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('restaurantRow')));
+      await tester.tap(find.byKey(const Key('restaurantRow')));
+      await tester.pumpAndSettle();
       expect(find.byType(RestaurantAssistSection), findsOneWidget);
       expect(seen, ['a.example <- $keyA']);
-      unawaited(Navigator.of(tester.element(find.byType(SettingsScreen)))
+      unawaited(Navigator.of(tester.element(find.byType(RestaurantAssistPage)))
           .push(MaterialPageRoute<void>(
               builder: (_) => SubscriptionProviderPage(settings: store))));
       await tester.pumpAndSettle();
@@ -484,9 +490,12 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('restaurantRow')));
+      await tester.tap(find.byKey(const Key('restaurantRow')));
+      await tester.pumpAndSettle();
       expect(find.byType(RestaurantAssistSection), findsOneWidget);
       expect(seen, ['a.example <- $keyA']);
-      unawaited(Navigator.of(tester.element(find.byType(SettingsScreen)))
+      unawaited(Navigator.of(tester.element(find.byType(RestaurantAssistPage)))
           .push(MaterialPageRoute<void>(
               builder: (_) => SubscriptionProviderPage(settings: store))));
       await tester.pumpAndSettle();
@@ -845,8 +854,11 @@ void main() {
         ),
       ));
       await tester.pumpAndSettle();
+      await tester.ensureVisible(find.byKey(const Key('restaurantRow')));
+      await tester.tap(find.byKey(const Key('restaurantRow')));
+      await tester.pumpAndSettle();
       expect(find.byType(RestaurantAssistSection), findsOneWidget);
-      unawaited(Navigator.of(tester.element(find.byType(SettingsScreen)))
+      unawaited(Navigator.of(tester.element(find.byType(RestaurantAssistPage)))
           .push(MaterialPageRoute<void>(
               builder: (_) => SubscriptionProviderPage(settings: store))));
       await tester.pumpAndSettle();

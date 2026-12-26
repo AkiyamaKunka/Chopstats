@@ -344,7 +344,7 @@ void main() {
           await tester.pumpWidget(_app(
               Locale(lang),
               SettingsScreen(
-                settings: FakeSettings(apiKey: 'k'),
+                settings: FakeSettings(apiKey: 'k', watcherEnabled: true),
                 analyzer: FakeAnalyzer(),
                 dao: FakeDao(),
                 requestPhotoPermission: () async => true,
@@ -393,6 +393,13 @@ void main() {
                   ),
                 ),
                 theme: iphoneTheme));
+            await tester.pumpAndSettle();
+            final root = find.byKey(const Key('restaurantRow'));
+            await tester.ensureVisible(root);
+            await tester.pumpAndSettle();
+            expect(_offItsLine(tester, root), isEmpty,
+                reason: 'the row on Settings must read in full on one line');
+            await tester.tap(root);
             await tester.pumpAndSettle();
             for (final key in [
               'restaurantModeRow',
@@ -526,7 +533,7 @@ void main() {
                     find.descendant(of: row, matching: find.text(text)));
                 final t = of(tester.widget<GroupedRow>(row).title);
                 final v = of(value);
-                expect(v.height, t.height, reason: value);
+                expect(v.height, moreOrLessEquals(t.height), reason: value);
                 expect(v.left >= t.right + 12 || v.top >= t.bottom, isTrue,
                     reason: '$value: title $t, value $v');
                 expect(v.right, lessThanOrEqualTo(width - 2 * 16),

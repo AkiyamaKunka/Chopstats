@@ -341,6 +341,44 @@ void main() {
       expect(await c.backUpNow(), BackupState.uploading);
     });
 
+    test('after a write the upload is looked at until iCloud has it, or says '
+        'that its storage is full', () async {
+      for (final (error, end) in [
+        (null, BackupState.ok),
+        ('quota', BackupState.quota),
+      ]) {
+        cloud = FakeCloudTransport()..uploaded = false;
+        c = BackupCoordinator(
+            dao: dao,
+            transport: cloud,
+            prefs: prefs,
+            tempDir: () async => tmp,
+            clock: () => now,
+            uploadPoll: const Duration(milliseconds: 5));
+        await prefs.clear();
+        await seed(dao, '2026-11-10');
+        await noticeAnswered();
+        final states = <BackupState>[];
+        c.status.addListener(() => states.add(c.status.value.state));
+        expect(await c.backUpNow(), BackupState.uploading);
+        Future<void> until(bool Function() done) async {
+          for (var i = 0; i < 400 && !done(); i++) {
+            await Future<void>.delayed(const Duration(milliseconds: 5));
+          }
+        }
+
+        // Two looks that find it still uploading.
+        final before = states.length;
+        await until(() => states.length >= before + 2);
+        expect(states.last, BackupState.uploading);
+        cloud.uploaded = error == null;
+        cloud.uploadError = error;
+        await until(() => c.status.value.state != BackupState.uploading);
+        expect(c.status.value.state, end);
+        await c.stop();
+      }
+    });
+
     test('Back Up Now in the query\'s first minute waits the rest of it out '
         '(Checking iCloud…) rather than doing nothing', () async {
       final query = _QueryWarmingUp(

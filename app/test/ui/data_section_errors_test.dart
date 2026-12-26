@@ -5,6 +5,7 @@
 // with its path) in the Chinese UI too. The error goes to the debug log as
 // its type only. The parser's own refusals (importErr*) are not errors of
 // this kind: each keeps its own sentence (settings_strings_l10n_test).
+import 'dart:async';
 import 'dart:io';
 
 import 'package:calorie_tracker/core/contracts.dart';
@@ -12,6 +13,7 @@ import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/services/backup/file_pick_channel.dart';
 import 'package:calorie_tracker/ui/message_time.dart';
 import 'package:calorie_tracker/ui/screens/settings/data_section.dart';
+import 'package:calorie_tracker/ui/screens/settings_screen.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -41,18 +43,29 @@ const _noSpace = FileSystemException(
         'chopstats-2026-12-13.json',
     OSError('No space left on device', 28));
 
+const _ioError = FileSystemException(
+    'Cannot write file',
+    '/private/var/mobile/Containers/Data/Application/1F2E/Library/Caches/'
+        'chopstats-2026-12-13.json',
+    OSError('Input/output error', 5));
+
 class _Dao extends FakeDao {
   Object? importError;
   Object? exportError;
 
+  /// Held, both wait for it: a long log takes seconds.
+  Completer<void>? hold;
+
   @override
   Future<ImportSummary> importJson(String json) async {
+    await hold?.future;
     if (importError case final e?) throw e;
     return super.importJson(json);
   }
 
   @override
   Future<Map<String, List<Map<String, Object?>>>> backupRecordTables() async {
+    await hold?.future;
     if (exportError case final e?) throw e;
     return super.backupRecordTables();
   }
@@ -125,7 +138,94 @@ void _expectNoRaw() {
   }
 }
 
+/// Settings itself, on a phone: its list drops the groups scrolled well out
+/// of sight. [key]'s row is in view when this returns.
+Future<void> _pumpSettings(WidgetTester tester, FakeDao dao, Key key,
+    {VoidCallback? onImported}) async {
+  await pumpApp(
+      tester,
+      Scaffold(
+        body: SettingsScreen(
+          settings: FakeSettings(),
+          analyzer: FakeAnalyzer(),
+          dao: dao,
+          requestPhotoPermission: () async => true,
+          onImported: onImported,
+        ),
+      ),
+      size: const Size(390, 844));
+  await tester.scrollUntilVisible(find.byKey(key), 300,
+      scrollable: find.byType(Scrollable).first);
+  await tester.ensureVisible(find.byKey(key));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _toTop(WidgetTester tester) async {
+  for (var i = 0; i < 12; i++) {
+    await tester.drag(find.byType(CustomScrollView), const Offset(0, 500));
+    await tester.pump(const Duration(milliseconds: 400));
+  }
+}
+
 void main() {
+  group('scrolled away while it works, it still ends as it should', () {
+    testWidgets('an import says how many it added and tells the app',
+        (tester) async {
+      final dao = _Dao();
+      var told = 0;
+      await _pumpSettings(tester, dao, const Key('importButton'),
+          onImported: () => told++);
+      await tester.tap(find.byKey(const Key('importButton')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('importField')), _valid);
+      dao.hold = Completer();
+      await tester.tap(find.byKey(const Key('importConfirm')));
+      await tester.pump(const Duration(seconds: 1));
+      await _toTop(tester);
+      dao.hold!.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(find.byType(SnackBar), findsOneWidget);
+      expect(told, 1);
+      await tester.pumpAndSettle();
+    });
+
+    testWidgets('an export that failed says so', (tester) async {
+      final dao = _Dao()..exportError = _ioError;
+      await _pumpSettings(tester, dao, const Key('exportButton'));
+      dao.hold = Completer();
+      await tester.tap(find.byKey(const Key('exportButton')));
+      await tester.pump(const Duration(seconds: 1));
+      await _toTop(tester);
+      dao.hold!.complete();
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+      expect(_snack(tester), 'Export failed. Try again.');
+      await tester.pumpAndSettle();
+      // Done: nothing keeps the group any more.
+      expect(find.byType(DataSection, skipOffstage: false), findsNothing);
+    });
+
+    testWidgets('an import finished after Settings was closed still tells '
+        'the app', (tester) async {
+      final dao = _Dao();
+      var told = 0;
+      await _pumpSettings(tester, dao, const Key('importButton'),
+          onImported: () => told++);
+      await tester.tap(find.byKey(const Key('importButton')));
+      await tester.pumpAndSettle();
+      await tester.enterText(find.byKey(const Key('importField')), _valid);
+      dao.hold = Completer();
+      await tester.tap(find.byKey(const Key('importConfirm')));
+      await tester.pump(const Duration(seconds: 1));
+      await tester.pumpWidget(const SizedBox());
+      dao.hold!.complete();
+      await tester.pump();
+      expect(told, 1);
+      expect(tester.takeException(), isNull);
+    });
+  });
+
   for (final (lang, importFailed, exportFailed, notJson) in const [
     (
       'en',
@@ -312,16 +412,23 @@ void main() {
       });
 
       testWidgets('an export that cannot be written', (tester) async {
-        final dao = _Dao()..exportError = _noSpace;
-        await _pump(tester, lang, dao);
-        final log = await _logOf(() async {
-          await tester.tap(find.byKey(const Key('exportButton')));
-          await tester.pumpAndSettle();
-        });
-        expect(_snack(tester), exportFailed);
-        _expectNoRaw();
-        expect(log, contains('Export: failed (FileSystemException)'));
-        expect(log, isNot(contains('chopstats-')), reason: log);
+        // A full storage is named: trying again does not help there.
+        for (final (error, said) in [
+          (_noSpace, lookupAppLocalizations(Locale(lang)).errStorageFull),
+          (_ioError, exportFailed),
+        ]) {
+          final dao = _Dao()..exportError = error;
+          await _pump(tester, lang, dao);
+          final log = await _logOf(() async {
+            await tester.tap(find.byKey(const Key('exportButton')));
+            await tester.pumpAndSettle();
+          });
+          expect(_snack(tester), said);
+          _expectNoRaw();
+          expect(log, contains('Export: failed (FileSystemException)'));
+          expect(log, isNot(contains('chopstats-')), reason: log);
+          await tester.pumpWidget(const SizedBox());
+        }
       });
     });
   }

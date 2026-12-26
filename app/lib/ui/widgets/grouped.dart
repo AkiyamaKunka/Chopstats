@@ -13,6 +13,8 @@
 /// design tokens (theme/tokens.dart).
 library;
 
+import 'dart:math' show min;
+
 import 'package:flutter/foundation.dart' show defaultTargetPlatform;
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart' show HapticFeedback;
@@ -194,8 +196,10 @@ Widget _separator(BuildContext context, double inset) {
   final hairline = hairlineWidth(context);
   return Padding(
     // Separator inset aligns with the label, past the
-    // icon badge (16 + 29 + 12).
-    padding: EdgeInsets.only(left: inset),
+    // icon badge (16 + 29 + 12); at the accessibility text sizes the rows
+    // have no badge.
+    padding: EdgeInsets.only(
+        left: isLargeText(context) ? min(inset, AppSpace.separatorInset) : inset),
     child: Divider(
         height: hairline,
         thickness: hairline,
@@ -494,6 +498,12 @@ class GroupedRow extends StatelessWidget {
     // so the root Settings read '后…  系统已关闭' and 'AI…  Claud…'
     // (2026-10-10, test/ui/large_text_overflow_test.dart).
     final stacked = isLargeText(context);
+    // There the row's own words get its whole width: the badge, the chevron
+    // and a switch beside them left a strip in which names broke inside
+    // their words ('Watc|h', 'Backgr|ound') on a 320 to 375 pt phone. The
+    // switch goes under the name, at the side it always is.
+    final bare = stacked && custom == null;
+    final switchBelow = bare && trailing is Switch;
 
     final Widget body;
     if (custom != null) {
@@ -531,6 +541,8 @@ class GroupedRow extends StatelessWidget {
                 // Two lines may hold it here: the number keeps its unit.
                 child: unitText(context.l10n, value!, style: valueStyle),
               ),
+            if (switchBelow)
+              Align(alignment: AlignmentDirectional.centerEnd, child: trailing),
           ],
         );
       } else {
@@ -584,7 +596,7 @@ class GroupedRow extends StatelessWidget {
             padding: const EdgeInsets.symmetric(horizontal: AppSpace.rowH),
             child: Row(
               children: [
-                if (icon != null) ...[
+                if (icon != null && !bare) ...[
                   RowBadge(icon: icon!, color: iconColor ?? theme.colorScheme.primary),
                   const SizedBox(width: AppSpace.badgeGap),
                 ],
@@ -600,7 +612,7 @@ class GroupedRow extends StatelessWidget {
                     child: body,
                   ),
                 ),
-                if (trailing != null) ...[
+                if (trailing != null && !switchBelow) ...[
                   const SizedBox(width: 8),
                   trailing!,
                 ],
@@ -608,7 +620,7 @@ class GroupedRow extends StatelessWidget {
                   const SizedBox(width: 8),
                   Icon(Icons.check_rounded, size: 20, color: colors.accent),
                 ],
-                if (chevron) ...[
+                if (chevron && !bare) ...[
                   const SizedBox(width: 6),
                   ExcludeSemantics(
                     child: Icon(Icons.chevron_right_rounded,

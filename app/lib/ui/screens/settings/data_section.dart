@@ -134,10 +134,32 @@ class DataSection extends StatefulWidget {
   State<DataSection> createState() => _DataSectionState();
 }
 
-class _DataSectionState extends State<DataSection> {
+class _DataSectionState extends State<DataSection>
+    with AutomaticKeepAliveClientMixin {
   final TextEditingController _importController = TextEditingController();
   bool _exporting = false;
   bool _importing = false;
+
+  /// Exports and imports going on, from the tap to their last line.
+  int _working = 0;
+
+  /// The Settings list drops the groups that are scrolled well out of
+  /// sight. Dropped while it worked, this one took that for the user having
+  /// left Settings: a finished export was thrown away and an import said
+  /// nothing, so it is kept until the work is done.
+  @override
+  bool get wantKeepAlive => _working > 0;
+
+  Future<void> _keptWhile(Future<void> Function() work) async {
+    _working++;
+    updateKeepAlive();
+    try {
+      await work();
+    } finally {
+      _working--;
+      if (mounted) updateKeepAlive();
+    }
+  }
 
   /// This build cannot save to the device (no `saveFile` in MainActivity):
   /// Export goes straight to Share for the rest of the session.
@@ -301,8 +323,8 @@ class _DataSectionState extends State<DataSection> {
     setState(() => _importing = true);
     try {
       final summary = await widget.dao.importJson(payload);
+      _imported(summary); // the rows are in, whether Settings is open or not
       if (!mounted) return;
-      _imported(summary);
       ScaffoldMessenger.of(context)
           .showSnackBar(messageBar(importSummaryText(l10n, summary)));
     } on FormatException catch (e) {
@@ -414,9 +436,9 @@ class _DataSectionState extends State<DataSection> {
       }
       if (mounted) setState(() => _importing = false);
     }
-    if (!mounted) return;
     final total = combineImportSummaries(summaries);
-    _imported(total);
+    _imported(total); // as above: before asking whether Settings is open
+    if (!mounted) return;
     final lines = [
       if (summaries.isNotEmpty) importSummaryText(l10n, total),
       ?refusal,
@@ -613,12 +635,14 @@ class _DataSectionState extends State<DataSection> {
         await _share(file, l10n);
       }
     } catch (e) {
-      // One translated sentence (L4); the log gets the type only (a
-      // file's error carries its path).
+      // One translated sentence (L4), which names a full storage (trying
+      // again does not help there); the log gets the type only (a file's
+      // error carries its path).
       debugPrint('Export: failed (${e.runtimeType})');
       if (mounted) {
         ScaffoldMessenger.of(context)
-            .showSnackBar(messageBar(l10n.exportFailed));
+            .showSnackBar(
+                messageBar(writeFailedText(l10n, e, l10n.exportFailed)));
       }
     } finally {
       if (mounted) setState(() => _exporting = false);
@@ -634,6 +658,7 @@ class _DataSectionState extends State<DataSection> {
   /// disclaimer belongs in the store description).
   @override
   Widget build(BuildContext context) {
+    super.build(context); // required by the mixin above
     final backup = widget.backup;
     final section = backup == null
         ? _section(context, null)
@@ -697,7 +722,7 @@ class _DataSectionState extends State<DataSection> {
               ? const SmallSpinner()
               : null,
           showChevron: false,
-          onTap: _exporting ? null : _export,
+          onTap: _exporting ? null : () => _keptWhile(_export),
         ),
         GroupedRow(
           key: const Key('importButton'),
@@ -708,7 +733,7 @@ class _DataSectionState extends State<DataSection> {
               ? const SmallSpinner()
               : null,
           showChevron: false,
-          onTap: _importing ? null : _import,
+          onTap: _importing ? null : () => _keptWhile(_import),
         ),
         GroupedRow(
           key: const Key('privacyPolicyRow'),
@@ -786,8 +811,9 @@ class _DataSectionState extends State<DataSection> {
                     state = await backup.backUpNow();
                   }
                   if (state == BackupState.uploading ||
-                      state == BackupState.ok) {
-                    _say(l.backupDone);
+                      state == BackupState.ok ||
+                      state == BackupState.quota) {
+                    _say(backupRunMessage(l, state));
                   } else if (state == BackupState.never) {
                     // No first backup while another iPhone's backup in
                     // iCloud waits for an answer (G4; its offer swiped away
@@ -860,9 +886,7 @@ class _DataSectionState extends State<DataSection> {
               ? null
               : () async {
                   final state = await backup.backUpAgain();
-                  _say(state == BackupState.uploading
-                      ? l.backupDone
-                      : l.backupActionFailed);
+                  _say(backupRunMessage(l, state));
                 },
         ),
       if (on && s.state == BackupState.shrink)
@@ -874,9 +898,7 @@ class _DataSectionState extends State<DataSection> {
               ? null
               : () async {
                   final state = await backup.backUpAnyway();
-                  _say(state == BackupState.uploading
-                      ? l.backupDone
-                      : l.backupActionFailed);
+                  _say(backupRunMessage(l, state));
                 },
         ),
       // The empty log, or the switch off with this install's files still

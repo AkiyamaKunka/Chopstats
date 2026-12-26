@@ -1,6 +1,6 @@
 /// Why the automatic scan (Watch Camera Roll) sends nothing until something
 /// changes, what to do about it and when it is next tried: one sentence, the
-/// same in Settings' Photos footer and on Today's row of waiting photos.
+/// same in Settings' Photos group and on Today's row of waiting photos.
 library;
 
 import '../core/server_transport.dart'
@@ -34,4 +34,22 @@ String? autoScanPausedText(AppLocalizations l, SettingsStore s) {
       until: until,
       provider: s.provider,
       serverBackend: s.serverBackend);
+}
+
+/// Where the user ends the pause [autoScanPausedText] tells of; [none] where
+/// it ends by itself.
+enum AutoScanFix { none, provider, dietaryProfile }
+
+AutoScanFix autoScanPausedFix(SettingsStore s) {
+  if (s.provider == 'server' &&
+      (serverAddressRefused(s.serverBaseUrl) ||
+          serverAddressUnusable(s.serverBaseUrl))) {
+    return AutoScanFix.provider;
+  }
+  if (serverKeyForOtherAddress(s)) return AutoScanFix.provider;
+  if (s.isQuotaPaused && s.quotaPauseUntil != null) return AutoScanFix.none;
+  if (s.autoScanBlockedUntil == null) return AutoScanFix.none;
+  return s.autoScanBlockedKind == 'profileTooLong'
+      ? AutoScanFix.dietaryProfile
+      : AutoScanFix.provider;
 }

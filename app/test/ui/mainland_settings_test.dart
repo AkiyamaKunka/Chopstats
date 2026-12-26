@@ -15,7 +15,7 @@ import 'package:calorie_tracker/ui/screens/diagnostics_screen.dart';
 import 'package:calorie_tracker/ui/screens/settings/about_section.dart';
 import 'package:calorie_tracker/ui/screens/settings/api_key_page.dart';
 import 'package:calorie_tracker/ui/screens/settings/provider_page.dart';
-import 'package:calorie_tracker/ui/screens/settings/restaurant_section.dart';
+import 'package:calorie_tracker/ui/screens/settings/background_scan_page.dart';
 import 'package:calorie_tracker/ui/screens/settings/subscription_page.dart';
 import 'package:calorie_tracker/ui/screens/settings_screen.dart';
 import 'package:calorie_tracker/ui/services.dart' show SettingsStore;
@@ -190,11 +190,15 @@ void main() {
       }
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
-    testWidgets('[$lang] the Photos footer speaks of no server',
+    testWidgets('[$lang] the Photos footer and the Background scan page speak of no '
+        'server',
         (tester) async {
       for (final on in [false, true]) {
         debugMainlandEditionOverride = on;
         await _settings(tester, _qwen()..watcherEnabled = true, lang: lang);
+        if (on) expectNothingForeign(tester, 'Settings');
+        await pumpApp(tester, const BackgroundScanPage(),
+            locale: Locale(lang), size: _tall);
         for (final (hint, shown) in [
           (l.backgroundScanIosHint, !on),
           (l.backgroundScanIosHintMainland, on),
@@ -202,7 +206,7 @@ void main() {
           expect(find.textContaining(hint),
               shown ? findsOneWidget : findsNothing);
         }
-        if (on) expectNothingForeign(tester, 'Settings');
+        if (on) expectNothingForeign(tester, 'the Background scan page');
       }
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
   }
@@ -288,20 +292,20 @@ void main() {
     }
   });
 
-  testWidgets('no Restaurant nutrition group, and the choice in it is kept',
+  testWidgets('no Restaurant nutrition row, and the choice behind it is kept',
       (tester) async {
     for (final on in [false, true, false]) {
       debugMainlandEditionOverride = on;
       final settings = _qwen()..restaurantAssist = 'always';
       await _settings(tester, settings, assist: _controls());
-      expect(find.byType(RestaurantAssistSection),
+      expect(find.byKey(const Key('restaurantRow')),
           on ? findsNothing : findsOneWidget);
       expect((settings.restaurantAssist, settings.restaurantAssistUpdates),
           ('always', 0));
     }
   });
 
-  testWidgets('the group leaves an open Settings tab when the edition comes '
+  testWidgets('the row leaves an open Settings tab when the edition comes '
       'on, and is back when it goes off', (tester) async {
     final settings = _qwen();
     await pumpApp(
@@ -319,7 +323,7 @@ void main() {
       debugMainlandEditionOverride = on;
       settings.notifyListeners();
       await tester.pumpAndSettle();
-      expect(find.byType(RestaurantAssistSection),
+      expect(find.byKey(const Key('restaurantRow')),
           on ? findsNothing : findsOneWidget);
     }
   });

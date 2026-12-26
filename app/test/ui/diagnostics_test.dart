@@ -1595,12 +1595,16 @@ void main() {
       final handle = tester.ensureSemantics();
       final l = AppLocalizationsEn();
       await pumpApp(tester, screen());
-      final runs = tester.getSemantics(find.text(l.diagBgRunsTitle));
-      final glasses = tester.getSemantics(find.text(l.diagGlassesTitle));
-      expect(runs.label, contains(l.diagBgRunsNone));
-      expect(runs.label, isNot(contains(l.diagGlassesTitle)));
-      expect(glasses.label, contains(l.diagGlassesNone));
-      expect(glasses.label, isNot(contains(l.diagBgRunsTitle)));
+      // The title is a heading of its own, before what the section says.
+      for (final (title, text, other) in [
+        (l.diagBgRunsTitle, l.diagBgRunsNone, l.diagGlassesNone),
+        (l.diagGlassesTitle, l.diagGlassesNone, l.diagBgRunsNone),
+      ]) {
+        expect(tester.getSemantics(find.text(title)).label, title);
+        final said = tester.getSemantics(find.text(text));
+        expect(said.label, contains(text));
+        expect(said.label, isNot(contains(other)));
+      }
       handle.dispose();
     });
 

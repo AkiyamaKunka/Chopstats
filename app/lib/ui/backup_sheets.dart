@@ -85,8 +85,11 @@ bool backupHasWritten(BackupStatus s) => s.lastOkAt != null;
 /// backups are blocked (another install's file, one changed outside the
 /// app or unreadable) or paused (the backup gone, a much smaller record),
 /// nothing of this iPhone's is copied, so the footer says so and points to
-/// an export (never "they come back if you reinstall"). Otherwise it names
-/// the Files app once a backup landed.
+/// an export (never "they come back if you reinstall"). With the iCloud
+/// storage full the copy stays on this phone, so it promises nothing
+/// either; an older copy may still be in iCloud, so it does not say that
+/// nothing is there. Nor while every backup so far failed: there is no copy.
+/// Otherwise it names the Files app once a backup landed.
 String backupFooter(AppLocalizations l, BackupStatus s) => switch (s.state) {
       BackupState.off ||
       BackupState.noAccount ||
@@ -97,7 +100,21 @@ String backupFooter(AppLocalizations l, BackupStatus s) => switch (s.state) {
       BackupState.missing ||
       BackupState.shrink =>
         l.backupICloudFooterOff,
+      BackupState.quota => l.backupICloudFooterQuota,
+      BackupState.failed when !backupHasWritten(s) => l.backupICloudFooterOff,
       _ => backupHasWritten(s) ? l.backupICloudFooter : l.backupICloudFooterBefore,
+    };
+
+/// What a backup the user started says. A run that landed has written the
+/// file on this iPhone only: iCloud uploads it later, and not at all
+/// without a network, so "Backed up." waits until iCloud says it has it.
+/// Someone about to erase the phone goes by this line.
+String backupRunMessage(AppLocalizations l, BackupState state) =>
+    switch (state) {
+      BackupState.ok => l.backupDone,
+      BackupState.uploading => l.backupDoneUploading,
+      BackupState.quota => l.backupStatusQuota,
+      _ => l.backupActionFailed,
     };
 
 /// What a delete says: done, done in part (try again), or not done.
@@ -302,7 +319,12 @@ Future<void> showTakeOverSheet(BuildContext context, BackupCoordinator backup,
     if (!sure || !context.mounted) return;
   }
   final ok = await backup.takeOver(replace: choice == _TakeOver.replace);
-  if (context.mounted) _snack(context, ok ? l.backupDone : l.backupActionFailed);
+  if (!context.mounted) return;
+  _snack(
+      context,
+      ok
+          ? backupRunMessage(l, backup.status.value.state)
+          : l.backupActionFailed);
 }
 
 enum _TurnOff { keep, delete }

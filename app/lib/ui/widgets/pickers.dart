@@ -17,15 +17,28 @@
 ///
 /// Same signatures and return types as [showDatePicker] /
 /// [showTimePicker]; swap the call, keep the arguments.
+///
+/// On an iPhone the time is picked with the system's wheel in a sheet
+/// ([_TimeWheel]) instead of Material's clock face.
 library;
 
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show ValueListenable;
+import 'package:flutter/cupertino.dart'
+    show
+        CupertinoDatePicker,
+        CupertinoDatePickerMode,
+        CupertinoTextThemeData,
+        CupertinoTheme;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, defaultTargetPlatform;
 import 'package:flutter/material.dart';
 
 import '../app_formats.dart';
+import '../l10n.dart';
 import '../phone_region.dart';
+import '../theme/tokens.dart';
+import 'grouped.dart';
 
 /// The largest text scale inside a picker dialog: the time picker's
 /// everywhere, the date picker's on a screen 375 dp or wider.
@@ -351,9 +364,13 @@ Future<DateTime?> showAppDatePicker({
 /// 24-hour dial on every phone; Material's own dial asks for 上午 or 下午 on
 /// a 12-hour one. A caller's [builder] still runs, inside both, and the
 /// dialog's numbers and padding fit what it leaves ([_TimeDialogFit]).
+///
+/// On an iPhone it is a sheet with the system's wheel, headed [title]; the
+/// other arguments are the dialog's and change nothing there.
 Future<TimeOfDay?> showAppTimePicker({
   required BuildContext context,
   required TimeOfDay initialTime,
+  String? title,
   TransitionBuilder? builder,
   bool barrierDismissible = true,
   Color? barrierColor,
@@ -373,6 +390,10 @@ Future<TimeOfDay?> showAppTimePicker({
   Icon? switchToInputEntryModeIcon,
   Icon? switchToTimerEntryModeIcon,
 }) {
+  if (defaultTargetPlatform == TargetPlatform.iOS) {
+    return showGroupedSheet<TimeOfDay>(context,
+        title: title, builder: (_) => _TimeWheel(initialTime));
+  }
   final entryMode = ValueNotifier(initialEntryMode);
   return showTimePicker(
     context: context,
@@ -403,4 +424,72 @@ Future<TimeOfDay?> showAppTimePicker({
     switchToInputEntryModeIcon: switchToInputEntryModeIcon,
     switchToTimerEntryModeIcon: switchToTimerEntryModeIcon,
   );
+}
+
+/// The iPhone's time wheel with a Done button, which returns the time shown;
+/// closing the sheet any other way returns nothing.
+class _TimeWheel extends StatefulWidget {
+  const _TimeWheel(this.initial);
+  final TimeOfDay initial;
+
+  @override
+  State<_TimeWheel> createState() => _TimeWheelState();
+}
+
+class _TimeWheelState extends State<_TimeWheel> {
+  /// The wheel's rows have a fixed height, so its digits grow only this far.
+  static const double _maxTextScale = 1.2;
+
+  late TimeOfDay _time = widget.initial;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = context.colors;
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GroupedCard(
+          child: SizedBox(
+            height: 216,
+            child: MediaQuery.withClampedTextScaling(
+              maxScaleFactor: _maxTextScale,
+              child: CupertinoTheme(
+                data: CupertinoTheme.of(context).copyWith(
+                  textTheme: CupertinoTextThemeData(
+                    dateTimePickerTextStyle: Theme.of(context)
+                        .textTheme
+                        .titleLarge
+                        ?.copyWith(
+                            color: colors.label,
+                            fontSize: 21,
+                            fontWeight: FontWeight.normal),
+                  ),
+                ),
+                child: CupertinoDatePicker(
+                  key: const Key('timeWheel'),
+                  mode: CupertinoDatePickerMode.time,
+                  use24hFormat: AppFormats.use24Hour(context),
+                  // A day no clock change falls on.
+                  initialDateTime: DateTime(2026, 1, 1, widget.initial.hour,
+                      widget.initial.minute),
+                  onDateTimeChanged: (t) =>
+                      _time = TimeOfDay(hour: t.hour, minute: t.minute),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.fromLTRB(
+              kGroupInset, AppSpace.s20, kGroupInset, 0),
+          child: FilledButton(
+            key: const Key('timeWheelDone'),
+            onPressed: () => Navigator.pop(context, _time),
+            child: Text(context.l10n.resultDone),
+          ),
+        ),
+      ],
+    );
+  }
 }

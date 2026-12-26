@@ -22,6 +22,7 @@ import 'dart:typed_data';
 import 'package:calorie_tracker/core/contracts.dart';
 import 'package:calorie_tracker/core/server_transport.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
+import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/services/analyzer/provider_analyzers.dart';
 import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/background_glue.dart' show aiSendGateFor;
@@ -914,6 +915,60 @@ void main() {
       expect(page, findsNothing);
       expect(settings.serverBaseUrl, 'https://10.0.0.5');
     });
+  });
+
+  // "Signed in" stayed for a server that was never asked.
+  testWidgets('the sign-in row follows the server: a new address and a new '
+      'key are asked about, and an older answer is dropped', (tester) async {
+    final settings = FakeSettings(keys: {'server': 'k1'})
+      ..provider = 'server'
+      ..serverBackend = 'claude'
+      ..serverBaseUrl = 'https://a.example.test';
+    final asked = <String>[];
+    Completer<String?>? hold;
+    await tester.pumpWidget(MaterialApp(
+      localizationsDelegates: AppLocalizations.localizationsDelegates,
+      supportedLocales: AppLocalizations.supportedLocales,
+      home: SubscriptionProviderPage(
+        settings: settings,
+        serverLoginState: () async {
+          asked.add('${settings.serverBaseUrl} ${settings.serverKeyForAddress}');
+          if (hold case final h?) return h.future;
+          return 'token';
+        },
+      ),
+    ));
+    await tester.pumpAndSettle();
+    final l = AppLocalizationsEn();
+    expect(find.text(l.serverLoginOk), findsOneWidget);
+    expect(asked, hasLength(1));
+
+    hold = Completer();
+    await tester.enterText(
+        find.byKey(const Key('serverUrlField')), 'https://b.example.test');
+    await tester.testTextInput.receiveAction(TextInputAction.done);
+    await tester.pump(const Duration(milliseconds: 10));
+    await tester.pump(const Duration(milliseconds: 10));
+    expect(find.text(l.serverLoginOk), findsNothing,
+        reason: 'that was the other server');
+    final slow = hold;
+    hold = null;
+
+    await tester.enterText(
+        find.byKey(const Key('serverUploadKeyField')), 'k');
+    await tester.pump(const Duration(milliseconds: 100));
+    await tester.enterText(
+        find.byKey(const Key('serverUploadKeyField')), 'k2');
+    await tester.pump(const Duration(milliseconds: 500));
+    final typing = asked.length;
+    await tester.pump(const Duration(milliseconds: 600));
+    await tester.pumpAndSettle();
+    expect(asked.length, typing + 1, reason: 'once, when the key rests');
+    expect(asked.last, 'https://b.example.test k2');
+    expect(find.text(l.serverLoginOk), findsOneWidget);
+    slow.complete('none');
+    await tester.pumpAndSettle();
+    expect(find.text(l.serverLoginMissing), findsNothing);
   });
 }
 

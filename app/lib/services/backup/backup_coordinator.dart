@@ -240,6 +240,7 @@ class BackupCoordinator {
     this.pollEvery = const Duration(minutes: 5),
     this.gatherWait = const Duration(seconds: 90),
     this.gatherPoll = const Duration(seconds: 2),
+    this.uploadPoll = const Duration(seconds: 30),
   })  : _dao = dao,
         _t = transport,
         _prefs = BackupPrefs(prefs),
@@ -288,6 +289,9 @@ class BackupCoordinator {
   final Duration gatherWait;
   final Duration gatherPoll;
 
+  /// Between two looks at an upload ([_watchUpload]).
+  final Duration uploadPoll;
+
   static const Duration minForegroundGap = Duration(minutes: 15);
   static const Duration minBackgroundGap = Duration(minutes: 5);
   static const Duration launchStaleAfter = Duration(hours: 1);
@@ -318,6 +322,9 @@ class BackupCoordinator {
   Timer? _debounceTimer;
   Timer? _pollTimer;
   Timer? _refreshTimer;
+
+  /// Looks at an upload after a write, [uploadPoll] apart.
+  static const int _uploadLooks = 20;
   int? _seenRecords;
   int? _seenThumbs;
 
@@ -986,8 +993,7 @@ class BackupCoordinator {
     if (rotate || firstWrite) await _prefs.setPreviousDay(_today);
     _listing = null;
     if (uiEngine && !bg) {
-      _refreshTimer?.cancel();
-      _refreshTimer = Timer(const Duration(seconds: 30), () => unawaited(refresh()));
+      _watchUpload(_uploadLooks);
     }
     // Turned off while this last write was in flight: it landed, and the
     // switch says off.
@@ -1228,6 +1234,7 @@ class BackupCoordinator {
     _pollTimer?.cancel();
     _debounceTimer?.cancel();
     _refreshTimer?.cancel();
+    _refreshTimer = null;
     _endDeciding();
     await _t.stopWatching();
   }
@@ -1586,6 +1593,24 @@ class BackupCoordinator {
     } finally {
       _setBusy(false);
     }
+  }
+
+  /// A write that landed is not in iCloud yet: looks again every
+  /// [uploadPoll] while it uploads, [looks] times at most, so that the line which
+  /// asked to stay online until then changes once it has. After that,
+  /// opening Settings looks.
+  void _watchUpload(int looks) {
+    _refreshTimer?.cancel();
+    late final Timer timer;
+    timer = Timer(uploadPoll, () async {
+      await refresh();
+      if (looks > 1 &&
+          identical(_refreshTimer, timer) &&
+          _status.value.state == BackupState.uploading) {
+        _watchUpload(looks - 1);
+      }
+    });
+    _refreshTimer = timer;
   }
 
   /// The upload state for the status line (Settings opening, a resume,
