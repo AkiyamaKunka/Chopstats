@@ -459,8 +459,11 @@ final List<(int, String, _Lookup, _Photo, _Photo?)> _ladderRows = [
         validate: 'Provider request failed: HTTP 400',
       ),
       null),
-  for (final s in [201, 418, 422, 600])
+  for (final s in [418, 422, 600])
     (s, '{}', _badRequestL(s), _failedP(s), null),
+  // No service answers with another 2xx than 200, but a Wi-Fi sign-in does,
+  // with a 204: the photo is kept.
+  for (final s in [201, 204]) (s, '{}', _badRequestL(s), _portalP, null),
 ];
 
 KeyProbeResult _expectedProbe(LookupFailureCode code, bool transient) =>

@@ -2216,7 +2216,7 @@ class AppLocalizationsEn extends AppLocalizations {
       'Set up an AI service once, and it estimates this photo and the ones after it.';
 
   @override
-  String get pickedNotSentYet => 'This photo has not been sent yet.';
+  String get pickedNotSentYet => 'Not sent yet.';
 
   @override
   String get outcomeCheckServer => 'Check your server address';
@@ -2270,11 +2270,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get describeHelp =>
-      'Any language works. The meal goes on today\'s list once it is estimated. You can change it there, its day too.';
+      'Any language works. What you describe goes on today\'s list once it is estimated. You can change it there, its day too.';
 
   @override
   String get describeHelpOtherDay =>
-      'Any language works. The meal goes on the list once it is estimated. You can change it there.';
+      'Any language works. What you describe goes on the list once it is estimated. You can change it there.';
 
   @override
   String get describeEstimating => 'Estimating…';

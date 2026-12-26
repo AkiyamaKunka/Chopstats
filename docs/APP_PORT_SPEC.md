@@ -153,7 +153,7 @@ Rules:
 - For "delete", accurately identify all targeted meals from `meals_list` and return their 0-based indices as a list in "meal_indices". Provide a brief "reason".
 - For "chat", just return a friendly "reply" string.
 - For "log_weight", set "weight_kg" to the body weight in kilograms (convert pounds to kg). Do NOT treat food as weight.
-- For "log_activity", set "active_calories" (calories burned), "steps", and "distance_km" from the message; use 0 for anything not stated.
+- For "log_activity", set "active_calories" (calories burned), "steps", and "distance_km" from the message (convert miles to kilometers); use 0 for anything not stated.
 - A message describing FOOD the user ate is always "new_meal", never "log_weight" or "log_activity".
 - If the user describes food but meals_list is empty, it MUST be a "new_meal", not a "correction" or "delete".
 ```

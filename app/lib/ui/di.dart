@@ -1034,7 +1034,6 @@ class AppServices {
 
     Future<void> startWatching() async {
       unawaited(describedMeals.resume());
-      unawaited(pickedPhotos.resume());
       // Of those that wait again, one may be logged by now.
       unawaited(pickedPhotos.resume().then((_) => dropLoggedPicks()));
       // Photos' question can wait for its answer as long as the user likes,
