@@ -4419,6 +4419,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mealNoteReloadFailed => '没能读取这一餐的最新内容，你的说明没有发送，请再试一次。';
 
   @override
+  String get aiConsentRelayChinaNote =>
+      '根据你所选的模型，OpenRouter 可能会把这些内容转交给在中国大陆的服务器上处理它们的公司，例如深度求索（DeepSeek）或阿里云（通义千问）。';
+
+  @override
+  String get restaurantConsentRelayChinaNote =>
+      '根据你所选的模型，OpenRouter 可能会把你的查询转交给在中国大陆的服务器上处理它们的公司，例如深度求索（DeepSeek）或阿里云（通义千问）。';
+
+  @override
   String errServerNotReady(String gap, String setting) {
     String _temp0 = intl.Intl.selectLogic(gap, {
       'off': '服务器上的 AI 分析已关闭',

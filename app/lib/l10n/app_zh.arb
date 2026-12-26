@@ -1304,6 +1304,8 @@
   "errPhotoNotSaved": "筷拍没能把这张照片的记录保存到手机上。",
   "reasonPhotoNotSaved": "无法保存到手机上",
   "mealNoteReloadFailed": "没能读取这一餐的最新内容，你的说明没有发送，请再试一次。",
+  "aiConsentRelayChinaNote": "根据你所选的模型，OpenRouter 可能会把这些内容转交给在中国大陆的服务器上处理它们的公司，例如深度求索（DeepSeek）或阿里云（通义千问）。",
+  "restaurantConsentRelayChinaNote": "根据你所选的模型，OpenRouter 可能会把你的查询转交给在中国大陆的服务器上处理它们的公司，例如深度求索（DeepSeek）或阿里云（通义千问）。",
   "errServerNotReady": "你的服务器无法运行 AI：{gap, select, off{服务器上的 AI 分析已关闭} cli{服务器上没有 claude 命令} npx{服务器上没有 npx 命令（随 Node.js 安装）} other{服务器上没有设置 {setting}}}。",
   "autoScanPausedServer": "监控相册已暂停：你的服务器无法运行 AI。照片都会保留 —— 在服务器上解决后，「测试当前服务」通过即可立即恢复（{time} 自动再试）。",
   "autoScanWaiting": "监控相册正在等待（{reason}）。照片都会保留，{time} 自动再试。",

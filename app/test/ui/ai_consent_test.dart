@@ -264,7 +264,7 @@ void main() {
             contains('servers in mainland China'),
             reason: p);
       }
-      for (final p in ['openai', 'anthropic', 'xai', 'openrouter']) {
+      for (final p in ['gemini', 'openai', 'anthropic', 'xai']) {
         expect(
             aiConsentText(en,
                 provider: p, serverBackend: 'claude', serverBaseUrl: ''),
@@ -277,6 +277,42 @@ void main() {
               serverBackend: 'claude',
               serverBaseUrl: ''),
           contains('maker of the model you picked'));
+    });
+
+    // Sweep C14: OpenRouter hands a request to one of the services that
+    // host the model picked, and for a DeepSeek or Qwen model that can be
+    // DeepSeek's or Alibaba Cloud's own, in mainland China. The model can
+    // change without a new question, so the note is there whatever the
+    // model, and it says "may": most requests go elsewhere. Never the flat
+    // claim that OpenRouter itself processes it there.
+    test('OpenRouter says the model picked may take it to mainland China',
+        () {
+      for (final (l, note) in [
+        (
+          en as AppLocalizations,
+          'Depending on the model you pick, OpenRouter may pass it to a '
+              'company that processes it on servers in mainland China, '
+              'such as DeepSeek or Alibaba Cloud (Qwen).'
+        ),
+        (
+          zh,
+          '根据你所选的模型，OpenRouter 可能会把这些内容转交给在中国大陆的服务器上'
+              '处理它们的公司，例如深度求索（DeepSeek）或阿里云（通义千问）。'
+        ),
+      ]) {
+        final t = aiConsentText(l,
+            provider: 'openrouter', serverBackend: 'claude', serverBaseUrl: '');
+        expect(l.aiConsentRelayChinaNote, note);
+        expect(t, startsWith(l.aiConsentBody(l.aiConsentRelayRecipient)));
+        expect(t, endsWith('\n\n$note'), reason: l.localeName);
+        // The same company names the direct routes' dialogs use.
+        expect(note, contains(l.aiConsentCompany('deepseek')));
+        expect(note, contains(l.aiConsentCompany('qwen')));
+        expect(
+            t,
+            isNot(contains(
+                l.aiConsentChinaNote(l.aiConsentCompany('openrouter')))));
+      }
     });
 
     test('Chinese', () {
@@ -823,6 +859,29 @@ void main() {
       await _allow(tester);
       expect(settings.provider, 'openai');
       expect(settings.hasAiConsent('openai'), isTrue);
+    });
+
+    // Sweep C14: the question for OpenRouter says the model picked may take
+    // the photos to mainland China, after the camera-roll notice and the
+    // general text.
+    testWidgets('OpenRouter: the question says the model may take it to '
+        'mainland China', (tester) async {
+      final settings = _unasked(watcherEnabled: true)..aiConsent = {'gemini'};
+      await tester.pumpWidget(_app(ApiKeyProviderPage(settings: settings)));
+      await tester.ensureVisible(
+          find.byKey(const Key('providerChoice-openrouter')));
+      await tester.tap(find.byKey(const Key('providerChoice-openrouter')));
+      await tester.pumpAndSettle();
+      final text = _dialogText(tester, _dialog);
+      expect(text, startsWith('While Watch Camera Roll is on'));
+      expect(
+          text,
+          endsWith('\n\nDepending on the model you pick, OpenRouter may pass '
+              'it to a company that processes it on servers in mainland '
+              'China, such as DeepSeek or Alibaba Cloud (Qwen).'));
+      await _allow(tester);
+      expect(settings.provider, 'openrouter');
+      expect(settings.hasAiConsent('openrouter'), isTrue);
     });
 
     testWidgets('with the watcher OFF the switch just happens (the next '

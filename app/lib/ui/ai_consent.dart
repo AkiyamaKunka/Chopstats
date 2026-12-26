@@ -79,11 +79,13 @@ String aiConsentCompanyName(AppLocalizations l,
 
 /// The full consent text for a provider choice — the body naming the
 /// recipient, plus where its company processes the data when that is
-/// mainland China, plus, for the user's own server, how it travels when
-/// the address is not https:// (core/server_transport.dart): with the
-/// https switch on, that nothing is sent to it; with it off, that it goes
-/// unencrypted. About transport, not about what is sent, so the wording
-/// version (aiConsentWordingVersion) stays.
+/// mainland China (for OpenRouter, that the model picked may take it
+/// there: core/ai_consent.dart aiRoutesMaybeInMainlandChina), plus, for
+/// the user's own server, how it travels when the address is not https://
+/// (core/server_transport.dart): with the https switch on, that nothing is
+/// sent to it; with it off, that it goes unencrypted. About where and how
+/// it goes, not about what is sent, so the wording version
+/// (aiConsentWordingVersion) stays.
 String aiConsentText(AppLocalizations l,
     {required String provider,
     required String serverBackend,
@@ -102,12 +104,15 @@ String aiConsentText(AppLocalizations l,
     recipient = company;
   }
   final body = l.aiConsentBody(recipient);
+  final route = aiConsentRoute(provider, serverBackend);
   // zh puts an ASCII space beside {recipient} and {company}; drop it where
-  // both neighbours are CJK (core/cjk_spacing.dart). Display only.
-  final text = joinCjkSpaces(aiRoutesInMainlandChina
-          .contains(aiConsentRoute(provider, serverBackend))
+  // both neighbours are CJK (core/cjk_spacing.dart). Display only. The
+  // China note's call stays inside the wrap (cjk_spacing_guard_test).
+  final text = joinCjkSpaces(aiRoutesInMainlandChina.contains(route)
       ? '$body\n\n${l.aiConsentChinaNote(company)}'
-      : body);
+      : aiRoutesMaybeInMainlandChina.contains(route)
+          ? '$body\n\n${l.aiConsentRelayChinaNote}'
+          : body);
   final transport = provider != 'server'
       ? null
       : serverAddressRefused(serverBaseUrl)
