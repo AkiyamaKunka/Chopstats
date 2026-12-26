@@ -21,8 +21,10 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../../core/ai_numbers.dart' show hasAiNumbers;
 import '../../core/coerce.dart' show safeFoodItems;
 import '../../core/contracts.dart';
+import '../../core/mainland_edition.dart';
 import '../../core/name_portion.dart' show splitNamePortion;
 import '../../services/analyzer/platform_decode.dart' show looksLikeJpeg;
 import '../assist_view.dart';
@@ -384,7 +386,12 @@ class _MealResultSheetState extends State<MealResultSheet> {
           key: const Key('mealResultCard'),
           child: _MealNumbers(meal.analysis, onReview: _edit),
         ),
-        if (note != null)
+        for (final (key, line) in [
+          // As in Edit meal, in the mainland edition.
+          if (mainlandEdition && hasAiNumbers(meal))
+            ('aiNumbersLine', l.aiNumbersMainland),
+          if (note != null) ('mealResultNote', note),
+        ])
           Padding(
             // Where a section's footer stands under its cells.
             padding: const EdgeInsets.fromLTRB(
@@ -394,8 +401,8 @@ class _MealResultSheetState extends State<MealResultSheet> {
                 0),
             child: unitText(
               l,
-              note,
-              key: const Key('mealResultNote'),
+              line,
+              key: Key(key),
               style: theme.textTheme.bodySmall
                   ?.copyWith(color: colors.secondaryLabel),
             ),

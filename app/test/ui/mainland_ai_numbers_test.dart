@@ -1,7 +1,8 @@
 // The mainland edition (core/mainland_edition.dart) says of the AI's numbers
-// that they are the AI's: once under Today's totals, in the meal editor, in
-// the shared day picture and in an exported file. Not of a meal the user
-// typed (core/ai_numbers.dart), and nowhere outside the edition.
+// that they are the AI's: once under the totals of Today and of a past day,
+// on the sheet after a photo, in the meal editor, in the shared day picture
+// and in an exported file. Not of a meal the user typed
+// (core/ai_numbers.dart), and nowhere outside the edition.
 import 'dart:convert';
 import 'dart:io';
 
@@ -10,10 +11,13 @@ import 'package:calorie_tracker/core/mainland_edition.dart';
 import 'package:calorie_tracker/core/meal_correction.dart';
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/services/backup/backup_format.dart';
+import 'package:calorie_tracker/ui/screens/day_detail_screen.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/screens/settings/data_section.dart';
 import 'package:calorie_tracker/ui/screens/today_screen.dart';
+import 'package:calorie_tracker/ui/services.dart';
 import 'package:calorie_tracker/ui/widgets/day_report.dart';
+import 'package:calorie_tracker/ui/widgets/meal_result_sheet.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -93,6 +97,73 @@ void main() {
       expect(find.text('Meal 1'), findsOneWidget);
       expect(_line, findsNothing);
     });
+  });
+
+  testWidgets('a past day has it as Today had it', (tester) async {
+    Future<void> day(List<Meal> meals) => pumpApp(
+        tester,
+        DayDetailScreen(
+            key: UniqueKey(),
+            dao: _log(meals),
+            date: _day,
+            now: () => _clock().add(const Duration(days: 1))),
+        size: _tall,
+        locale: const Locale('zh'));
+    debugMainlandEditionOverride = true;
+    await day([_meal(1), _meal(2, typed: true), _meal(3)]);
+    expect(find.text(_text('zh')), findsOneWidget);
+    // A stored row that is no food has no number in the day's total.
+    await day([
+      _meal(1, typed: true),
+      Meal(
+          id: 2,
+          date: _day,
+          time: '1:00 PM',
+          timestamp: '${_day}T13:00:00.000',
+          source: MealSource.appPhoto,
+          imageHash: 'h2',
+          corrected: false,
+          analysis: const {'is_food': false, 'meal_description': 'A cat'}),
+    ]);
+    expect(find.text('A cat'), findsOneWidget);
+    expect(_line, findsNothing);
+    debugMainlandEditionOverride = null;
+    await day([_meal(1)]);
+    expect(find.text('Meal 1'), findsOneWidget);
+    expect(_line, findsNothing);
+  });
+
+  testWidgets('the sheet after a photo has it under the numbers',
+      (tester) async {
+    Future<void> sheet(Meal meal) async {
+      final dao = _log([meal]);
+      await pumpApp(
+          tester,
+          Scaffold(
+              body: MealResultSheet(
+                  key: UniqueKey(),
+                  services: UiServices(
+                    dao: dao,
+                    analyzer: FakeAnalyzer(),
+                    executor: FakeExecutor(),
+                    settings: FakeSettings(),
+                    picker: FakePicker(),
+                    requestPhotoPermission: () async => true,
+                  ),
+                  stored: (await dao.mealSnapshot(meal.id))!)),
+          size: _tall,
+          locale: const Locale('zh'));
+      expect(find.byKey(const Key('mealResultCard')), findsOneWidget);
+    }
+
+    debugMainlandEditionOverride = true;
+    await sheet(_meal(1));
+    expect(find.text(_text('zh')), findsOneWidget);
+    await sheet(_meal(1, typed: true));
+    expect(_line, findsNothing);
+    debugMainlandEditionOverride = null;
+    await sheet(_meal(1));
+    expect(_line, findsNothing);
   });
 
   group('the meal editor', () {

@@ -9,8 +9,10 @@ import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 
+import '../../core/ai_numbers.dart' show hasAiNumbers;
 import '../../core/coerce.dart' show addCalendarDays;
 import '../../core/contracts.dart';
+import '../../core/mainland_edition.dart';
 import '../described_meals.dart';
 import '../format.dart';
 import '../in_view.dart';
@@ -372,6 +374,20 @@ class _DayDetailScreenState extends State<DayDetailScreen>
                                     carbsG: totals.carbs,
                                     fatG: totals.fat,
                                   ),
+                                  // As under Today's totals, in the mainland
+                                  // edition.
+                                  if (mainlandEdition &&
+                                      _meals
+                                          .where(isFoodMeal)
+                                          .any(hasAiNumbers)) ...[
+                                    const SizedBox(height: AppSpace.cardGap),
+                                    Text(context.l10n.aiNumbersMainland,
+                                        key: const Key('aiNumbersLine'),
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                                color: AppColors.of(context)
+                                                    .secondaryLabel)),
+                                  ],
                                 ],
                               ),
                             ),

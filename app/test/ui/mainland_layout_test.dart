@@ -8,6 +8,7 @@ import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/ui/diagnostics.dart';
 import 'package:calorie_tracker/ui/format.dart' show isoDate;
 import 'package:calorie_tracker/ui/mainland_notice.dart';
+import 'package:calorie_tracker/ui/screens/day_detail_screen.dart';
 import 'package:calorie_tracker/ui/screens/diagnostics_screen.dart';
 import 'package:calorie_tracker/ui/screens/meal_editor_screen.dart';
 import 'package:calorie_tracker/ui/screens/settings/about_section.dart';
@@ -131,6 +132,10 @@ void main() {
     fits(
         'Today',
         () => Scaffold(body: TodayScreen(dao: FakeDao()..seed(meal))),
+        [l.aiNumbersMainland]);
+    fits(
+        'a past day',
+        () => DayDetailScreen(dao: FakeDao()..seed(meal), date: meal.date),
         [l.aiNumbersMainland]);
     fits(
         'the meal editor',
