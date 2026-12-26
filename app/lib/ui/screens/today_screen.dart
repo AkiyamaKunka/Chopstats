@@ -238,6 +238,9 @@ class TodayScreenState extends State<TodayScreen>
   int _reloadGen = 0;
   Future<void>? _lastReload;
 
+  /// For the shell, which has the other tabs wait for the first one.
+  Future<void>? get lastReload => _lastReload;
+
   @override
   void initState() {
     super.initState();
@@ -608,8 +611,10 @@ class TodayScreenState extends State<TodayScreen>
     widget.thumbs?.evict(meal.id); // deleted/re-dated: cache must not lie
     // An edit or delete changes the summary the iOS OS card carries; the
     // shell's listener re-arms it (and refreshes History).
+    final gen = _reloadGen;
     signalMealsChanged();
-    if (mounted) await reload();
+    // In the app the signal has the shell read this list again: not twice.
+    if (mounted) await (gen == _reloadGen ? reload() : _lastReload);
     if (!mounted) return;
     await tellIfMoved(context, widget.dao, meal,
         now: _now(), onShowMeal: widget.onShowMeal);

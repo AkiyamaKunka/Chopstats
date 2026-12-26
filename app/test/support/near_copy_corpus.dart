@@ -389,20 +389,62 @@ class CorpusShot {
 /// (test/photo/near_print_test.dart).
 const List<double> dimLights = [0.55, 0.4, 0.25];
 
+final Map<(int, int, double, CorpusExtra, double), img.Image> _turnedCanvases =
+    {};
+
+/// [renderCanvas] turned by [degrees], made once and kept: a shot is taken at
+/// each light.
+img.Image _turned(CorpusScene scene, CorpusExtra extra, double degrees) {
+  final canvas = renderCanvas(scene, extra: extra);
+  if (degrees == 0) return canvas;
+  return _turnedCanvases.putIfAbsent(
+      (scene.seed, scene.foodSeed, scene.step, extra, degrees), () {
+    final turned = img.copyRotate(canvas,
+        angle: degrees, interpolation: img.Interpolation.linear);
+    // copyRotate grows the canvas: cut the original size from its centre.
+    return img.copyCrop(turned,
+        x: (turned.width - _canvasW) ~/ 2,
+        y: (turned.height - _canvasH) ~/ 2,
+        width: _canvasW,
+        height: _canvasH);
+  });
+}
+
+/// The noise of a sensor by its seed, for each channel of each pixel of a
+/// frame in turn: what img.noise (gaussian, sigma 3) draws from a Random of
+/// that seed. Drawn once, as it took half of the time a photo takes, and few
+/// seeds are used.
+final Map<int, Float64List> _noises = {};
+
+Float64List _noiseOf(int seed) => _noises.putIfAbsent(seed, () {
+      final random = math.Random(seed);
+      final noise = Float64List(corpusFrameW * corpusFrameH * 3);
+      for (var i = 0; i < noise.length; i++) {
+        double x, w;
+        do {
+          final y = 2.0 * random.nextDouble() - 1.0;
+          x = 2.0 * random.nextDouble() - 1.0;
+          w = x * x + y * y;
+        } while (w <= 0.0 || w >= 1.0);
+        noise[i] = 3 * (x * math.sqrt((-2.0 * math.log(w)) / w));
+      }
+      return noise;
+    });
+
+/// Adds [_noiseOf] [seed] to [frame], which is the caller's own.
+void _addNoise(img.Image frame, int seed) {
+  final noise = _noiseOf(seed);
+  final bytes = frame.toUint8List();
+  assert(bytes.length == frame.width * frame.height * 3);
+  for (var i = 0; i < bytes.length; i++) {
+    bytes[i] = (bytes[i] + noise[i]).clamp(0, 255).toInt();
+  }
+}
+
 /// The photo [shot] of [scene] (with [extra]) as the camera's JPEG bytes.
 Uint8List cameraJpeg(CorpusScene scene, CorpusShot shot,
     {CorpusExtra extra = CorpusExtra.none}) {
-  var canvas = renderCanvas(scene, extra: extra);
-  if (shot.rotate != 0) {
-    canvas = img.copyRotate(canvas,
-        angle: shot.rotate, interpolation: img.Interpolation.linear);
-    // copyRotate grows the canvas: cut the original size from its centre.
-    canvas = img.copyCrop(canvas,
-        x: (canvas.width - _canvasW) ~/ 2,
-        y: (canvas.height - _canvasH) ~/ 2,
-        width: _canvasW,
-        height: _canvasH);
-  }
+  final canvas = _turned(scene, extra, shot.rotate);
   final zw = (corpusFrameW / shot.zoom).round();
   final zh = (corpusFrameH / shot.zoom).round();
   var frame = img.copyCrop(canvas,
@@ -435,7 +477,7 @@ Uint8List cameraJpeg(CorpusScene scene, CorpusShot shot,
     }
   }
   // The sensor's noise: its own for each shot that has its own seed.
-  img.noise(frame, 3, random: math.Random(shot.noiseSeed));
+  _addNoise(frame, shot.noiseSeed);
   if (shot.scale != 1) {
     frame = img.copyResize(frame,
         width: (frame.width * shot.scale).round(),
@@ -461,8 +503,13 @@ enum ThumbStyle {
 
 /// The library's small thumbnail of the camera's [jpeg], as JPEG bytes.
 Uint8List libraryThumb(Uint8List jpeg,
+        {ThumbStyle style = ThumbStyle.fitLong, int quality = 90}) =>
+    thumbOfPhoto(img.decodeJpg(jpeg)!, style: style, quality: quality);
+
+/// [libraryThumb] of a photo decoded already: its thumbnails of both styles
+/// need it only once.
+Uint8List thumbOfPhoto(img.Image photo,
     {ThumbStyle style = ThumbStyle.fitLong, int quality = 90}) {
-  final photo = img.decodeJpg(jpeg)!;
   final long = photo.width >= photo.height;
   final double k = switch (style) {
     ThumbStyle.fitLong => 160 / (long ? photo.width : photo.height),

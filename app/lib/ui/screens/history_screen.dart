@@ -202,6 +202,13 @@ class HistoryScreenState extends State<HistoryScreen> {
     });
   }
 
+  /// The meals changed while another tab is on screen. A tap on this one reads
+  /// them in any case; they are read now too, so that it opens on them. Not
+  /// All: that would be years of meals read again for each photo logged.
+  Future<void> reloadHidden() async {
+    if (_range != HistoryRange.all) await reload();
+  }
+
   void _choose(HistoryRange range) {
     if (range == _range && !_failed) return;
     HapticFeedback.selectionClick();
@@ -238,8 +245,10 @@ class HistoryScreenState extends State<HistoryScreen> {
     ));
     // Same reason for the signal: today's meals edited from here must
     // reach Today and the iOS OS card, not only this list.
+    final gen = _reloadGen;
     signalMealsChanged();
-    if (mounted) await reload();
+    // In the app the signal has the shell read this tab again: not twice.
+    if (mounted) await (gen == _reloadGen ? reload() : _lastReload);
   }
 
   /// The page of a week or month. It shows what History has read, and
