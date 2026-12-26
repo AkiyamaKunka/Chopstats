@@ -124,6 +124,25 @@ void main() {
     expect(answers, [true]);
   });
 
+  _test('with Watch Camera Roll on, the question before any send says that '
+      'the camera roll goes too', (tester) async {
+    for (final (mainland, watching) in [
+      (true, true),
+      (true, false),
+      (false, true),
+    ]) {
+      mainlandStoreAnswer = null;
+      final app = await _load(tester, mainland: mainland);
+      await app.setWatcherEnabled(watching);
+      await _screen(tester, app, ensureAiConsent);
+      await _tap(tester, find.text('send'));
+      _expectAsked(mainland ? 'Alibaba Cloud (Qwen)' : 'Google (Gemini)');
+      expect(find.textContaining('every new photo in your library'),
+          mainland && watching ? findsOneWidget : findsNothing);
+      await _tap(tester, _notNow);
+    }
+  });
+
   _test("and so for a note in Edit meal, asked about anew with Gemini",
       (tester) async {
     final app = await _load(tester,

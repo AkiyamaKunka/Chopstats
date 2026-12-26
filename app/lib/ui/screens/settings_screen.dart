@@ -156,6 +156,9 @@ class SettingsScreen extends StatefulWidget {
   /// a tab switch (API 35 emulator, 2026-10-12). Null in most tests.
   final Listenable? changes;
 
+  /// The user is back from the AI Provider page.
+  final VoidCallback? onProviderPageClosed;
+
   /// The restaurant assist (design R7a): its Settings group and consent
   /// sheets. Null hides the group (most tests).
   final RestaurantAssistControls? restaurantAssist;
@@ -192,6 +195,7 @@ class SettingsScreen extends StatefulWidget {
     this.backgroundScanStuck,
     this.backgroundSchedule,
     this.changes,
+    this.onProviderPageClosed,
     this.restaurantAssist,
     this.cloudBackup,
     this.androidBackupNote = false,
@@ -411,7 +415,12 @@ class _SettingsScreenState extends State<SettingsScreen>
       .then((_) => _probeNotifications(), onError: (Object _) {}));
 
   void _onSettingsChanged() {
-    if (mounted) setState(() {});
+    if (!mounted) return;
+    setState(() {
+      // In the mainland edition the app shell can have switched it off
+      // (app.dart, the question about its AI service).
+      if (mainlandEdition) _watcherEnabled = widget.settings.watcherEnabled;
+    });
   }
 
   /// True when Photos access is not full (U7): "selected photos only", or
@@ -612,7 +621,6 @@ class _SettingsScreenState extends State<SettingsScreen>
   Future<bool> _confirmWatcherDisclosure() {
     final l = context.l10n;
     final s = widget.settings;
-    final provider = providerDisplayLabel(l, s.provider, s.serverBackend);
     return showAiConsentDialog(context,
         provider: s.provider,
         serverBackend: s.serverBackend,
@@ -620,9 +628,7 @@ class _SettingsScreenState extends State<SettingsScreen>
         title: l.watcherDisclosureTitle,
         // Shown in the other order (U26): what the camera roll adds leads,
         // and the general text every other consent shows follows it.
-        appendix: joinCjkSpaces(mainlandEdition
-            ? l.watcherDisclosureBodyMainland(provider, _lookbackDays)
-            : l.watcherDisclosureBody(provider, _lookbackDays)),
+        appendix: cameraRollNotice(l, s),
         leadWithAppendix: true,
         allowLabel: l.watcherDisclosureContinue,
         cancelLabel: l.cancel,
@@ -864,6 +870,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (!mounted) return;
     // The provider label; the card hides once a key is set.
     setState(() {});
+    widget.onProviderPageClosed?.call();
     if (assist == null || stampBefore == null) return;
     await promptIfRestaurantRecipientChanged(context,
         settings: widget.settings, controls: assist, stampBefore: stampBefore);

@@ -12,8 +12,11 @@ import 'package:calorie_tracker/services/backup/backup_coordinator.dart';
 import 'package:calorie_tracker/services/backup/backup_format.dart';
 import 'package:calorie_tracker/services/backup/backup_prefs.dart';
 import 'package:calorie_tracker/services/backup/cloud_backup_channel.dart';
+import 'package:calorie_tracker/services/settings/app_settings.dart';
 import 'package:calorie_tracker/ui/ai_consent.dart' show SharedPhotoConsentGate;
 import 'package:calorie_tracker/ui/app.dart';
+import 'package:calorie_tracker/ui/background_glue.dart' show aiSendGateFor;
+import 'package:calorie_tracker/ui/di.dart' show createSettingsStore;
 import 'package:calorie_tracker/ui/mainland_notice.dart';
 import 'package:calorie_tracker/ui/screens/settings_screen.dart'
     show privacyPolicyUri;
@@ -22,6 +25,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../analyzer/server_analyzer_test.dart' show MemoryKeyStore;
+import '../support/app_theme_harness.dart' show pumpApp;
 import '../support/fake_cloud_transport.dart';
 import '../support/mainland.dart';
 import 'fakes.dart';
@@ -302,6 +307,161 @@ void main() {
         }
       }
     });
+  });
+
+  // The real settings, as the edition changes which service is in use.
+  group('Watch Camera Roll, turned on for Gemini', () {
+    final l = _l('en');
+    final question = find.byKey(const Key('aiConsentDialog'));
+    late AppSettings app;
+    late FakeIntake intake;
+    late List<String> passed; // photos shared into the app, once let through
+
+    Future<void> tap(WidgetTester tester, Finder what) async {
+      await tester.tap(what);
+      await tester.pumpAndSettle();
+    }
+
+    Future<void> tab(WidgetTester tester, String name) => tap(
+        tester,
+        find.descendant(
+            of: find.byType(NavigationBar), matching: find.text(name)));
+
+    /// The first start in the edition, its first dialog closed.
+    Future<void> start(WidgetTester tester,
+        {required bool qwenKey, bool sharedPhoto = false}) async {
+      debugMainlandEditionOverride = true;
+      SharedPreferences.setMockInitialValues({
+        BackupPrefs.kNoticeSeen: true,
+        'settings.provider': 'gemini',
+        'settings.watcher_enabled': true,
+        'settings.ai_consent_routes': <String>['gemini'],
+        'settings.meal_logged': true,
+      });
+      final prefs = await SharedPreferences.getInstance();
+      final keys = MemoryKeyStore()
+        ..data.addAll({
+          'gemini_api_key': 'gemini-key',
+          if (qwenKey) 'qwen_api_key': 'qwen-key',
+        });
+      app = (await tester.runAsync(
+          () => AppSettings.load(prefs: prefs, keyStore: keys)))!;
+      final store = createSettingsStore(app);
+      final shares = SharedPhotoConsentGate(store);
+      passed = [];
+      shares
+          .gate(Stream.fromIterable([
+            if (sharedPhoto)
+              IntakePhoto(Uint8List.fromList([1]), 'shared', 'a.jpg'),
+          ]))
+          .listen((photo) => passed.add(photo.assetId));
+      intake = FakeIntake()..started = true;
+      await pumpApp(
+          tester,
+          HomeShell(
+              services: UiServices(
+            dao: FakeDao(),
+            analyzer: FakeAnalyzer(),
+            executor: FakeExecutor(),
+            settings: store,
+            settingsChanges: app,
+            picker: FakePicker(),
+            photoIntake: intake,
+            sharedPhotoConsent: shares,
+            requestPhotoPermission: () async => true,
+            mainlandNotice: mainlandNotice(prefs),
+          )),
+          size: const Size(390, 6000));
+      expect(question, findsNothing, reason: 'the first dialog is open');
+      await tap(tester, find.byKey(const Key('mainlandNoticeOk')));
+    }
+
+    /// The question is open and says that the camera roll goes; nothing has
+    /// gone yet.
+    void expectAsked() {
+      expect(question, findsOneWidget);
+      expect(
+          find.textContaining(l.watcherDisclosureBodyMainland(
+              'Qwen 通义千问', app.lookbackDays)),
+          findsOneWidget);
+      expect(aiSendGateFor(app).allowed(), isFalse);
+      expect(intake.backfillScans, 0);
+    }
+
+    testWidgets("with a key of Qwen's: Qwen is asked about, and gets the "
+        'photos that waited once it is allowed', (tester) async {
+      await start(tester, qwenKey: true);
+      expectAsked();
+      await tap(tester, find.byKey(const Key('aiConsentAllow')));
+      expect((aiSendGateFor(app).allowed(), app.watcherEnabled), (true, true));
+      expect(intake.backfillScans, 1);
+      await tester.pump(const Duration(seconds: 15)); // Today reloads
+
+      // Stop Sharing is an answer: it is not followed by the question.
+      await tab(tester, l.tabSettings);
+      await tap(tester, find.text(l.aiStopSharingRow('Qwen 通义千问')));
+      await tap(tester, find.byKey(const Key('aiStopSharingConfirm')));
+      expect((app.hasAiConsent('qwen'), app.watcherEnabled), (false, false));
+      expect(find.byType(AlertDialog), findsNothing);
+    });
+
+    testWidgets('Not now switches it off, and Settings shows that',
+        (tester) async {
+      await start(tester, qwenKey: true);
+      expectAsked();
+      await tap(tester, find.byKey(const Key('aiConsentNotNow')));
+      expect((aiSendGateFor(app).allowed(), app.watcherEnabled),
+          (false, false));
+      expect((intake.started, intake.backfillScans), (false, 0));
+      expect(find.text(l.diagBgStopWatcherOff), findsOneWidget);
+      await tab(tester, l.tabSettings);
+      expect(
+          tester.widget<Switch>(find.byKey(const Key('watcherToggle'))).value,
+          isFalse);
+    });
+
+    testWidgets('a photo shared into the app waits for that answer, and '
+        'after Allow it has no question of its own', (tester) async {
+      await start(tester, qwenKey: true, sharedPhoto: true);
+      expectAsked();
+      expect(passed, isEmpty);
+      await tap(tester, find.byKey(const Key('aiConsentAllow')));
+      expect(find.byType(AlertDialog), findsNothing);
+      expect(passed, ['shared']);
+      await tester.pump(const Duration(seconds: 15));
+    });
+
+    testWidgets('the App Store country goes back while the question is open: '
+        'Not now to Qwen leaves it on for Gemini', (tester) async {
+      await start(tester, qwenKey: true);
+      debugMainlandEditionOverride = false;
+      await tap(tester, find.byKey(const Key('aiConsentNotNow')));
+      expect((app.provider.name, app.watcherEnabled, intake.started),
+          ('gemini', true, true));
+    });
+
+    for (final from in ['Settings', 'Today']) {
+      testWidgets('with a key typed only now, from $from: asked once the user '
+          'is back', (tester) async {
+        await start(tester, qwenKey: false);
+        expect(question, findsNothing, reason: 'nothing could be sent');
+        if (from == 'Settings') {
+          await tab(tester, l.tabSettings);
+          await tap(tester, find.byKey(const Key('aiProviderRow')));
+          await tap(tester, find.byKey(const Key('apiKeyTypeRow')));
+        } else {
+          await tap(tester, find.text(l.setUpAi));
+        }
+        await tester.enterText(find.byKey(const Key('apiKeyField')), 'k');
+        await tester.pumpAndSettle();
+        while (find.byType(BackButton).evaluate().isNotEmpty) {
+          expect(question, findsNothing, reason: 'still being set up');
+          await tester.pageBack();
+          await tester.pumpAndSettle();
+        }
+        expectAsked();
+      });
+    }
   });
 
   group('a setup link', () {
