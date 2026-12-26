@@ -182,6 +182,30 @@ def test_the_gradle_download_is_checked_against_its_checksum():
                      wrapper.read_text(), re.M)
 
 
+def test_the_gradle_cache_is_made_anew_when_its_downloads_change():
+    # A cache found under its key is never saved again. Without the lockfile
+    # in the key, eleven plugin updates left it without what they need: each
+    # build fetched that from Maven Central, and five in two hours failed
+    # with 429 "Too Many Requests" (2026-12-22).
+    lists = {}
+    for workflow in WORKFLOWS:
+        text = workflow.read_text(encoding="utf-8")
+        for java in text.split("uses: actions/setup-java@")[1:]:
+            step = re.split(r"\n\s*\n", java)[0]
+            named = re.search(r"cache-dependency-path: \|\n((?: +\S+\n?)+)",
+                              step)
+            lists[workflow.name] = named and named.group(1).split()
+    assert set(lists) == {"mobile-build.yml", "release.yml"}
+    # One list, or a release would not find the cache main has filled.
+    assert lists["mobile-build.yml"] == lists["release.yml"]
+    # The plugins' versions, and Flutter's.
+    assert {"app/pubspec.lock", ".github/workflows/mobile-build.yml"} <= set(
+        lists["release.yml"])
+    # setup-java stops the job when none of the files is there.
+    for pattern in lists["release.yml"]:
+        assert any(ROOT.glob(pattern)), pattern
+
+
 def test_the_workflows_name_one_flutter_version():
     versions = {}
     for workflow in WORKFLOWS:

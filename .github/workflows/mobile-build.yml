@@ -132,11 +132,22 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      # A stored Gradle cache is never added to, so its key names all that
+      # decides what Gradle downloads: its own files, the plugins' versions
+      # and Flutter's (in this file). With the first alone, a build after a
+      # plugin update fetched the same files from Maven Central every time,
+      # until it answered 429 "Too Many Requests". release.yml has the same
+      # list, to find this cache.
       - uses: actions/setup-java@de7274f081f381c8f8158605e0321c36c376e2e6 # v6.0.1
         with:
           distribution: temurin
           java-version: '17'
           cache: gradle
+          cache-dependency-path: |
+            app/android/**/*.gradle*
+            app/android/gradle/wrapper/gradle-wrapper.properties
+            app/pubspec.lock
+            .github/workflows/mobile-build.yml
 
       - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
         with:

@@ -2214,6 +2214,13 @@ quietly); to see where each artifact comes from, run the build once with
 expected on CI). If the Mac stops resolving, that is the mirror or the
 network, not this rule.
 
+**Android: "Received status code 429 from server: Too Many Requests"** —
+Maven Central turned the machine away; it says nothing about the app. *Re-run
+failed jobs*. It should be rare: Gradle's downloads are kept between runs,
+and fetched again only after a change to a Gradle file, `pubspec.lock` or
+`mobile-build.yml` (`cache-dependency-path` there and in `release.yml`, the
+same list in both).
+
 **`base64: invalid input` while installing a secret** — the secret holds the
 raw file instead of its base64 text. Re-create it with `base64 -i <file>`.
 
