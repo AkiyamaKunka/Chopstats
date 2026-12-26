@@ -290,7 +290,12 @@ Future<void> showRestoreOffer(BuildContext context, BackupCoordinator backup,
               l.backupRestoreDone(s.mealsAdded, s.thumbsAdded),
               if (s.mealsCorrected > 0)
                 l.importMealsCorrected(s.mealsCorrected),
-              if (s.failedMonths > 0) l.backupRestorePartial(s.failedMonths),
+              if (s.storageFull)
+                l.errStorageFull
+              else if (s.failedMonths > 0)
+                s.picturesFollow
+                    ? l.backupRestorePicturesLater(s.failedMonths)
+                    : l.backupRestorePartial(s.failedMonths),
               if (s.mealsSkippedDeleted > 0)
                 l.importDeletedLeftOut(s.mealsSkippedDeleted),
               if (s.refused > 0) l.backupRestoreRefused(s.refused),

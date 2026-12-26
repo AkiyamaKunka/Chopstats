@@ -70,6 +70,19 @@ class _Answers extends BackupCoordinator {
   Future<BackupState> backUpAnyway() async => answer;
 }
 
+/// A restore that ends with [summary].
+class _Restored extends BackupCoordinator {
+  _Restored(this.summary,
+      {required super.dao,
+      required super.transport,
+      required super.prefs,
+      required super.tempDir});
+  final RestoreSummary summary;
+
+  @override
+  Future<RestoreSummary> restore(BackupCandidate candidate) async => summary;
+}
+
 /// A pick that answers when the test says (Android answers only once the
 /// picked files are copied).
 class _SlowPicker implements FilePicker {
@@ -568,6 +581,61 @@ void main() {
       await tester.pumpAndSettle();
       await shown;
     });
+  }
+
+  for (final l in <AppLocalizations>[_en, AppLocalizationsZh()]) {
+    final asked = l.backupRestorePartial(3);
+    for (final (what, summary, line) in [
+      (
+        'are still to come',
+        const RestoreSummary(
+            mealsAdded: 2, failedMonths: 3, picturesFollow: true),
+        l.backupRestorePicturesLater(3)
+      ),
+      (
+        'need another restore',
+        const RestoreSummary(mealsAdded: 2, failedMonths: 3),
+        asked
+      ),
+      (
+        'did not fit on the phone',
+        const RestoreSummary(
+            mealsAdded: 2,
+            failedMonths: 3,
+            picturesFollow: true,
+            storageFull: true),
+        l.errStorageFull
+      ),
+    ]) {
+      testWidgets('a restore whose pictures $what says so (${l.localeName})',
+          (tester) async {
+        final b = _Restored(summary,
+            dao: dao,
+            transport: cloud,
+            prefs: prefs,
+            tempDir: () async => Directory.systemTemp);
+        addTearDown(b.stop);
+        await pump(tester, locale: Locale(l.localeName));
+        final h = BackupHeader(
+            kind: BackupKind.records, installId: _other, seq: 3, meals: 2,
+            exportedAt: '2026-11-01T08:00:00.000Z');
+        final shown = showRestoreOffer(tester.element(find.byType(DataSection)),
+            b, BackupCandidate(kRecordsFileName, h), 0);
+        await tester.pumpAndSettle();
+        await tester.ensureVisible(find.byKey(const Key('backupRestore')));
+        await tester.tap(find.byKey(const Key('backupRestore')));
+        await tester.pumpAndSettle();
+        await shown;
+        for (final other in {
+          l.backupRestorePicturesLater(3),
+          asked,
+          l.errStorageFull,
+        }) {
+          expect(find.textContaining(other),
+              other == line ? findsOneWidget : findsNothing);
+        }
+      });
+    }
   }
 
   testWidgets('the restore offer says nothing about taking over when this '

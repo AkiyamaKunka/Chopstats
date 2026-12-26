@@ -2778,6 +2778,11 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String covShowMore(int count) {
+    return '再显示 $count 张';
+  }
+
+  @override
   String covLogged(int count) {
     return '已记录（$count）';
   }
@@ -4235,6 +4240,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String backupRestorePartial(int months) {
     return '有些图片（$months 个月）无法从 iCloud 读取，其余的都已恢复。';
+  }
+
+  @override
+  String backupRestorePicturesLater(int months) {
+    return '还有 $months 个月的图片没能从 iCloud 取回，下次打开动筷日记时会再试。';
   }
 
   @override

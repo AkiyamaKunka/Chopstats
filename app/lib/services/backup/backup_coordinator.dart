@@ -180,6 +180,7 @@ class RestoreSummary {
     this.mealsCorrected = 0,
     this.refused = 0,
     this.failedMonths = 0,
+    this.picturesFollow = false,
     this.storageFull = false,
   });
   final bool ok;
@@ -198,8 +199,53 @@ class RestoreSummary {
   /// Months of pictures that could not be read (the rest came in).
   final int failedMonths;
 
-  /// Nothing came in because this phone's storage is full.
+  /// The [failedMonths] are tried again by the runs of this install, which
+  /// took the backup over.
+  final bool picturesFollow;
+
+  /// This phone's storage is full: nothing came in, or with [ok] true, not
+  /// all of the pictures.
   final bool storageFull;
+
+  RestoreSummary withPicturesFollowing() => RestoreSummary(
+      ok: ok,
+      mealsAdded: mealsAdded,
+      thumbsAdded: thumbsAdded,
+      mealsSkippedDeleted: mealsSkippedDeleted,
+      mealsCorrected: mealsCorrected,
+      refused: refused,
+      failedMonths: failedMonths,
+      picturesFollow: true,
+      storageFull: storageFull);
+}
+
+/// The months of pictures one restore or retry fetches, one after another.
+/// Offline, or with iCloud out of reach, every month waits out its whole
+/// time: a restore of three years sat there for over half an hour, holding
+/// the photo scan and the next backup. After [_limit] in a row did not come,
+/// only the ones that are on this phone by now are read (their downloads all
+/// began together); the others are for a later try.
+class _MonthFetches {
+  _MonthFetches(this._t, this._timeout, this._limit);
+  final BackupTransport _t;
+  final Duration _timeout;
+  final int _limit;
+  int _waitedOut = 0;
+
+  Future<CloudResult> fetch(String path, String dest) async {
+    if (_waitedOut >= _limit) {
+      final here = await _t.readHeader(path,
+          allowDownload: false, timeout: const Duration(seconds: 5));
+      if (BackupCoordinator._transient(here.kind)) return here;
+    }
+    final r = await _t.fetch(path, dest, timeout: _timeout);
+    if (BackupCoordinator._transient(r.kind)) {
+      _waitedOut++;
+    } else if (_waitedOut < _limit) {
+      _waitedOut = 0;
+    }
+    return r;
+  }
 }
 
 /// How far a restore has come: its records first, then the pictures month
@@ -1219,11 +1265,11 @@ class BackupCoordinator {
     final done = <String>[];
     var added = 0;
     CloudListing? listing;
+    final fetches = _MonthFetches(_t, const Duration(seconds: 20), 2);
     for (final m in pending) {
       final p = await _tmpPath('retry-$m.json');
       try {
-        final r = await _t.fetch(picturesPath(m), p,
-            timeout: const Duration(seconds: 20));
+        final r = await fetches.fetch(picturesPath(m), p);
         if (r.kind == CloudResultKind.missing) {
           listing ??= await _t.list();
           if (listing.gathered && listing.item(picturesPath(m)) == null) {
@@ -1232,7 +1278,7 @@ class BackupCoordinator {
           continue;
         }
         if (!r.ok) continue;
-        final s = await _dao.importJson(await File(p).readAsString());
+        final s = await _dao.importJson(await readBackupText(p));
         added += s.thumbsAdded;
         done.add(m);
       } catch (_) {
@@ -1829,7 +1875,7 @@ class BackupCoordinator {
         );
       }
       header = h;
-      s = await _dao.importJson(await File(dest).readAsString());
+      s = await _dao.importJson(await readBackupText(dest));
     } on FormatException {
       return (
         const RestoreSummary(ok: false),
@@ -1867,21 +1913,28 @@ class BackupCoordinator {
     _restoring.value = RestoreProgress(mealsIn: true, of: months.length);
     await _t.startDownloads([for (final m in months) picturesPath(m)]);
     var thumbs = 0, failed = 0, dealt = 0;
+    var full = false;
     final done = <String>[];
+    final fetches = _MonthFetches(_t, const Duration(seconds: 60), 3);
     for (final m in months) {
       await _holdCatchUp(); // the lease is renewed as long as it runs
       final p = await _tmpPath('restore-$m.json');
       try {
-        final r = await _t.fetch(picturesPath(m), p,
-            timeout: const Duration(seconds: 60));
-        if (!r.ok) {
+        if (full) {
           failed++;
           continue;
         }
-        final ps = await _dao.importJson(await File(p).readAsString());
+        final r = await fetches.fetch(picturesPath(m), p);
+        if (!r.ok) {
+          full = r.kind == CloudResultKind.diskFull;
+          failed++;
+          continue;
+        }
+        final ps = await _dao.importJson(await readBackupText(p));
         thumbs += ps.thumbsAdded;
         done.add(m);
-      } catch (_) {
+      } catch (e) {
+        full = isStorageFull(e);
         failed++;
       } finally {
         await _deleteQuietly(p);
@@ -1897,6 +1950,7 @@ class BackupCoordinator {
         mealsCorrected: s.mealsCorrected,
         refused: s.refusedRecords,
         failedMonths: failed,
+        storageFull: full,
       ),
       done,
       before,
@@ -1974,6 +2028,8 @@ class BackupCoordinator {
         if (restoreTakesOver(c)) {
           await _prefs.setAdopted(header);
           await _adoptMonths(header, before: before, restored: done);
+          await _markAnswered(c.header.installId);
+          return summary.withPicturesFollowing();
         }
         await _markAnswered(c.header.installId);
         return summary;
@@ -2186,7 +2242,7 @@ class BackupCoordinator {
             // later one (it took the backup back) is merged like any other.
             if (h.installId != me && !_isAdopted(h)) {
               final s =
-                  await _dao.importJson(await File(v.tmpPath).readAsString());
+                  await _dao.importJson(await readBackupText(v.tmpPath));
               imported = true;
               added += s.added['meals'] ?? 0;
               corrected += s.mealsCorrected;

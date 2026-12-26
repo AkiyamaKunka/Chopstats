@@ -22,6 +22,7 @@ import 'dart:io';
 import 'dart:typed_data' show BytesBuilder;
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart' show compute;
 
 import '../../core/contracts.dart';
 import '../../core/picture_header.dart' show isThumbJpeg;
@@ -52,6 +53,16 @@ class WrittenBackupFile {
   final String sha256;
   final BackupHeader header;
 }
+
+/// A backup file's text. A few years of meals, or a month of pictures, is
+/// read and decoded on a worker isolate: on the UI's, the screen stood still
+/// for each file of a restore.
+Future<String> readBackupText(String path) async =>
+    await File(path).length() > 256 * 1024
+        ? await compute(_backupText, path)
+        : await _backupText(path);
+
+Future<String> _backupText(String path) => File(path).readAsString();
 
 class BackupFileWriter {
   BackupFileWriter({

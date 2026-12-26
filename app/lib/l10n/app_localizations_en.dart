@@ -3044,6 +3044,11 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
+  String covShowMore(int count) {
+    return 'Show $count more';
+  }
+
+  @override
   String covLogged(int count) {
     return 'Logged ($count)';
   }
@@ -4765,6 +4770,17 @@ class AppLocalizationsEn extends AppLocalizations {
       one: '1 month',
     );
     return 'Some pictures ($_temp0) could not be read from iCloud; the rest came in.';
+  }
+
+  @override
+  String backupRestorePicturesLater(int months) {
+    String _temp0 = intl.Intl.pluralLogic(
+      months,
+      locale: localeName,
+      other: '$months months',
+      one: '1 month',
+    );
+    return 'The pictures of $_temp0 have not come in from iCloud yet. Chopstats tries again the next time you open it.';
   }
 
   @override

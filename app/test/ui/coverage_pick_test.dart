@@ -51,6 +51,10 @@ void main() {
   late int checks;
   late Set<String> noFood;
   late Map<String, PhotoOutcome> stopAt;
+  late Future<bool> Function() consent;
+
+  /// Until when the AI takes for a photo.
+  late Future<void> Function(String id)? answer;
 
   setUp(() {
     library = FakePhotoLibrary();
@@ -60,6 +64,8 @@ void main() {
     checks = 0;
     noFood = {};
     stopAt = {};
+    consent = () async => true;
+    answer = null;
     auditor = CoverageAuditor(
         library: library,
         dao: dao,
@@ -78,6 +84,7 @@ void main() {
         auditor: auditor,
         processPhoto: (photo) async {
           sent.add(photo.assetId);
+          await answer?.call(photo.assetId);
           final stop = stopAt[photo.assetId];
           if (stop != null) return stop;
           final food = !noFood.contains(photo.assetId);
@@ -90,7 +97,7 @@ void main() {
         requestPhotoPermission: () async => true,
         initialLookbackDays: 2,
         canAnalyze: () => canAnalyze,
-        ensureConsent: (_) async => true,
+        ensureConsent: (_) => consent(),
         library: library,
         logManually: logManually,
         mealOf: (id) async => (await dao.mealSnapshot(id))?.meal,
@@ -456,5 +463,120 @@ void main() {
     expect(find.text('Beef noodles, no egg'), findsOneWidget);
     expect(find.textContaining('~580 kcal'), findsOneWidget);
     expect(sent, isEmpty);
+  });
+
+  testWidgets('a second tap while the consent is looked up sends nothing twice',
+      (tester) async {
+    library.assets = [photo(1, 8), photo(2, 9)];
+    dao.ledger['h1'] = dao.ledger['h2'] = IngestionStatus.skipped;
+    noFood = {'p1', 'p2'};
+    consent = () => Future.delayed(const Duration(milliseconds: 50), () => true);
+    await check(tester, screen());
+    await tester.tap(_photo('p1'));
+    await tester.pump();
+    const one = Key('reanalyzePicked');
+    await tester.tap(find.byKey(one));
+    await tester.pump(const Duration(milliseconds: 10));
+    await tester.tap(find.byKey(one));
+    await tester.pumpAndSettle();
+    expect(sent, ['p1']);
+
+    const all = Key('reanalyzeAllSkipped');
+    await tester.tap(find.byKey(all));
+    await tester.pump(const Duration(milliseconds: 10));
+    await tester.tap(find.byKey(all));
+    await tester.pumpAndSettle();
+    expect(find.byKey(_confirm), findsOneWidget);
+    await tester.tap(find.byKey(_confirm));
+    await tester.pumpAndSettle();
+    expect(sent, ['p1', 'p1', 'p2']);
+  });
+
+  testWidgets('a run whose page was left: the page opened again shows it, '
+      'starts no second one, and checks once it has ended', (tester) async {
+    library.assets = [photo(1, 8), photo(2, 9), photo(3, 10)];
+    noFood = {'p1', 'p2', 'p3'};
+    final gates = {for (final p in library.assets) p.id: Completer<void>()};
+    answer = (id) => gates[id]!.future;
+    await pumpApp(
+        tester,
+        Builder(
+            builder: (context) => Scaffold(
+                    body: TextButton(
+                  onPressed: () => Navigator.of(context).push(
+                      MaterialPageRoute<void>(builder: (_) => screen())),
+                  child: const Text('open'),
+                ))),
+        size: const Size(390, 1600));
+    Future<void> open() async {
+      await tester.tap(find.text('open'));
+      await tester.pump();
+      await tester.pump(const Duration(seconds: 1));
+    }
+
+    await open();
+    await tester.tap(find.byKey(const Key('runCoverageCheck')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(_logAll));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(_confirm));
+    await tester.pump(const Duration(seconds: 1));
+    gates['p1']!.complete();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('1 / 3'), findsOneWidget);
+    await tester.pageBack();
+    await tester.pump();
+    await tester.pump(const Duration(seconds: 1));
+
+    await open();
+    expect(find.text('1 / 3'), findsOneWidget);
+    expect(
+        tester
+            .widget<FilledButton>(find.byKey(const Key('runCoverageCheck')))
+            .onPressed,
+        isNull);
+    gates['p2']!.complete();
+    await tester.pump(const Duration(seconds: 1));
+    expect(find.text('2 / 3'), findsOneWidget);
+    gates['p3']!.complete();
+    await tester.pumpAndSettle();
+    expect(sent, ['p1', 'p2', 'p3']);
+    expect(find.byKey(const Key('coverageProgress')), findsNothing);
+    expect(find.byKey(const Key('reanalyzeAllSkipped')), findsOneWidget);
+  });
+
+  testWidgets('a photo far down a long list can be shown and picked',
+      (tester) async {
+    library.assets = [
+      for (var i = 0; i < 130; i++)
+        FakeAsset('p$i', 'IMG_$i.jpg',
+            DateTime(2026, 7, 26, 11).subtract(Duration(minutes: i)),
+            bytesOf(i)),
+    ];
+    await check(tester, screen());
+    Finder more() => find.byKey(const Key('coverageMore_missing'));
+    expect(_photo('p60'), findsNothing);
+    expect(find.descendant(of: more(), matching: find.text('Show 60 more')),
+        findsOneWidget);
+    await tester.ensureVisible(more());
+    await tester.pumpAndSettle();
+    await tester.tap(more());
+    await tester.pumpAndSettle();
+    expect(_photo('p119'), findsOneWidget);
+    expect(_photo('p120'), findsNothing);
+    expect(find.descendant(of: more(), matching: find.text('Show 10 more')),
+        findsOneWidget);
+    await tester.ensureVisible(more());
+    await tester.pumpAndSettle();
+    await tester.tap(more());
+    await tester.pumpAndSettle();
+    expect(more(), findsNothing);
+    await tester.ensureVisible(_photo('p125'));
+    await tester.pumpAndSettle();
+    await tester.tap(_photo('p125'));
+    await tester.pump();
+    await tester.tap(find.byKey(_logPicked));
+    await tester.pumpAndSettle();
+    expect(sent, ['p125']);
   });
 }

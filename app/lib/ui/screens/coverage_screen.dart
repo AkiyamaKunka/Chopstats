@@ -146,6 +146,14 @@ class _CoverageScreenState extends State<CoverageScreen> {
   /// fetches in one frame.
   static const int _maxTiles = 60;
 
+  /// How many of a list are shown, by its title's list ([_tileSection]
+  /// more); [_maxTiles] until the user asks for more.
+  final Map<String, int> _shown = {};
+
+  /// A consent question or a confirmation of a button here is on its way: a
+  /// second tap meanwhile sent every photo to the AI twice.
+  bool _asking = false;
+
   /// The photos the user has picked (asset ids), in any of the lists: the
   /// bar at the bottom ([_pickedBar]) is for them. Run check starts without
   /// any; the check after a run keeps those that were not part of it.
@@ -165,10 +173,48 @@ class _CoverageScreenState extends State<CoverageScreen> {
   @override
   void initState() {
     super.initState();
-    if (widget.checkNow) {
+    if (widget.auditor.sending.value case final run?) {
+      // Started here before the page was left.
+      _phase = _Phase.acting;
+      _progressDone = run.done;
+      _progressTotal = run.total;
+      widget.auditor.sending.addListener(_followRun);
+    } else if (widget.checkNow) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) unawaited(_runAudit());
       });
+    }
+  }
+
+  @override
+  void dispose() {
+    widget.auditor.sending.removeListener(_followRun);
+    super.dispose();
+  }
+
+  /// A run that was going as the page opened: its progress, and once it has
+  /// ended a check, for what came of it.
+  void _followRun() {
+    final run = widget.auditor.sending.value;
+    if (run != null) {
+      setState(() {
+        _progressDone = run.done;
+        _progressTotal = run.total;
+      });
+      return;
+    }
+    widget.auditor.sending.removeListener(_followRun);
+    unawaited(_runAudit());
+  }
+
+  /// [ask], unless a question of an earlier tap is still open.
+  Future<void> _askOnce(Future<void> Function() ask) async {
+    if (_asking || _phase == _Phase.acting) return;
+    _asking = true;
+    try {
+      await ask();
+    } finally {
+      _asking = false;
     }
   }
 
@@ -177,6 +223,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
     setState(() {
       _stopNote = null;
       _picked.clear();
+      _shown.clear();
     });
     return _runAudit();
   }
@@ -311,6 +358,8 @@ class _CoverageScreenState extends State<CoverageScreen> {
     PhotoOutcome? stopOutcome;
     final oldestFirst = [...items]
       ..sort((a, b) => a.createDate.compareTo(b.createDate));
+    final sending = widget.auditor.sending;
+    sending.value = (done: 0, total: items.length);
     Future<void> run() async {
       for (final item in oldestFirst) {
         // Re-checked EVERY iteration, not once up front: photo 1's
@@ -349,6 +398,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
         // It has its answer. One that a stop let go stays picked, with
         // those behind it: they are what is to be run again.
         _picked.remove(item.assetId);
+        sending.value = (done: attempted, total: items.length);
         // Keep going even if the user left: the confirmation promised the
         // work continues, and abandoning photos 4..21 mid-run would leave
         // their ledger rows churned for nothing. Only the UI updates need a
@@ -365,10 +415,14 @@ class _CoverageScreenState extends State<CoverageScreen> {
     // Android: the whole batch is one request kept alive, Back held at the
     // root included, even once the user has left this screen ([keepAlive]).
     final keepAlive = widget.keepAlive;
-    if (keepAlive == null) {
-      await run();
-    } else {
-      await keepAlive.guard(run);
+    try {
+      if (keepAlive == null) {
+        await run();
+      } else {
+        await keepAlive.guard(run);
+      }
+    } finally {
+      sending.value = null;
     }
     final stop = stopOutcome;
     final line = stop != null
@@ -472,11 +526,11 @@ class _CoverageScreenState extends State<CoverageScreen> {
         key: key,
         onPressed: busy
             ? null
-            : () async {
-                if (await _confirmBulk(items, verb, one: false)) {
-                  await _processAll(items, label);
-                }
-              },
+            : () => _askOnce(() async {
+                  if (await _confirmBulk(items, verb, one: false)) {
+                    await _processAll(items, label);
+                  }
+                }),
         child: Text(all),
       );
 
@@ -518,11 +572,11 @@ class _CoverageScreenState extends State<CoverageScreen> {
         key: key,
         onPressed: _opening != null
             ? null
-            : () async {
-                if (await _confirmBulk(some, verb, one: some.length == 1)) {
-                  await _processAll(some, label);
-                }
-              },
+            : () => _askOnce(() async {
+                  if (await _confirmBulk(some, verb, one: some.length == 1)) {
+                    await _processAll(some, label);
+                  }
+                }),
         child: Text(picked(some.length), textAlign: TextAlign.center),
       ));
     }
@@ -599,6 +653,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
     return _tileSection(
       title: l.covLogged(items.length),
       items: items,
+      list: 'logged',
       moreText: l.covMoreNotFood,
       tile: (item) => FutureBuilder<Meal?>(
         future: item.mealId == null ? null : _mealFor(item.mealId!),
@@ -639,11 +694,13 @@ class _CoverageScreenState extends State<CoverageScreen> {
     required List<CoverageItem> items,
     required Widget Function(CoverageItem item) tile,
     String Function(int more)? moreText,
+    required String list,
   }) {
     final theme = Theme.of(context);
     final colors = context.colors;
-    final shown = items.take(_maxTiles).toList();
+    final shown = items.take(_shown[list] ?? _maxTiles).toList();
     final more = items.length - shown.length;
+    final next = more < _maxTiles ? more : _maxTiles;
     return Padding(
       padding: const EdgeInsets.fromLTRB(
           kGroupInset, AppSpace.sectionTop, kGroupInset, 0),
@@ -691,6 +748,21 @@ class _CoverageScreenState extends State<CoverageScreen> {
                   KeyedSubtree(
                     key: ValueKey('coveragePhoto_${shown[i].assetId}'),
                     child: tile(shown[i]),
+                  ),
+                ],
+                if (more > 0) ...[
+                  Divider(
+                      height: hairlineWidth(context),
+                      thickness: hairlineWidth(context),
+                      color: colors.separator),
+                  GroupedRow(
+                    key: Key('coverageMore_$list'),
+                    title: context.l10n.covShowMore(next),
+                    showChevron: false,
+                    trailing: Icon(Icons.expand_more_rounded,
+                        color: colors.secondaryLabel),
+                    onTap: () =>
+                        setState(() => _shown[list] = shown.length + next),
                   ),
                 ],
               ],
@@ -883,6 +955,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
                 ),
                 help: l.covMissingHelp,
                 items: report.missing,
+                list: 'missing',
                 tile: toPick,
                 moreText: l.covMoreLogAll,
               ),
@@ -905,6 +978,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
                 ),
                 help: context.l10n.covNotFoodHelp,
                 items: report.skippedNonFood,
+                list: 'skippedNonFood',
                 tile: (item) => toPick(item, manual: true),
                 moreText: context.l10n.covMoreNotFood,
               ),
@@ -926,6 +1000,7 @@ class _CoverageScreenState extends State<CoverageScreen> {
                 ),
                 help: context.l10n.covFailedHelp,
                 items: report.failed,
+                list: 'failed',
                 tile: (item) => toPick(item, manual: true),
                 moreText: l.covMoreRetryAll,
               ),
