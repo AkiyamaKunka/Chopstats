@@ -4,8 +4,8 @@
 //   * an answer stays in use for the foods it changed, so giving it twice is
 //     giving it once, and the first answer brings those foods back;
 //   * a number typed since stays as typed, whatever is answered next;
-//   * where a share was given and nothing of it is left, the meal is not
-//     asked about again, unless every number in it is the user's own.
+//   * where a share was given and nothing of it is left, the meal is whole
+//     as it stands, and is asked about as any other.
 // Every edit goes through the form Edit meal uses (ui/meal_edit_logic.dart).
 import 'dart:convert';
 import 'dart:math';
@@ -356,8 +356,8 @@ void main() {
       expect(_kcal(_tap(again, share: 1)), _kcal(all));
     });
 
-    test('nothing of the share is left, and not every number is the user\'s: '
-        'the meal is not asked about again', () {
+    test('nothing of the share is left, though the AI gave the numbers since: '
+        'the meal is whole as it stands', () {
       // Water is no share of anything.
       final plate = _edit(_supper(), (form) => form.addItem().name = 'Water');
       final noted = _edit(_tap(plate, share: 0.5), (form) {
@@ -380,11 +380,12 @@ void main() {
         form.items = answer.items;
       });
       expect(noted['total_calories'], 390);
-      expect(_read(noted).offered, isFalse,
-          reason: 'half of it would be a quarter of the plate');
-      for (final share in kMealCheckShares) {
-        expect(withMealCheck(noted, share: share, now: _now), isNull);
-      }
+      expect(noted.containsKey('leftover'), isFalse);
+      expect(eatenInPart(noted), isFalse);
+      expect(_read(noted).share, 1);
+      final half = _tap(noted, share: 0.5);
+      expect(half['total_calories'], 195);
+      expect(_kcal(_tap(half, share: 1)), _kcal(noted));
     });
   });
 

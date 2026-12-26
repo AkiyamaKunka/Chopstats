@@ -2111,6 +2111,18 @@ abstract class AppLocalizations {
   /// **'kcal'**
   String get editorKcalSuffix;
 
+  /// Edit meal: editorGramsSuffix as a screen reader says it, in editorFieldWithUnit.
+  ///
+  /// In en, this message translates to:
+  /// **'grams'**
+  String get editorGramsSpoken;
+
+  /// Edit meal: what a screen reader calls a number field that has its unit drawn beside the number (never drawn itself): 'Protein, grams', 'Calories, kcal', 'Portion for Steamed rice, g'. The visible label stays first, for Voice Control.
+  ///
+  /// In en, this message translates to:
+  /// **'{label}, {unit}'**
+  String editorFieldWithUnit(String label, String unit);
+
   /// The title of the page that the row testProvider opens: the same words. The notes in this file also call the page Test AI provider.
   ///
   /// In en, this message translates to:
@@ -3808,6 +3820,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{label} looks too large (max {max}).'**
   String editorErrTooLarge(String label, String max);
+
+  /// Edit meal, on Save: 0 typed as the amount of a food. {label} is editorItemFieldPortion. The button that removes an item is editorRemoveItemNamed.
+  ///
+  /// In en, this message translates to:
+  /// **'{label} cannot be 0. If you didn\'t eat it, remove the item.'**
+  String editorErrPortionZero(String label);
 
   /// No description provided for @editorErrDescTooLong.
   ///
@@ -5582,6 +5600,12 @@ abstract class AppLocalizations {
   /// **'Thanks. Chopstats will remember {brand} here.'**
   String assistCorrectDone(String brand);
 
+  /// Edit meal, on the Quick check card beside its title while the form has unsaved changes (assistEditFirst is the line under it): saves them and stays on the page, so the answers can be tapped. Save closes the page.
+  ///
+  /// In en, this message translates to:
+  /// **'Save now'**
+  String get mealCheckSaveFirst;
+
   /// Shown on the source card while the editor has unsaved changes.
   ///
   /// In en, this message translates to:
@@ -7231,12 +7255,6 @@ abstract class AppLocalizations {
   /// **'Notes on this meal'**
   String get mealNoteSavedHeader;
 
-  /// What the button beside a note kept on a meal was called beside every note, before each was named by its note (mealNoteRemoveNamed, C33). No screen shows it now: docs/SUPPORT.md quotes it for the App Store version, and copy_consistency_test checks the page against it, until a version with mealNoteRemoveNamed is live; then the page names the button as mealNoteRemoveNamed does, and this key can go.
-  ///
-  /// In en, this message translates to:
-  /// **'Remove this note'**
-  String get mealNoteRemoveLabel;
-
   /// First paragraph (after aiConsentUpdateLead for a version-1 grant) of the aiConsentUpdateTitle dialog for a grant given before consent text version 3 (core/ai_consent.dart aiConsentMealNoteVersion): asked at the first note sent in Edit meal (ui/ai_consent.dart ensureMealNoteConsent), and in the app shell's question to a version-1 grant. Must stay true to mealNoteFooter and to aiConsentNotNow's label in both places: Not now sends no note. At launch Not now keeps the older grant (photos go on as before), so the line must not say that Not now sends nothing.
   ///
   /// In en, this message translates to:
@@ -7272,6 +7290,36 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Estimate again'**
   String get editorEstimateAgain;
+
+  /// Edit meal, under a food added by hand with a name and no number: what Save would store for it. Under it, on a stored meal, the button mealNoteSend asks the AI for its numbers. Gone once a number is typed.
+  ///
+  /// In en, this message translates to:
+  /// **'No numbers yet: counts as 0 kcal.'**
+  String get editorNoNumbers;
+
+  /// The note the button under editorNoNumbers sends to the AI, also kept with the meal and shown on the changes card, as editorRenamedNote. {food} is the name as typed, with its portion if it has one.
+  ///
+  /// In en, this message translates to:
+  /// **'{food} was added by hand and has no numbers yet. Estimate it and leave the rest as it is.'**
+  String editorAddedNote(String food);
+
+  /// Edit meal, where a food stood that Remove (editorRemoveItemNamed) took out, with the button assistUndo beside it. {item} is its name without its portion. Not saved yet.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed {item}'**
+  String editorItemRemoved(String item);
+
+  /// editorItemRemoved for a food with no name. {n} is the place it had, from 1.
+  ///
+  /// In en, this message translates to:
+  /// **'Removed item {n}'**
+  String editorItemRemovedNth(int n);
+
+  /// Edit meal, an open item row: what a screen reader calls the buttons ×½ ×¾ ×1 ×1½ ×2 under the Portion field (never drawn). Each writes that multiple of the amount the food was logged with into the field.
+  ///
+  /// In en, this message translates to:
+  /// **'Portion, {times, select, half{half} threeQuarters{three quarters} same{as logged} oneAndHalf{one and a half times} other{double}}'**
+  String editorPortionTimes(String times);
 
   /// The note editorEstimateAgain sends to the AI, also kept with the meal like a note the user typed and shown on the changes card (mealNoteYourNote). {before} is the food's old name (Grilled chicken breast), {after} the name typed over it, with its portion (Roast duck (~140 g)).
   ///
@@ -7405,7 +7453,7 @@ abstract class AppLocalizations {
   /// **'Not run: the server address is not a valid web address.'**
   String get diagBgStopBadAddress;
 
-  /// Edit meal: the tooltip and screen-reader label of the button beside a note kept on this meal, naming the note by how it starts, as editorRemoveItemNamed names an item's Remove. {start} is the note as written, up to about 24 characters, cut where a word ends (Chinese between two characters), with no ellipsis; further into the note where two notes kept on the meal would start the same. It was one 'Remove this note' (mealNoteRemoveLabel) beside every note, so a screen reader or Voice Control could not tell them apart (C33). Removing is an unsaved change: Save removes it from the meal, and the meal's numbers stay as they are.
+  /// Edit meal: the tooltip and screen-reader label of the button beside a note kept on this meal, naming the note by how it starts, as editorRemoveItemNamed names an item's Remove. {start} is the note as written, up to about 24 characters, cut where a word ends (Chinese between two characters), with no ellipsis; further into the note where two notes kept on the meal would start the same. It was one 'Remove this note' beside every note, so a screen reader or Voice Control could not tell them apart (C33). Removing is an unsaved change: Save removes it from the meal, and the meal's numbers stay as they are.
   ///
   /// In en, this message translates to:
   /// **'Remove note: {start}'**
@@ -7728,6 +7776,24 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Ate {share}'**
   String mealCardAte(String share);
+
+  /// The sheet after a photo, a food's second line, when only a part of it was eaten: the amount that was served, then the part its calories are for. {share} is ¼, ½ or ¾ as in mealCardAte (read aloud with mealCheckShareSpoken), or an estimate such as ~60% after a leftovers photo.
+  ///
+  /// In en, this message translates to:
+  /// **'{portion}, ate {share}'**
+  String foodPortionAte(String portion, String share);
+
+  /// foodPortionAte on one line with the food's name: the food's line on a meal card and in the picture of the day, before its calories (mealItemLine).
+  ///
+  /// In en, this message translates to:
+  /// **'{food} ({portion}, ate {share})'**
+  String foodNamePortionAte(String food, String portion, String share);
+
+  /// foodNamePortionAte for a food whose name states no amount.
+  ///
+  /// In en, this message translates to:
+  /// **'{food} (ate {share})'**
+  String foodNameAte(String food, String share);
 
   /// The edition for mainland China (core/mainland_edition.dart): settingsWelcomeBody with nothing to choose, as Qwen (Alibaba Cloud) is its only AI service. Names no other AI service.
   ///

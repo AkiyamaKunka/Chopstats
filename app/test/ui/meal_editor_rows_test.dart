@@ -765,11 +765,12 @@ void main() {
         await _open(tester, scale: scale, size: const Size(390, 4000));
         // The first row open, the second closed.
         await _tap(tester, 'itemToggle0');
-        expect(await _focusWalk(tester, 'itemName0', 12), [
+        expect(await _focusWalk(tester, 'itemName0', 17), [
           'itemName0',
           'itemCal0',
           'itemToggle0',
           'itemPortion0',
+          for (var i = 0; i < 5; i++) 'itemPortionTimes0',
           'itemPro0',
           'itemCarb0',
           'itemFat0',
@@ -931,7 +932,8 @@ void main() {
       }
     });
 
-    testWidgets('a closed row is one line high, an open row three',
+    testWidgets('a closed row is one line high, an open row three, or four '
+        'with the multiples of the amount its name states',
         (tester) async {
       await _open(tester, meal: _bowl(chicken: 'Egg', rice: 'Rice'));
       double pitch() =>
@@ -949,6 +951,15 @@ void main() {
           moreOrLessEquals(closed + 6 + portion + 6 + line, epsilon: 0.01));
       await _tap(tester, 'itemToggle0');
       expect(pitch(), closed);
+      expect(_key('itemPortionTimes0'), findsNothing);
+
+      await tester.pumpWidget(const SizedBox());
+      await _open(tester, meal: _bowl(chicken: 'Egg (50 g)', rice: 'Rice'));
+      await _tap(tester, 'itemToggle0');
+      expect(
+          pitch(),
+          moreOrLessEquals(
+              closed + 6 + portion + 8 + 48 + 4 + 6 + line, epsilon: 0.01));
     });
 
     for (final locale in const [Locale('en'), Locale('zh')]) {

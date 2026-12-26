@@ -65,8 +65,9 @@ import '../core/restaurant_assist_logic.dart' show appliedSizes;
 import '../core/usual_foods_logic.dart';
 import '../l10n/app_localizations.dart';
 import '../l10n/app_localizations_en.dart';
-// meal_link_logic.dart reads the form's numbers by this file's rules
+// item_portion.dart and meal_link_logic.dart read the form's numbers by this file's rules
 // ([parseNumberField]): the two libraries import each other.
+import 'item_portion.dart' show largestPortion;
 import 'meal_link_logic.dart' show shareLackingTotals;
 
 // The stored meal clock's codec lives in core; the editor's importers still
@@ -437,6 +438,21 @@ class MealItemDraft {
         name, amount < 10 ? (amount * 100).round() / 100 : amount.round());
   }
 
+  /// What is wrong with the amount left in the Portion field ([portion]),
+  /// which [label] names; null when nothing is. A 0 is no amount: the food
+  /// kept all its calories under it.
+  String? portionError(AppLocalizations l, String label) {
+    final typed = parseNumberField(portion,
+        label: label,
+        max: largestPortion(this, name, numbers),
+        calories: portionInGrams(name),
+        l: l);
+    final value = typed.value;
+    return value != null && value < leastPortion
+        ? l.editorErrPortionZero(label)
+        : typed.error;
+  }
+
   /// Whether [MealDraft.validate] rejects this row's protein, carbs or fat,
   /// or what is left in its Portion field (never a blank row's: it skips
   /// those). The editor shows an item as one line, its name and kcal; a row
@@ -444,9 +460,7 @@ class MealItemDraft {
   /// names is on screen.
   bool get hasMacroError =>
       !isBlank &&
-      (!parseNumberField(portion,
-                  label: '', max: maxPortion, calories: portionInGrams(name))
-              .ok ||
+      (portionError(AppLocalizationsEn(), '') != null ||
           [protein, carbs, fat].any((raw) =>
               !parseNumberField(raw, label: '', max: maxMacroGrams).ok));
 
@@ -1108,19 +1122,17 @@ class MealDraft {
       final n = i + 1;
       for (final f in [
         (it.calories, msg.editorItemFieldCalories(n), maxMealCalories, true),
-        (
-          it.portion,
-          msg.editorItemFieldPortion(n),
-          maxPortion,
-          portionInGrams(it.name)
-        ),
+        null, // the Portion field's place
         (it.protein, msg.editorItemFieldProtein(n), maxMacroGrams, false),
         (it.carbs, msg.editorItemFieldCarbs(n), maxMacroGrams, false),
         (it.fat, msg.editorItemFieldFat(n), maxMacroGrams, false),
       ]) {
-        final p = parseNumberField(f.$1,
-            label: f.$2, max: f.$3, calories: f.$4, l: msg);
-        if (!p.ok) errors.add(p.error!);
+        final error = f == null
+            ? it.portionError(msg, msg.editorItemFieldPortion(n))
+            : parseNumberField(f.$1,
+                    label: f.$2, max: f.$3, calories: f.$4, l: msg)
+                .error;
+        if (error != null) errors.add(error);
       }
     }
     return errors;

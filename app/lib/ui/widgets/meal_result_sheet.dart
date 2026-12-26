@@ -41,6 +41,7 @@ import 'grouped.dart';
 import 'meal_check_panel.dart'
     show MealCheckAnswers, MealCheckPanel, saveMealCheckLate;
 import 'meal_parts.dart';
+import 'portion_eaten.dart' show portionWithEaten;
 import 'picked_photo_view.dart';
 import 'reveal_highlight.dart' show mealRevealLine;
 import 'spoken_line.dart';
@@ -337,8 +338,12 @@ class _MealResultSheetState extends State<MealResultSheet> {
     final meal = _shown.meal;
     final sheet = GroupedSheet(
       title: widget.title ?? context.l10n.outcomeSaved,
+      headOnOneLine: isLargeText(context) && widget.title == null,
       subtitle: '${context.friendlyDay(meal.date)} ${context.clock(meal.time)}',
-      footer: _SheetButtons(onEdit: _edit, onDone: _close),
+      // At large text Edit meal is the end of the page ([_content]): the two
+      // over each other took half of the screen, and no food was in view.
+      footer: _SheetButtons(
+          onEdit: isLargeText(context) ? null : _edit, onDone: _close),
       children: [Builder(builder: _content)],
     );
     // Under a title of its own the sheet shows a meal that was in the log.
@@ -364,11 +369,10 @@ class _MealResultSheetState extends State<MealResultSheet> {
             save: (next) => _save(shown, next),
             saveLate: (answers) =>
                 saveMealCheckLate(widget.services.dao, _id, answers)));
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        if (widget.photo != null || meal.imageHash.isNotEmpty)
-          Padding(
+    final large = isLargeText(context);
+    final photo = widget.photo == null && meal.imageHash.isEmpty
+        ? null
+        : Padding(
             padding: const EdgeInsets.fromLTRB(
                 kGroupInset, AppSpace.s8, kGroupInset, 0),
             child: PickedPhotoView(
@@ -381,11 +385,18 @@ class _MealResultSheetState extends State<MealResultSheet> {
               onOpen: _openPhoto,
               height: _photoHeight(context),
             ),
-          ),
+          );
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (!large) ?photo,
         GroupedCard(
           key: const Key('mealResultCard'),
           child: _MealNumbers(meal.analysis, onReview: _edit),
         ),
+        // At large text what was found comes first: the photo, which the
+        // user has just taken, filled the screen with the title.
+        if (large) ?photo,
         for (final (key, line) in [
           // As in Edit meal, in the mainland edition.
           if (mainlandEdition && hasAiNumbers(meal))
@@ -433,6 +444,7 @@ class _MealResultSheetState extends State<MealResultSheet> {
               for (final (i, food) in foods.indexed)
                 _FoodRow(
                     key: Key('mealResultItem$i'),
+                    meal: meal.analysis,
                     food: food,
                     onTap: () => _edit(openItem: i)),
             ],
@@ -442,6 +454,12 @@ class _MealResultSheetState extends State<MealResultSheet> {
             key: _slotAt,
             child: KeyedSubtree(
                 key: const Key('mealResultAccuracySlot'), child: slot),
+          ),
+        if (large)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(
+                kGroupInset, AppSpace.s12, kGroupInset, 0),
+            child: _EditButton(onPressed: _edit),
           ),
       ],
     );
@@ -456,8 +474,10 @@ class _MealResultSheetState extends State<MealResultSheet> {
       : (MediaQuery.sizeOf(context).height * 0.2).clamp(120.0, 180.0);
 }
 
-/// The meal's name, its number chips and the restaurant assist's chip: the
-/// top of its card on Today.
+/// The meal's name with its calories beside it, its macro chips and the
+/// restaurant assist's chip. The total is the largest number of the sheet:
+/// it is what the photo was taken for, and as a chip it was smaller than
+/// each food's. It stands over the foods' own, which end at the same side.
 class _MealNumbers extends StatelessWidget {
   const _MealNumbers(this.analysis, {required this.onReview});
 
@@ -471,6 +491,38 @@ class _MealNumbers extends StatelessWidget {
   Widget build(BuildContext context) {
     final l = context.l10n;
     final assist = AssistView.of(analysis).chipText(l);
+    final theme = Theme.of(context);
+    final colors = AppColors.of(context);
+    final name = Text(
+      mealDescription(analysis, fallback: l.nlUnnamedMeal),
+      key: const Key('mealResultName'),
+      style: theme.textTheme.titleMedium?.copyWith(color: colors.label),
+    );
+    // '~700 kcal', the unit smaller than the number.
+    final said = '~${l.kcalAmount(displayTotalCalories(analysis))}';
+    final kcal = said.lastIndexOf(displayTotalCalories(analysis)) +
+        displayTotalCalories(analysis).length;
+    final unit = said.substring(kcal);
+    final big = AppNumerals.of(context)
+        .large
+        .copyWith(color: colors.label, fontSize: 22, height: 28 / 22);
+    final small = theme.textTheme.bodyMedium?.copyWith(color: colors.label);
+    final total = Text.rich(
+      key: const Key('mealResultTotal'),
+      TextSpan(
+          text: said.substring(0, kcal),
+          children: [TextSpan(text: unit, style: small)]),
+      style: big,
+      maxLines: 1,
+      softWrap: false,
+    );
+    // As wide as four digits need: an answer of the Quick check under it
+    // that takes the meal over 1,000 leaves the name its lines, and the
+    // answers where the finger is.
+    final beside = textWidth(context, '~0,000', big) +
+        textWidth(context, unit, small);
+    final room = MediaQuery.sizeOf(context).width -
+        2 * (kGroupInset + AppSpace.s12);
     return Padding(
       // The chip's touch height is more than the chip's own: that is its
       // room below.
@@ -479,16 +531,33 @@ class _MealNumbers extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text(
-            mealDescription(analysis, fallback: l.nlUnnamedMeal),
-            key: const Key('mealResultName'),
-            style: Theme.of(context)
-                .textTheme
-                .titleMedium
-                ?.copyWith(color: AppColors.of(context).label),
-          ),
+          // Under the name where it would leave that a few letters a line.
+          if (isLargeText(context) || beside > room * 0.45) ...[
+            name,
+            const SizedBox(height: AppSpace.s4),
+            FittedBox(
+                fit: BoxFit.scaleDown,
+                alignment: AlignmentDirectional.centerStart,
+                child: total),
+          ] else
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Expanded(child: name),
+                const SizedBox(width: AppSpace.s12),
+                ConstrainedBox(
+                  constraints: BoxConstraints(minWidth: beside),
+                  child: Align(
+                      alignment: AlignmentDirectional.topEnd,
+                      widthFactor: 1,
+                      heightFactor: 1,
+                      child: total),
+                ),
+              ],
+            ),
           const SizedBox(height: AppSpace.s8),
-          MealNumberChips(analysis),
+          MealNumberChips(analysis, showTotal: false),
           if (assist != null)
             Semantics(
               button: true,
@@ -518,10 +587,19 @@ class _MealNumbers extends StatelessWidget {
 /// One food: its name with the portion the name states on a line of its
 /// own, and its calories at the end of the first line (under both at
 /// accessibility text sizes). The name takes the lines it needs: which foods
-/// were found is what the sheet is there to show.
+/// were found is what the sheet is there to show. Where only a part of the
+/// food was eaten its portion says so ("~280 g, ate ½"); a food with no
+/// portion line gets none for it, which would move the answers of the Quick
+/// check under the finger that taps them.
 class _FoodRow extends StatelessWidget {
-  const _FoodRow({super.key, required this.food, required this.onTap});
+  const _FoodRow(
+      {super.key,
+      required this.meal,
+      required this.food,
+      required this.onTap});
 
+  /// The meal [food] is of: it says whether only a part was eaten.
+  final Map<String, dynamic> meal;
   final Map<String, dynamic> food;
   final VoidCallback onTap;
 
@@ -532,6 +610,7 @@ class _FoodRow extends StatelessWidget {
     final colors = AppColors.of(context);
     final stacked = isLargeText(context);
     final (food: name, :portion) = splitNamePortion('${food['name'] ?? '?'}');
+    final amount = portionWithEaten(l, meal, food, portion);
     final what = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -539,7 +618,9 @@ class _FoodRow extends StatelessWidget {
             style: text.bodyLarge?.copyWith(color: colors.label)),
         if (portion.isNotEmpty) ...[
           const SizedBox(height: AppSpace.s2),
-          unitText(l, portion,
+          unitText(l, amount.shown,
+              semanticsLabel:
+                  amount.spoken == amount.shown ? null : amount.spoken,
               style: text.bodySmall?.copyWith(color: colors.secondaryLabel)),
         ],
       ],
@@ -575,45 +656,51 @@ class _FoodRow extends StatelessWidget {
   }
 }
 
-/// Edit meal and Done, in view under the scrolling content whatever its
-/// length: side by side, one over the other at accessibility text sizes.
+/// Edit meal, as the sheet's buttons are: narrower sides than a button's
+/// own, so that Edit meal and 编辑这一餐 stay on one line on the smallest
+/// phone, beside Done at 1.35x and alone at the largest text.
+class _EditButton extends StatelessWidget {
+  const _EditButton({required this.onPressed});
+
+  final VoidCallback onPressed;
+
+  static final ButtonStyle style = FilledButton.styleFrom(
+      padding: const EdgeInsets.symmetric(
+          horizontal: AppSpace.s8, vertical: AppSpace.s12));
+
+  @override
+  Widget build(BuildContext context) => FilledButton.tonal(
+        key: const Key('mealResultEdit'),
+        style: style,
+        onPressed: onPressed,
+        child: Text(context.l10n.editorTitleEdit, textAlign: TextAlign.center),
+      );
+}
+
+/// Edit meal and Done side by side, in view under the scrolling content
+/// whatever its length. Done alone at accessibility text sizes.
 class _SheetButtons extends StatelessWidget {
   const _SheetButtons({required this.onEdit, required this.onDone});
 
-  final VoidCallback onEdit;
+  /// Null: Done stands alone.
+  final VoidCallback? onEdit;
   final VoidCallback onDone;
 
   @override
   Widget build(BuildContext context) {
     final l = context.l10n;
-    final stacked = isLargeText(context);
-    // Narrower sides than a button's own, so that Edit meal and 编辑这一餐
-    // stay on one line on the smallest phone: beside Done at 1.35x, and
-    // over it at the largest text, where the two take half of the screen.
-    final style = FilledButton.styleFrom(
-        padding: const EdgeInsets.symmetric(
-            horizontal: AppSpace.s8, vertical: AppSpace.s12));
-    final edit = FilledButton.tonal(
-      key: const Key('mealResultEdit'),
-      style: style,
-      onPressed: onEdit,
-      child: Text(l.editorTitleEdit, textAlign: TextAlign.center),
-    );
+    final onEdit = this.onEdit;
     final done = FilledButton(
       key: const Key('mealResultDone'),
-      style: style,
+      style: _EditButton.style,
       onPressed: onDone,
       child: Text(l.resultDone, textAlign: TextAlign.center),
     );
     return Padding(
       padding: const EdgeInsets.fromLTRB(
           kGroupInset, AppSpace.s12, kGroupInset, AppSpace.s12),
-      child: stacked
-          ? Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [edit, const SizedBox(height: AppSpace.s8), done],
-            )
+      child: onEdit == null
+          ? SizedBox(width: double.infinity, child: done)
           // As tall as each other: where Edit meal takes two lines (编辑这一餐
           // at 1.5x on the smallest phone, a wide system font), Done beside
           // it would stand shorter.
@@ -621,7 +708,7 @@ class _SheetButtons extends StatelessWidget {
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  Expanded(child: edit),
+                  Expanded(child: _EditButton(onPressed: onEdit)),
                   const SizedBox(width: AppSpace.s12),
                   Expanded(child: done),
                 ],

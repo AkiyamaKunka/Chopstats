@@ -1259,6 +1259,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get editorKcalSuffix => '千卡';
 
   @override
+  String get editorGramsSpoken => '克';
+
+  @override
+  String editorFieldWithUnit(String label, String unit) {
+    return '$label，$unit';
+  }
+
+  @override
   String get diagTitle => '测试当前服务';
 
   @override
@@ -2280,6 +2288,11 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String editorErrTooLarge(String label, String max) {
     return '$label太大了（上限 $max）。';
+  }
+
+  @override
+  String editorErrPortionZero(String label) {
+    return '$label不能为 0。没吃的话，请移除这一项。';
   }
 
   @override
@@ -3504,6 +3517,9 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String get mealCheckSaveFirst => '现在保存';
+
+  @override
   String get assistEditFirst => '请先保存修改，再使用这些按钮。';
 
   @override
@@ -4534,9 +4550,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get mealNoteSavedHeader => '这一餐的说明';
 
   @override
-  String get mealNoteRemoveLabel => '删除这条说明';
-
-  @override
   String get aiConsentUpdateLeadMealNote =>
       '新增：在「编辑这一餐」里，你可以告诉 AI 这一餐哪里不一样。只有你点「让 AI 修正」或「重新估算」时，才会发送你的说明，连同这一餐的描述、食物、数值和之前的说明。选择「暂不」不会发送说明。';
 
@@ -4568,6 +4581,36 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get editorEstimateAgain => '重新估算';
+
+  @override
+  String get editorNoNumbers => '还没有数值，会按 0 千卡计。';
+
+  @override
+  String editorAddedNote(String food) {
+    return '「$food」是手动加的，还没有数值。请估算它，其他不变。';
+  }
+
+  @override
+  String editorItemRemoved(String item) {
+    return '已移除「$item」';
+  }
+
+  @override
+  String editorItemRemovedNth(int n) {
+    return '已移除第 $n 项食物';
+  }
+
+  @override
+  String editorPortionTimes(String times) {
+    String _temp0 = intl.Intl.selectLogic(times, {
+      'half': '一半',
+      'threeQuarters': '四分之三',
+      'same': '原来的量',
+      'oneAndHalf': '一倍半',
+      'other': '两倍',
+    });
+    return '份量，$_temp0';
+  }
 
   @override
   String editorRenamedNote(String before, String after) {
@@ -4871,6 +4914,21 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String mealCardAte(String share) {
     return '吃了 $share';
+  }
+
+  @override
+  String foodPortionAte(String portion, String share) {
+    return '$portion，吃了 $share';
+  }
+
+  @override
+  String foodNamePortionAte(String food, String portion, String share) {
+    return '$food（$portion，吃了 $share）';
+  }
+
+  @override
+  String foodNameAte(String food, String share) {
+    return '$food（吃了 $share）';
   }
 
   @override

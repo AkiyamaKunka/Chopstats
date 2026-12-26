@@ -76,6 +76,7 @@ class MealCheckPanel extends StatelessWidget {
     required this.saveLate,
     this.enabled = true,
     this.editFirst = false,
+    this.onSaveFirst,
     this.margin = EdgeInsets.zero,
     this.now,
   });
@@ -103,6 +104,10 @@ class MealCheckPanel extends StatelessWidget {
   /// says so in its second line. It keeps its height: the form under it would
   /// move with the first letter typed.
   final bool editFirst;
+
+  /// Saves those changes and stays on the screen, so the answers can be
+  /// tapped: Save itself closes the page the card is on. Null: no button.
+  final VoidCallback? onSaveFirst;
 
   /// Around the card; nothing is drawn, and no room taken, when there is
   /// nothing to ask.
@@ -259,6 +264,13 @@ class _CardState extends State<_Card> {
             _lineTotal == safeNumber(analysis['total_calories'])
         ? _line
         : null;
+    final title = Semantics(
+      container: true,
+      header: true,
+      headingLevel: sectionHeadingLevel,
+      child: Text(l.mealCheckTitle,
+          style: text.titleMedium?.copyWith(color: colors.label)),
+    );
     final card = GroupedCard(
       key: const Key('mealCheckPanel'),
       margin: panel.margin,
@@ -267,13 +279,22 @@ class _CardState extends State<_Card> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Semantics(
-            container: true,
-            header: true,
-            headingLevel: sectionHeadingLevel,
-            child: Text(l.mealCheckTitle,
-                style: text.titleMedium?.copyWith(color: colors.label)),
-          ),
+          if (panel.editFirst && panel.onSaveFirst != null)
+            Wrap(
+              alignment: WrapAlignment.spaceBetween,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              spacing: AppSpace.s12,
+              children: [
+                title,
+                TextButton(
+                  key: const Key('mealCheckSaveFirst'),
+                  onPressed: panel.enabled ? panel.onSaveFirst : null,
+                  child: Text(l.mealCheckSaveFirst),
+                ),
+              ],
+            )
+          else
+            title,
           const SizedBox(height: AppSpace.s2),
           IndexedStack(
             index: panel.editFirst ? 1 : 0,
@@ -602,7 +623,7 @@ Size _sizeOf(BuildContext context, String text, TextStyle? style,
 
 /// The answers' look: the one in use in the app's accent and heavier, the
 /// others on the card. No answer is good or bad, so none is red or green.
-@visibleForTesting
+/// Edit meal's multiples of a portion wear it too.
 ButtonStyle mealCheckSegmentStyle(AppColors c, TextTheme text) => ButtonStyle(
       textStyle: WidgetStateProperty.resolveWith((s) =>
           s.contains(WidgetState.selected) ? text.labelLarge : text.bodyMedium),

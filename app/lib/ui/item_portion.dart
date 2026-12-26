@@ -17,6 +17,8 @@
 /// typed there leaves it.
 library;
 
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart' show listEquals;
 
 import '../core/name_portion.dart';
@@ -26,6 +28,8 @@ import 'meal_edit_logic.dart'
     show
         ItemNumbers,
         MealItemDraft,
+        maxMacroGrams,
+        maxMealCalories,
         maxPortion,
         parseNumberField,
         portionInGrams;
@@ -80,6 +84,49 @@ String _unit(NamePortion p) {
 
 final RegExp _latinUnit = RegExp('^[a-z]', caseSensitive: false);
 
+/// The amount the four [numbers] of [item] are for, in what its [name]
+/// counts: a published size's while the row holds that size's numbers, the
+/// name's own otherwise. A size more than five times off is a misread one.
+double amountOfNumbers(MealItemDraft item, String name, ItemNumbers numbers) {
+  final said = readNamePortion(name).value;
+  if (numbers != item.startNumbers) return said;
+  for (final size in item.publishedSize) {
+    // "1 large (150 g)" states two.
+    for (final part in size.split(_sizeBracket)) {
+      final times = portionTimes(name, '($part)');
+      if (times != null && times >= 0.2 && times <= 5) return said * times;
+    }
+  }
+  return said;
+}
+
+final RegExp _sizeBracket = RegExp('[()（）]');
+
+/// The largest amount the Portion field of [item] takes with [name] and
+/// [numbers] in the row: with more, a number of it would be over what a food
+/// can have ([maxMealCalories], [maxMacroGrams]). 350 typed as grams over
+/// one serving of 330 kcal is more than 60 of them, so Save says so, where
+/// the food was stored with 20,000 kcal.
+num largestPortion(MealItemDraft item, String name, ItemNumbers numbers) {
+  final amount = amountOfNumbers(item, name, numbers);
+  final (calories, protein, carbs, fat) = numbers;
+  var times = double.infinity;
+  for (final (text, max) in [
+    (calories, maxMealCalories),
+    (protein, maxMacroGrams),
+    (carbs, maxMacroGrams),
+    (fat, maxMacroGrams),
+  ]) {
+    final has = parseNumberField(text,
+            label: '', max: max, calories: max == maxMealCalories)
+        .value;
+    if (has != null && has > 0) times = math.min(times, max / has);
+  }
+  final most = amount * times;
+  if (most >= maxPortion) return maxPortion;
+  return most >= 10 ? most.floor() : (most * 100).floor() / 100;
+}
+
 /// The amount of one food being typed. The screen asks for it at every
 /// keystroke ([PortionEdit.of]), shows what [typed] answers, and hands back
 /// what the form then holds ([left]).
@@ -126,11 +173,14 @@ class PortionEdit {
   /// totals; null for totals that follow the items.
   ///
   /// The amount the row started with leaves it as it started, and so does
-  /// a text that is none: blank, 0, or one the form does not take.
+  /// a text that is none: blank, 0, or one the form does not take
+  /// ([largestPortion]).
   ({List<FormRow> rows, GroupTexts? totals}) typed(String text) {
     final was = _start.texts.name;
     final to = parseNumberField(text,
-            label: '', max: maxPortion, calories: portionInGrams(was))
+            label: '',
+            max: largestPortion(_start.item, was, _numbersOf(_start.texts)),
+            calories: portionInGrams(was))
         .value;
     final name = to == null ? was : rewriteNamePortion(was, to);
     var rows = _rows;
@@ -153,26 +203,12 @@ class PortionEdit {
     return (rows: rows, totals: moved ? null : _form.totals);
   }
 
-  /// The amount the numbers the row started with are for, in what its name
-  /// counts: a published size's while the row holds that size's numbers, the
-  /// name's own otherwise. A size more than five times off is a misread one.
-  late final double _amount = () {
-    final (:name, :calories, :protein, :carbs, :fat) = _start.texts;
-    final said = readNamePortion(name).value;
-    if ((calories, protein, carbs, fat) != _start.item.startNumbers) {
-      return said;
-    }
-    for (final size in _start.item.publishedSize) {
-      // "1 large (150 g)" states two.
-      for (final part in size.split(_bracket)) {
-        final times = portionTimes(name, '($part)');
-        if (times != null && times >= 0.2 && times <= 5) return said * times;
-      }
-    }
-    return said;
-  }();
+  /// The amount the numbers the row started with are for.
+  late final double _amount =
+      amountOfNumbers(_start.item, _start.texts.name, _numbersOf(_start.texts));
 
-  static final RegExp _bracket = RegExp('[()（）]');
+  static ItemNumbers _numbersOf(RowTexts t) =>
+      (t.calories, t.protein, t.carbs, t.fat);
 
   /// The form's rows, this one as it started.
   List<FormRow> get _rows => List.of(_form.rows)..[_at] = _start;
