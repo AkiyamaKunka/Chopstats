@@ -28,6 +28,7 @@ jobs:
     # for which setup-python has no Python 3.9 build, and the 3.9 leg
     # failed in its setup step before any test ran (2026-11-06).
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -80,9 +81,10 @@ jobs:
     steps:
     - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-    # Pinned like mobile-build.yml and release.yml (keep the three equal):
-    # an unpinned "stable" picked up a release that deprecates
-    # package:flutter/material.dart, and analyze failed on every PR.
+    # Pinned like layout-tests.yml, mobile-build.yml and release.yml (keep
+    # the four equal): an unpinned "stable" picked up a release that
+    # deprecates package:flutter/material.dart, and analyze failed on every
+    # PR.
     - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
       with:
         flutter-version: "3.47.9"
@@ -129,30 +131,3 @@ jobs:
     - name: Parity bindings in sync
       if: matrix.part == 1
       run: python3 scripts/sync_shared.py --check
-
-  layout:
-    # Cut-off text, small phones and large text are measured with the
-    # iPhone's own fonts. Only a Mac has them; on the machines above these
-    # tests skip themselves (haveIphoneFonts in
-    # app/test/support/app_theme_harness.dart).
-    runs-on: macos-26
-    timeout-minutes: 30
-    steps:
-    - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-
-    - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2.23.0
-      with:
-        flutter-version: "3.47.9"
-        channel: stable
-        cache: true
-
-    - name: The fonts are there
-      run: ls -l /System/Library/Fonts/SFNS.ttf '/System/Library/Fonts/Hiragino Sans GB.ttc'
-
-    - name: Pub get
-      working-directory: app
-      run: flutter pub get --enforce-lockfile
-
-    - name: Test
-      working-directory: app
-      run: flutter test $(grep -rlE 'haveIphoneFonts|_haveCjk' test --include='*_test.dart' | LC_ALL=C sort)
