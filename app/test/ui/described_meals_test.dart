@@ -467,6 +467,27 @@ void main() {
       expect(dao.meals.single.date, '2026-12-20');
       expect(dao.meals.single.time, '08:30 AM');
     });
+
+    testWidgets('other words, for another day than before', (tester) async {
+      ai.answers['a rock'] = [_noFood];
+      ai.answers['yesterday: a stone'] = [_noFood];
+      final line = open();
+      final entry = line.add('a rock');
+      await tester.pump();
+      line.replace(entry, 'yesterday: a stone',
+          day: '2026-12-21', time: '08:00 AM');
+      await tester.pump();
+      expect(entry.state, DescribedState.failed);
+      expect((entry.day, entry.time), ('2026-12-21', '08:00 AM'));
+      expect(line.hasOn('2026-12-21'), isTrue);
+      expect(line.hasOn('2026-12-22'), isFalse);
+      // Nothing that is no day or no clock is taken for one.
+      line.replace(entry, 'yesterday: a stone cake',
+          day: '2026-13-40', time: 'noonish');
+      await tester.pump();
+      expect((dao.meals.single.date, dao.meals.single.time),
+          ('2026-12-21', '08:00 AM'));
+    });
   });
 
   group('no answer of the AI is logged that cannot be right', () {
@@ -638,6 +659,31 @@ void main() {
       await tester.pump();
       expect(ai.describedTexts, hasLength(1));
       expect(entry.meals.single.id, dao.meals.single.id);
+    });
+
+    testWidgets('and was all the same, and the day is changed: not logged '
+        'twice either, also after a new start', (tester) async {
+      dao
+        ..fails = StateError('disk')
+        ..afterWriting = true;
+      final line = open();
+      final entry = line.add('eggs');
+      await tester.pump();
+      expect(entry.state, DescribedState.failed);
+      expect(dao.meals, hasLength(1));
+      dao.unreadable = true;
+      line.replace(entry, 'yesterday: eggs', day: '2026-12-21');
+      await drawn(tester);
+      expect(entry.state, DescribedState.failed);
+      expect(store.line.single['before'], ['2026-12-22']);
+      dao
+        ..fails = null
+        ..unreadable = false;
+      final next = await start(tester);
+      if (next.entries.isNotEmpty) next.retry(next.entries.single);
+      await drawn(tester);
+      expect(next.entries, isEmpty);
+      expect(dao.meals, hasLength(1));
     });
 
     testWidgets('writes several meals together: none of them, then each once',
@@ -836,6 +882,21 @@ void main() {
       expect(dao.meals, hasLength(2));
     });
 
+    testWidgets('and back: for the day and the time it had', (tester) async {
+      ai.held['last night: eggs'] = Completer();
+      final line = open();
+      final entry = line.add('last night: eggs',
+          day: '2026-12-21', time: '07:00 PM');
+      await tester.pump();
+      line
+        ..remove(entry)
+        ..putBack(entry);
+      ai.held['last night: eggs']!.complete();
+      await tester.pump();
+      expect((dao.meals.single.date, dao.meals.single.time),
+          ('2026-12-21', '07:00 PM'));
+    });
+
     testWidgets('while it waits to go out again: it does not', (tester) async {
       ai.answers['eggs'] = [_offline];
       final line = open();
@@ -1012,6 +1073,15 @@ void main() {
         expect(line.entries.single.text, 'a rock');
         expect(reason(line.entries.single), _noFood.error);
       }
+      // With the day the page showed for them.
+      first.keepEdit(entry, 'yesterday: a rock cake',
+          day: '2026-12-21', time: '08:00 AM');
+      await tester.pump();
+      expect(entry.day, '2026-12-22', reason: 'not sent yet');
+      line = await start(tester);
+      expect((line.entries.single.day, line.entries.single.time),
+          ('2026-12-21', '08:00 AM'));
+
       ai.nextDescribe = _meal('Rock cake', 240);
       first
         ..keepEdit(entry, 'a rock cake')

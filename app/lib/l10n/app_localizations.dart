@@ -3047,19 +3047,19 @@ abstract class AppLocalizations {
   /// **'What did you eat?'**
   String get describeLabel;
 
-  /// No description provided for @describeHint.
+  /// Two examples in the empty field. The second names another day, which the page then offers (describeDayLabel).
   ///
   /// In en, this message translates to:
-  /// **'e.g. \"two eggs and toast with butter\"\nor \"a bowl of beef noodle soup with an egg\"'**
+  /// **'e.g. \"two eggs and toast with butter\"\nor \"last night: a bowl of beef noodle soup\"'**
   String get describeHint;
 
-  /// On the Describe page, for a meal of today. The words may name another day ('last night: dumplings'), which the app does not read: the meal is logged on today.
+  /// On the Describe page, for a meal of today.
   ///
   /// In en, this message translates to:
   /// **'Any language works. The meal goes on today\'s list once it is estimated. You can change it there, its day too.'**
   String get describeHelp;
 
-  /// In place of describeHelp when the meal goes on another day than today; describeOnDay under it names the day.
+  /// In place of describeHelp when the meal goes on another day than today, which the page names above or below it (describeDayLabel, describeOnDay).
   ///
   /// In en, this message translates to:
   /// **'Any language works. The meal goes on the list once it is estimated. You can change it there.'**
@@ -3077,11 +3077,35 @@ abstract class AppLocalizations {
   /// **'Estimate and log'**
   String get describeEstimate;
 
-  /// On the Describe page, and on the row of a description that is still being estimated, when its meal goes on another day than today.
+  /// On the Describe page, and on the row of a description that is still being estimated, when its meal goes on another day than today. A screen reader also says it when the words typed name a day (describeDayLabel); {day} can then have a time (describeDayTime).
   ///
   /// In en, this message translates to:
   /// **'Will be logged on {day}.'**
   String describeOnDay(String day);
+
+  /// Said by a screen reader when the user sets the day that the words name back to today.
+  ///
+  /// In en, this message translates to:
+  /// **'Goes on today\'s list.'**
+  String get describeOnToday;
+
+  /// On the Describe page, over two choices, once the words typed name another day ("yesterday I had ramen"): that day, which is chosen, and today or the day of the page.
+  ///
+  /// In en, this message translates to:
+  /// **'Log this meal on'**
+  String get describeDayLabel;
+
+  /// A choice under describeDayLabel. {date} is a short date: Dec 24.
+  ///
+  /// In en, this message translates to:
+  /// **'Yesterday, {date}'**
+  String describeYesterday(String date);
+
+  /// A day under describeDayLabel or in describeOnDay with the time the words give the meal: Yesterday, Dec 24, 7:00 PM.
+  ///
+  /// In en, this message translates to:
+  /// **'{day}, {time}'**
+  String describeDayTime(String day, String time);
 
   /// In place of describeOnDay on the row of a description that could not be estimated: nothing is logged of it until the user sends it again.
   ///

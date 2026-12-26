@@ -16,6 +16,15 @@ library;
 
 import 'local_store.dart';
 
+/// The words, with what [DescribeDraft.keep] was given about them.
+typedef KeptWords = ({
+  String text,
+  String? day,
+  String? time,
+  DateTime? begun,
+  String? setBack,
+});
+
 class DescribeDraft {
   /// [meals] says how many meals the user has logged
   /// (MealsDao.mealsLoggedByUser); null when that says nothing of these
@@ -28,8 +37,9 @@ class DescribeDraft {
   final DateTime Function() _clock;
 
   /// The document: `{text, at: <UTC time>, meals: <how many there were>}`,
-  /// and `day` and `time`, the day ('YYYY-MM-DD') and the clock ('07:15 PM')
-  /// the words are for.
+  /// `day` and `time`, the day ('YYYY-MM-DD') and the clock ('07:15 PM') the
+  /// words are for when they name none, `begun`, the local time they were
+  /// begun, and `setBack`, a day they name that the user did not want.
   static const document = 'describe_draft';
   static const documentVersion = 1;
 
@@ -52,18 +62,20 @@ class DescribeDraft {
 
   /// [read], with the day and the clock the words are for: a meal of last
   /// night is no meal of this morning's. Null for words kept without them.
-  Future<({String text, String? day, String? time})?> words() =>
-      _inTurn(_read);
+  Future<KeptWords?> words() => _inTurn(_read);
 
   /// Keeps [text], for a meal of [day] ('YYYY-MM-DD') at [time]; nothing but
-  /// spaces deletes what was kept. Never throws.
-  Future<void> keep(String text, {String? day, String? time}) =>
-      _inTurn(() => _keep(text, day, time));
+  /// spaces deletes what was kept. [begun] says when it was: "yesterday" is
+  /// counted from there. [setBack] is a day it names that the user did not
+  /// want. Never throws.
+  Future<void> keep(String text,
+          {String? day, String? time, DateTime? begun, String? setBack}) =>
+      _inTurn(() => _keep(text, day, time, begun, setBack));
 
   /// Never throws.
   Future<void> delete() => _inTurn(() => _store.delete(document));
 
-  Future<({String text, String? day, String? time})?> _read() async {
+  Future<KeptWords?> _read() async {
     final kept = await _store.read(document, version: documentVersion);
     if (kept.isEmpty) return null;
     final text = kept['text'];
@@ -72,11 +84,16 @@ class DescribeDraft {
         pruneByTtl([kept], 'at', keptFor, now: _clock()).isNotEmpty) {
       final now = await _count();
       if (before is! int || now == null || now <= before) {
-        final day = kept['day'], time = kept['time'];
+        String? string(String key) => switch (kept[key]) {
+              final String value => value,
+              _ => null,
+            };
         return (
           text: text,
-          day: day is String ? day : null,
-          time: time is String ? time : null,
+          day: string('day'),
+          time: string('time'),
+          begun: DateTime.tryParse(string('begun') ?? ''),
+          setBack: string('setBack'),
         );
       }
     }
@@ -84,7 +101,8 @@ class DescribeDraft {
     return null;
   }
 
-  Future<void> _keep(String text, String? day, String? time) async {
+  Future<void> _keep(String text, String? day, String? time, DateTime? begun,
+      String? setBack) async {
     if (text.trim().isEmpty) {
       await _store.delete(document);
       return;
@@ -95,6 +113,8 @@ class DescribeDraft {
       'meals': await _count(),
       'day': ?day,
       'time': ?time,
+      'begun': ?begun?.toIso8601String(),
+      'setBack': ?setBack,
     }, version: documentVersion);
   }
 
