@@ -1322,7 +1322,7 @@ void main() {
     });
 
     testWidgets('and the line ends early: said once, with the photos that '
-        'were not sent', (tester) async {
+        'wait', (tester) async {
       final w = _World();
       await _open(tester, w);
       for (final i in [0, 1, 2]) {
@@ -1333,18 +1333,18 @@ void main() {
       expect(_dialog, findsNothing);
       expect(
           outcomeSnackbar(_en, w.said.single),
-          'This photo was not analyzed (network or service issue) — pick it '
-          'again later. The 2 photos picked after it were not sent.');
+          'Not analyzed yet (network or service issue). The 3 photos wait on '
+          'Today.');
       expect(outcomeSnackbar(_zh, w.said.single),
-          '这张照片没能分析（网络或服务问题）—— 请稍后重新选择它。之后选择的 2 张也没有发送。');
+          '还没有分析（网络或服务问题）。3 张照片在「今天」等待重试。');
       expect(w.sentIds, ['a0']);
       await _push(tester, w);
-      expect(_bar, findsNothing);
-      expect(_on(tester, 1), isNull);
+      expect(_bar, findsOneWidget);
+      expect(_on(tester, 1), 2);
     });
 
-    testWidgets('while the line stands still: it is dropped, and nothing more '
-        'is said', (tester) async {
+    testWidgets('while the line stands still: nothing more is said, and the '
+        'screen opened again has it, with Retry', (tester) async {
       final w = _World();
       await _open(tester, w);
       await _tap(tester, _tile(0));
@@ -1354,8 +1354,12 @@ void main() {
       await _tap(tester, find.byType(BackButton));
       expect(w.said, isEmpty);
       await _push(tester, w);
-      expect(_bar, findsNothing);
       expect(w.sentIds, ['a0']);
+      await _tap(tester, find.byKey(const Key('pickedPhotosRetry')));
+      expect(w.sentIds, ['a0', 'a0']);
+      await w.answer(tester, 0, _notFood);
+      expect(w.sentIds, ['a0', 'a0', 'a1']);
+      await w.answer(tester, 1, _notFood);
     });
   });
 

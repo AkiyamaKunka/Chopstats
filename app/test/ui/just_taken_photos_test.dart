@@ -257,6 +257,96 @@ void main() {
     }, skip: !haveIphoneFonts);
   }
 
+  for (final usual in [false, true]) {
+    testWidgets('no photo yet, so to the Camera and back to the open sheet: it '
+        'is there, and no row has moved (usual foods: $usual)', (tester) async {
+      final lunch = roll.photos;
+      roll.photos = [];
+      for (final day in ['20', '21', '22']) {
+        dao.seed(foodMeal(
+            id: 0,
+            date: '2026-12-$day',
+            time: '12:10 PM',
+            description: 'Chicken salad',
+            items: [foodItem('Chicken salad', 450)]));
+      }
+      await openSheet(tester, usual: usual);
+      expect(_strip, findsNothing);
+      final row = tester.getTopLeft(find.byKey(const Key('addFromPhotos')));
+
+      roll.photos = lunch;
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.paused,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+      expect(_strip, findsOneWidget);
+      expect(tester.getTopLeft(find.byKey(const Key('addFromPhotos'))), row);
+      expect(sent, isEmpty);
+
+      // Another one: beside it, and nothing opens or closes.
+      roll.photos = [_photo('dessert', Duration.zero), ...lunch];
+      for (final state in [
+        AppLifecycleState.inactive,
+        AppLifecycleState.hidden,
+        AppLifecycleState.inactive,
+        AppLifecycleState.resumed,
+      ]) {
+        tester.binding.handleAppLifecycleStateChanged(state);
+      }
+      await tester.pumpAndSettle();
+      expect(_tile(2), findsOneWidget);
+      await tester.tap(_tile(0));
+      await tester.pumpAndSettle();
+      expect(sent, ['dessert']);
+      // Beside the usual foods, whether there is room for three is measured.
+    }, skip: usual && !haveIphoneFonts);
+  }
+
+  for (final (size, lang, usual) in [
+    for (final size in const [Size(320, 568), Size(320, 693), Size(360, 640)])
+      for (final (lang, usual) in const [
+        ('en', false), ('en', true), ('zh', false), ('zh', true), //
+      ])
+        (size, lang, usual),
+  ]) {
+    testWidgets('a small phone, $size, $lang, usual foods: $usual: the photos have '
+        'their place', (tester) async {
+      roll.photos = [
+        for (var i = 0; i < 4; i++) _photo('p$i', Duration(minutes: 2 + i)),
+      ];
+      for (final day in ['20', '21', '22']) {
+        dao.seed(foodMeal(
+            id: 0,
+            date: '2026-12-$day',
+            time: '12:10 PM',
+            description: 'Chicken salad',
+            items: [foodItem('Chicken salad', 450)]));
+      }
+      await openSheet(tester,
+          size: size,
+          padding: size.height == 693
+              ? const EdgeInsets.only(top: 47, bottom: 34)
+              : const EdgeInsets.only(top: 20),
+          locale: Locale(lang),
+          usual: usual);
+      expect(_strip, findsOneWidget);
+      expect(tester.takeException(), isNull);
+      expect(tester.getBottomLeft(find.byKey(const Key('addFixMeal'))).dy,
+          lessThanOrEqualTo(size.height),
+          reason: 'no row leaves the screen for them');
+      await tester.tap(_tile(1));
+      await tester.pumpAndSettle();
+      expect(sent, ['p1']);
+    }, skip: !haveIphoneFonts);
+  }
+
   testWidgets('each is a button that says which photo it is', (tester) async {
     final handle = tester.ensureSemantics();
     await openSheet(tester);

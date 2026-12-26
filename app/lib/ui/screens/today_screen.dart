@@ -20,7 +20,7 @@ import '../../services/garmin_client.dart';
 import '../../services/meal_checks_done.dart' show MealChecksDone;
 import '../../services/photo/scan_status.dart' show PhotoScanStatus;
 import '../format.dart';
-import '../ai_setup.dart' show aiSetUp;
+import '../ai_setup.dart' show AiFix, aiSetUp;
 import '../auto_scan_paused.dart';
 import '../described_meals.dart';
 import '../in_view.dart';
@@ -83,7 +83,7 @@ class TodayScreen extends StatefulWidget {
   /// Opens the page that sets up an AI service (ui/ai_setup.dart): the
   /// button Today shows when it has no meal and none is set up. Null shows
   /// no button, and the usual hint.
-  final VoidCallback? onSetUpAi;
+  final FutureOr<void> Function()? onSetUpAi;
 
   /// Usual foods: a chip on a photo meal of today offering the numbers
   /// the user set for a food before (Use / Review), and the editor's card.
@@ -781,7 +781,15 @@ class TodayScreenState extends State<TodayScreen>
                 onOpenAiProvider: widget.onOpenAiProvider,
                 now: widget.now),
           if (widget.picked case final line?)
-            PickedPhotosRow(line: line, onShow: widget.onShowPicked),
+            PickedPhotosRow(
+                line: line,
+                onShow: widget.onShowPicked,
+                onFix: widget.onSetUpAi == null ||
+                        widget.onOpenAiProvider == null
+                    ? null
+                    : (fix) async => await (fix == AiFix.provider
+                        ? widget.onOpenAiProvider!()
+                        : widget.onSetUpAi!())),
         ]),
         // Room under the last meal for the shell's + 记录 button.
         SliverPadding(

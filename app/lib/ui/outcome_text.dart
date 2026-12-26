@@ -212,6 +212,7 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
 /// without credit are said without sending the user anywhere else.
 String pickedFailureText(AppLocalizations l, PhotoOutcome o,
     {required DateTime? pausedUntil}) {
+  if (o.reason == notSentYetReason) return l.pickedNotSentYet;
   if (o.errorKind == AnalysisErrorKind.noApiKey) return l.pickedNoAiYet;
   if (o.errorKind == AnalysisErrorKind.billing) return l.errBillingText;
   if (o.errorKind != AnalysisErrorKind.quotaPaused) {
@@ -222,6 +223,25 @@ String pickedFailureText(AppLocalizations l, PhotoOutcome o,
   return pausedUntil == null
       ? l.outcomeQuotaPausedPickMsgNoTime
       : l.outcomeQuotaPausedPickMsg(dayTimeLabel(l, pausedUntil.toLocal()));
+}
+
+/// [pickedFailureText] for Today's row of the photos that wait
+/// (widgets/picked_photos_row.dart). Its first line says that they are not
+/// analyzed, and Retry stands under it: where that is all there is to do, the
+/// reason alone is left.
+String pickedWaitingText(AppLocalizations l, PhotoOutcome o,
+    {required DateTime? pausedUntil}) {
+  final reason = couldNotBeHad(o.errorKind) &&
+          o.errorKind != AnalysisErrorKind.serverSignIn &&
+          serverLimitText(l, o.message) == null
+      ? retryReason(l, o)
+      : null;
+  if (reason == null) return pickedFailureText(l, o, pausedUntil: pausedUntil);
+  final line =
+      _sentence(l, '${reason[0].toUpperCase()}${reason.substring(1)}');
+  return o.errorKind == AnalysisErrorKind.network
+      ? withNetworkAdvice(l, line)
+      : line;
 }
 
 /// Whether [outcomeBody] says of the failed photo [o] that it "is kept and
@@ -332,8 +352,18 @@ String? savedOnDay(AppLocalizations l, String? day, {DateTime? now}) {
 ///
 /// A share's files that gave no photo get one line after its photos'
 /// ([refusedFilesLine]). Picked photos that were not sent because of this
-/// one ([PhotoOutcome.unsent]) are counted at the end of its line.
+/// one ([PhotoOutcome.unsent]) are counted at the end of its line. Those that
+/// wait on Today ([PhotoOutcome.waits]) are not to be picked again: the line
+/// says where they are.
 String outcomeSnackbar(AppLocalizations l, PhotoOutcome o, {DateTime? now}) {
+  if (o.waits) {
+    final reason = retryReason(l, o);
+    return l.outcomePickWaitsMsg(
+        reason == null
+            ? _sentence(l, outcomeBody(l, o))
+            : l.pickedNotYetMsg(reason),
+        o.unsent + 1);
+  }
   final line = _snackbarLine(l, o, now: now);
   return o.unsent == 0 ? line : l.pickedPhotosNotSent(line, o.unsent);
 }

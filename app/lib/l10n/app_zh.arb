@@ -16,6 +16,9 @@
   "todayTypicalLater": "记录 3 天后，圆环会显示今天和平时的对比。",
   "todayPickedChecking": "{total, plural, =1{正在分析你选的照片} other{正在分析照片：第 {current} 张，共 {total} 张}}",
   "todayPickedNote": "分析好后会在这里显示结果。",
+  "todayPickedWaiting": "你选的 {count} 张照片还没有分析",
+  "todayPickedRemove": "不再记录这些照片",
+  "todayPickedRemoved": "这些照片不会再记录。",
   "todayEmptyTitle": "今天还没有记录。",
   "todayEmptyHint": "点击下方「记录」，用照片、文字或手动输入添加一餐。打开「监控相册」后，新拍的食物照片会自动记录。",
   "todayTurnOnWatch": "打开「监控相册」",
@@ -807,6 +810,8 @@
   },
   "outcomeShareFixAddressMsg": "分享的照片没有分析。{reason}改好后请重新分享。",
   "outcomePickRetryMsg": "这张照片没能分析（{reason}）—— 请稍后重新选择它。",
+  "pickedNotYetMsg": "还没有分析（{reason}）。",
+  "outcomePickWaitsMsg": "{line}{count} 张照片在「今天」等待重试。",
   "pickedPhotosNotSent": "{line}之后选择的 {count} 张也没有发送。",
   "@outcomePickRetryMsg": {
     "placeholders": {

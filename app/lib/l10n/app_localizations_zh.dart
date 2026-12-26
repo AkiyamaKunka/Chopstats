@@ -88,6 +88,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get todayPickedNote => '分析好后会在这里显示结果。';
 
   @override
+  String todayPickedWaiting(int count) {
+    return '你选的 $count 张照片还没有分析';
+  }
+
+  @override
+  String todayPickedRemove(int count) {
+    return '不再记录这些照片';
+  }
+
+  @override
+  String todayPickedRemoved(int count) {
+    return '这些照片不会再记录。';
+  }
+
+  @override
   String get todayEmptyTitle => '今天还没有记录。';
 
   @override
@@ -3025,6 +3040,16 @@ class AppLocalizationsZh extends AppLocalizations {
   @override
   String outcomePickRetryMsg(String reason) {
     return '这张照片没能分析（$reason）—— 请稍后重新选择它。';
+  }
+
+  @override
+  String pickedNotYetMsg(String reason) {
+    return '还没有分析（$reason）。';
+  }
+
+  @override
+  String outcomePickWaitsMsg(String line, int count) {
+    return '$line$count 张照片在「今天」等待重试。';
   }
 
   @override
