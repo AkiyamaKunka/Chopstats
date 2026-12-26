@@ -4537,7 +4537,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get errNetworkMainland =>
-      '连不上 AI 服务。请检查网络，并在「系统设置 › 筷拍 › 无线数据」里确认筷拍可以联网。照片已保留，稍后会自动重试。';
+      '连不上 AI 服务。请检查网络，并在 iPhone「设置 › App › 筷拍」里打开「无线数据」。照片已保留，稍后会自动重试。';
+
+  @override
+  String get wirelessDataOffMainland =>
+      '如果没有允许筷拍联网，请在 iPhone「设置 › App › 筷拍」里打开「无线数据」。';
 
   @override
   String get diagIntroMainland =>
@@ -4547,14 +4551,14 @@ class AppLocalizationsZh extends AppLocalizations {
   String get diagEditionMainland => '版本：中国大陆 App Store 版，只提供通义千问（Qwen）。';
 
   @override
-  String get diagFixVpnRegionMainland => '换一个网络再试，例如从 Wi-Fi 换到移动数据。';
+  String get diagFixVpnRegionMainland => '换一个网络再试，例如从 Wi-Fi 换到蜂窝网络。';
 
   @override
   String get diagFixTopUpMainland => '到阿里云控制台充值。如果在百炼里开启了「免费额度用完即停」，请关掉它再试。';
 
   @override
   String get diagFixNetworkMainland =>
-      '检查网络连接，并在「系统设置 › 筷拍 › 无线数据」里允许筷拍联网，然后重试。';
+      '检查网络连接，并在 iPhone「设置 › App › 筷拍」里打开「无线数据」，然后重试。';
 
   @override
   String get setupLinkMainland => '这个版本不支持连接自建服务器，设置没有改动。';

@@ -46,6 +46,10 @@ Set<String> _placeholders(String text) =>
 
 const _region = '{"error": {"code": "unsupported_country_region_territory"}}';
 
+/// [line] and, after it, where the iPhone lets the app use the network.
+String _withSwitch(AppLocalizations l, String line) =>
+    '$line${l.localeName == 'zh' ? '' : ' '}${l.wirelessDataOffMainland}';
+
 /// Qwen with a key and the user's consent.
 Future<AppSettings> _qwen() async {
   SharedPreferences.setMockInitialValues({'settings.provider': 'qwen'});
@@ -93,20 +97,25 @@ void main() {
 
     test('[$lang] a photo that could not be sent, and one refused for the '
         'network it came from', () {
-      String body(String error) => outcomeBody(
+      String body(String error, {bool deliberate = false}) => outcomeBody(
           l,
           PhotoOutcome(PhotoOutcomeKind.failed, error,
-              retryable: true, errorKind: classifyAnalysisError(error)));
+              retryable: true, errorKind: classifyAnalysisError(error)),
+          deliberate: deliberate);
       const network =
           'Error contacting the provider (network or service issue).';
       const region =
           'Qwen is not available from your current network region.';
       expect(classifyAnalysisError(network), AnalysisErrorKind.network);
       expect(classifyAnalysisError(region), AnalysisErrorKind.regionBlocked);
+      final picked = l.outcomeRetryLaterMsg(l.reasonNetwork);
       expect(body(network), l.errNetwork);
+      expect(body(network, deliberate: true), picked);
       expect(body(region), l.errRegionBlocked('Qwen'));
       debugMainlandEditionOverride = true;
       expect(body(network), l.errNetworkMainland);
+      // Nothing sends a picked photo again by itself.
+      expect(body(network, deliberate: true), _withSwitch(l, picked));
       expect(body(region), l.errRegionBlockedMainland('Qwen'));
       // The reason in a card or a list row stays the short one.
       expect(
@@ -138,18 +147,24 @@ void main() {
 
     test('[$lang] a described meal, asked for with no way to the AI', () async {
       final settings = await _qwen();
-      Future<String?> said() async {
+      Future<String?> said({required bool offline}) async {
         final analyzer = MultiProviderAnalyzer(settings,
-            client: MockClient((_) async => http.Response(_region, 403)));
+            client: MockClient((_) async => offline
+                ? throw http.ClientException('Connection failed')
+                : http.Response(_region, 403)));
         final outcome =
             await DefaultNlExecutor(FakeDao(), analyzer, settings, l10n: l)
                 .describeMeal('x');
         return outcome.error;
       }
 
-      expect(await said(), '❌ ${l.errRegionBlocked('Qwen')}');
+      expect(await said(offline: false), '❌ ${l.errRegionBlocked('Qwen')}');
+      expect(await said(offline: true), l.nlErrorContactingAi);
       debugMainlandEditionOverride = true;
-      expect(await said(), '❌ ${l.errRegionBlockedMainland('Qwen')}');
+      expect(await said(offline: false),
+          '❌ ${l.errRegionBlockedMainland('Qwen')}');
+      expect(await said(offline: true),
+          _withSwitch(l, l.nlErrorContactingAi));
     });
 
     test('[$lang] Test This Provider: each refusal, and what to do about it',
@@ -223,14 +238,19 @@ void main() {
     });
   }
 
-  test('where to allow the app the network: the same place in both texts', () {
-    for (final (lang, place) in [
-      ('zh', '「系统设置 › 筷拍 › 无线数据」'),
-      ('en', 'iPhone Settings › Chopstats › Wireless Data'),
+  test('where to allow the app the network: the same place in each text', () {
+    for (final (lang, place, name) in [
+      ('zh', 'iPhone「设置 › App › 筷拍」', '「无线数据」'),
+      ('en', 'iPhone Settings › Apps › Chopstats', 'Wireless Data'),
     ]) {
       final l = _l(lang);
-      expect(l.errNetworkMainland, contains(place));
-      expect(l.diagFixNetworkMainland, contains(place));
+      for (final text in [
+        l.errNetworkMainland,
+        l.wirelessDataOffMainland,
+        l.diagFixNetworkMainland,
+      ]) {
+        expect(text, allOf(contains(place), contains(name)));
+      }
     }
   });
 }

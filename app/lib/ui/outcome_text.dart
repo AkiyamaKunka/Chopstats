@@ -80,7 +80,12 @@ String outcomeBody(AppLocalizations l, PhotoOutcome o,
         null,
       _ => retryReason(l, o),
     };
-    if (reason != null) return l.outcomeRetryLaterMsg(reason);
+    if (reason != null) {
+      final line = l.outcomeRetryLaterMsg(reason);
+      return o.errorKind == AnalysisErrorKind.network
+          ? withNetworkAdvice(l, line)
+          : line;
+    }
   }
   // Let go unsent: the AI recipient was not allowed when the photo's turn
   // came (photo_pipeline.dart AiSendGate). Not "kept and retried later" —
@@ -589,6 +594,13 @@ String regionProvider(AppLocalizations l, String? message) {
   if (name == 'Anthropic') return providerLabel('anthropic');
   return name.isEmpty || name.length > 40 ? l.regionProviderFallback : name;
 }
+
+/// [line], for a send that did not get through. An iPhone sold in mainland
+/// China has a switch for each app's network, and while it is off every
+/// retry fails the same way: in the mainland edition the line names it.
+String withNetworkAdvice(AppLocalizations l, String line) => mainlandEdition
+    ? joinCjkSpaces('$line ${l.wirelessDataOffMainland}')
+    : line;
 
 /// A terminal server refusal. The Claude plan's credits refusal ("Fable 5
 /// requires usage credits") repeats for every photo until another model is

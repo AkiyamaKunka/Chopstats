@@ -5447,9 +5447,13 @@
       }
     }
   },
-  "errNetworkMainland": "Could not reach the provider. Check your network, and that Chopstats may use data in iPhone Settings › Chopstats › Wireless Data. The photo is kept and retried later.",
+  "errNetworkMainland": "Could not reach the provider. Check your network, and that Wireless Data is on in iPhone Settings › Apps › Chopstats. The photo is kept and retried later.",
   "@errNetworkMainland": {
-    "description": "The edition for mainland China: errNetwork. An iPhone sold there asks for each app whether it may use the network, and the answer is changed in the iPhone's Settings, under the app's name: 无线数据, in English Wireless Data."
+    "description": "The edition for mainland China: errNetwork. An iPhone sold there asks for each app whether it may use the network, and the answer is changed in the iPhone's Settings (设置 › App), on the app's own page: 无线数据, in English Wireless Data."
+  },
+  "wirelessDataOffMainland": "If Chopstats is not allowed to use data, turn on Wireless Data in iPhone Settings › Apps › Chopstats.",
+  "@wirelessDataOffMainland": {
+    "description": "The edition for mainland China: said after outcomeRetryLaterMsg and nlErrorContactingAi when a picked photo or a description did not get through. The place is that of errNetworkMainland, which is not used there: nothing keeps that photo and sends it again."
   },
   "diagIntroMainland": "Checks your AI setup step by step and names exactly what is broken: configuration, network, key, account credit, reply format, and quota. Running the test uses up to three small AI requests.",
   "@diagIntroMainland": {
@@ -5467,7 +5471,7 @@
   "@diagFixTopUpMainland": {
     "description": "The edition for mainland China: diagFixTopUp for its one AI service, Alibaba Cloud's Model Studio (百炼), where an account can be set to use its free amount only."
   },
-  "diagFixNetworkMainland": "Check your network connection, and allow Chopstats to use data in iPhone Settings › Chopstats › Wireless Data. Then try again.",
+  "diagFixNetworkMainland": "Check your network connection, and turn on Wireless Data in iPhone Settings › Apps › Chopstats. Then try again.",
   "@diagFixNetworkMainland": {
     "description": "The edition for mainland China: diagFixNetwork. The place in the iPhone's Settings is that of errNetworkMainland."
   },

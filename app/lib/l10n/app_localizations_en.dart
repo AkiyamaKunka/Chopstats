@@ -5096,7 +5096,11 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get errNetworkMainland =>
-      'Could not reach the provider. Check your network, and that Chopstats may use data in iPhone Settings › Chopstats › Wireless Data. The photo is kept and retried later.';
+      'Could not reach the provider. Check your network, and that Wireless Data is on in iPhone Settings › Apps › Chopstats. The photo is kept and retried later.';
+
+  @override
+  String get wirelessDataOffMainland =>
+      'If Chopstats is not allowed to use data, turn on Wireless Data in iPhone Settings › Apps › Chopstats.';
 
   @override
   String get diagIntroMainland =>
@@ -5116,7 +5120,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get diagFixNetworkMainland =>
-      'Check your network connection, and allow Chopstats to use data in iPhone Settings › Chopstats › Wireless Data. Then try again.';
+      'Check your network connection, and turn on Wireless Data in iPhone Settings › Apps › Chopstats. Then try again.';
 
   @override
   String get setupLinkMainland =>

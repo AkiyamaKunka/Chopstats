@@ -44,7 +44,8 @@ import '../../ui/outcome_text.dart'
         isBadServerAddress,
         regionProvider,
         serverNotReadyText,
-        serverReason;
+        serverReason,
+        withNetworkAdvice;
 import '../settings/app_settings.dart';
 
 export '../../core/coerce.dart' show mealCalorieMismatch;
@@ -243,6 +244,8 @@ class DefaultNlExecutor implements NlExecutor, MealNoteCorrector {
       AnalysisErrorKind.serverError
           when reason != null && reason.toLowerCase().contains('credit') =>
         _l.nlServerModelRefused(reason),
+      AnalysisErrorKind.network =>
+        withNetworkAdvice(_l, _l.nlErrorContactingAi),
       _ => _l.nlErrorContactingAi,
     };
   }

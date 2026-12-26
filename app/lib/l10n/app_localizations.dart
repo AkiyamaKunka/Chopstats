@@ -7315,11 +7315,17 @@ abstract class AppLocalizations {
   /// **'Watch Camera Roll is paused: {provider} is not available from this network. Photos are kept — on another network, Test This Provider or add one photo via Log › From recent photos to resume now (next try: {time}).'**
   String autoScanPausedRegionMainland(String provider, String time);
 
-  /// The edition for mainland China: errNetwork. An iPhone sold there asks for each app whether it may use the network, and the answer is changed in the iPhone's Settings, under the app's name: 无线数据, in English Wireless Data.
+  /// The edition for mainland China: errNetwork. An iPhone sold there asks for each app whether it may use the network, and the answer is changed in the iPhone's Settings (设置 › App), on the app's own page: 无线数据, in English Wireless Data.
   ///
   /// In en, this message translates to:
-  /// **'Could not reach the provider. Check your network, and that Chopstats may use data in iPhone Settings › Chopstats › Wireless Data. The photo is kept and retried later.'**
+  /// **'Could not reach the provider. Check your network, and that Wireless Data is on in iPhone Settings › Apps › Chopstats. The photo is kept and retried later.'**
   String get errNetworkMainland;
+
+  /// The edition for mainland China: said after outcomeRetryLaterMsg and nlErrorContactingAi when a picked photo or a description did not get through. The place is that of errNetworkMainland, which is not used there: nothing keeps that photo and sends it again.
+  ///
+  /// In en, this message translates to:
+  /// **'If Chopstats is not allowed to use data, turn on Wireless Data in iPhone Settings › Apps › Chopstats.'**
+  String get wirelessDataOffMainland;
 
   /// The edition for mainland China: diagIntro without the VPN.
   ///
@@ -7348,7 +7354,7 @@ abstract class AppLocalizations {
   /// The edition for mainland China: diagFixNetwork. The place in the iPhone's Settings is that of errNetworkMainland.
   ///
   /// In en, this message translates to:
-  /// **'Check your network connection, and allow Chopstats to use data in iPhone Settings › Chopstats › Wireless Data. Then try again.'**
+  /// **'Check your network connection, and turn on Wireless Data in iPhone Settings › Apps › Chopstats. Then try again.'**
   String get diagFixNetworkMainland;
 
   /// Said when a setup link (bitewise://setup) is opened in the mainland edition (core/mainland_edition.dart), which has no such service. Nothing is saved from the link.
