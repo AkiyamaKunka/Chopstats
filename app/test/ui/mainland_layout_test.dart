@@ -174,8 +174,11 @@ void main() {
       final link = find.byKey(const Key('mainlandNoticePrivacy'));
       expect(ok.hitTestable(), findsOneWidget);
       expect(link.hitTestable(), findsNothing, reason: 'further down');
+      // More than the usual 50 drags: a machine without the iPhone's fonts
+      // measures with the test font, and the English text is longer in it.
       await tester.dragUntilVisible(
-          link.hitTestable(), find.byType(AlertDialog), const Offset(0, -60));
+          link.hitTestable(), find.byType(AlertDialog), const Offset(0, -60),
+          maxIteration: 200);
       await tester.pumpAndSettle();
       expect(ok.hitTestable(), findsOneWidget);
       await tester.tap(link);
