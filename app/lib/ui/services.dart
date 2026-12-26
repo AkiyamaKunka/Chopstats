@@ -139,6 +139,9 @@ abstract class SettingsStore {
 
   /// Skip near-copy photos (AppSettings.skipNearCopies; default on).
   bool get skipNearCopies;
+
+  /// Hide was tapped on Body's log check (AppSettings.logCheckHidden).
+  bool get logCheckHidden;
   String get dietaryProfile; // spec §1.3 photo-prompt appendix
 
   /// Base URL of the user's own server (AiProvider.server); '' when unset.
@@ -260,6 +263,7 @@ abstract class SettingsStore {
     bool? watcherDisclosureSeen,
     bool? watchGlasses,
     bool? skipNearCopies,
+    bool? logCheckHidden,
     String? dietaryProfile,
     String? serverBaseUrl,
     String? serverBackend,

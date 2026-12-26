@@ -218,6 +218,17 @@ class AppLocalizationsZh extends AppLocalizations {
   String get bodyEmptyHint => '点击「记录」，记下体重、腰围、胸围或臀围。';
 
   @override
+  String get logCheckTitle => '饮食记录很可能少算了';
+
+  @override
+  String logCheckBody(String date, String kcal) {
+    return '截至 $date的 8 周里，平均每天记录约 $kcal 千卡，体重基本没变。和你体重相近的成年人，几乎都需要比这更多。油、饮料和零食容易漏记。如果确实都记了，可以问问医生或营养师。';
+  }
+
+  @override
+  String get logCheckHide => '隐藏';
+
+  @override
   String bodySheetLogTitle(String date) {
     return '记录身体 · $date';
   }

@@ -186,7 +186,7 @@ final class HistorySummary {
     final dated = _dated(own);
     final strays = [
       for (final d in own)
-        if (!_isDay(d.date)) d,
+        if (!isCalendarDay(d.date)) d,
     ];
     final strayRows = [
       for (final d in strays) HistoryEntry.day(d.date, kcal: d.kcal),
@@ -357,20 +357,10 @@ HistoryEntry _averaged(HistoryStep step, String from, String to,
   );
 }
 
-/// Whether a stored date is a calendar day in [isoDate]'s own form (C17).
-/// Imports have stored any text there: DateTime.parse throws on '2026-11-1',
-/// reads '2026-11-00' as 31 October, a day nothing was logged on, and
-/// '20026-11-05' as a year that sorts before 2026.
-bool _isDay(String text) {
-  if (text.length != 10) return false;
-  final d = DateTime.tryParse(text);
-  return d != null && isoDate(d) == text;
-}
-
 /// Those of [days] that are calendar days, oldest first.
 List<DayIntake> _dated(List<DayIntake> days) => [
       for (final d in days)
-        if (_isDay(d.date)) d,
+        if (isCalendarDay(d.date)) d,
     ]..sort((a, b) => a.date.compareTo(b.date));
 
 /// Those of [days] from [from] to [to], both included, compared as text, as

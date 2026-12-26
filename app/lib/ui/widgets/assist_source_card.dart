@@ -39,9 +39,9 @@ import '../app_formats.dart';
 import '../assist_view.dart';
 import '../format.dart' show formatKcal, formatOneDecimal;
 import '../l10n.dart';
-import '../theme/tokens.dart' show AppSpace;
 import '../unit_text.dart';
 import 'small_spinner.dart';
+import 'source_link.dart';
 
 class AssistSourceCard extends StatelessWidget {
   const AssistSourceCard({
@@ -324,45 +324,10 @@ class AssistSourceCard extends StatelessWidget {
             ],
             const SizedBox(height: 10),
             if (url != null && host != null)
-              // Its own node, announced as a link (VoiceOver read it as
-              // plain text inside the card's text); the label replaces
-              // the visible text so the host is read once.
-              Semantics(
+              SourceLink(
                 key: const Key('assistSourceLink'),
-                container: true,
-                link: onOpenSource != null,
-                label: onOpenSource == null
-                    ? l.assistSourceHost(host)
-                    : l.assistSourceLinkLabel(host),
-                child: InkWell(
-                  onTap: onOpenSource == null ? null : () => onOpenSource!(url),
-                  child: ExcludeSemantics(
-                    // On its own line, so no sentence exempts it: the
-                    // platform's minimum tap height (44 pt iOS, 48 dp
-                    // Android; it was 28). The text stays where it was,
-                    // at the top start; the extra height goes below it.
-                    child: ConstrainedBox(
-                      constraints: BoxConstraints(
-                        minHeight: AppSpace.tapHeightOf(context),
-                      ),
-                      child: Align(
-                        alignment: AlignmentDirectional.topStart,
-                        widthFactor: 1,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 4),
-                          child: Text(
-                            l.assistSourceHost(host),
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              color: scheme.primary,
-                              decoration: TextDecoration.underline,
-                              decorationColor: scheme.primary,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
+                host: host,
+                onOpen: onOpenSource == null ? null : () => onOpenSource!(url),
               ),
             if (url != null && !view.sourceOfficial)
               Text(

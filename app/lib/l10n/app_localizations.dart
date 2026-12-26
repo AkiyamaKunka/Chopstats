@@ -419,6 +419,24 @@ abstract class AppLocalizations {
   /// **'Tap Log to record your weight or your waist, chest and hip measurements.'**
   String get bodyEmptyHint;
 
+  /// Body, title of the card under the weight when the food log holds less than nearly all adults of the user's weight need. About the log, never about the person. Not 'too low' or 'too little': that also reads as 'you eat too little'.
+  ///
+  /// In en, this message translates to:
+  /// **'Your food log is probably missing calories'**
+  String get logCheckTitle;
+
+  /// Body, the text under logCheckTitle; the line assistSourceHost follows it. 'That' is the logged average. The last sentence matters: some people really eat this little. Never say that their body burns or uses less: it is a verdict on the body, and a reason to eat less. No percentage, no number for what the user burns, nothing to aim at.
+  ///
+  /// In en, this message translates to:
+  /// **'In the 8 weeks to {date} your food log averages ~{kcal} kcal a day, and your weight stayed about the same. Nearly all adults of your weight need more than that. Oil, drinks and snacks are easy to miss. If everything is in the log, a doctor or dietitian can tell you more.'**
+  String logCheckBody(String date, String kcal);
+
+  /// Body, the button under logCheckBody: the card goes and does not come back.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide'**
+  String get logCheckHide;
+
   /// No description provided for @bodySheetLogTitle.
   ///
   /// In en, this message translates to:
@@ -4970,13 +4988,13 @@ abstract class AppLocalizations {
   /// **'Suggestion: your AI\'s numbers are unchanged'**
   String get assistCardSuggested;
 
-  /// The web host the published numbers came from (a link that opens the browser), e.g. Source: mcdonalds.com.
+  /// The web host the published numbers came from (a link that opens the browser), e.g. Source: mcdonalds.com. Also under logCheckBody, for the study that text rests on: Source: nature.com.
   ///
   /// In en, this message translates to:
   /// **'Source: {host}'**
   String assistSourceHost(String host);
 
-  /// Screen-reader label of the source link on the editor's restaurant source card (announced as a link). Starts with the visible text so voice control can name it.
+  /// Screen-reader label of the source link on the editor's restaurant source card and on Body's log check (announced as a link). Starts with the visible text so voice control can name it.
   ///
   /// In en, this message translates to:
   /// **'Source: {host}, opens in your browser'**
