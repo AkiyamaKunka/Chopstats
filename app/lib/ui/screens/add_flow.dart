@@ -117,6 +117,7 @@ Future<List<int>> openAddFlow(BuildContext context, UiServices services,
   // and Fix — fixing a meal is not a fault, so not red.
   final choice = shortcut?.name ?? await showGroupedSheet<String>(
     context,
+    routeSettings: const RouteSettings(arguments: logSheet),
     title: context.l10n.addSheetTitle,
     // On a line of its own: a phone is too narrow for both on one.
     subtitle: other == null ? null : dayTitle(context, other, at),
@@ -278,6 +279,10 @@ Future<void> openRecentPhotos(BuildContext context, UiServices services,
   await _showLogged(services, logged, null, null, taken);
   await onChanged?.call();
 }
+
+/// Marks the Log button's sheet: it holds nothing to lose, so a shortcut of the
+/// app icon closes it (app.dart).
+const String logSheet = 'logSheet';
 
 /// Marks the page as the one its shortcut opens, for the shell to find it
 /// open (app.dart). The page of another day is not that one.
@@ -1952,12 +1957,8 @@ class _AddTextScreenState extends State<AddTextScreen>
   /// What the words say of when the meal was eaten.
   MealWhen _said = const MealWhen();
 
-  /// The day they name, when the user did not want it.
+  /// Of the day they name and the page's own, the one the user did not want.
   String? _setBack;
-
-  /// The day and the clock of [AddTextScreen.edit] without those its words
-  /// gave it.
-  late final ({String day, String time}) _editOwn;
 
   /// The field before its last change.
   late TextEditingValue _before;
@@ -1987,11 +1988,10 @@ class _AddTextScreenState extends State<AddTextScreen>
     final at = DateTime.parse(edit.at);
     _begun = at;
     _said = mealWhen(edit.text, at);
-    if (_said.day == edit.day) {
-      _editOwn = (day: isoDate(at), time: formatClock(at));
-    } else {
-      _editOwn = (day: edit.day, time: edit.time);
+    if (_said.day != edit.day) {
       _setBack = _said.day;
+    } else if (!_said.sure && edit.day != edit.own.day) {
+      _setBack = edit.own.day;
     }
   }
 
@@ -2104,7 +2104,7 @@ class _AddTextScreenState extends State<AddTextScreen>
   /// The day and the clock of the meal when its words name none: those of the
   /// page, of words left in the field earlier, or now.
   ({String day, String time}) get _own {
-    if (widget.edit != null) return _editOwn;
+    if (widget.edit case final edit?) return edit.own;
     final now = _now();
     return (
       day: widget.initialDate ?? _wordsDay ?? isoDate(now),
@@ -2126,7 +2126,9 @@ class _AddTextScreenState extends State<AddTextScreen>
   /// The day the meal is logged on, as the page shows it.
   String get _day {
     final named = _named;
-    return named == null || named == _setBack ? _own.day : named;
+    if (named == null || named == _setBack) return _own.day;
+    // One in doubt is only offered.
+    return _said.sure || _own.day == _setBack ? named : _own.day;
   }
 
   /// What the meal is logged with on [day]. For another day than today, or
@@ -2187,7 +2189,7 @@ class _AddTextScreenState extends State<AddTextScreen>
     final edit = widget.edit;
     final goes = _goesOn(_day);
     if (edit == null) {
-      widget.line.add(text, day: goes.day, time: goes.time);
+      widget.line.add(text, day: goes.day, time: goes.time, own: _own);
     } else {
       widget.line.replace(edit, text, day: goes.day, time: goes.time);
     }
@@ -2212,8 +2214,11 @@ class _AddTextScreenState extends State<AddTextScreen>
               said: otherDay(day, _now()) == null
                   ? context.l10n.describeOnToday
                   : _goesOnLine(day),
-              onSelected: (day) =>
-                  setState(() => _setBack = day == named ? null : named),
+              onSelected: (day) => setState(() => _setBack = day != named
+                  ? named
+                  : _said.sure
+                      ? null
+                      : own),
             ),
           );
     // What is under it slides instead of jumping (described_meals_rows.dart).

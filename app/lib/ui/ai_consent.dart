@@ -5,7 +5,8 @@
 ///
 /// Consent is per RECIPIENT (core/ai_consent.dart aiConsentRoute), asked:
 /// - before a foreground send: a picked photo, Describe/Fix a meal,
-///   Leftovers, Test This Provider, Photo Coverage ([ensureAiConsent]), a
+///   Leftovers, Test This Provider, Photo Coverage, the check of a key on
+///   the API Key page ([ensureAiConsent]), a
 ///   note in Edit meal ([ensureMealNoteConsent]);
 /// - for a photo shared into the app, held until answered
 ///   ([SharedPhotoConsentGate]);
@@ -182,10 +183,13 @@ Future<bool> showAiConsentDialog(
 /// be sent yet, or the user just allowed it — which is saved). Not now
 /// shows [declined] (default: "Nothing was sent.") and returns false;
 /// [declinedAtAnswer], when given, words that line instead, read at the
-/// moment of the answer. The camera-roll notice leads when an Allow would
+/// moment of the answer; without [sayDeclined] the caller's page says it.
+/// The camera-roll notice leads when an Allow would
 /// send the camera roll too ([watchedRecipientUnasked]).
 Future<bool> ensureAiConsent(BuildContext context, SettingsStore settings,
-    {String? declined, String Function()? declinedAtAnswer}) async {
+    {String? declined,
+    String Function()? declinedAtAnswer,
+    bool sayDeclined = true}) async {
   if (!aiConsentNeeded(settings)) return true;
   final route = currentAiConsentRoute(settings);
   final messenger = ScaffoldMessenger.maybeOf(context);
@@ -206,10 +210,14 @@ Future<bool> ensureAiConsent(BuildContext context, SettingsStore settings,
     if (currentAiConsentRoute(settings) == route) return true;
     return context.mounted &&
         await ensureAiConsent(context, settings,
-            declined: declined, declinedAtAnswer: declinedAtAnswer);
+            declined: declined,
+            declinedAtAnswer: declinedAtAnswer,
+            sayDeclined: sayDeclined);
   }
-  messenger?.showSnackBar(SnackBar(
-      content: Text(declinedAtAnswer?.call() ?? declinedText)));
+  if (sayDeclined) {
+    messenger?.showSnackBar(SnackBar(
+        content: Text(declinedAtAnswer?.call() ?? declinedText)));
+  }
   return false;
 }
 

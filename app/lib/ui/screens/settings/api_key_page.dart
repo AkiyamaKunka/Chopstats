@@ -5,7 +5,8 @@
 ///
 /// The key takes three taps: a button opens the page where the service makes
 /// keys ([apiKeyPages]), Paste takes the copied key out of whatever came
-/// with it, and the page asks the service whether the key works.
+/// with it, and the page asks the service whether the key works. Like every
+/// send, that waits until the user has allowed sending to the service.
 library;
 
 import 'dart:async' show Timer, scheduleMicrotask, unawaited;
@@ -63,6 +64,7 @@ class ApiKeyProviderPage extends StatefulWidget {
 class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   late final TextEditingController _keyController;
   late final TextEditingController _modelController;
+  final FocusNode _keyFocus = FocusNode();
   final FocusNode _modelFocus = FocusNode();
   late final Listenable _changes;
   late bool _customModel;
@@ -94,7 +96,22 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   bool _checking = false;
   KeyProbe? _answer;
   bool _nothingPasted = false;
-  ({String provider, String key})? _othersKey;
+  /// Whose key it is, null when only the user can tell.
+  ({String? provider, String key})? _othersKey;
+
+  /// The key is saved and not checked: nothing may go to the service yet.
+  bool _notAllowed = false;
+
+  /// The question whether something may is open ([_check]).
+  bool _asking = false;
+
+  /// The key field was edited, and the edit is not over yet.
+  bool _keyEdited = false;
+
+  /// The key a pasted one took the place of, while this page is open: a
+  /// service shows a key only once, so it can be put back when the new one is
+  /// refused.
+  String? _replacedKey;
 
   /// The key asked about last: the same one is not asked about again on its
   /// own.
@@ -104,7 +121,7 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   /// the field is dropped.
   int _checkRun = 0;
 
-  /// Asks a moment after the last typed character.
+  /// Asks a moment after a paste by the keyboard, or after the field was left.
   Timer? _typed;
 
   /// Whether the page was last drawn as the mainland edition's, which lists
@@ -119,6 +136,9 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     _keyController = TextEditingController();
     _modelController = TextEditingController();
     _showProvider();
+    _keyFocus.addListener(() {
+      if (!_keyFocus.hasFocus && _keyEdited) _endKeyEdit(_shownFor);
+    });
     _modelFocus.addListener(() {
       if (!_modelFocus.hasFocus) _saveModelEdit();
     });
@@ -130,6 +150,8 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     final settings = widget.settings;
     _shownFor = settings.provider;
     _keyController.text = _keyText = _apiActive ? settings.apiKey : '';
+    _keyEdited = false;
+    _replacedKey = null;
     _forgetCheck();
     _modelController.text = settings.model;
     _customModel = !isCuratedModel(settings.provider, settings.model);
@@ -169,7 +191,20 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     _answer = null;
     _nothingPasted = false;
     _othersKey = null;
+    _notAllowed = false;
     _askedAbout = null;
+  }
+
+  /// Keeps the saved key, which another is about to replace. Not one that
+  /// was just refused, and of several the first.
+  void _keepReplacedKey(String next) {
+    final old = widget.settings.apiKey.trim();
+    if (old.length < apiKeyMinLength ||
+        old == next ||
+        _answer?.result == KeyProbeResult.rejected) {
+      return;
+    }
+    _replacedKey ??= old;
   }
 
   /// How many characters of [now] an edit put in at once, [before] being the
@@ -193,6 +228,7 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
   void _onKeyEdited(String provider, String value) {
     final pasted = _newCharacters(_keyText, value) >= apiKeyMinLength;
     _keyText = value;
+    _keyEdited = true;
     if (_drawnForMainland) {
       unawaited(_saveKey(provider, value));
       return;
@@ -205,12 +241,11 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
           text: clean,
           selection: TextSelection.collapsed(offset: clean.length));
     }
-    final owner = apiKeyOwner(key);
+    final others = isKeyOfAnother(key, provider);
+    if (clean != null && !others) _keepReplacedKey(key);
     setState(() {
       _forgetCheck();
-      if (owner != null && owner != provider) {
-        _othersKey = (provider: owner, key: key);
-      }
+      if (others) _othersKey = (provider: apiKeyOwner(key), key: key);
     });
     if (_othersKey != null) {
       _show(_statusPlace);
@@ -225,15 +260,37 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
       return;
     }
     unawaited(_saveKey(provider, key));
-    _typed = Timer(const Duration(seconds: 1), () => _check(provider));
+    // A whole key at once. A key typed by hand is asked about when the edit
+    // is over ([_endKeyEdit]): a pause in it is not its end.
+    if (clean != null) {
+      _typed = Timer(const Duration(seconds: 1), () => _check(provider));
+    }
   }
 
-  /// The edit of the key field is over: Done on the keyboard, or a tap
-  /// anywhere else.
-  Future<void> _endKeyEdit(String provider) async {
+  /// The edit of the key field is over: Done on the keyboard, a tap anywhere
+  /// else, or the focus gone.
+  Future<void> _endKeyEdit(String provider, {bool done = false}) async {
+    final edited = _keyEdited;
+    _keyEdited = false;
     if (_othersKey != null) return;
     await _saveKey(provider, _keyController.text);
-    if (mounted) await _check(provider);
+    if (!mounted) return;
+    if (done || !aiConsentNeeded(widget.settings)) return _check(provider);
+    if (!edited || !_checkable(provider, _keyController.text.trim())) return;
+    // The question comes over the page, so the keyboard goes first, and the
+    // tap that ended the edit does its own work: it may leave the page, open
+    // a menu or choose another service.
+    _keyFocus.unfocus();
+    _typed?.cancel();
+    _typed = Timer(const Duration(milliseconds: 400), () {
+      if (!mounted || _asking) return;
+      if ((ModalRoute.of(context)?.isCurrent ?? true) &&
+          !_modelFocus.hasFocus) {
+        unawaited(_check(provider));
+      } else if (_checkable(provider, _keyController.text.trim())) {
+        setState(() => _notAllowed = true);
+      }
+    });
   }
 
   /// Reads the clipboard, here and nowhere else on this page, and puts the
@@ -247,24 +304,31 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     }
     if (!mounted || _shownFor != provider) return;
     final key = apiKeyFromPaste(text);
-    final owner = key == null ? null : apiKeyOwner(key);
-    if (key == null || (owner != null && owner != provider)) {
+    if (key == null || isKeyOfAnother(key, provider)) {
       setState(() {
         _forgetCheck();
         if (key == null) {
           _nothingPasted = true;
         } else {
-          _othersKey = (provider: owner!, key: key);
+          _othersKey = (provider: apiKeyOwner(key), key: key);
         }
       });
       _show(_statusPlace);
       return;
     }
+    _keepReplacedKey(key);
     await _takeKey(provider, key);
+  }
+
+  /// Puts back the key that a refused one took the place of.
+  Future<void> _restoreKey(String provider, String key) {
+    _replacedKey = null;
+    return _takeKey(provider, key);
   }
 
   /// Puts [key] into the field, saves it and asks about it.
   Future<void> _takeKey(String provider, String key) async {
+    _keyEdited = false;
     FocusManager.instance.primaryFocus?.unfocus();
     setState(() {
       _forgetCheck();
@@ -282,40 +346,70 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     await _takeKey(provider, key);
   }
 
+  /// Whether [key], in the field, is one to ask [provider] about.
+  bool _checkable(String provider, String key) =>
+      widget.analyzer != null &&
+      !mainlandEdition &&
+      _othersKey == null &&
+      key.length >= apiKeyMinLength &&
+      !isKeyOfAnother(key, provider) &&
+      widget.settings.provider == provider &&
+      widget.settings.apiKey.trim() == key;
+
   /// Asks the service itself whether the saved key works: a request with the
-  /// key and one word, the first step of Test This Provider. No photo and
-  /// nothing about a meal is in it, so it needs no consent of its own, and
-  /// it gives none for later. Nothing waits for the answer: the key is saved
-  /// before it, and the page can be left.
+  /// key and one word, the first step of Test This Provider. Nothing goes to
+  /// a service the user has not allowed, so where that is still open, the
+  /// question every first send asks comes before it; after Not now the line
+  /// under the field has a button to ask again. Nothing waits for the answer:
+  /// the key is saved before it, and the page can be left.
   Future<void> _check(String provider, {bool again = false}) async {
     _typed?.cancel();
-    final analyzer = widget.analyzer;
     final settings = widget.settings;
     final key = _keyController.text.trim();
-    if (analyzer == null ||
-        mainlandEdition ||
-        _othersKey != null ||
-        key.length < apiKeyMinLength ||
-        settings.provider != provider ||
-        settings.apiKey.trim() != key ||
+    if (_asking ||
+        !_checkable(provider, key) ||
         (!again && key == _askedAbout)) {
       return;
     }
+    _keyEdited = false;
     setState(() {
       _forgetCheck();
-      _checking = true;
       _askedAbout = key;
     });
-    _show(_statusPlace);
     final run = _checkRun;
+    if (aiConsentNeeded(settings)) {
+      FocusManager.instance.primaryFocus?.unfocus();
+      _asking = true;
+      final bool allowed;
+      try {
+        allowed = await ensureAiConsent(context, settings, sayDeclined: false);
+      } finally {
+        _asking = false;
+      }
+      if (!mounted || run != _checkRun || settings.provider != provider) {
+        return;
+      }
+      if (!allowed) {
+        setState(() => _notAllowed = true);
+        _show(_statusPlace);
+        return;
+      }
+    }
+    setState(() => _checking = true);
+    _show(_statusPlace);
     KeyProbe answer;
     try {
-      answer = await analyzer.probeKey(key);
+      // A photo may wait longer for its answer; here somebody looks at the
+      // page. No answer in this time reads as no network.
+      answer = await widget.analyzer!.probeKey(key).timeout(_checkDeadline,
+          onTimeout: () => const KeyProbe(KeyProbeResult.rateLimited,
+              message: 'No answer: network or service trouble.'));
     } catch (_) {
       answer = const KeyProbe(KeyProbeResult.unclear);
     }
     if (!mounted || run != _checkRun) return;
     if (answer.result == KeyProbeResult.ok) {
+      _replacedKey = null;
       // As in Test This Provider: photos that waited for a working key go on.
       try {
         await settings.credentialsProven(reachedGeneration: true);
@@ -329,12 +423,20 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
     _show(_statusPlace);
   }
 
-  /// Another model is in use: when the key works and only the model was
-  /// missing, ask again.
+  static const _checkDeadline = Duration(seconds: 20);
+
+  /// Another model is in use: what was said, or is being asked, is about the
+  /// one before, unless it is about the key or the account alone.
   void _checkNewModel(String provider) {
-    if (_answer?.result == KeyProbeResult.modelNotFound) {
-      unawaited(_check(provider, again: true));
-    }
+    final stale = switch (_answer?.result) {
+      null => _checking,
+      KeyProbeResult.rejected ||
+      KeyProbeResult.regionBlocked ||
+      KeyProbeResult.accountBlocked =>
+        false,
+      _ => true,
+    };
+    if (stale) unawaited(_check(provider, again: true));
   }
 
   /// Opens the page where [provider]'s keys are made. The key field is in
@@ -397,6 +499,7 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
         if (settings.provider == provider) await settings.update(model: model);
       });
     }
+    _keyFocus.dispose();
     _modelFocus.dispose();
     _keyController.dispose();
     _modelController.dispose();
@@ -581,6 +684,7 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
       child: cellField(TextField(
         key: const Key('apiKeyField'),
         controller: _keyController,
+        focusNode: _keyFocus,
         obscureText: !_keyVisible,
         autocorrect: false,
         // Show key turns obscuring off, and with it Android's
@@ -592,7 +696,7 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
         // Saves as you type — a paste-then-switch-tab can never lose the
         // key.
         onChanged: (v) => _onKeyEdited(provider, v),
-        onSubmitted: (_) => _endKeyEdit(provider),
+        onSubmitted: (_) => _endKeyEdit(provider, done: true),
         onTapOutside: (_) => _endKeyEdit(provider),
         decoration: cellFieldDecoration(
           context,
@@ -645,18 +749,35 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
           // The empty field has its own.
           action: _keyController.text.isEmpty ? null : pasteButton());
     }
-    if (_othersKey case final others?) {
+    if (_notAllowed) {
       return KeyStatusRow.news(context,
           key: key,
           news: KeyNews.wait,
-          title: joinCjkSpaces(l.apiKeyOfOther(providerLabel(others.provider))),
+          title: joinCjkSpaces(l.apiKeyNotAllowed(providerLabel(provider))),
+          action: FilledButton.tonal(
+              key: const Key('apiKeyCheck'),
+              onPressed: () => _check(provider, again: true),
+              child: Text(l.apiKeyCheck)));
+    }
+    if (_othersKey case (provider: null, key: _)) {
+      return KeyStatusRow.news(context,
+          key: key,
+          news: KeyNews.wait,
+          title: joinCjkSpaces(l.apiKeyNotOfThis(providerLabel(provider))),
+          detail: l.apiKeyNotOfThisFix);
+    }
+    if (_othersKey case (provider: final owner?, key: final othersKey)) {
+      return KeyStatusRow.news(context,
+          key: key,
+          news: KeyNews.wait,
+          title: joinCjkSpaces(l.apiKeyOfOther(providerLabel(owner))),
           detail:
               joinCjkSpaces(l.apiKeyOfOtherNotSaved(providerLabel(provider))),
           action: FilledButton.tonal(
               key: const Key('apiKeySwitch'),
-              onPressed: () => _takeKeyTo(others.provider, others.key),
+              onPressed: () => _takeKeyTo(owner, othersKey),
               child: Text(joinCjkSpaces(
-                  l.apiKeySwitchTo(providerLabel(others.provider))))));
+                  l.apiKeySwitchTo(providerLabel(owner))))));
     }
     final answer = _answer;
     if (answer == null) return null;
@@ -680,7 +801,19 @@ class _ApiKeyProviderPageState extends State<ApiKeyProviderPage> {
               key: const Key('apiKeyRetry'),
               onPressed: () => _check(provider, again: true),
               child: Text(l.retry)),
-          KeyStep.paste => pasteButton(),
+          KeyStep.paste => switch (_replacedKey) {
+              null => pasteButton(),
+              final old => Wrap(
+                  spacing: AppSpace.s8,
+                  runSpacing: AppSpace.s8,
+                  children: [
+                    pasteButton(),
+                    FilledButton.tonal(
+                        key: const Key('apiKeyRestore'),
+                        onPressed: () => _restoreKey(provider, old),
+                        child: Text(l.apiKeyRestore)),
+                  ]),
+            },
         });
   }
 

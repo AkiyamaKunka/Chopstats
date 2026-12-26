@@ -1882,12 +1882,59 @@ void planTuningTests() {
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('notificationsOffHint')), findsOneWidget);
       expect(find.text('Allow notifications'), findsOneWidget);
+      // Nobody has refused anything yet, as far as the app knows.
+      expect(find.text('To get the daily summary, allow notifications.'),
+          findsOneWidget);
+      expect(find.byIcon(Icons.notifications_off_outlined), findsNothing);
       await tester.ensureVisible(
           find.byKey(const Key('notificationsOffOpenSettings')));
       await tester.tap(find.byKey(const Key('notificationsOffOpenSettings')));
       await tester.pumpAndSettle();
       expect(opened, 1);
       expect(find.text('Open system settings'), findsOneWidget);
+      expect(find.textContaining('Notifications are off'), findsOneWidget);
+      expect(find.byIcon(Icons.notifications_off_outlined), findsOneWidget);
+    }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
+
+    testWidgets('meal alerts without the summary: the notice stands under '
+        'their switch, and only once', (tester) async {
+      _tallView(tester);
+      debugRequestNotificationPermission = () async => false;
+      addTearDown(() {
+        debugRequestNotificationPermission = null;
+        debugForgetNotificationAsk();
+      });
+      var opened = 0;
+      await tester.pumpWidget(_wrap(SettingsScreen(
+        settings: FakeSettings(
+            apiKey: 'k', watcherEnabled: true, summaryEnabled: false),
+        analyzer: FakeAnalyzer(),
+        dao: FakeDao(),
+        requestPhotoPermission: () async => true,
+        notificationsEnabled: () async => false,
+        openSystemSettings: () async => opened++,
+      )));
+      await tester.pumpAndSettle();
+      final hint = find.byKey(const Key('mealCardsOffHint'));
+      expect(tester.widget<Text>(hint).data,
+          'To get meal alerts, allow notifications.');
+      await tester.tap(find.byKey(const Key('mealCardsOffOpenSettings')));
+      await tester.pumpAndSettle();
+      expect(opened, 1);
+      expect(tester.widget<Text>(hint).data,
+          'Notifications are off, so there are no meal alerts.');
+
+      await tester.tap(find.byKey(const Key('mealCardsToggle')));
+      await tester.pumpAndSettle();
+      expect(hint, findsNothing, reason: 'off is a choice');
+      await tester.tap(find.byKey(const Key('mealCardsToggle')));
+      await tester.pumpAndSettle();
+      expect(hint, findsOneWidget);
+
+      await tester.tap(find.byKey(const Key('summaryToggle')));
+      await tester.pumpAndSettle();
+      expect(hint, findsNothing);
+      expect(find.byKey(const Key('notificationsOffHint')), findsOneWidget);
     }, variant: TargetPlatformVariant.only(TargetPlatform.iOS));
 
     // The Play push (2026-11-13): Android 13+ asks once, in context

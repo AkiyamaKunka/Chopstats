@@ -312,6 +312,12 @@ abstract class AppLocalizations {
   /// **'Average per day'**
   String get historyAveragePerDay;
 
+  /// Tooltip of the close button beside the chart's bar that was tapped in History: the average comes back in its place.
+  ///
+  /// In en, this message translates to:
+  /// **'Show the average'**
+  String get historyShowAverage;
+
   /// Tooltip of the calendar button in History's title bar: it opens a calendar, and the day chosen there opens.
   ///
   /// In en, this message translates to:
@@ -810,6 +816,18 @@ abstract class AppLocalizations {
   /// **'Meal alerts'**
   String get settingsRowMealCards;
 
+  /// Settings > Photos: red hint under Meal alerts while that is on, the daily summary is off and the phone does not allow the app's notifications. Followed by the openSystemSettings button.
+  ///
+  /// In en, this message translates to:
+  /// **'Notifications are off, so there are no meal alerts.'**
+  String get mealCardsOffHint;
+
+  /// As mealCardsOffHint, in grey, while the app has not asked for the permission. Followed by the notificationsAllowAction button.
+  ///
+  /// In en, this message translates to:
+  /// **'To get meal alerts, allow notifications.'**
+  String get mealCardsAllowHint;
+
   /// Settings > Photos switch under Meta glasses photos (the near-copy rule, on by default): an automatic photo that looks the same as one taken within 3 minutes of it, which already has a verdict, is not sent or logged; Edit meal shows it under that meal (editorSimilarPhotos). Off: every photo is sent as before. Photos added on purpose are never skipped. Kept short: the title shares its line with the switch, and 'Skip near-copies of a photo' was cut at 375 and 390 pt (row_fit_layout_test).
   ///
   /// In en, this message translates to:
@@ -1091,12 +1109,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'The next background scan is not scheduled: iOS refused the request ({code}). Chopstats asks again each time you open or leave it; until then, new photos are logged when you open the app.'**
   String backgroundScanNotScheduledRefused(String code);
-
-  /// No description provided for @settingsSectionProfile.
-  ///
-  /// In en, this message translates to:
-  /// **'Profile'**
-  String get settingsSectionProfile;
 
   /// No description provided for @settingsRowDietaryProfile.
   ///
@@ -3348,6 +3360,12 @@ abstract class AppLocalizations {
   /// **'Notifications are off — the daily summary can\'t be delivered.'**
   String get notificationsOffHint;
 
+  /// Settings > Daily summary: grey line instead of notificationsOffHint while the app has not asked for the notification permission (on iPhone, since it was opened: it can also be an earlier No). Followed by the notificationsAllowAction button.
+  ///
+  /// In en, this message translates to:
+  /// **'To get the daily summary, allow notifications.'**
+  String get notificationsAllowHint;
+
   /// No description provided for @outcomeSavedMsg.
   ///
   /// In en, this message translates to:
@@ -3678,10 +3696,16 @@ abstract class AppLocalizations {
   /// **'Couldn\'t load your history.'**
   String get historyLoadFailed;
 
-  /// No description provided for @dayEmpty.
+  /// In place of the calories of a day without meals, on a line of its own: at the top of the day's page, and in History for the chart's bar that was tapped. Not a full sentence, so no full stop.
   ///
   /// In en, this message translates to:
-  /// **'Nothing logged on this day yet. Tap + to add a meal.'**
+  /// **'No meals logged'**
+  String get dayNoMeals;
+
+  /// On the page of a day without meals, under dayNoMeals: what to do.
+  ///
+  /// In en, this message translates to:
+  /// **'Tap + to add a meal.'**
   String get dayEmpty;
 
   /// No description provided for @dayAddMealTooltip.
@@ -4336,6 +4360,18 @@ abstract class AppLocalizations {
   /// **'{label} done ({count, plural, =1{1 photo} other{{count} photos}}).'**
   String covDone(String label, int count);
 
+  /// In place of covDone when no photo of the run showed food.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{The AI saw no food in that photo, so nothing was logged.} other{The AI saw no food in those {count} photos, so nothing was logged.}}'**
+  String covDoneNoFood(int count);
+
+  /// After covDone when some of the run's photos showed no food.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 photo showed no food.} other{{count} photos showed no food.}}'**
+  String covDoneSomeNoFood(int count);
+
   /// No description provided for @covDoneFailures.
   ///
   /// In en, this message translates to:
@@ -4881,6 +4917,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'{count, plural, =1{1 meal here now has} other{{count} meals here now have}} the numbers you had corrected.'**
   String importMealsCorrected(int count);
+
+  /// After an import: meals the user had corrected both on this phone and in the file, to different numbers.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 meal has different numbers in the file. This phone\'s numbers were kept.} other{{count} meals have different numbers in the file. This phone\'s numbers were kept.}}'**
+  String importMealsDiffer(int count);
 
   /// After an import: rows of the file that this version of the app cannot store.
   ///
@@ -6615,12 +6657,6 @@ abstract class AppLocalizations {
   /// **'Choose File…'**
   String get importChooseFile;
 
-  /// Snackbar after importing a file that held pictures only.
-  ///
-  /// In en, this message translates to:
-  /// **'Added {pictures, plural, =1{1 picture} other{{pictures} pictures}}.'**
-  String importPicturesAdded(int pictures);
-
   /// Snackbar after importing a pictures-only file that matched no meal.
   ///
   /// In en, this message translates to:
@@ -6927,7 +6963,7 @@ abstract class AppLocalizations {
   /// **'Battery use is Restricted — the daily summary can\'t be delivered.'**
   String get summaryBatteryRestrictedHint;
 
-  /// Settings › Daily summary: the button under notificationsOffHint while the app has not asked for the notification permission (on iPhone, since it was opened). Tapping it shows the system's own permission dialog (asked once); after that the button reads openSystemSettings and opens the app's notification settings.
+  /// Settings › Daily summary: the button under notificationsAllowHint while the app has not asked for the notification permission (on iPhone, since it was opened). Tapping it shows the system's own permission dialog (asked once); after that the button reads openSystemSettings and opens the app's notification settings.
   ///
   /// In en, this message translates to:
   /// **'Allow notifications'**
@@ -8111,7 +8147,7 @@ abstract class AppLocalizations {
   /// Under a text that says that Gemini's daily limit pauses the analyses (the banner on the AI Provider page, Today's row of waiting photos), over the button lighterModelUse. Google counts each model's requests on its own. {model} is a model's name, e.g. gemini-3.5-flash-lite.
   ///
   /// In en, this message translates to:
-  /// **'The lighter model {model} has its own daily limit. Switch to it to go on now.'**
+  /// **'The lighter model {model} has its own daily limit. Switch to it to go on now; it stays in use until you change it back.'**
   String lighterModelOffer(String model);
 
   /// Button under a text that names the lighter model: the app uses it from now on, and goes on with what waits. Without the name, which breaks in the middle at the largest text sizes.
@@ -8210,6 +8246,36 @@ abstract class AppLocalizations {
   /// **'It does not work with {provider}, so it was not saved.'**
   String apiKeyOfOtherNotSaved(String provider);
 
+  /// Under the key field, instead of apiKeyOfOther, when the key's beginning does not tell which service it is from.
+  ///
+  /// In en, this message translates to:
+  /// **'This is not a {provider} key'**
+  String apiKeyNotOfThis(String provider);
+
+  /// No description provided for @apiKeyNotOfThisFix.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose its service in the list above, then paste it again. It was not saved or sent.'**
+  String get apiKeyNotOfThisFix;
+
+  /// Under the key field after Not now to the question whether data may go to the service, over the button apiKeyCheck, which asks again.
+  ///
+  /// In en, this message translates to:
+  /// **'Key saved. It is checked once you allow sending to {provider}.'**
+  String apiKeyNotAllowed(String provider);
+
+  /// No description provided for @apiKeyCheck.
+  ///
+  /// In en, this message translates to:
+  /// **'Check the key'**
+  String get apiKeyCheck;
+
+  /// Button beside apiKeyPaste when a new key was refused that took the place of a saved one.
+  ///
+  /// In en, this message translates to:
+  /// **'Put the old key back'**
+  String get apiKeyRestore;
+
   /// No description provided for @apiKeySwitchTo.
   ///
   /// In en, this message translates to:
@@ -8303,7 +8369,7 @@ abstract class AppLocalizations {
   /// outcomeQuotaPausedPickMsg while the app can offer Gemini's lighter model, over the buttons lighterModelUse and logManually. {model} and {lighter} are model names (gemini-3.8-flash, gemini-3.5-flash-lite); {time} is when the pause lifts (dayTimeLabel, e.g. 'Tomorrow 12:05 AM').
   ///
   /// In en, this message translates to:
-  /// **'The daily limit of {model} is used up until {time}, so this photo was not sent. The lighter model {lighter} has its own daily limit: switch to it to analyze the photo now, or log this meal yourself.'**
+  /// **'The daily limit of {model} is used up until {time}, so this photo was not sent. The lighter model {lighter} has its own daily limit: switch to it to analyze the photo now (it stays in use until you change it back), or log this meal yourself.'**
   String outcomeQuotaPausedLighterMsg(
     String model,
     String time,
@@ -8343,7 +8409,7 @@ abstract class AppLocalizations {
   /// errQuotaPausedText in the row of a described meal, while the app can offer Gemini's lighter model, over the buttons lighterModelUse and describedEdit. {time} as there; {model} is a model's name, e.g. gemini-3.5-flash-lite.
   ///
   /// In en, this message translates to:
-  /// **'Gemini\'s daily limit was reached, so requests are paused until {time}. The lighter model {model} has its own daily limit: switch to it to go on now.'**
+  /// **'Gemini\'s daily limit was reached, so requests are paused until {time}. The lighter model {model} has its own daily limit: switch to it to go on now. It stays in use until you change it back.'**
   String describedQuotaPausedLighter(String time, String model);
 
   /// No description provided for @editorTimeTitle.
@@ -8358,11 +8424,11 @@ abstract class AppLocalizations {
   /// **'Paused'**
   String get restaurantRowPaused;
 
-  /// No description provided for @restaurantWorksWith.
+  /// Value of the Restaurant nutrition row in Settings while lookups are switched on but the AI service in use has none. The page behind the row says why. Kept short: it shares its line with the title.
   ///
   /// In en, this message translates to:
-  /// **'It works with Claude, OpenRouter, or your own server with Claude.'**
-  String get restaurantWorksWith;
+  /// **'Unavailable'**
+  String get restaurantRowUnavailable;
 
   /// Footer of Settings › Your Data on iPhone while the user's iCloud storage is full: the backup is written on the phone but cannot upload (an older one may still be in iCloud), so it says to free storage, or to export a file before reinstalling or changing phones.
   ///

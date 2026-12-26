@@ -71,6 +71,25 @@ void main() {
       }
     });
 
+    test('a line under a whole key does not become a part of it', () {
+      for (final under in [
+        'Passw0rd99',
+        'gen-lang-client-0123456789',
+        '2026-12-25',
+        '1234567890',
+        'summer2026',
+      ]) {
+        expect(apiKeyFromPaste('$_gemini\n$under'), _gemini, reason: under);
+        // Whether something is missing from this one cannot be told.
+        expect(apiKeyFromPaste('$_claude\n$under'), isNull, reason: under);
+      }
+    });
+
+    test('a key right behind Chinese words is found', () {
+      expect(apiKeyFromPaste('我的Key是$_gemini'), _gemini);
+      expect(apiKeyFromPaste('我的Key是$_claude，请保存'), _claude);
+    });
+
     test('a key in a sentence is found by how it begins', () {
       expect(apiKeyFromPaste('Here is my key, please keep it: $_claude thanks'),
           _claude);
@@ -107,6 +126,20 @@ void main() {
       expect(apiKeyFromPaste('$_claude\n$_openai'), isNull);
       expect(apiKeyFromPaste('$_glm $_doubao'), isNull);
     });
+  });
+
+  test('isKeyOfAnother: a beginning the service never uses', () {
+    for (final id in ['gemini', 'anthropic', 'openrouter', 'xai']) {
+      expect(isKeyOfAnother(_deepseek, id), isTrue, reason: id);
+      expect(isKeyOfAnother(_doubao, id), isFalse, reason: id);
+    }
+    for (final id in ['openai', 'deepseek', 'qwen']) {
+      expect(isKeyOfAnother(_deepseek, id), isFalse, reason: id);
+      expect(isKeyOfAnother(_claude, id), isTrue, reason: id);
+    }
+    expect(isKeyOfAnother(_gemini, 'gemini'), isFalse);
+    expect(isKeyOfAnother(_geminiNew, 'gemini'), isFalse);
+    expect(isKeyOfAnother('sk-0123', 'gemini'), isFalse);
   });
 
   group('apiKeyOwner', () {

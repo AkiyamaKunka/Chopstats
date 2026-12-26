@@ -607,6 +607,22 @@ void main() {
         allOf(contains('找不到模型'), isNot(contains('未被接受'))));
   });
 
+  test('a Gemini model for paid projects only is not called missing',
+      () async {
+    final results = await _diag(
+            settings: FakeSettings(model: 'gemini-3.1-pro-preview'),
+            analyzer: _okAnalyzer()
+              ..onProbeKey = (_) async => const KeyProbe(
+                  KeyProbeResult.modelNotFound,
+                  message: 'Gemini model not found in the free tier — choose '
+                      'another model in Settings, or turn on billing in '
+                      'Google AI Studio.'))
+        .run()
+        .toList();
+    expect(results.last.status, DiagStatus.fail);
+    expect(results.last.summary, AppLocalizationsEn().errModelNotFree);
+  });
+
   test('a region-blocked Gemini stops at Authentication with a VPN fix, '
       'never "re-copy the key"', () async {
     final blocked = _okAnalyzer()

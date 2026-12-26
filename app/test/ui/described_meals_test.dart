@@ -534,11 +534,13 @@ void main() {
             'estimated_calories': 200,
             'protein_g': 4,
             'carbs_g': 45,
+            'fat_g': 0,
           },
           {
             'name': 'Egg',
             'estimated_calories': 80,
             'protein_g': 6,
+            'carbs_g': 0,
             'fat_g': 5.5,
           },
         ],
@@ -576,6 +578,28 @@ void main() {
             })!['total_calories'],
             550);
       }
+    });
+
+    test('a macro that only some of them have is not the meal\'s', () {
+      final meal = logged({
+        'meal_description': 'Chicken and rice',
+        'total_calories': 650,
+        'total_fat_g': 12,
+        'food_items': [
+          {'name': 'Chicken', 'estimated_calories': 400},
+          {
+            'name': 'Rice',
+            'estimated_calories': 250,
+            'protein_g': 4,
+            'carbs_g': 44,
+            'fat_g': 1,
+          },
+        ],
+      })!;
+      expect(meal['total_calories'], 650);
+      expect(meal, isNot(contains('total_protein_g')));
+      expect(meal, isNot(contains('total_carbs_g')));
+      expect(meal['total_fat_g'], 12, reason: 'given');
     });
 
     test('and so is a total of 0 over foods that have some', () {

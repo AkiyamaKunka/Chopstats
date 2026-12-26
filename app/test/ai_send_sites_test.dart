@@ -43,9 +43,8 @@ const _expectedSends = {
   // Settings › AI provider › Test: built only after ensureAiConsent and
   // run only on the page the row then opens (below).
   'lib/ui/diagnostics.dart': ['analyzePhoto', 'probeKey', 'textIntent'],
-  // Settings › API Key: whether the key just pasted or typed works. The key
-  // and one word go out, nothing of the user's meals or profile, so no
-  // consent is asked or given (api_key_step_test).
+  // Settings › API Key: whether the key just pasted or typed works, with
+  // ensureAiConsent first (below, and api_key_step_test).
   'lib/ui/screens/settings/api_key_page.dart': ['probeKey'],
   // Describe a meal: the page and the row ask with ensureAiConsent before
   // they put a description in line, and the line looks again (below).
@@ -192,6 +191,8 @@ void main() {
     final lib = _libCode();
     _expectGated(lib, 'lib/ui/screens/fix_meal_screen.dart', '.handleText');
     _expectGated(lib, 'lib/ui/screens/leftover_flow.dart', 'askLeftover(');
+    _expectGated(
+        lib, 'lib/ui/screens/settings/api_key_page.dart', '.probeKey');
     _expectGated(lib, 'lib/ui/screens/meal_editor_screen.dart', '.correctMeal',
         gate: 'ensureMealNoteConsent');
   });

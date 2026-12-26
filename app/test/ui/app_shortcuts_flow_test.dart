@@ -168,7 +168,11 @@ void main() {
         final app = _App();
         await app.pump(tester);
         await _openTab(tester, 'History');
-        await tester.tap(find.byKey(Key('historyDay$_today')));
+        // Under the calendar, and on some days behind the tab bar.
+        final day = find.byKey(Key('historyDay$_today'));
+        await tester.ensureVisible(day);
+        await tester.pumpAndSettle();
+        await tester.tap(day);
         await tester.pumpAndSettle();
         expect(find.byType(DayDetailScreen), findsOneWidget);
 
@@ -347,19 +351,22 @@ void main() {
       _expectOnly(tester, AppShortcut.usual);
     });
 
-    testWidgets("the Log button's sheet holds it too", (tester) async {
+    testWidgets("the Log button's sheet closes for it, whatever it names",
+        (tester) async {
       final app = _App();
       await app.pump(tester);
       await tester.tap(find.byKey(const Key('addMealFab')));
       await tester.pumpAndSettle();
       expect(find.byKey(const Key('addFromText')), findsOneWidget);
-      await app.pick(tester, AppShortcut.text);
-      expect(find.byKey(const Key('addFromText')), findsOneWidget);
-      // The row the shortcut stands for, tapped in the sheet: one page.
-      await tester.tap(find.byKey(const Key('addFromText')));
-      await _frames(tester);
-      _expectOnly(tester, AppShortcut.text);
+      await app.pick(tester, AppShortcut.usual);
+      expect(find.byKey(const Key('addFromText'), skipOffstage: false),
+          findsNothing);
+      _expectOnly(tester, AppShortcut.usual);
       expect(app.shortcuts.waiting, isNull);
+      await tester.binding.handlePopRoute();
+      await tester.pumpAndSettle();
+      _expectNoPage();
+      expect(_tab(tester), 0);
     });
 
     for (final (answer, key) in [

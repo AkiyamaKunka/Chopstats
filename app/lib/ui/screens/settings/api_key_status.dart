@@ -11,7 +11,7 @@ import '../../../l10n/app_localizations.dart';
 import '../../../services/analyzer/api_key_chars.dart';
 import '../../diagnostics.dart' show providersBehindVpn;
 import '../../large_text.dart';
-import '../../outcome_text.dart' show accountBlockedText;
+import '../../outcome_text.dart' show accountBlockedText, isModelNotFree;
 import '../../provider_names.dart';
 import '../../theme/tokens.dart';
 
@@ -64,7 +64,11 @@ KeyVerdict keyVerdict(
               step: KeyStep.retry)
           : KeyVerdict(KeyNews.wait, l.diagRateLimited, step: KeyStep.retry);
     case KeyProbeResult.modelNotFound:
-      return KeyVerdict(KeyNews.wait, l.diagModelNotFound(model),
+      return KeyVerdict(
+          KeyNews.wait,
+          isModelNotFree(probe.message)
+              ? l.errModelNotFree
+              : l.diagModelNotFound(model),
           detail: l.apiKeyPickModel);
     case KeyProbeResult.regionBlocked:
       return KeyVerdict(KeyNews.bad, joinCjkSpaces(l.errRegionBlocked(name)),

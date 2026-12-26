@@ -402,7 +402,7 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.byKey(const Key('runCoverageCheck')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('S3.jpg'));
+    await tester.tap(find.byIcon(Icons.edit_outlined));
     await tester.pumpAndSettle();
     await tester.enterText(find.byKey(const Key('editorCalories')), '420');
     await tester.tap(find.byKey(const Key('saveMealButton')));

@@ -15,11 +15,23 @@ const int sectionHeadingLevel = 2;
 /// A page's name in the title of an AppBar. The bar itself says
 /// `header: true`; this adds the level.
 class PageTitle extends StatelessWidget {
-  const PageTitle(this.text, {super.key});
+  const PageTitle(this.text,
+      {super.key, this.onOneLine = false, this.live = false});
 
   final String text;
 
+  /// Drawn smaller instead of wrapped where the bar has no room for it, as
+  /// the large titles are (appLargeTitleBar).
+  final bool onOneLine;
+
+  /// Read by itself when it changes: the page goes to another day.
+  final bool live;
+
   @override
-  Widget build(BuildContext context) =>
-      Semantics(headingLevel: pageHeadingLevel, child: Text(text));
+  Widget build(BuildContext context) => Semantics(
+      headingLevel: pageHeadingLevel,
+      liveRegion: live,
+      child: onOneLine
+          ? FittedBox(fit: BoxFit.scaleDown, child: Text(text))
+          : Text(text));
 }

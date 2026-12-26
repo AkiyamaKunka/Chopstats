@@ -1,7 +1,8 @@
 // The day and the time of day that words name (lib/core/meal_when.dart),
 // sentence by sentence, as people type them in Describe a meal. A meal that
 // is moved without need is worse than one that stays on the page's own day:
-// the second half is what must NOT move one.
+// the second half is what must NOT move one, and the days of the middle part
+// are only offered.
 import 'package:calorie_tracker/core/meal_when.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -16,6 +17,10 @@ const _fri = '2026-12-18';
 
 /// '07:00 PM' as minutes.
 int _at(int hour, [int minute = 0]) => hour * 60 + minute;
+
+/// "Yesterday", not "Monday".
+bool _counted(String words) =>
+    RegExp('yesterday|last night|昨').hasMatch(words.toLowerCase());
 
 void main() {
   String? dayOf(String words, {DateTime? now}) => mealWhen(words, now ?? _now).day;
@@ -122,6 +127,9 @@ void main() {
       ('两天前吃了一个汉堡', _mon, null),
       ('三天前的晚饭：火锅', _sun, _at(19)),
       ('昨晚没忍住，吃了一包薯片', _tue, _at(19)),
+      ('昨天吃了一碗面，还有一个鸡蛋', _tue, null),
+      ('昨天晚饭没吃多少，半碗粥', _tue, _at(19)),
+      ('昨晚睡前喝了牛奶', _tue, _at(19)),
       // Chinese weekdays and dates. A week begins on Monday.
       ('周一中午吃了沙拉', _mon, _at(12, 30)),
       ('星期一吃了沙拉', _mon, null),
@@ -157,6 +165,8 @@ void main() {
       ('yesterday breakfast at 9 with eggs', _tue, _at(9)),
       ('lunch at 1 yesterday', _tue, _at(13)),
       ('last night at 11pm, noodles', _tue, _at(23)),
+      ('last night at 11 ramen', _tue, _at(23)),
+      ('yesterday dinner at 9 sushi', _tue, _at(21)),
       ('last night around 9 I had popcorn', _tue, _at(21)),
       ('yesterday around 1 I had a wrap', _tue, _at(13)),
       ('昨天早8点两个包子', _tue, _at(8)),
@@ -181,12 +191,94 @@ void main() {
       // A number that is no clock.
       ('yesterday at 7-Eleven, a hot dog', _tue, null),
       ('yesterday at 5 Guys, a burger', _tue, null),
+      ('dinner yesterday at 5 Guys', _tue, _at(19)),
+      ('yesterday at 8 ramen', _tue, null), // morning or evening?
       ('yesterday around 8 dumplings', _tue, null),
       ('昨晚我们三人点了一桌菜', _tue, _at(19)),
     ]) {
       test(words, () {
         expect(dayOf(words), day);
+        expect(mealWhen(words, _now).sure, isTrue);
         expect(timeOf(words), minute);
+      });
+    }
+  });
+
+  // The page offers the day these name, and stays on its own.
+  group('words that name a day in doubt', () {
+    for (final (words, day, minute) in <(String, String, int?)>[
+      ('yesterday I had a burrito, same place', _tue, null),
+      ("Yesterday lunch: chili, didn't eat the bread", _tue, _at(12, 30)),
+      ('For dinner yesterday I bought a burrito', _tue, _at(19)),
+      ('昨天中午在便利店买了两个饭团吃', _tue, _at(12, 30)),
+      ('昨晚打包了一份炒饭，回家吃了', _tue, _at(19)),
+      ('昨天没吃早饭，中午吃了一碗面', _tue, _at(8)),
+      // Which one? The latest.
+      ('last Monday I had a salad', _mon, null), // two days ago, or nine
+      ('last Mon: a salad', _mon, null),
+      // A day with its food right after it.
+      ('周一烤鱼', _mon, null),
+      ('周一一碗面', _mon, null),
+      ('上周五烤鱼', _fri, null),
+      ('21号火鸡', _mon, null),
+      // Told with what was eaten since.
+      ('only coffee, I ate too much yesterday', _tue, null),
+      ('I was sick yesterday, toast and tea', _tue, null),
+      ('Was up late last night, a coffee', _tue, _at(22, 30)),
+      ('worked out last night, protein shake', _tue, _at(19)),
+      ('overnight oats I put in the fridge last night', _tue, _at(19)),
+      ('昨天熬夜，喝了一杯咖啡', _tue, null),
+      ('昨晚点的披萨还有两块，吃了一块', _tue, _at(19)),
+      ('昨天做多了，中午接着吃红烧肉', _tue, _at(12, 30)),
+      ('昨天朋友送了一盒巧克力，吃了三颗', _tue, null),
+      ('昨晚睡得晚，一杯咖啡', _tue, _at(19)),
+    ]) {
+      test(words, () {
+        expect(mealWhen(words, _now),
+            MealWhen(day: day, sure: false, counted: _counted(words), minute: minute));
+      });
+    }
+    for (final words in [
+      // Food of that day, eaten now.
+      'the pizza I bought yesterday',
+      "yesterday's leftovers",
+      "yesterday's pizza",
+      "last night's pizza",
+      "I had last night's dinner for lunch",
+      'the soup I made yesterday',
+      'chicken my wife cooked last night',
+      'bread baked yesterday',
+      'the steak I defrosted yesterday',
+      'the cake I got on Sunday',
+      '昨天买的面包',
+      '昨天买了一袋面包',
+      '昨天剩的披萨',
+      '昨天没吃完的蛋糕',
+      "yesterday's dinner again",
+      '昨晚剩下的菜',
+      '昨天的面包',
+      '昨晚的披萨',
+      '昨天晚上的披萨',
+      '昨天做的红烧肉配米饭',
+      '昨晚我妈包的饺子',
+      '吃了昨晚点的披萨',
+      '吃了昨天的晚饭当午饭',
+      '把昨天的晚饭热了吃',
+      '三天前的面包',
+      '隔夜饭，昨天的',
+      '12月21日的蛋糕',
+      // Told about for another reason.
+      "didn't eat yesterday, so a big breakfast",
+      'I had what I had yesterday',
+      'slept badly last night, porridge for breakfast',
+      '昨晚没吃饭，早上吃了两个包子',
+      '昨晚没睡好，早饭喝了粥',
+      '昨晚喝多了，喝了碗粥',
+    ]) {
+      test(words, () {
+        final said = mealWhen(words, _now);
+        expect(said.day, isNotNull);
+        expect(said.sure, isFalse);
       });
     }
   });
@@ -216,56 +308,20 @@ void main() {
       'yesterday, Dec 21, a pie',
       '早饭吃了包子，昨天晚饭吃了面',
       '周一到周五每天一个苹果',
-      // Food of that day, eaten now.
-      'the pizza I bought yesterday',
-      "yesterday's leftovers",
-      "yesterday's pizza",
-      "last night's pizza",
-      "I had last night's dinner for lunch",
+      // Compared with another day, or counted from it.
       'leftover pizza from last night',
       'cold pizza from yesterday',
-      'the soup I made yesterday',
-      'chicken my wife cooked last night',
-      'bread baked yesterday',
-      "the rest of Monday's cake",
-      'the steak I defrosted yesterday',
-      'the cake I got on Sunday',
-      '昨天买的面包',
-      '昨天买了一袋面包',
-      '昨天剩的披萨',
-      '昨天没吃完的蛋糕',
-      "yesterday's dinner again",
-      '昨晚剩下的菜',
-      '昨天的面包',
-      '昨晚的披萨',
-      '昨天晚上的披萨',
-      '昨天做的红烧肉配米饭',
-      '昨晚我妈包的饺子',
-      '吃了昨晚点的披萨',
-      '吃了昨天的晚饭当午饭',
-      '把昨天的晚饭热了吃',
-      '三天前的面包',
-      '隔夜饭，昨天的',
-      '12月21日的蛋糕',
-      // Compared with another day.
+      "I haven't eaten since yesterday, so a big burger",
       'the same lunch as yesterday',
       'same as yesterday',
       'porridge like yesterday',
       'more rice than yesterday',
-      'I had what I had yesterday',
+      "the rest of Monday's cake",
+      'skipped dinner yesterday, big breakfast',
       '和昨天一样的早餐',
       '跟昨天同样的面',
       '比昨天多半碗饭',
-      // Told about for another reason.
-      "I haven't eaten since yesterday, so a big burger",
-      "didn't eat yesterday, so a big breakfast",
-      'skipped dinner yesterday, big breakfast',
-      'slept badly last night, porridge for breakfast',
-      '昨晚没吃饭，早上吃了两个包子',
-      '昨晚没睡好，早饭喝了粥',
-      '昨晚喝多了，喝了碗粥',
       // Which one?
-      'last Monday I had a salad', // two days ago, or nine
       'on Wednesday I had a salad', // it is Wednesday
       '周三吃了沙拉',
       '12/11 ramen',
@@ -321,6 +377,11 @@ void main() {
       '3号桌的套餐',
       '5号套餐',
       '一周一次的火锅',
+      '一周三个苹果',
+      '每周五烤鱼',
+      '周一到周三烤鱼',
+      '周一三五烤鱼',
+      '7号店的汉堡',
       '星期五餐厅的牛排',
       '一日三餐',
       '目前天气冷，喝了羊汤',
@@ -387,7 +448,9 @@ void main() {
         expect(dayOf('周${zh[weekday]}喝了汤', now: now),
             weekday == today ? isNull : on(past), reason: reason);
         expect(dayOf('last ${en[weekday]} I had soup', now: now),
-            weekday < today ? isNull : on(14 + weekday), reason: reason);
+            on(weekday < today ? 21 + weekday : 14 + weekday), reason: reason);
+        expect(mealWhen('last ${en[weekday]} I had soup', now).sure,
+            weekday >= today, reason: reason);
         expect(dayOf('上周${zh[weekday]}喝了汤', now: now), on(14 + weekday),
             reason: reason);
         expect(dayOf('这周${zh[weekday]}喝了汤', now: now),

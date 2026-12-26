@@ -694,11 +694,14 @@ String badModelText(AppLocalizations l, String? message) {
   if (m.startsWith('OpenRouter model not found')) {
     return l.errBadModelOpenRouter;
   }
-  if (m.startsWith('Gemini model not found in the free tier')) {
-    return l.errModelNotFree;
-  }
+  if (isModelNotFree(m)) return l.errModelNotFree;
   return l.errBadModel;
 }
+
+/// Whether [message] is the Gemini analyzer's about a model that exists, but
+/// for paid projects only.
+bool isModelNotFree(String? message) =>
+    (message ?? '').startsWith('Gemini model not found in the free tier');
 
 /// The line for a key whose account or project may not use the service
 /// ([AnalysisErrorKind.accountBlocked]): Google's project, a Doubao model

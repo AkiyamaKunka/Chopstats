@@ -98,15 +98,14 @@ void main() {
     expect(opened, [apiKeyPages['gemini']]);
     await tap('apiKeyPaste');
     expect(settings.apiKey, _key);
+    await tap('aiConsentAllow');
     await tap('apiKeyDone');
     expect(find.byType(TodayScreen), findsOneWidget,
         reason: 'where a meal is logged');
     await tap('addMealFab');
     await tap('addFromPhotos');
     await tap('recentPhoto0');
-    expect(sent, isEmpty, reason: 'nobody was asked yet');
-    await tap('aiConsentAllow');
-    expect(sent, hasLength(1));
+    expect(sent, hasLength(1), reason: 'the question was answered already');
     expect(dao.meals, hasLength(1));
     expect(taps, 8);
   });

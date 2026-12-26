@@ -6,9 +6,11 @@
 /// as for a wrong key.
 library;
 
-/// The shortest text taken for a key. The shortest keys the services make
-/// have 35 characters.
+/// The shortest text taken for a key.
 const int apiKeyMinLength = 20;
+
+/// The shortest keys the services make have this many characters.
+const int _shortestWhole = 35;
 
 /// More than this is a page, not a key with something around it.
 const int _longestPaste = 5000;
@@ -36,6 +38,10 @@ final _digit = RegExp('[0-9]');
 /// How the keys of the services begin, where they have a beginning.
 final _knownStart = RegExp(r'^(?:sk-|xai-|ark-|AIza|AQ\.)');
 
+/// Words without spaces before a key: `我的Key是AIza…`.
+final _wordsBefore =
+    RegExp(r'^.*[^\x00-\x7F](?=(?:sk-|xai-|ark-|AIza|AQ\.))');
+
 /// The key in [text], as the clipboard has it; null when nothing in it can
 /// be one, or when two things can.
 String? apiKeyFromPaste(String? text) {
@@ -43,10 +49,17 @@ String? apiKeyFromPaste(String? text) {
   final clean = text.replaceAll(_invisible, '').trim();
   final words = [
     for (final word in clean.split(_space))
-      word.replaceFirst(_name, '').replaceAll(_around, ''),
+      word
+          .replaceFirst(_wordsBefore, '')
+          .replaceFirst(_name, '')
+          .replaceAll(_around, ''),
   ]..removeWhere((word) => word.isEmpty);
   if (words.isEmpty) return null;
-  // One key that was broken into lines.
+  // One key that was broken into lines, or a key with something else in the
+  // lines under it: a password, a date, a project's id. That must not go out
+  // as a part of the key, so lines are joined only when the first is too
+  // short for a whole key. Of a longer one only a Google key's length says
+  // that nothing is missing.
   if (words.length > 1 &&
       _knownStart.hasMatch(words.first) &&
       !clean.contains(_spaceInLine) &&
@@ -55,6 +68,10 @@ String? apiKeyFromPaste(String? text) {
           _digit.hasMatch(word) &&
           _keyCharacters.hasMatch(word) &&
           !_knownStart.hasMatch(word))) {
+    final first = words.first;
+    if (first.length >= _shortestWhole) {
+      return first.startsWith('AIza') && first.length == 39 ? first : null;
+    }
     final whole = words.join();
     if (_canBeKey(whole)) return whole;
   }
@@ -92,6 +109,20 @@ String? apiKeyOwner(String key) {
   }
   return null;
 }
+
+/// Whether [key] is plainly not one of [provider]'s: another service's
+/// ([apiKeyOwner]), or one with a beginning that [provider]'s keys, which all
+/// begin alike, never have.
+bool isKeyOfAnother(String key, String provider) {
+  if (key.length < apiKeyMinLength) return false;
+  final owner = apiKeyOwner(key);
+  if (owner != null) return owner != provider;
+  return _ownStartOnly.contains(provider) && _knownStart.hasMatch(key);
+}
+
+/// The services whose keys all begin as [_owners] says. OpenAI's older ones
+/// do not.
+const _ownStartOnly = {'gemini', 'anthropic', 'openrouter', 'xai'};
 
 const Map<String, String> _owners = {
   'AIza': 'gemini',

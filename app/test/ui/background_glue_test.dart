@@ -1470,7 +1470,11 @@ void main() {
             http.Response answer() => http.Response(
                 jsonEncode({
                   'ok': true,
-                  'analysis': {'is_food': true, 'food_items': []},
+                  'analysis': {
+                    'is_food': true,
+                    'meal_description': 'Noodles',
+                    'food_items': [],
+                  },
                 }),
                 200);
 
@@ -1812,7 +1816,10 @@ void main() {
                       : http.Response(
                           jsonEncode({
                             'ok': true,
-                            'analysis': {'is_food': true, 'food_items': []},
+                            'analysis': {
+                              'is_food': true,
+                              'meal_description': 'Noodles',
+                            },
                           }),
                           200)));
               final deferred =

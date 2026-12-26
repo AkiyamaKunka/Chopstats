@@ -152,6 +152,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get historyAveragePerDay => '日均';
 
   @override
+  String get historyShowAverage => '显示平均值';
+
+  @override
   String get historyGoToDay => '跳到某一天';
 
   @override
@@ -521,6 +524,12 @@ class AppLocalizationsZh extends AppLocalizations {
   String get settingsRowMealCards => '自动记录后通知';
 
   @override
+  String get mealCardsOffHint => '通知已关闭，自动记录后不会通知你。';
+
+  @override
+  String get mealCardsAllowHint => '允许通知后，自动记录了餐食才会通知你。';
+
+  @override
   String get settingsRowSkipNearCopies => '跳过几乎相同的照片';
 
   @override
@@ -718,9 +727,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String backgroundScanNotScheduledRefused(String code) {
     return '下一次后台扫描还没有安排上：iOS 拒绝了动筷日记的申请（$code）。每次打开或离开应用时，它都会重新申请；在那之前，新照片会在你打开应用时记录。';
   }
-
-  @override
-  String get settingsSectionProfile => '个人资料';
 
   @override
   String get settingsRowDietaryProfile => '饮食偏好';
@@ -2035,6 +2041,9 @@ class AppLocalizationsZh extends AppLocalizations {
   String get notificationsOffHint => '通知已关闭 —— 每日总结无法送达。';
 
   @override
+  String get notificationsAllowHint => '允许通知后，才能收到每日总结。';
+
+  @override
   String outcomeSavedMsg(String summary) {
     return '已记录：$summary';
   }
@@ -2243,7 +2252,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get historyLoadFailed => '无法加载历史记录。';
 
   @override
-  String get dayEmpty => '这一天还没有记录。点 + 添加一餐。';
+  String get dayNoMeals => '没有记录';
+
+  @override
+  String get dayEmpty => '点 + 添加一餐。';
 
   @override
   String get dayAddMealTooltip => '给这一天加一餐';
@@ -2710,6 +2722,22 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String covDoneNoFood(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 'AI 没有在这 $count 张照片里看到食物，没有记录。',
+      one: 'AI 没有在这张照片里看到食物，没有记录。',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String covDoneSomeNoFood(int count) {
+    return '其中 $count 张没有食物。';
+  }
+
+  @override
   String covDoneFailures(String label, int failures, int count) {
     return '$label完成 —— $count 张中有 $failures 张无法处理（已保留在「之前失败」列表中以便重试）。';
   }
@@ -3114,6 +3142,15 @@ class AppLocalizationsZh extends AppLocalizations {
     final String countString = countNumberFormat.format(count);
 
     return '这里有 $countString 餐换成了你改过的数字。';
+  }
+
+  @override
+  String importMealsDiffer(int count) {
+    final intl.NumberFormat countNumberFormat =
+        intl.NumberFormat.decimalPattern(localeName);
+    final String countString = countNumberFormat.format(count);
+
+    return '有 $countString 餐在文件里的数字不一样，保留了这台手机上的数字。';
   }
 
   @override
@@ -4163,11 +4200,6 @@ class AppLocalizationsZh extends AppLocalizations {
   String get importChooseFile => '选择文件…';
 
   @override
-  String importPicturesAdded(int pictures) {
-    return '已添加 $pictures 张图片。';
-  }
-
-  @override
   String get importNoMatchingMeals => '这些图片都不属于这台手机上的餐。请先导入备份或导出文件。';
 
   @override
@@ -5158,7 +5190,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String lighterModelOffer(String model) {
-    return '更轻量的模型 $model 有单独的每日上限，改用它现在就能继续。';
+    return '更轻量的模型 $model 有单独的每日上限。改用它现在就能继续，之后会一直使用它，直到你改回来。';
   }
 
   @override
@@ -5230,6 +5262,25 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
+  String apiKeyNotOfThis(String provider) {
+    return '这不是 $provider 的 Key';
+  }
+
+  @override
+  String get apiKeyNotOfThisFix => '请先在上面的列表里选择它所属的服务，再粘贴一次。这个 Key 没有保存，也没有发送。';
+
+  @override
+  String apiKeyNotAllowed(String provider) {
+    return 'Key 已保存。允许发送给 $provider 后才会检查。';
+  }
+
+  @override
+  String get apiKeyCheck => '检查 Key';
+
+  @override
+  String get apiKeyRestore => '恢复原来的 Key';
+
+  @override
   String apiKeySwitchTo(String provider) {
     return '改用 $provider';
   }
@@ -5291,7 +5342,7 @@ class AppLocalizationsZh extends AppLocalizations {
     String time,
     String lighter,
   ) {
-    return '$model 今天的额度已用完（$time 恢复），这张照片没有发送。更轻量的模型 $lighter 有单独的每日上限：改用它就能马上分析这张照片，也可以先手动记录这一餐。';
+    return '$model 今天的额度已用完（$time 恢复），这张照片没有发送。更轻量的模型 $lighter 有单独的每日上限：改用它就能马上分析这张照片，之后会一直使用它，直到你改回来；也可以先手动记录这一餐。';
   }
 
   @override
@@ -5316,7 +5367,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String describedQuotaPausedLighter(String time, String model) {
-    return 'Gemini 今天的额度已用完，暂停到$time。更轻量的模型 $model 有单独的每日上限，改用它现在就能继续。';
+    return 'Gemini 今天的额度已用完，暂停到$time。更轻量的模型 $model 有单独的每日上限，改用它现在就能继续。之后会一直使用它，直到你改回来。';
   }
 
   @override
@@ -5326,7 +5377,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get restaurantRowPaused => '已暂停';
 
   @override
-  String get restaurantWorksWith => '可用于 Claude、OpenRouter，或你自己服务器上的 Claude。';
+  String get restaurantRowUnavailable => '暂不可用';
 
   @override
   String get backupICloudFooterQuota =>

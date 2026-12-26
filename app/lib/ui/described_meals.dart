@@ -36,7 +36,7 @@ import 'format.dart' show displayTotalCalories, formatKcal, mealDescription;
 import 'l10n.dart' show AppLocalizations;
 import 'lighter_model.dart' show lighterModelFor;
 import 'meal_edit_logic.dart'
-    show MealDraft, isRealIsoDate, maxDescriptionChars;
+    show MealDraft, MealItemDraft, isRealIsoDate, maxDescriptionChars;
 import 'outcome_text.dart' show dayTimeLabel, savedLine, savedOnDay;
 import 'refresh_signal.dart' show signalMealsChanged;
 import 'services.dart' show SettingsStore;
@@ -56,7 +56,11 @@ enum DescribedState {
 /// One description in the line.
 class DescribedMeal {
   DescribedMeal._(this._text,
-      {required this._day, required this._time, required this.at});
+      {required this._day,
+      required this._time,
+      required this.at,
+      ({String day, String time})? own})
+      : own = own ?? (day: _day, time: _time);
 
   /// As the user typed it.
   String get text => _text;
@@ -72,6 +76,10 @@ class DescribedMeal {
   String _day;
   String get time => _time;
   String _time;
+
+  /// The day and the clock of the page its words were typed on. [day] and
+  /// [time] can be those the words name; other words go back to these.
+  final ({String day, String time}) own;
 
   /// The days it had before: its meal may be in the log there already
   /// ([_maybeLogged]).
@@ -164,6 +172,8 @@ class DescribedMeal {
         'day': _typed?.day ?? day,
         'time': _typed?.time ?? time,
         'at': at,
+        if (own != (day: _typed?.day ?? day, time: _typed?.time ?? time))
+          'own': {'day': own.day, 'time': own.time},
         if ({..._daysBefore, day}..remove(_typed?.day ?? day)
             case final before when before.isNotEmpty)
           'before': [...before],
@@ -196,7 +206,13 @@ class DescribedMeal {
         DateTime.tryParse(at) == null) {
       return null;
     }
-    final entry = DescribedMeal._(text, day: day, time: time, at: at)
+    final own = switch (kept['own']) {
+      {'day': final String day, 'time': final String time}
+          when isRealIsoDate(day) && parseClock(time) != null =>
+        (day: day, time: time),
+      _ => null,
+    };
+    final entry = DescribedMeal._(text, day: day, time: time, at: at, own: own)
       .._sends = sends is int ? sends : 0
       .._maybeLogged = true;
     if (kept['before'] case final List before) {
@@ -336,8 +352,10 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
       entry._paused ? lighterModelFor(settings) : null;
 
   /// Puts [text] in line, for a meal of [day] at [time]: without them, today
-  /// and now. Call it after the consent question only.
-  DescribedMeal add(String text, {String? day, String? time}) {
+  /// and now. [own]: the day and the clock of its page, when the words name
+  /// others. Call it after the consent question only.
+  DescribedMeal add(String text,
+      {String? day, String? time, ({String day, String time})? own}) {
     final now = _clock();
     var at = now;
     while (_entries.any((e) => e.at == at.toIso8601String())) {
@@ -346,7 +364,8 @@ class DescribedMeals extends ChangeNotifier with WidgetsBindingObserver {
     final entry = DescribedMeal._(text.trim(),
         day: _dayOr(day, isoDate(now)),
         time: _timeOr(time, formatClock(now)),
-        at: at.toIso8601String());
+        at: at.toIso8601String(),
+        own: own);
     _entries.add(entry);
     _changed();
     look(entry);
@@ -807,13 +826,20 @@ Map<String, dynamic>? describedMealToLog(Map<String, dynamic> answer,
       draft.items.any((item) => item.calories.trim().isEmpty)) {
     return null;
   }
-  String total(String given, num sum) =>
-      (num.tryParse(given.trim()) ?? 0) == 0 && sum > 0 ? '$sum' : given;
+  // Nor would they for the other numbers: such a total stays as it was given,
+  // and one that was not given is left out, as a photo's (fillMissingTotals).
+  String total(String given, num sum, [String Function(MealItemDraft)? of]) =>
+      (num.tryParse(given.trim()) ?? 0) == 0 &&
+              sum > 0 &&
+              (of == null ||
+                  draft.items.every((item) => of(item).trim().isNotEmpty))
+          ? '$sum'
+          : given;
   draft
     ..calories = total(draft.calories, sums.calories)
-    ..protein = total(draft.protein, sums.protein)
-    ..carbs = total(draft.carbs, sums.carbs)
-    ..fat = total(draft.fat, sums.fat);
+    ..protein = total(draft.protein, sums.protein, (item) => item.protein)
+    ..carbs = total(draft.carbs, sums.carbs, (item) => item.carbs)
+    ..fat = total(draft.fat, sums.fat, (item) => item.fat);
   if (draft.calories.trim().isEmpty &&
       !draft.items.any((item) => item.calories.trim().isNotEmpty)) {
     return null;
@@ -823,7 +849,16 @@ Map<String, dynamic>? describedMealToLog(Map<String, dynamic> answer,
     name = name.skipLast(1);
   }
   draft.description = name.string;
-  return draft.validate().isEmpty ? draft.toAnalysis(now: now) : null;
+  if (draft.validate().isNotEmpty) return null;
+  final analysis = draft.toAnalysis(now: now);
+  for (final (key, given, sum) in [
+    ('total_protein_g', draft.protein, sums.protein),
+    ('total_carbs_g', draft.carbs, sums.carbs),
+    ('total_fat_g', draft.fat, sums.fat),
+  ]) {
+    if (given.trim().isEmpty && sum > 0) analysis.remove(key);
+  }
+  return analysis;
 }
 
 /// What is said of [entry] once it is logged, with its day when that is not

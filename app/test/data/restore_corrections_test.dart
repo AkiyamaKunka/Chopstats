@@ -192,6 +192,25 @@ void main() {
     expect(await log(), whole);
   });
 
+  test('meals corrected to other numbers here than in the file keep the '
+      'ones here, and the import counts them', () async {
+    await rig.dao.importJson(_file('1.11.0', 'export'));
+    final file =
+        jsonDecode(_file('1.11.0', 'export')) as Map<String, Object?>;
+    final meals = ((file['tables']! as Map)['meals']! as List).cast<Map>();
+    // A photo meal and a typed one, corrected once more on the old phone.
+    for (final m in meals.where((m) => m['corrected'] == 1)) {
+      m['analysis'] = jsonEncode(
+          {...jsonDecode(m['analysis'] as String) as Map, 'total_calories': 1});
+    }
+    final s = await rig.dao.importJson(jsonEncode(file));
+    expect((s.mealsDiffer, s.mealsCorrected, s.skipped['meals']), (2, 0, 4));
+    expect(s.changedAnything, isFalse);
+    expect(await log(), whole);
+    final same = await rig.dao.importJson(_file('1.11.0', 'export'));
+    expect(same.mealsDiffer, 0);
+  });
+
   test('the correction of a plate logged here from another shot of it',
       () async {
     // This phone logged shot "here-1" and set "aa11" aside as its copy.

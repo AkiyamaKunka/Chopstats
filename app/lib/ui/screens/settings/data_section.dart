@@ -972,6 +972,7 @@ String importSummaryText(AppLocalizations l, ImportSummary s) {
   ];
   final mealsKept = (s.skipped['meals'] ?? 0) -
       s.mealsCorrected -
+      s.mealsDiffer -
       s.mealsSkippedDeleted -
       (s.refused['meals'] ?? 0);
   final leftOut = s.mealsSkippedDeleted > 0 || s.refusedRecords > 0;
@@ -983,10 +984,15 @@ String importSummaryText(AppLocalizations l, ImportSummary s) {
       l.importDoneParts(parts.single)
     else if (s.noMatchingMeals)
       l.importNoMatchingMeals
-    else if (s.mealsCorrected == 0 && !leftOut)
+    else if (s.mealsCorrected == 0 && s.mealsDiffer == 0 && !leftOut)
       l.importNothingNew,
     if (s.mealsCorrected > 0) l.importMealsCorrected(s.mealsCorrected),
-    if (mealsKept > 0 && (parts.isNotEmpty || s.mealsCorrected > 0 || leftOut))
+    if (s.mealsDiffer > 0) l.importMealsDiffer(s.mealsDiffer),
+    if (mealsKept > 0 &&
+        (parts.isNotEmpty ||
+            s.mealsCorrected > 0 ||
+            s.mealsDiffer > 0 ||
+            leftOut))
       l.importMealsKept(mealsKept),
     if (s.mealsSkippedDeleted > 0) l.importDeletedLeftOut(s.mealsSkippedDeleted),
     if (s.refusedRecords > 0) l.importRefused(s.refusedRecords),
@@ -1000,6 +1006,7 @@ ImportSummary combineImportSummaries(List<ImportSummary> all) {
   final skipped = <String, int>{};
   final refused = <String, int>{};
   var thumbsAdded = 0, thumbsSkipped = 0, deleted = 0, corrected = 0;
+  var differ = 0;
   for (final s in all) {
     s.added.forEach((k, v) => added[k] = (added[k] ?? 0) + v);
     s.skipped.forEach((k, v) => skipped[k] = (skipped[k] ?? 0) + v);
@@ -1008,12 +1015,14 @@ ImportSummary combineImportSummaries(List<ImportSummary> all) {
     thumbsSkipped += s.thumbsSkipped;
     deleted += s.mealsSkippedDeleted;
     corrected += s.mealsCorrected;
+    differ += s.mealsDiffer;
   }
   return ImportSummary(added, skipped,
       thumbsAdded: thumbsAdded,
       thumbsSkipped: thumbsSkipped,
       mealsSkippedDeleted: deleted,
       mealsCorrected: corrected,
+      mealsDiffer: differ,
       refused: refused,
       // Only when every file was pictures with no meal here.
       noMatchingMeals: all.isNotEmpty && all.every((s) => s.noMatchingMeals));

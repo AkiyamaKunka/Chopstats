@@ -133,7 +133,7 @@ class MealCard extends StatelessWidget {
             if (showItems && lines.isNotEmpty) ...[
               const SizedBox(height: 8),
               for (final (i, line) in lines.indexed)
-                _FoodLine(
+                MealFoodLine(
                   onTap: onFoodTap == null ? null : () => onFoodTap!(i),
                   child: line,
                 ),
@@ -145,10 +145,10 @@ class MealCard extends StatelessWidget {
   }
 }
 
-/// The line of one food, as wide as the card's text and with no gap to the
+/// The line of one food on a meal's card, here and on a past day's page: as wide as the card's text and with no gap to the
 /// next, so that a finger on the line finds it.
-class _FoodLine extends StatelessWidget {
-  const _FoodLine({required this.child, this.onTap});
+class MealFoodLine extends StatelessWidget {
+  const MealFoodLine({super.key, required this.child, this.onTap});
 
   final Widget child;
   final VoidCallback? onTap;

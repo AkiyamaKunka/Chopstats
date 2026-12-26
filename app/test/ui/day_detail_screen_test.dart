@@ -205,6 +205,35 @@ void main() {
         }
       }
     });
+
+    testWidgets('a tap on the line of a food opens Edit meal at that food, one '
+        'on the rest of the card at its top', (tester) async {
+      await pumpApp(
+          tester,
+          DayDetailScreen(
+              dao: FakeDao()
+                ..put(foodMeal(id: 1, date: _day, items: [
+                  foodItem('Rice', 230),
+                  foodItem('Braised pork ribs', 410),
+                ])),
+              date: _day,
+              now: () => DateTime(2026, 12, 12, 9)));
+      Future<MealEditorScreen> open(Finder at) async {
+        await tester.tap(at);
+        await tester.pumpAndSettle();
+        final editor =
+            tester.widget<MealEditorScreen>(find.byType(MealEditorScreen));
+        await tester.pageBack();
+        await tester.pumpAndSettle();
+        return editor;
+      }
+
+      final atFood = await open(find.textContaining('• Braised pork ribs'));
+      expect(atFood.openItem, 1);
+      expect(atFood.focusOpenItem, isFalse, reason: 'as on Today');
+      expect((await open(find.byKey(const Key('mealRowTime')))).openItem,
+          isNull);
+    });
   });
 
   group('the arrows beside the total', () {
@@ -232,7 +261,7 @@ void main() {
       await tester.tap(after);
       await tester.pumpAndSettle();
       expect(title('Friday, Dec 11'), findsOneWidget);
-      expect(find.text('no meals logged'), findsOneWidget);
+      expect(find.text('No meals logged'), findsOneWidget);
       expect(find.byKey(const Key('dayTotalKcal')), findsNothing,
           reason: 'nothing logged is not ~0 kcal');
       expect(find.byType(MacroBreakdownBar), findsNothing);
@@ -317,8 +346,9 @@ void main() {
         tester,
         DayDetailScreen(
             dao: dao, date: _day, now: () => DateTime(2026, 12, 12, 9)));
-    expect(find.text('Nothing logged on this day yet. Tap + to add a meal.'),
-        findsOneWidget);
+    // Said once: the card says what is, the line under it what to do.
+    expect(find.text('No meals logged'), findsOneWidget);
+    expect(find.text('Tap + to add a meal.'), findsOneWidget);
     expect(find.textContaining('~0'), findsNothing,
         reason: 'not logged is not zero');
     expect(find.byKey(const Key('shareDayButton')), findsNothing);
@@ -334,7 +364,7 @@ void main() {
         tester,
         Builder(
             builder: (context) => Scaffold(
-                body: Center(
+                body: SizedBox.expand(
                     child: TextButton(
                         onPressed: () => Navigator.of(context).push(
                             MaterialPageRoute<void>(
@@ -343,7 +373,12 @@ void main() {
                                     date: _day,
                                     now: () => DateTime(2026, 12, 12, 9)))),
                         child: const Text('row'))))));
-    final at = tester.getCenter(find.text('row'));
+    // Where a meal comes up, in any font: not between two of them.
+    await tester.tap(find.text('row'));
+    await tester.pumpAndSettle();
+    final at = tester.getCenter(find.byKey(const Key('mealRow3')));
+    await tester.pageBack();
+    await tester.pumpAndSettle();
     for (final gap in const [100, 200, 300]) {
       await tester.tapAt(at);
       await tester.pump();

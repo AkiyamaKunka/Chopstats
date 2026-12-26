@@ -418,13 +418,13 @@ void main() {
       expect(find.byKey(const Key('addMealToDay')), findsNothing);
       Finder says(String text) => find.descendant(
           of: _reading, matching: find.textContaining(text));
-      expect(says('Thursday, Dec 10  ~1,534 kcal'), findsOneWidget);
+      expect(says('Thursday, Dec 10\n~1,534 kcal'), findsOneWidget);
       expect(says('Oatmeal · Ramen'), findsOneWidget);
       expect(find.byKey(const Key('historyAverage')), findsNothing);
       expect(tester.getRect(chart), place);
 
       await _tapBar(tester, twelfth);
-      expect(says('Saturday, Dec 12  no meals logged'), findsOneWidget);
+      expect(says('Saturday, Dec 12\nNo meals logged'), findsOneWidget);
       expect(tester.getRect(chart), place);
 
       await tester.tap(_reading);
@@ -450,6 +450,84 @@ void main() {
       await _pick(tester, 30);
       expect(_reading, findsNothing);
     });
+
+    testWidgets('its close button brings the average back, on a month\'s page '
+        'too', (tester) async {
+      final handle = tester.ensureSemantics();
+      await _pumpHistory(tester, _Dao(_daily(300)));
+      final close = find.byKey(const Key('historyChosenClose'));
+      final average = find.byKey(const Key('historyAverage'));
+      await _tapBar(tester, tenth);
+      expect(average, findsNothing);
+      expect(find.byTooltip('Show the average'), findsOneWidget);
+      expect(tester.getSize(close).shortestSide, greaterThanOrEqualTo(44));
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      expect(_reading, findsNothing);
+      expect(average, findsOneWidget);
+      expect(find.byKey(const Key('addMealToDay')), findsNothing);
+
+      await _pick(tester, 'All');
+      await tester.tap(find.byKey(const Key('historyMonth2026-10')));
+      await tester.pumpAndSettle();
+      await _tapBar(tester, tenth);
+      await tester.tap(close);
+      await tester.pumpAndSettle();
+      expect(average, findsOneWidget);
+      handle.dispose();
+    });
+
+    testWidgets('the average day\'s macros are not shown as that day\'s',
+        (tester) async {
+      final handle = tester.ensureSemantics();
+      await _pumpHistory(
+          tester,
+          _Dao([
+            for (final m in _daily(30))
+              _meal(m.date, 1000, protein: 50, carbs: 100, fat: 40),
+          ]));
+      final macros = find.byType(MacroBreakdownBar);
+      final said = find.semantics.byLabel(RegExp('Protein'));
+      final place = tester.getRect(macros);
+      expect(said.evaluate(), isNotEmpty);
+      await _tapBar(tester, tenth);
+      expect(macros.hitTestable(), findsNothing);
+      expect(said.evaluate(), isEmpty);
+      final hidden = tester.widget<Visibility>(
+          find.ancestor(of: macros, matching: find.byType(Visibility)).first);
+      expect(hidden.visible, isFalse);
+      expect(tester.getRect(macros), place, reason: 'the page stays still');
+      handle.dispose();
+    });
+
+    for (final (width, scale, locale) in const [
+      (320.0, 1.0, 'en'),
+      (390.0, 1.3, 'en'),
+      (320.0, 53 / 17, 'en'),
+      (375.0, 53 / 17, 'zh'),
+    ]) {
+      testWidgets('the chart holds still under each bar: $locale, $width pt, '
+          'text x${scale.toStringAsFixed(1)}', (tester) async {
+        await _pumpHistory(
+            tester,
+            _Dao([
+              for (final (i, m) in _daily(30).indexed)
+                if (i != 11) named(m.date, i.isEven ? 'Ramen' : '牛肉面',
+                    i == 0 ? 346 : 2296, '7:00 PM'),
+            ]),
+            size: Size(width, 3000),
+            scale: scale,
+            locale: Locale(locale));
+        final chart = find.byKey(const Key('calorieTrendChart'));
+        final tops = {tester.getRect(chart).top};
+        for (var i = 0; i < 30; i++) {
+          await _tapBar(tester, i);
+          expect(_reading, findsOneWidget);
+          tops.add(tester.getRect(chart).top);
+        }
+        expect(tops, hasLength(1));
+      });
+    }
 
     testWidgets('each bar the finger comes over is felt; a drag up scrolls',
         (tester) async {
@@ -506,10 +584,35 @@ void main() {
       expect(
           find.descendant(
               of: _reading,
-              matching: find.text('Oct 13 – Oct 19  ~1,000 kcal')),
+              matching: find.text('Oct 13 – Oct 19\n~1,000 kcal')),
           findsOneWidget);
     });
   });
+
+  testWidgets('at the largest text a week still says whole that its number is '
+      'the average day', (tester) async {
+    await _pumpHistory(tester, _Dao(_daily(300)),
+        size: const Size(375, 3000), scale: 53 / 17);
+    await _pick(tester, 90);
+    await _tapBar(tester, 3);
+    final line = find.descendant(
+        of: _reading, matching: find.text('Average per day'));
+    expect(tester.renderObject<RenderParagraph>(line).didExceedMaxLines,
+        isFalse);
+  });
+
+  testWidgets('the number of a chosen day is whole at the largest text',
+      (tester) async {
+    await _pumpHistory(tester, _Dao(_daily(30, kcal: 2218)),
+        size: const Size(320, 3000), scale: 53 / 17);
+    await _tapBar(tester, 18);
+    final text = tester.renderObject<RenderParagraph>(find.descendant(
+        of: _reading, matching: find.textContaining('~2,218')));
+    final at = text.text.toPlainText().indexOf('2,218');
+    final digits = text.getBoxesForSelection(
+        TextSelection(baseOffset: at, extentOffset: at + 5));
+    expect({for (final box in digits) box.top}, hasLength(1));
+  }, skip: !haveIphoneFonts);
 
   testWidgets('a day\'s row says what was eaten', (tester) async {
     final handle = tester.ensureSemantics();

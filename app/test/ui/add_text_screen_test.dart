@@ -334,6 +334,35 @@ void main() {
       expect(await sent(tester), ('2026-12-18', '07:00 PM'));
     });
 
+    testWidgets('a day in doubt stays in view, and the page on its own; it is '
+        'one tap away', (tester) async {
+      await open(tester);
+      await tester.enterText(_field, 'yesterday I had a burrito');
+      await tester.pumpAndSettle();
+      expect(chosen(tester, '2026-12-21'), isTrue);
+      await tester.enterText(_field, 'yesterday I had a burrito, same place');
+      await tester.pumpAndSettle();
+      expect(choices(tester), ['Yesterday, Dec 21', 'Today']);
+      expect(chosen(tester, '2026-12-22'), isTrue);
+      await tester.tap(_choice('2026-12-21'));
+      await tester.pumpAndSettle();
+      expect(chosen(tester, '2026-12-21'), isTrue);
+      await tester.tap(_choice('2026-12-22'));
+      await tester.pumpAndSettle();
+      expect(chosen(tester, '2026-12-22'), isTrue);
+      await tester.tap(_choice('2026-12-21'));
+      await tester.enterText(
+          _field, 'yesterday I had a burrito, same place, and a coke');
+      await tester.pumpAndSettle();
+      expect(chosen(tester, '2026-12-21'), isTrue, reason: 'as it was set');
+      expect(await sent(tester), ('2026-12-21', '07:05 PM'));
+
+      await open(tester);
+      await tester.enterText(_field, 'only coffee, I ate too much yesterday');
+      await tester.pumpAndSettle();
+      expect(await sent(tester), ('2026-12-22', '07:05 PM'));
+    });
+
     testWidgets("on yesterday's page, yesterday is that page's day",
         (tester) async {
       await open(tester, day: '2026-12-21');
@@ -486,6 +515,59 @@ void main() {
       expect((dao.saved.single.date, dao.saved.single.time),
           ('2026-12-20', '07:05 PM'));
       expect(line.entries, isEmpty);
+    });
+
+    for (final (page, words, other) in [
+      ('2026-12-20', 'Sunday lunch: roast', 'roast beef'),
+      ('2026-12-21', "Yesterday's dinner: ramen", 'ramen'),
+      ('2026-12-21', '昨晚吃了一碗面', '吃了一碗牛肉面'),
+    ]) {
+      testWidgets('"$words" on the page of that day, changed to name none: '
+          'still its day, also after a restart', (tester) async {
+        for (final restart in [false, true]) {
+          dao = FakeDao();
+          executor.nextDescribe =
+              const DescribeOutcome(error: "🚫 I couldn't detect food in that.");
+          await open(tester, day: page);
+          await tester.enterText(_field, words);
+          await tester.tap(_send);
+          await tester.pumpAndSettle();
+          executor.nextDescribe = FakeExecutor().nextDescribe;
+          if (restart) {
+            line = DescribedMeals(
+                executor: executor,
+                dao: dao,
+                settings: FakeSettings(),
+                store: store,
+                clock: () => now);
+            await line.resume();
+          }
+          await open(tester, edit: line.entries.single);
+          await tester.enterText(_field, other);
+          await tester.tap(_send);
+          await tester.pumpAndSettle();
+          expect((dao.saved.last.date, dao.saved.last.time), (page, '07:05 PM'));
+        }
+      });
+    }
+
+    testWidgets('in doubt, and chosen: Edit text shows the day as it was '
+        'chosen', (tester) async {
+      executor.nextDescribe =
+          const DescribeOutcome(error: "🚫 I couldn't detect food in that.");
+      for (final day in ['2026-12-21', '2026-12-22']) {
+        store = FakeLocalStore();
+        await open(tester);
+        await tester.enterText(_field, 'yesterday I had a rock, same place');
+        await tester.pumpAndSettle();
+        if (day == '2026-12-21') await tester.tap(_choice(day));
+        await tester.tap(_send);
+        await tester.pumpAndSettle();
+        expect(line.entries.single.day, day);
+        await open(tester, edit: line.entries.single);
+        expect(tester.widget<Semantics>(_choice(day)).properties.selected,
+            isTrue);
+      }
     });
 
     testWidgets('changed to name a day: it is offered, and the meal goes '

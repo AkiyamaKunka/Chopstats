@@ -45,7 +45,7 @@ import 'ai_consent.dart'
         confirmAiRecipientChange,
         ensureAiConsent,
         watchedRecipientUnasked;
-import 'ai_setup.dart' show openAiProvider, openAiSetup;
+import 'ai_setup.dart' show openAiProvider, openAiSetup, openDietaryProfile;
 import 'background_glue.dart' show foregroundCatchUp, tellPhotoAccess;
 import 'backup_sheets.dart';
 import 'coverage_route.dart' show photoCoverageRoute;
@@ -824,8 +824,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
   /// it.
   bool _canRevealNow() => _canCloseToTabs() && !_typingNow();
 
-  /// [_canRevealNow] but for the typing.
-  bool _canCloseToTabs() {
+  /// [_canRevealNow] but for the typing. With [logSheetToo] the Log button's
+  /// sheet closes as a page does.
+  bool _canCloseToTabs({bool logSheetToo = false}) {
     if (!mounted) return false;
     final routes = widget.routes?.routes;
     if (routes == null) {
@@ -833,7 +834,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
     } else {
       // The shell is the app's home: the navigator's first route.
       for (final route in routes.skip(1)) {
-        if (route is! PageRoute) return false;
+        final sheet = logSheetToo && route.settings.arguments == logSheet;
+        if (route is! PageRoute && !sheet) return false;
         if (route.popDisposition == RoutePopDisposition.doNotPop) {
           return false;
         }
@@ -898,8 +900,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   /// Opens the page of the waiting shortcut over Today, as its row in the Log
   /// button's sheet does ([openAddFlow]). The screens over the tabs close for
-  /// it as for a meal ([_canCloseToTabs]), and while one of them cannot, or
-  /// the user is typing, it waits as a meal does ([_onRevealConditions]).
+  /// it as for a meal ([_canCloseToTabs]), and so does that sheet. While one
+  /// of them cannot, or the user is typing, it waits as a meal does
+  /// ([_onRevealConditions]).
   ///
   /// A page that is open already is never opened twice: it stays, with what
   /// is typed in it, or comes back on top. What the shell asks by itself goes
@@ -932,7 +935,9 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
       _onBackupPrompt();
       return;
     }
-    if (!_canCloseToTabs() || _typingNow(describe: false)) return;
+    if (!_canCloseToTabs(logSheetToo: true) || _typingNow(describe: false)) {
+      return;
+    }
     shortcuts.take();
     // A way to log that closes here, with a meal logged in it, does not send
     // the app to that meal.
@@ -1573,6 +1578,7 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 onRetryScan: s.retryPhotoScan,
                 onOpenAiProvider: () => openAiProvider(context, s)
                     .then((_) => _onAiSetUpClosed()),
+                onOpenDietaryProfile: () => openDietaryProfile(context, s),
                 onFixPhotoAccess: _fixPhotoAccess,
                 onShowUncheckedPhotos:
                     s.coverage == null || s.processPhoto == null

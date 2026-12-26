@@ -1853,11 +1853,7 @@ class BackupCoordinator {
     final months = header.months.keys.toList()..sort();
     // The meals are on screen while the pictures still come in.
     if (s.changedAnything) onDataImported?.call();
-    // A backup whose meals this version mostly cannot read (a newer app's)
-    // is not taken over: the next write would leave the only good copy
-    // without them.
-    final unread = s.refused['meals'] ?? 0;
-    if (unread > 0 && unread * 2 >= header.meals) {
+    if (_mostlyUnread(s, header)) {
       return (
         RestoreSummary(
             ok: false,
@@ -1906,6 +1902,14 @@ class BackupCoordinator {
       before,
       header
     );
+  }
+
+  /// A backup whose meals this version mostly cannot read (a newer app's)
+  /// is not taken over, nor a conflicting copy given up: the next write
+  /// would leave the only good copy without them.
+  static bool _mostlyUnread(ImportSummary s, BackupHeader h) {
+    final unread = s.refused['meals'] ?? 0;
+    return unread > 0 && unread * 2 >= h.meals;
   }
 
   /// The first bytes of a local file, where its backup header is.
@@ -2165,7 +2169,8 @@ class BackupCoordinator {
         final ids = <String>{me};
         final dir = (await _tmpPath('conflicts'));
         final versions = await _t.conflicts(kRecordsFileName, dir);
-        var imported = false;
+        var imported = false, tooNew = false;
+        var added = 0, corrected = 0, deleted = 0, refused = 0;
         for (final v in versions) {
           final h = v.header;
           try {
@@ -2173,8 +2178,17 @@ class BackupCoordinator {
             // The adopted install's version as adopted is in already; a
             // later one (it took the backup back) is merged like any other.
             if (h.installId != me && !_isAdopted(h)) {
-              await _dao.importJson(await File(v.tmpPath).readAsString());
+              final s =
+                  await _dao.importJson(await File(v.tmpPath).readAsString());
               imported = true;
+              added += s.added['meals'] ?? 0;
+              corrected += s.mealsCorrected;
+              deleted += s.mealsSkippedDeleted;
+              refused += s.refusedRecords;
+              if (_mostlyUnread(s, h)) {
+                tooNew = true;
+                continue;
+              }
             }
             ids.add(h.installId);
           } catch (_) {
@@ -2182,6 +2196,14 @@ class BackupCoordinator {
           } finally {
             await _deleteQuietly(v.tmpPath);
           }
+        }
+        // A copy whose meals this version mostly cannot read stays, and so
+        // does everything else as it is, until a newer app combines them.
+        if (tooNew) {
+          _lastMerge =
+              RestoreSummary(ok: false, mealsAdded: added, refused: refused);
+          onDataImported?.call();
+          return false;
         }
         // iCloud may have kept the OTHER phone's write as the current file
         // (and ours as the conflict version): merge it too and adopt it, so
@@ -2205,6 +2227,18 @@ class BackupCoordinator {
           }
         }
         if (imported) onDataImported?.call();
+        // What the versions brought in, with what the current file did.
+        final merged = _lastMerge;
+        if (imported && (merged == null || merged.ok)) {
+          _lastMerge = RestoreSummary(
+            mealsAdded: added + (merged?.mealsAdded ?? 0),
+            thumbsAdded: merged?.thumbsAdded ?? 0,
+            mealsSkippedDeleted: deleted + (merged?.mealsSkippedDeleted ?? 0),
+            mealsCorrected: corrected + (merged?.mealsCorrected ?? 0),
+            refused: refused + (merged?.refused ?? 0),
+            failedMonths: merged?.failedMonths ?? 0,
+          );
+        }
         return _t.resolveConflicts(kRecordsFileName, ids.toList());
       });
       if (!ok) return false;

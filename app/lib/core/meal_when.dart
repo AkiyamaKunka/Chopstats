@@ -3,15 +3,20 @@
 ///
 /// English and Chinese, on the phone, with no AI. The Describe page shows
 /// what [mealWhen] finds while the user types, with a way back to its own day
-/// (ui/screens/add_flow.dart). It cannot read every sentence right, so in
-/// doubt it names no day:
+/// (ui/screens/add_flow.dart). It cannot read every sentence right. A day in
+/// doubt is not [MealWhen.sure]: the page offers it, and stays on its own.
 ///
-///  * the words name two days, or a day and today;
-///  * the day is that of something else: the pizza bought yesterday, last
-///    night's leftovers, 昨天剩的, "the same as yesterday";
-///  * the day could be another one: "last Friday" on a Sunday, "Friday" on a
-///    Friday, "12/11", a time after midnight of "last night";
-///  * it is a day to come, or more than [maxDaysBack] days ago.
+///  * The day may be that of something else: the pizza bought yesterday, last
+///    night's leftovers, 昨天剩的, "I was up late last night".
+///  * It could be another one: "last Monday" on a Thursday, 24号火鸡.
+///
+/// No day at all is named by words
+///
+///  * with two days, or a day and today;
+///  * that compare with a day ("the same as yesterday"), or tell of every one;
+///  * with a day that nothing tells: "Friday" on a Friday, "12/11", a time
+///    after midnight of "last night";
+///  * with a day to come, or one more than [maxDaysBack] days ago.
 ///
 /// Pinned sentence by sentence in test/core/meal_when_test.dart.
 library;
@@ -22,11 +27,15 @@ import 'coerce.dart' show addCalendarDays, calendarDaysBetween, isoDate;
 const int maxDaysBack = 45;
 
 class MealWhen {
-  const MealWhen({this.day, this.counted = false, this.minute});
+  const MealWhen(
+      {this.day, this.sure = true, this.counted = false, this.minute});
 
   /// The day ('YYYY-MM-DD') the words name; always before the day they were
-  /// typed on. Null when they name none, or it is in doubt.
+  /// typed on. Null when they name none.
   final String? day;
+
+  /// False when the words name [day], and the meal may be of another one.
+  final bool sure;
 
   /// [day] is only counted from the day the words were typed on ("yesterday",
   /// 前天), and has no weekday or date.
@@ -41,14 +50,16 @@ class MealWhen {
   bool operator ==(Object other) =>
       other is MealWhen &&
       other.day == day &&
+      other.sure == sure &&
       other.counted == counted &&
       other.minute == minute;
 
   @override
-  int get hashCode => Object.hash(day, counted, minute);
+  int get hashCode => Object.hash(day, sure, counted, minute);
 
   @override
-  String toString() => 'MealWhen($day${counted ? ', counted' : ''}, $minute)';
+  String toString() => 'MealWhen($day${sure ? '' : ', not sure'}'
+      '${counted ? ', counted' : ''}, $minute)';
 }
 
 /// What [words], typed at [now], say about when the meal was eaten.
@@ -56,11 +67,12 @@ MealWhen mealWhen(String words, DateTime now) {
   final text = _plain(words);
   if (text.trim().isEmpty) return const MealWhen();
   final time = _timeIn(text);
-  final (:day, :counted) = _dayIn(text, now);
+  final (:day, :sure, :counted) = _dayIn(text, now);
   if (day == null || time.pastMidnight) {
     return MealWhen(minute: time.pastMidnight ? null : time.minute);
   }
-  return MealWhen(day: isoDate(day), counted: counted, minute: time.minute);
+  return MealWhen(
+      day: isoDate(day), sure: sure, counted: counted, minute: time.minute);
 }
 
 /// Lower case, with the digits, the marks and the spaces of a Chinese
@@ -118,27 +130,36 @@ const _zhDayEnds = r'(?=$|[\s.,:;!?(~-]|那天|当天|的|' '$_zhPart|$_zhMeal|'
     '(?:$_zhNumber)?点|[0-9]{1,2}:[0-5][0-9]|'
     '[早晚夜吃喝我在去和跟又也只就])';
 
-/// Words after which nothing here can tell the day of the meal.
-final _never = _re(
-    // Food of another day, eaten now.
-    r'\b(?:left\s?-?overs?|bought|purchased|reheat\w*|rest of|day-old)\b'
-    '|剩|没有?[吃喝]完的|隔夜|买的|买了|买来|买回|打包|带回|加热'
-    '|(?<!太|天|好|很)热了|热一下|冰箱'
-    // Compared with a meal of another day.
-    r'|\bsame\b|一样|同样|照旧'
-    // Any day, a stretch of days, or a day to come.
-    r'|\b(?:every|usually|always|tomorrow|hung\s?-?over|hangover)\b'
+/// Any day, a stretch of days, or a day to come: no day is named.
+final _anyDay = _re(
+    r'\b(?:every|usually|always|tomorrow)\b'
     r'|\blast (?:week|weekend|month)\b|\bweeks? ago\b|\bmonths? ago\b'
     r'|\bother day\b|\bnext (?:week|day)\b|\bbefore last\b'
     '|每天|天天|每周|每个?星期|每晚|每早|经常|平时|明天|明早|明晚|后天'
     '|上个?月|前几天|前两天|前些天|这几天|这两天|最近|周末|几天前'
-    '|(?<![早晚])[上下](?:个?星期|个?礼拜|周)(?![一二三四五六日天])'
+    '|(?<![早晚])[上下](?:个?星期|个?礼拜|周)(?![一二三四五六日天])');
+
+/// Words after which the day may not be the one of the meal.
+final _doubt = _re(
+    // Food of another day, eaten now.
+    r'\b(?:left\s?-?overs?|bought|purchased|reheat\w*|rest of|day-old)\b'
+    '|剩|没有?[吃喝]完的|隔夜|买的|买了|买来|买回|打包|带回|加热'
+    r'|\b(?:fridge|freezer)\b'
+    '|(?<!太|天|好|很)热了|热一下|冰箱|送了|送的|给的|还剩|接着吃|继续吃'
+    // "Two slices are left", but not 还有一个鸡蛋, "and an egg".
+    '|还有(?:[0-9]+|[一二两三四五六七八九十半几]+)[块片个份盒碗袋包只串](?=\$|[\\s,.;!])'
+    // Compared with a meal of another day.
+    r'|\bsame\b|一样|同样|照旧'
+    // How that day or night was, told with what was eaten since.
+    r'|\b(?:hung\s?-?over|hangover|ate too much|overate|fasted|sick|ill'
+    r'|up late|slept|worked out|ran)\b'
+    '|吃多(?!少)|吃撑|做多(?!少)|熬夜|睡(?!觉?前)|失眠|运动|健身|生病'
     // No meal that day, or one that is told about for another reason.
     r"|\b(?:didn'?t|did not|hadn'?t|haven'?t|never) (?:really |even )?"
     r'(?:eat|have|had|eaten|sleep)\b'
     r'|\b(?:skipped|missed) (?:my )?(?:breakfast|brunch|lunch|dinner|supper'
     r'|eating|meals?)\b'
-    '|没(?:有|怎么)?吃(?!完|饱|太)|没睡|喝多|喝醉|宿醉');
+    '|没(?:有|怎么)?吃(?!完|饱|太|多)|喝多|喝醉|宿醉');
 
 /// Right before the name of a day: it is not when the meal was eaten.
 final _notBefore = _re(
@@ -179,27 +200,32 @@ final _eatenBefore = _re(r'(?:[吃喝]了?|把|了)$');
 /// The name of a day in the text.
 class _Named {
   const _Named(this.start, this.end, this.day,
-      {this.counted = false, this.night = false});
+      {this.sure = true, this.counted = false, this.night = false});
   final int start, end;
 
   /// Null: some day, and nothing tells which.
   final DateTime? day;
+
+  /// False: it could be another day, or no day at all.
+  final bool sure;
   final bool counted;
 
   /// Its evening: "last night", 昨晚.
   final bool night;
 }
 
-({DateTime? day, bool counted}) _dayIn(String text, DateTime now) {
-  const none = (day: null, counted: false);
+({DateTime? day, bool sure, bool counted}) _dayIn(String text, DateTime now) {
+  const none = (day: null, sure: true, counted: false);
   final today = DateTime(now.year, now.month, now.day);
   final named = _daysNamed(text, today);
-  if (named.isEmpty || _never.hasMatch(text)) return none;
+  if (named.isEmpty || _anyDay.hasMatch(text)) return none;
 
   final day = named.first.day;
   if (day == null || named.any((n) => n.day != day)) return none;
   final back = calendarDaysBetween(day, today);
   if (back < 1 || back > maxDaysBack) return none;
+
+  var sure = named.any((n) => n.sure) && !_doubt.hasMatch(text);
 
   // Where each kind of meal is named first.
   final meals = <int, int>{};
@@ -208,18 +234,17 @@ class _Named {
   }
   for (final n in named) {
     final before = text.substring(0, n.start), after = text.substring(n.end);
-    if (_notBefore.hasMatch(before) || _madeBefore.hasMatch(before)) {
-      return none;
-    }
+    if (_notBefore.hasMatch(before)) return none;
+    if (_madeBefore.hasMatch(before)) sure = false;
     if (_of.hasMatch(after) &&
         (meals.length > 1 ||
             !_ofMeal.hasMatch(after) &&
                 !(before.trim().isEmpty && _ofMealFirst.hasMatch(after)))) {
-      return none;
+      sure = false;
     }
     if (_madeAfter.hasMatch(after) ||
         (_orderedAfter.hasMatch(after) && _eatenBefore.hasMatch(before))) {
-      return none;
+      sure = false;
     }
     // "Eggs for breakfast, yesterday ramen for dinner" is two days.
     if (meals.length > 1 && meals.values.any((at) => at < n.start)) {
@@ -227,10 +252,10 @@ class _Named {
     }
     // "Slept badly last night, porridge for breakfast": this morning's.
     if (n.night && _partsIn(text).any((minute) => minute < _afternoon)) {
-      return none;
+      sure = false;
     }
   }
-  return (day: day, counted: named.every((n) => n.counted));
+  return (day: day, sure: sure, counted: named.every((n) => n.counted));
 }
 
 final _yesterday =
@@ -267,6 +292,13 @@ final _zhWeekday =
     _re('((?<![早晚])上上?个?|这个?|本|下下?个?|每个?)?(?:周|星期|礼拜)'
         '([一二三四五六日天])$_zhDayEnds');
 
+/// 周四烤鱼, 24号火鸡: a day with its food right after it, or a name or a
+/// number of something (一周三次, 星期五餐厅, 5号套餐).
+final _zhWeekdayBare =
+    _re('(?<![0-9一二两三四五六七八九十几每上下这本个早晚到至~-])'
+        '(上上?个?|这个?|本)?(?:周|星期|礼拜)([一二三四五六日])'
+        '(?!次|顿|回|个|到|至|[-~]|餐厅|明治|[一二三四五六日天](?![碗个份盘盒杯块片只串条根]))');
+
 /// The oldest day of last month that is named without its month: 29号.
 const _bareDateBack = 20;
 
@@ -286,11 +318,15 @@ final _zhMonthDay = _re('(?:(20\\d\\d)年)?(?<![0-9一二三四五六七八九�
     '($_zhNumber)月($_zhNumber)(?:[日号]|(?![0-9个份~-]))');
 final _zhDate = _re('(?<![0-9月一二三四五六七八九十])($_zhNumber)[号日]'
     '$_zhDayEnds');
+final _zhDateBare = _re('(?<![0-9月一二三四五六七八九十])($_zhNumber)号'
+    '(?![桌楼线店门餐套房机厅箱柜窗仓院库馆档铺摊台位球菜汤面粉店链到至~-])');
 
 List<_Named> _daysNamed(String text, DateTime today) {
   final all = <_Named>[];
-  void add(Match m, DateTime? day, {bool counted = false, bool night = false}) =>
-      all.add(_Named(m.start, m.end, day, counted: counted, night: night));
+  void add(Match m, DateTime? day,
+          {bool sure = true, bool counted = false, bool night = false}) =>
+      all.add(_Named(m.start, m.end, day,
+          sure: sure, counted: counted, night: night));
   DateTime back(int days) => addCalendarDays(today, -days);
 
   for (final m in _yesterday.allMatches(text)) {
@@ -338,14 +374,18 @@ List<_Named> _daysNamed(String text, DateTime today) {
         !(_afterMeal.hasMatch(before) && _clauseEnds.hasMatch(after))) {
       continue; // a Sunday roast, TGI Friday's
     }
-    add(m, _weekdayOf(cue, _weekdays[m[2]!.substring(0, 3)]!, today, past));
+    final weekday = _weekdays[m[2]!.substring(0, 3)]!;
+    add(m, _weekdayOf(cue, weekday, today, past),
+        sure: _oneDay(cue, weekday, today));
   }
   for (final m in _weekdayShort.allMatches(text)) {
     final before = text.substring(0, m.start);
     if (m[1] == null && !_clauseStart.hasMatch(before)) continue;
-    add(m, _weekdayOf(m[1], _weekdays[m[2]!.substring(0, 3)]!, today, past));
+    final weekday = _weekdays[m[2]!.substring(0, 3)]!;
+    add(m, _weekdayOf(m[1], weekday, today, past),
+        sure: _oneDay(m[1], weekday, today));
   }
-  for (final m in _zhWeekday.allMatches(text)) {
+  void zhWeekday(Match m, {bool sure = true}) {
     final weekday = _weekdays[m[2]]!;
     // Weeks begin on Monday: 上周日 is the end of the week before.
     DateTime of(int weeks) =>
@@ -357,8 +397,10 @@ List<_Named> _daysNamed(String text, DateTime today) {
       _ when cue.startsWith('上') => of(1),
       _ when cue.startsWith('这') || cue == '本' => of(0),
       _ => null,
-    });
+    }, sure: sure);
   }
+
+  _zhWeekday.allMatches(text).forEach(zhWeekday);
 
   for (final m in _monthDay.allMatches(text)) {
     add(m, _date(_months.indexOf(m[1]!.substring(0, 3)) + 1, int.parse(m[2]!),
@@ -385,8 +427,7 @@ List<_Named> _daysNamed(String text, DateTime today) {
   }
   // The day of this month, or of the last one when that is still to come and
   // not long ago: 26号 on the 25th is a slip.
-  for (final m in _onThe.allMatches(text).followedBy(
-      _zhDate.allMatches(text))) {
+  void dateOnly(Match m, {bool sure = true}) {
     final date = _number(m[1]!);
     final here = DateTime(today.year, today.month, date);
     final before = DateTime(today.year, today.month - 1, date);
@@ -395,13 +436,31 @@ List<_Named> _daysNamed(String text, DateTime today) {
         : before.day == date &&
                 calendarDaysBetween(before, today) <= _bareDateBack
             ? before
-            : null);
+            : null,
+        sure: sure);
+  }
+
+  _onThe.allMatches(text).followedBy(_zhDate.allMatches(text)).forEach(dateOnly);
+
+  // Only where nothing else names a day.
+  if (all.isEmpty) {
+    for (final m in _zhWeekdayBare.allMatches(text)) {
+      zhWeekday(m, sure: false);
+    }
+    for (final m in _zhDateBare.allMatches(text)) {
+      dateOnly(m, sure: false);
+    }
   }
   return all;
 }
 
-/// The [weekday] that "[cue] Friday" is on. Null for a day to come, and for
-/// one that people mean differently.
+/// Whether everybody means the same day by "[cue] Friday". "Last Monday", on a
+/// Thursday, is three days ago or ten.
+bool _oneDay(String? cue, int weekday, DateTime today) =>
+    cue != 'last' || weekday >= today.weekday;
+
+/// The [weekday] that "[cue] Friday" is on: the latest one, where people mean
+/// different ones ([_oneDay]). Null for a day to come.
 DateTime? _weekdayOf(String? cue, int weekday, DateTime today,
     DateTime? Function(int weekday) past) {
   final days = (today.weekday - weekday) % 7;
@@ -409,8 +468,7 @@ DateTime? _weekdayOf(String? cue, int weekday, DateTime today,
   final here = days < today.weekday;
   return switch (cue) {
     'last' when days == 0 => addCalendarDays(today, -7),
-    // On a Sunday, two days ago or nine?
-    'last' => here ? null : past(weekday),
+    'last' => past(weekday),
     'past' || 'this past' => addCalendarDays(today, days == 0 ? -7 : -days),
     'this' => here ? addCalendarDays(today, -days) : null,
     'next' || 'coming' || 'this coming' => null,
@@ -498,6 +556,13 @@ final _clock24 = _re(r'(?<![\d:/.])(\d{1,2}):([0-5]\d)(?![\d:]| ?[ap]\.?m\b)');
 final _atHour = _re(r"\b(?:at|around|at about|at around) (\d{1,2})(?= ?(?:$|[,.:;!?)\n](?!\d)|o'?clock\b"
     r'|(?:i|we|for|in|on|last|yesterday|with|and)\b))'
     r"|\b(\d{1,2}) o'?clock\b");
+
+/// "At 11 ramen": a clock with the food right after it, or a name or a number
+/// of something (at 5 Guys, at 3 places).
+final _atHourFood = _re(r'\bat (\d{1,2}) (?!(?:guys|eleven|rivers|leaves|seasons'
+    r'|napkins?|clubs?|stars?|oz|g|kg|ml|lbs?|pieces?|slices?|cups?|bowls?'
+    r'|different|places?|restaurants?|bars?|people|friends|of|min\w*|k?cal\w*'
+    r'|degrees|percent|[ap]\.? ?m)\b)[a-z]');
 final _zhClock = _re('(昨晚|前晚|昨夜|今晚|$_zhPart|[早晚])? ?'
     // 周一八点 is 8 o'clock, 周三点了火锅 is none.
     '(?:(?<![0-9.一二三四五六七八九十周期拜])|(?<=(?:周|星期|礼拜)[一二三四五六]))'
@@ -563,6 +628,12 @@ final _zhClock = _re('(昨晚|前晚|昨夜|今晚|$_zhPart|[早晚])? ?'
     }
     add(_number(number), _zhMinutes(more),
         near: part == null ? null : _minuteOf[part] ?? _minuteOf['晚上']);
+  }
+  if (clocks.isEmpty && usual.length == 1) {
+    for (final m in _atHourFood.allMatches(text)) {
+      final hour = int.parse(m[1]!);
+      if (hour >= 1 && hour <= 12) add(hour, 0);
+    }
   }
   if (clocks.isNotEmpty) {
     return (

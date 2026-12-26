@@ -252,11 +252,12 @@ class _SettingsScreenState extends State<SettingsScreen>
   /// settings). Unknown/null keeps the row hidden.
   bool _notificationsOff = false;
 
-  /// Android: whether the app has asked for the notification permission
-  /// (notification_permission.dart). Until it has, the notifications-off
-  /// row's button asks (Allow notifications); after, it opens the app's
-  /// notification settings. Always true off Android.
-  bool _notificationsAsked = true;
+  /// Whether the app has asked for the notification permission
+  /// (notification_permission.dart; on iOS, since it was opened). Until it
+  /// has, the notifications-off row is no fault and its button asks (Allow
+  /// notifications); after, it opens the app's notification settings.
+  /// Not asked until the answer is read: no red that then turns grey.
+  bool _notificationsAsked = !notificationPermissionInContext;
 
   /// The armed daily-summary slot; null once probed = nothing armed.
   DateTime? _nextSummary;
@@ -452,7 +453,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     if (!mounted) return;
     final off = enabled == false;
     if (off != _notificationsOff) setState(() => _notificationsOff = off);
-    // Only the button's label waits on this; what it does reads the flag
+    // The row's words wait on this; what its button does reads the flag
     // itself (fixNotificationsOff).
     if (!off || !notificationPermissionInContext) return;
     final asked = await notificationPermissionAsked();
@@ -1013,7 +1014,7 @@ class _SettingsScreenState extends State<SettingsScreen>
     final s = widget.settings;
     final provider = providerDisplayLabel(l10n, s.provider, s.serverBackend);
     final android = defaultTargetPlatform == TargetPlatform.android;
-    final text = !_watcherEnabled
+    final text = joinCjkSpaces(!_watcherEnabled
         ? l10n.settingsPhotosFooterOff(provider, _lookbackDays)
         // With the phone's own switch for it off, there is no background
         // check to promise.
@@ -1021,11 +1022,11 @@ class _SettingsScreenState extends State<SettingsScreen>
             ? l10n.settingsPhotosFooterOnOpen(provider)
             : android
                 ? l10n.settingsPhotosFooterOnAndroid(provider)
-                : l10n.settingsPhotosFooterOnIos(provider);
+                : l10n.settingsPhotosFooterOnIos(provider));
     // Android: why Meta glasses photos starts off there (owner decision 8,
     // AppSettings.defaultWatchGlasses): no food check on the phone.
     return [
-      joinCjkSpaces(text),
+      text,
       // What the near-copy switch does: its name alone does not say which
       // photos are left out.
       if (_watcherEnabled && _skipNearCopies) l10n.settingsNearCopiesFooter,
@@ -1251,6 +1252,16 @@ class _SettingsScreenState extends State<SettingsScreen>
                 value: _mealCards,
                 onChanged: (v) => _toggleMealCards(v),
               ),
+            // With the summary on, its own notice says it.
+            if (_watcherEnabled &&
+                _mealCards &&
+                _notificationsOff &&
+                !_summaryEnabled)
+              _notificationsOffRow(theme,
+                  off: context.l10n.mealCardsOffHint,
+                  allow: context.l10n.mealCardsAllowHint,
+                  hintKey: const Key('mealCardsOffHint'),
+                  buttonKey: const Key('mealCardsOffOpenSettings')),
             // The near-copy rule (core/near_copy.dart, 2026-11-30): an
             // automatic photo that looks the same as one taken within
             // minutes of it, which already has a verdict, is neither sent
@@ -1432,7 +1443,12 @@ class _SettingsScreenState extends State<SettingsScreen>
                 value: AppFormats.hm(context, _reportTime),
                 onTap: _pickReportTime,
               ),
-              if (_notificationsOff) _notificationsOffRow(theme),
+              if (_notificationsOff)
+                _notificationsOffRow(theme,
+                    off: context.l10n.notificationsOffHint,
+                    allow: context.l10n.notificationsAllowHint,
+                    hintKey: const Key('notificationsOffHint'),
+                    buttonKey: const Key('notificationsOffOpenSettings')),
               if (_summaryRestricted)
                 _summaryWarningRow(
                   theme,
@@ -1475,19 +1491,31 @@ class _SettingsScreenState extends State<SettingsScreen>
   ];
 
   /// Shown only when the OS reports notifications OFF: without this the
-  /// daily summary simply never arrives and nothing on the phone says why.
+  /// daily summary (or a meal's card) simply never arrives and nothing on
+  /// the phone says why.
   ///
-  /// Until the app has asked for the permission the button asks (a dialog,
-  /// once); after, or when no dialog comes, it opens the app's notification
-  /// settings, where a denial is undone — App info on an older native
-  /// Android build, the app's page in Settings on iOS
-  /// ([fixNotificationsOff]).
-  Widget _notificationsOffRow(ThemeData theme) => _summaryWarningRow(
+  /// Until the app has asked for the permission the line is grey, in the
+  /// words of [allow] (a new iPhone reports OFF too, and its user has
+  /// refused nothing), and the button asks (a dialog, once); after, or when
+  /// no dialog comes, it opens the app's notification settings, where a
+  /// denial is undone — App info on an older native Android build, the
+  /// app's page in Settings on iOS ([fixNotificationsOff]).
+  Widget _notificationsOffRow(
+    ThemeData theme, {
+    required String off,
+    required String allow,
+    required Key hintKey,
+    required Key buttonKey,
+  }) =>
+      _summaryWarningRow(
         theme,
-        icon: Icons.notifications_off_outlined,
-        hint: context.l10n.notificationsOffHint,
-        hintKey: const Key('notificationsOffHint'),
-        buttonKey: const Key('notificationsOffOpenSettings'),
+        icon: _notificationsAsked
+            ? Icons.notifications_off_outlined
+            : Icons.notifications_none_outlined,
+        hint: _notificationsAsked ? off : allow,
+        hintKey: hintKey,
+        warning: _notificationsAsked,
+        buttonKey: buttonKey,
         buttonLabel: _notificationsAsked
             ? context.l10n.openSystemSettings
             : context.l10n.notificationsAllowAction,
@@ -1499,14 +1527,15 @@ class _SettingsScreenState extends State<SettingsScreen>
             : null,
       );
 
-  /// Why the daily summary cannot arrive, in red, with the system-settings
-  /// button that fixes it.
+  /// Why the daily summary cannot arrive, in red ([warning]), with the
+  /// system-settings button that fixes it.
   Widget _summaryWarningRow(
     ThemeData theme, {
     required IconData icon,
     required String hint,
     required Key hintKey,
     required Key buttonKey,
+    bool warning = true,
     String? buttonLabel,
     Future<void> Function()? onPressed,
   }) {
@@ -1516,6 +1545,7 @@ class _SettingsScreenState extends State<SettingsScreen>
       icon: icon,
       text: hint,
       textKey: hintKey,
+      warning: warning,
       buttonKey: buttonKey,
       buttonLabel: buttonLabel ?? context.l10n.openSystemSettings,
       onPressed: open == null ? null : onPressed ?? open,
@@ -1618,7 +1648,9 @@ class _SettingsScreenState extends State<SettingsScreen>
       title: l.settingsSectionRestaurant,
       value: paused
           ? l.restaurantRowPaused
-          : restaurantModeLabel(l, widget.settings.restaurantAssist),
+          : restaurantAssistUnavailable(l, widget.settings, controls)
+              ? l.restaurantRowUnavailable
+              : restaurantModeLabel(l, widget.settings.restaurantAssist),
       onTap: () async {
         await Navigator.of(context).push(MaterialPageRoute(
           builder: (_) => RestaurantAssistPage(

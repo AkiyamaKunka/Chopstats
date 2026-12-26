@@ -107,7 +107,10 @@ void main() {
           ],
         };
         expect(a.extractText(reply('hi')), 'hi');
-        expect(() => a.extractText(reply(null)), throwsA(isA<TypeError>()));
+        // A reply without text: asked for once more, then final.
+        for (final none in [null, '', ' \n']) {
+          expect(() => a.extractText(reply(none)), throwsA(isA<Exception>()));
+        }
         expect(
           () => a.extractText({'choices': <Object>[]}),
           throwsA(isA<StateError>()),

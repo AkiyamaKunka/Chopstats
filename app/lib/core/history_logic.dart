@@ -263,11 +263,14 @@ final class HistorySummary {
   }
 
   /// Whether the average of the days [before] says something about [now]'s:
-  /// each has meals on three days (Body's rule for its weights), and the days
-  /// before on at least half as many as now, or a month would be compared
-  /// with the few days its log began with.
+  /// each has meals on three days (Body's rule for its weights), and on at
+  /// least half as many as the other, or a month would be compared with the
+  /// few days its log began with, or a few dinners out with a whole month.
   static bool _comparable(AverageDay now, AverageDay before) =>
-      now.days >= 3 && before.days >= 3 && before.days * 2 >= now.days;
+      now.days >= 3 &&
+      before.days >= 3 &&
+      before.days * 2 >= now.days &&
+      now.days * 2 >= before.days;
 
   /// The page of one week or month, day by day: [period] is a bar or a row
   /// of the range [days] were read for.

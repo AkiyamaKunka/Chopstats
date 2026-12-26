@@ -609,10 +609,9 @@ void main() {
       }
     });
 
-    test('an empty answer about a photo is asked for again, at once',
-        () async {
+    test('an empty answer about a photo is asked for once more', () async {
       for (final blank in ['', '   \n    ']) {
-        for (final (blanks, calls) in [(1, 2), (2, 3), (9, 3)]) {
+        for (final (blanks, calls) in [(1, 2), (2, 2), (9, 2)]) {
           var sent = 0;
           final a = await analyzerOf('deepseek', MockClient((r) async {
             sent++;
@@ -622,9 +621,9 @@ void main() {
           }));
           final out = await a.analyzePhoto(photo);
           expect(sent, calls, reason: '$blanks empty');
-          expect(out.analysis?['total_calories'], blanks < 3 ? 500 : null,
+          expect(out.analysis?['total_calories'], blanks < 2 ? 500 : null,
               reason: '$blanks empty');
-          expect(out.error, blanks < 3 ? isNull : isNotNull);
+          expect(out.error, blanks < 2 ? isNull : isNotNull);
 
           sent = 0;
           await a.leftoverIntent(photo, '{}');

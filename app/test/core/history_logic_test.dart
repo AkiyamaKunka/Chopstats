@@ -500,6 +500,22 @@ void main() {
           isNull,
           reason: 'a log of five weeks: 7 days say nothing about 29');
     });
+
+    test('nor a few days now against a full month before', () {
+      List<DayIntake> log(DateTime from, DateTime to) => [
+            ..._every(from, to, kcal: 1500),
+            for (final day in const ['2026-12-05', '2026-12-12', '2026-12-19'])
+              _day(day, 2500),
+          ];
+      expect(
+          change(HistoryRange.days30,
+              log(DateTime(2026, 10, 23), DateTime(2026, 11, 21))),
+          isNull);
+      expect(
+          change(HistoryRange.days90,
+              log(DateTime(2026, 6, 25), DateTime(2026, 9, 22))),
+          isNull);
+    });
   });
 
   test('a day says what was eaten on it, in its bar and its row', () {

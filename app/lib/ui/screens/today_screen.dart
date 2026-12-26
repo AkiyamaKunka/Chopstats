@@ -123,6 +123,10 @@ class TodayScreen extends StatefulWidget {
   /// the scan; and its way to full photo access, while the app cannot see
   /// every photo. Null shows no button.
   final VoidCallback? onOpenAiProvider;
+
+  /// Opens the dietary profile, where one that is too long for the service
+  /// is shortened.
+  final VoidCallback? onOpenDietaryProfile;
   final Future<void> Function()? onFixPhotoAccess;
 
   /// That row's Photo Coverage button, for photos no scan sends by itself.
@@ -168,6 +172,7 @@ class TodayScreen extends StatefulWidget {
       this.restoring,
       this.onRetryScan,
       this.onOpenAiProvider,
+      this.onOpenDietaryProfile,
       this.onFixPhotoAccess,
       this.onShowUncheckedPhotos,
       this.similarPhotos,
@@ -725,12 +730,21 @@ class TodayScreenState extends State<TodayScreen>
                   final settings => (model) =>
                       useLighterModel(context, settings, model),
                 },
-                pausedFix: () => switch (widget.settings) {
-                      final settings?
-                          when autoScanFixedInProvider(settings) =>
-                        widget.onOpenAiProvider,
-                      _ => null,
+                pausedFix: switch (widget.settings) {
+                  null => null,
+                  final settings => () {
+                      final fix = autoScanPausedFix(settings);
+                      return (
+                        fix,
+                        switch (fix) {
+                          AutoScanFix.none => null,
+                          AutoScanFix.provider => widget.onOpenAiProvider,
+                          AutoScanFix.dietaryProfile =>
+                            widget.onOpenDietaryProfile,
+                        }
+                      );
                     },
+                },
                 onFixAccess: widget.onFixPhotoAccess),
           if (widget.restoring case final restoring?)
             RestoringRow(progress: restoring),

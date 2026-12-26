@@ -40,6 +40,9 @@ Future<MealsDao> openFoodLog() async {
   }
 }
 
+/// What an import made of a corrected meal of the file that is here already.
+enum _Correction { none, taken, differs }
+
 class SqfliteMealsDao
     implements
         MealsDao,
@@ -1591,7 +1594,7 @@ class SqfliteMealsDao
     final skipped = <String, int>{};
     final refused = <String, int>{...envelope.unreadable};
     void refuse(String table) => refused[table] = (refused[table] ?? 0) + 1;
-    var mealsSkippedDeleted = 0, mealsCorrected = 0;
+    var mealsSkippedDeleted = 0, mealsCorrected = 0, mealsDiffer = 0;
     var thumbsAdded = 0, thumbsSkipped = 0;
     var thumbsMatched = 0;
 
@@ -1694,9 +1697,14 @@ class SqfliteMealsDao
               await write();
             }
             if (await _importRowExists(txn, table, row, photoless)) {
-              if (table == 'meals' &&
-                  await _takeCorrection(txn, row, photoless, here!)) {
-                mealsCorrected++;
+              if (table == 'meals') {
+                switch (await _takeCorrection(txn, row, photoless, here!)) {
+                  case _Correction.taken:
+                    mealsCorrected++;
+                  case _Correction.differs:
+                    mealsDiffer++;
+                  case _Correction.none:
+                }
               }
               s++;
               continue;
@@ -1716,7 +1724,8 @@ class SqfliteMealsDao
               final plate = loggedHere[row];
               if (plate != null &&
                   await _takeCorrection(txn, row, photoless, here!,
-                      photoHere: plate)) {
+                          photoHere: plate) ==
+                      _Correction.taken) {
                 mealsCorrected++;
               }
               s++;
@@ -1833,6 +1842,7 @@ class SqfliteMealsDao
         thumbsSkipped: thumbsSkipped,
         mealsSkippedDeleted: mealsSkippedDeleted,
         mealsCorrected: mealsCorrected,
+        mealsDiffer: mealsDiffer,
         refused: refused,
         noMatchingMeals: onlyPictures && thumbsMatched == 0);
   }
@@ -2317,30 +2327,28 @@ class SqfliteMealsDao
   /// ([row], found here by [_importRowExists]) onto the meal here, when
   /// nobody has changed that one: on a new phone the photo scan may have
   /// logged the same photo again before a restore, and its estimate stayed,
-  /// here and then in the next backup. Returns whether it did.
+  /// here and then in the next backup. Returns what came of it.
   ///
   /// The meal keeps its id, picture, source and ledger row; its day and
   /// time are the file's, as an edit can move those too. One edited here
-  /// stays as it is, whatever the file says, and so do several that share
+  /// stays as it is, whatever the file says ([_Correction.differs] when its
+  /// numbers are others), and so do several that share
   /// the photo or the stamp: which one was meant is not known. [photoHere]
   /// is the photo of the meal here when it is another shot of the plate
   /// ([_loggedFromAnotherShot]).
-  static Future<bool> _takeCorrection(
+  static Future<_Correction> _takeCorrection(
       DatabaseExecutor txn,
       Map<String, Object?> row,
       Map<(int, String), bool> photoless,
       _MealsHere mealsHere,
       {String? photoHere}) async {
-    if (row['corrected'] != 1) return false;
+    if (row['corrected'] != 1) return _Correction.none;
     final analysis = row['analysis'], date = row['date'], time = row['time'];
     if (analysis is! String || date is! String || time is! String) {
-      return false;
+      return _Correction.none;
     }
-    try {
-      if (jsonDecode(analysis) is! Map) return false;
-    } on FormatException {
-      return false;
-    }
+    final numbers = _totalsIn(analysis);
+    if (numbers == null) return _Correction.none;
     // A file may write it as text, which is read as the number 1.0.
     final chat = switch (row['chat_id']) {
       final double d when d == d.roundToDouble() => d.toInt(),
@@ -2349,23 +2357,24 @@ class SqfliteMealsDao
     final stamp = row['timestamp'];
     final photo = photoHere ?? row['image_hash'];
     final hasPhoto = photo is String && photo.isNotEmpty;
-    final int? id;
-    if (hasPhoto) {
-      final here = await txn.query('meals',
-          columns: const ['id', 'corrected'],
-          where: 'chat_id = ? AND image_hash = ?',
-          whereArgs: [chat, photo],
-          limit: 2);
-      id = here.length == 1 && here.single['corrected'] != 1
-          ? here.single['id'] as int
-          : null;
-    } else {
-      // No index has the stamp, so it is not asked for row by row.
-      id = chat is int && stamp is String && photoless[(chat, stamp)] == false
-          ? mealsHere.onlyTyped(chat, stamp)
-          : null;
+    // No index has the stamp, so it is not asked for row by row.
+    final typed = !hasPhoto && chat is int && stamp is String
+        ? mealsHere.onlyTyped(chat, stamp)
+        : null;
+    if (!hasPhoto && typed == null) return _Correction.none;
+    final here = await txn.query('meals',
+        columns: const ['id', 'corrected', 'analysis'],
+        where: hasPhoto ? 'chat_id = ? AND image_hash = ?' : 'id = ?',
+        whereArgs: hasPhoto ? [chat, photo] : [typed],
+        limit: 2);
+    if (here.length != 1) return _Correction.none;
+    if (here.single['corrected'] == 1) {
+      final kept = here.single['analysis'];
+      return kept is String && _totalsIn(kept) != numbers
+          ? _Correction.differs
+          : _Correction.none;
     }
-    if (id == null) return false;
+    final id = here.single['id'] as int;
     final changed = await txn.update(
         'meals',
         {'analysis': analysis, 'date': date, 'time': time, 'corrected': 1},
@@ -2374,7 +2383,23 @@ class SqfliteMealsDao
     if (changed > 0 && !hasPhoto) {
       await _notePhotoless(txn, id, row, photoless);
     }
-    return changed > 0;
+    return changed > 0 ? _Correction.taken : _Correction.none;
+  }
+
+  /// The four totals of a stored analysis; null when it is none.
+  static (num, num, num, num)? _totalsIn(String analysis) {
+    try {
+      final a = jsonDecode(analysis);
+      if (a is! Map) return null;
+      return (
+        safeNumber(a['total_calories']),
+        safeNumber(a['total_protein_g']),
+        safeNumber(a['total_carbs_g']),
+        safeNumber(a['total_fat_g']),
+      );
+    } on FormatException {
+      return null;
+    }
   }
 
   /// Identity per table — the dedup rule that makes re-importing the same

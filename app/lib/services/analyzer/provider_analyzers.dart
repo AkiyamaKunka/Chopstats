@@ -544,7 +544,9 @@ abstract class _HttpVisionAnalyzer
             prompt: prompt, jpegBytes: sendBytes, recentMeals: recent);
       } on _ProviderException catch (e) {
         // An empty answer gets one more try: the next one most often has the
-        // meal (DeepSeek and OpenRouter advise it). Empty again it is final,
+        // meal. In JSON mode DeepSeek puts spaces in the place of an answer
+        // that is no JSON, and says to ask again
+        // (api-docs.deepseek.com/guides/json_mode). Empty again it is final,
         // as each one can be billed, and reads as any answer that cannot be
         // used. Not sent again without the consent: the photo is kept.
         if (e.emptyAnswer) {
@@ -570,19 +572,9 @@ abstract class _HttpVisionAnalyzer
             retryAfter: e.retryAfter,
             wall: sw.elapsed);
       }
-      if (_noAnswer(text) &&
-          attempt < maxAttempts &&
-          await consent.stillGiven()) {
-        continue;
-      }
       return photoOutcomeFromReply(text, sw);
     }
   }
-
-  /// An answer to a photo with nothing in it. In JSON mode DeepSeek puts
-  /// spaces in the place of an answer that is no JSON, and says to ask again
-  /// (api-docs.deepseek.com/guides/json_mode). At once: nothing is busy.
-  static bool _noAnswer(String text) => text.trim().isEmpty;
 
   /// Waits for a text request that met the server's busy verdict: 5, 10,
   /// 15, 20, 25 and 30 s (~105 s), enough for one 20-60 s photo run plus
@@ -653,17 +645,20 @@ abstract class _HttpVisionAnalyzer
     if (stillWanted?.call() == false || !await consent.stillGiven()) {
       return const LeftoverOutcome(null);
     }
+    var emptyOnce = false;
     for (var attempt = 1;; attempt++) {
       try {
         final text = await _post(prompt: prompt, jpegBytes: sendBytes);
-        if (_noAnswer(text) &&
-            attempt < maxAttempts &&
-            stillWanted?.call() != false &&
-            await consent.stillGiven()) {
-          continue;
-        }
         return LeftoverOutcome(leftoverFromReply(text));
       } on _ProviderException catch (e) {
+        // One more try for an empty answer, as for a photo of a meal.
+        if (e.emptyAnswer && !emptyOnce) {
+          emptyOnce = true;
+          await _sleep(const Duration(seconds: 1));
+          if (stillWanted?.call() != false && await consent.stillGiven()) {
+            continue;
+          }
+        }
         if (attempt < maxAttempts &&
             e.transient &&
             e.retryInPlace &&

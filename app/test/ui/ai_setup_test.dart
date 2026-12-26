@@ -250,10 +250,11 @@ void main() {
       await _tap(tester, _setUp);
       await _tap(tester, find.byKey(const Key('apiKeyPaste')));
       expect(w.settings.apiKey, key);
+      await _tap(tester, find.byKey(const Key('aiConsentAllow')));
       expect(w.processed, hasLength(1), reason: 'nothing goes by itself');
       await _tap(tester, find.byKey(const Key('apiKeyDone')));
       expect(find.byType(ApiKeyProviderPage), findsNothing);
-      await _tap(tester, find.byKey(const Key('aiConsentAllow')));
+      expect(_question, findsNothing, reason: 'it was answered there');
       expect(w.processed, hasLength(2));
       expect(w.processed.last.assetId, 'a0');
       expect(find.byType(MealResultSheet), findsOneWidget);
