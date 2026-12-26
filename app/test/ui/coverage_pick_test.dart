@@ -119,7 +119,7 @@ void main() {
       library.assets = [photo(1, 8)];
       dao.ledger['h1'] = IngestionStatus.skipped;
       await pumpApp(tester, screen(logManually: (_) async => false),
-          size: const Size(390, 2400), scale: 53 / 17, locale: Locale(lang));
+          size: const Size(390, 4800), scale: 53 / 17, locale: Locale(lang));
       await tester.tap(find.byKey(const Key('runCoverageCheck')));
       await tester.pumpAndSettle();
       expect(tester.takeException(), isNull);

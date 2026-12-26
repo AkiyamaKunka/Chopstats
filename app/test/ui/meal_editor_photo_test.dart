@@ -430,7 +430,7 @@ void main() {
           small: _small,
           large: _large,
           noteCorrector: executor,
-          size: const Size(390, 1600));
+          size: const Size(390, 2400));
       await tester.enterText(_key('mealNoteField'), 'only half the rice');
       await tester.pump();
       await tester.tap(_key('mealNoteSend'));

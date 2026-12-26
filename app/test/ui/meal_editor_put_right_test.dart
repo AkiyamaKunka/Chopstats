@@ -43,7 +43,7 @@ Future<(FakeDao, FakeExecutor)> _open(
   Meal? meal,
   bool newMeal = false,
   int? openItem,
-  Size size = const Size(390, 1800),
+  Size size = const Size(390, 2600),
   Locale locale = const Locale('en'),
   double scale = 1,
 }) async {
