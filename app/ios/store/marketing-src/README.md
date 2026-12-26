@@ -1,7 +1,9 @@
 # Captioned App Store screenshots (source)
 
 Eight captioned, slide-style screenshots per language for the App Store page of
-Chopstats · 筷拍, built from real **1.10.0** screens (demo data).
+Chopstats · 筷拍, built from real **1.10.0** screens (demo data). The Chinese
+name is 动筷日记 from the next version on: before the zh-Hans set is used, its
+captures are taken again and the captions of `03` and `08` get the new name.
 The rendered PNGs live in `../screenshots-marketing/en-US/` and
 `../screenshots-marketing/zh-Hans/`.
 The plain screenshots in `../screenshots/` show 1.6.0 (the set of the 1.6.0

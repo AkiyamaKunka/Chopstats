@@ -1,4 +1,4 @@
-Chopstats · 筷拍 turns your food photos into calorie and macro estimates using the AI service you choose, with your own API key. There is no account to create and no server of ours in between.
+Chopstats turns your food photos into calorie and macro estimates using the AI service you choose, with your own API key. There is no account to create and no server of ours in between.
 
 HOW IT WORKS
 • Take meal photos the way you already do. Pick one with Android's photo picker, or share it into Chopstats from Google Photos or another app.

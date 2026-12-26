@@ -258,14 +258,14 @@ class _SystemNavBarStyleState extends State<_SystemNavBarStyle> {
   }
 }
 
-/// The app's name in [locale]: 筷拍 in Chinese, Chopstats otherwise, as
+/// The app's name in [locale]: 动筷日记 in Chinese, Chopstats otherwise, as
 /// the launcher shows it (Android res/values-zh and values-b+zh+Hant
 /// strings.xml, iPhone zh-Hans InfoPlist.strings). It is the task's title,
 /// which Android's Recents and app switcher show beside the launcher label
-/// when the two differ: fixed English, a Chinese phone read "筷拍
-/// Chopstats" there (RECENTS-1, 2026-11-24).
+/// when the two differ: fixed English, a Chinese phone read both
+/// names there (RECENTS-1, 2026-11-24).
 String appTitleFor(Locale locale) =>
-    locale.languageCode == 'zh' ? '筷拍' : 'Chopstats';
+    locale.languageCode == 'zh' ? '动筷日记' : 'Chopstats';
 
 class CalorieTrackerApp extends StatefulWidget {
   final UiServices services;
@@ -1728,7 +1728,7 @@ class _StartupErrorAppState extends State<StartupErrorApp>
                         ),
                         const SizedBox(height: 12),
                         Text(
-                            zh ? '筷拍无法启动。' : 'Chopstats could not start.',
+                            zh ? '动筷日记无法启动。' : 'Chopstats could not start.',
                             textAlign: TextAlign.center,
                             style: text.titleMedium),
                         const SizedBox(height: 8),

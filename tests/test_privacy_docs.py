@@ -442,7 +442,7 @@ def test_stop_sharing_also_stops_restaurant_lookups_to_that_recipient():
     # lookups on for that one asks nothing.
     assert body_en.endswith(
         "Chopstats asks again before it sends anything to {provider}.")
-    assert body_zh.endswith("再向 {provider} 发送任何内容之前，筷拍会再次征求你的同意。")
+    assert body_zh.endswith("再向 {provider} 发送任何内容之前，动筷日记会再次征求你的同意。")
     assert "turn restaurant lookups back on" not in body_en
     assert "重新开启餐厅营养查询" not in body_zh
     assert ena["aiStopSharingDoneWithLookups"] == (
@@ -460,8 +460,8 @@ def test_stop_sharing_also_stops_restaurant_lookups_to_that_recipient():
         "Watch Camera Roll turns off. Meals already logged stay on this "
         "phone. The next time you use AI analysis, Chopstats asks again.")
     assert zha["aiStopSharingBody"] == (
-        "筷拍不再把照片和餐食文字发送给 {provider}，「监控相册」也会关闭。"
-        "已记录的餐食仍保存在这台手机上。下次使用 AI 分析时，筷拍会再次征求你的同意。")
+        "动筷日记不再把照片和餐食文字发送给 {provider}，「监控相册」也会关闭。"
+        "已记录的餐食仍保存在这台手机上。下次使用 AI 分析时，动筷日记会再次征求你的同意。")
 
     # The release notes no longer list it as still to do, and the support
     # page says it too.

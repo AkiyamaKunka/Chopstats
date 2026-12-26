@@ -10,7 +10,7 @@
 /// - R-F11: the English strings carry no Chinese text and no
 ///   mainland-China / VPN advice.
 /// - R-F9: the English name is Chopstats everywhere (renamed from BiteWise
-///   2026-10-29); 筷拍 in Chinese.
+///   2026-10-29); 动筷日记 in Chinese (筷拍 until 1.11.0).
 /// - R-F7: the privacy policy's third-party and consent section.
 /// - Google Play (2026-11-13, docs/RELEASING.md § 6): the listing pack in
 ///   app/android/store/ within Play's limits and with Google's health
@@ -721,7 +721,8 @@ void main() {
   group('R-F9: Chopstats', () {
     // 2026-10-29: "BiteWise" is shared by a dozen live US App Store apps,
     // so the English name became Chopstats (no same-name US app, no live
-    // USPTO mark); 筷拍 stays. The repository kept its old name until
+    // USPTO mark). The Chinese name 筷拍 stayed then, and became 动筷日记 on
+    // 2026-12-25 (the group below). The repository kept its old name until
     // 2026-11-09, when it became AkiyamaKunka/Chopstats too (GitHub
     // redirects the old links, which the 1.5.0 build still opens).
     const repoUrl = 'github.com/AkiyamaKunka/Chopstats';
@@ -739,13 +740,13 @@ void main() {
     ).firstMatch(strings)?.group(1);
 
     for (final target in ['Runner', 'ShareExtension']) {
-      test('$target: Chopstats in English, 筷拍 in Chinese', () {
+      test('$target: Chopstats in English, 动筷日记 in Chinese', () {
         final plist = _read('ios/$target/Info.plist');
         final en = _read('ios/$target/en.lproj/InfoPlist.strings');
         final zh = _read('ios/$target/zh-Hans.lproj/InfoPlist.strings');
         expect(plistString(plist, 'CFBundleDisplayName'), 'Chopstats');
         expect(stringsValue(en, 'CFBundleDisplayName'), 'Chopstats');
-        expect(stringsValue(zh, 'CFBundleDisplayName'), '筷拍');
+        expect(stringsValue(zh, 'CFBundleDisplayName'), '动筷日记');
         for (final text in [plist, en]) {
           expectNoOldName(text);
         }
@@ -777,12 +778,50 @@ void main() {
       for (final file in listing) {
         expectNoOldName(file.readAsStringSync(), reason: file.path);
       }
-      for (final locale in ['en-US', 'zh-Hans']) {
-        expect(
-          _read('ios/store/metadata/$locale/name.txt').trim(),
-          'Chopstats · 筷拍',
-        );
+    });
+  });
+
+  // 2026-12-25: the owner chose 动筷日记 in place of 筷拍. In mainland China
+  // the store page, the app and its filing there must carry one name,
+  // character by character, so nothing is added to it on the Chinese pages.
+  group('the Chinese name is 动筷日记', () {
+    test('on the store pages', () {
+      const names = {
+        'ios/store/metadata/en-US/name.txt': 'Chopstats · 动筷日记',
+        'ios/store/metadata/zh-Hans/name.txt': '动筷日记',
+        'android/store/metadata/en-US/title.txt': 'Chopstats · 动筷日记',
+        'android/store/metadata/zh-CN/title.txt': '动筷日记',
+      };
+      names.forEach((path, name) => expect(_read(path).trim(), name, reason: path));
+    });
+
+    test('the old one is gone from the app and the store texts', () {
+      final files = [
+        File('${_appRoot().path}/lib/l10n/app_zh.arb'),
+        File('${_appRoot().path}/lib/ui/app.dart'),
+        for (final target in ['Runner', 'ShareExtension'])
+          File('${_appRoot().path}/ios/$target/zh-Hans.lproj/InfoPlist.strings'),
+        File('${_appRoot().path}/ios/ShareExtension/ShareViewController.swift'),
+        for (final folder in ['values', 'values-zh', 'values-b+zh+Hant'])
+          File('${_appRoot().path}/android/app/src/main/res/$folder/strings.xml'),
+        for (final store in ['ios', 'android'])
+          ...storeListingFiles(
+            Directory('${_appRoot().path}/$store/store/metadata'),
+            recursive: true,
+          ),
+      ];
+      expect(files.length, greaterThan(20));
+      for (final file in files) {
+        expect(file.readAsStringSync(), isNot(contains('筷拍')),
+            reason: file.path);
       }
+    });
+
+    test('the policy names both, once, for who has an older version', () {
+      final policy = _readRepo('docs/PRIVACY.md');
+      expect(policy, startsWith('# Chopstats · 动筷日记 — Privacy Policy\n'));
+      expect(policy, contains('动筷日记（1.11.0 及更早版本叫「筷拍」）是一款'));
+      expect('筷拍'.allMatches(policy), hasLength(1));
     });
   });
 
@@ -891,7 +930,7 @@ void main() {
       expect(
         policy,
         contains(
-          '筷拍不会出售你的数据，'
+          '动筷日记不会出售你的数据，'
           '只会把它发送给你在 设置 › AI 服务 里设置的那个 AI 接收方',
         ),
       );
@@ -908,7 +947,7 @@ void main() {
       expect(policy, contains('### 我们是谁'));
       expect(flat, contains("the developer email shown on Chopstats' Google "
           'Play page'));
-      expect(flat, contains('筷拍 Google Play 页面上显示的开发者邮箱'));
+      expect(flat, contains('动筷日记 Google Play 页面上显示的开发者邮箱'));
       final who = flat.substring(
           flat.indexOf('### Who we are'), flat.indexOf('### What stays'));
       expect(who, contains('https://github.com/AkiyamaKunka/Chopstats/issues'));
@@ -918,7 +957,7 @@ void main() {
       expect(zhWho, contains('https://github.com/AkiyamaKunka/Chopstats/issues'));
       expect(zhWho, isNot(contains('SUPPORT.md')));
       expect(flat, contains('Chopstats is meant for adults (18 and over).'));
-      expect(flat, contains('筷拍面向成年人（18 岁及以上）'));
+      expect(flat, contains('动筷日记面向成年人（18 岁及以上）'));
       // No address of its own: the one public address lives on the
       // support page (R-F14 above).
       expect(
@@ -1165,7 +1204,6 @@ void main() {
         final title = listing(locale, 'title');
         final short = listing(locale, 'short_description');
         final full = listing(locale, 'full_description');
-        expect(title.trim(), 'Chopstats · 筷拍', reason: locale);
         expect(_playLength(title), lessThanOrEqualTo(30), reason: locale);
         expect(_playLength(short), inInclusiveRange(10, 80), reason: locale);
         expect(_playLength(full), inInclusiveRange(500, 4000), reason: locale);
@@ -1174,7 +1212,7 @@ void main() {
         expect(short, isNot(contains('·')), reason: locale);
         expect(short.trim(), isNot(endsWith('.')), reason: locale);
       }
-      expect(_playLength('筷拍\n'), 2, reason: 'one per character');
+      expect(_playLength('动筷日记\n'), 4, reason: 'one per character');
     });
 
     // The Health Content and Services policy (answer/16679511): Google's
@@ -1193,7 +1231,7 @@ void main() {
           endsWith('Consult a healthcare professional for medical advice, '
               'diagnosis, or treatment.'));
       final zh = listing('zh-CN', 'full_description').trim();
-      expect(zh, contains('筷拍不是医疗器械，不能诊断、治疗、治愈或预防任何疾病。'));
+      expect(zh, contains('动筷日记不是医疗器械，不能诊断、治疗、治愈或预防任何疾病。'));
       expect(zh, endsWith('如需医疗建议、诊断或治疗，请咨询医疗专业人士。'));
     });
 

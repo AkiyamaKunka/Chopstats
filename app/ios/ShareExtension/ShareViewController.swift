@@ -156,7 +156,7 @@ enum ShareText {
   private static let chinese =
     Bundle.main.preferredLocalizations.first?.hasPrefix("zh") ?? false
 
-  static let copying = chinese ? "正在复制到筷拍…" : "Copying to Chopstats…"
+  static let copying = chinese ? "正在复制到动筷日记…" : "Copying to Chopstats…"
   static let cancel = chinese ? "取消" : "Cancel"
   static let ok = chinese ? "好" : "OK"
 
@@ -171,8 +171,8 @@ enum ShareText {
     }
     if chinese {
       return count > 1
-        ? "筷拍没能复制这些照片。可以先把它们存到「照片」，再从那里分享。"
-        : "筷拍没能复制这张照片。可以先把它存到「照片」，再从那里分享。"
+        ? "动筷日记没能复制这些照片。可以先把它们存到「照片」，再从那里分享。"
+        : "动筷日记没能复制这张照片。可以先把它存到「照片」，再从那里分享。"
     }
     return count > 1
       ? "Chopstats could not copy these photos. Save them to Photos and share them from there."

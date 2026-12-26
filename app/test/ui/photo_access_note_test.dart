@@ -226,7 +226,7 @@ void main() {
         (
           const Locale('zh'),
           '选择更多照片',
-          '你仍然可以在「照片」里把照片分享给筷拍。'
+          '你仍然可以在「照片」里把照片分享给动筷日记。'
         ),
       ]) {
         testWidgets('${locale.languageCode}: no access says how to share one '

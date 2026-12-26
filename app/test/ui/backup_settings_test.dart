@@ -241,7 +241,7 @@ void main() {
         allOf(contains('Sign in to iCloud'),
             contains('turn on iCloud Drive for Chopstats')));
     expect(AppLocalizationsZh().backupStatusNoAccount,
-        allOf(contains('登录 iCloud'), contains('为筷拍打开 iCloud 云盘')));
+        allOf(contains('登录 iCloud'), contains('为动筷日记打开 iCloud 云盘')));
   });
 
   testWidgets('each state shows only its own rows', (tester) async {

@@ -148,7 +148,7 @@ void main() {
                 ? 'Checking photos: 1 of 3'
                 : '正在检查照片：第 1 张，共 3 张'),
             findsOneWidget);
-        expect(find.text(lang == 'en' ? 'Keep Chopstats open.' : '请保持筷拍打开。'),
+        expect(find.text(lang == 'en' ? 'Keep Chopstats open.' : '请保持动筷日记打开。'),
             findsOneWidget);
         final row = tester.getRect(find.byKey(_row));
         expect(row.top, greaterThanOrEqualTo(hero.bottom));
@@ -234,7 +234,7 @@ void main() {
       testWidgets('$lang: what the row says while it counts, when the scan '
           'is over and when photos wait (any fonts)', (tester) async {
         final en = lang == 'en';
-        final keepOpen = en ? 'Keep Chopstats open.' : '请保持筷拍打开。';
+        final keepOpen = en ? 'Keep Chopstats open.' : '请保持动筷日记打开。';
         final status = PhotoScanStatus();
         await pumpApp(tester, _today(FakeDao(), status, onRetry: () async {}),
             size: _se, locale: Locale(lang));
@@ -743,7 +743,7 @@ void main() {
       }
       expect(AppLocalizationsEn().todayScanCheckingLabel,
           'Checking photos. Keep Chopstats open.');
-      expect(AppLocalizationsZh().todayScanCheckingLabel, '正在检查照片。请保持筷拍打开。');
+      expect(AppLocalizationsZh().todayScanCheckingLabel, '正在检查照片。请保持动筷日记打开。');
     });
 
     testWidgets('hears the row once when it comes and once when it changes '

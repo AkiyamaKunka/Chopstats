@@ -11,6 +11,7 @@ import 'package:flutter/rendering.dart' show RenderParagraph;
 import 'package:flutter/semantics.dart' show SemanticsAction;
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:intl/date_symbol_data_local.dart';
 import 'package:intl/intl.dart' show DateFormat;
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -64,6 +65,9 @@ Future<void> openSubscriptionPage(WidgetTester tester) async {
 }
 
 void main() {
+  // A date below is written before any app has set this up.
+  setUpAll(initializeDateFormatting);
+
   connectClaudeTests();
   importExportTests();
   planTuningTests();

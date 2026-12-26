@@ -352,7 +352,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get aiConsentTitle => '允许 AI 分析吗？';
 
   @override
-  String get aiConsentUpdateTitle => '筷拍发送的内容有更新';
+  String get aiConsentUpdateTitle => '动筷日记发送的内容有更新';
 
   @override
   String get aiConsentUpdateLead =>
@@ -360,7 +360,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String aiConsentBody(String recipient) {
-    return '筷拍用 AI 服务估算热量。你允许后，筷拍会把以下内容发送给 $recipient：\n• 你记录的每张照片，连同你的饮食档案和当天其他已记录餐食的简短摘要（凌晨 4 点前拍的照片还包括前一天的餐食）\n• 剩菜照片，连同它对应的那一餐\n• 你为描述一餐输入的文字\n• 你为修正餐食输入的文字，连同最近 7 天的餐食\n• 你在「编辑这一餐」里为修正一餐写的说明，连同这一餐的描述、食物、数值和之前的说明（说明会随这一餐保存）\n\n筷拍没有自己的服务器，开发者收不到其中任何内容。AI 公司按它自己的隐私政策和条款处理收到的内容。你允许之前不会发送任何内容，也可以随时在设置里停止。';
+    return '动筷日记用 AI 服务估算热量。你允许后，动筷日记会把以下内容发送给 $recipient：\n• 你记录的每张照片，连同你的饮食档案和当天其他已记录餐食的简短摘要（凌晨 4 点前拍的照片还包括前一天的餐食）\n• 剩菜照片，连同它对应的那一餐\n• 你为描述一餐输入的文字\n• 你为修正餐食输入的文字，连同最近 7 天的餐食\n• 你在「编辑这一餐」里为修正一餐写的说明，连同这一餐的描述、食物、数值和之前的说明（说明会随这一餐保存）\n\n动筷日记没有自己的服务器，开发者收不到其中任何内容。AI 公司按它自己的隐私政策和条款处理收到的内容。你允许之前不会发送任何内容，也可以随时在设置里停止。';
   }
 
   @override
@@ -432,7 +432,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String aiStopSharingBody(String provider) {
-    return '筷拍不再把照片和餐食文字发送给 $provider，「监控相册」也会关闭。已记录的餐食仍保存在这台手机上。下次使用 AI 分析时，筷拍会再次征求你的同意。';
+    return '动筷日记不再把照片和餐食文字发送给 $provider，「监控相册」也会关闭。已记录的餐食仍保存在这台手机上。下次使用 AI 分析时，动筷日记会再次征求你的同意。';
   }
 
   @override
@@ -445,7 +445,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String aiStopSharingBodyWithLookups(String provider) {
-    return '筷拍不再把照片、餐食文字和餐厅营养查询发送给 $provider，「监控相册」和餐厅营养查询都会关闭，未完成的查询会被取消。已记录的餐食仍保存在这台手机上。再向 $provider 发送任何内容之前，筷拍会再次征求你的同意。';
+    return '动筷日记不再把照片、餐食文字和餐厅营养查询发送给 $provider，「监控相册」和餐厅营养查询都会关闭，未完成的查询会被取消。已记录的餐食仍保存在这台手机上。再向 $provider 发送任何内容之前，动筷日记会再次征求你的同意。';
   }
 
   @override
@@ -508,14 +508,14 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get backgroundScanIosHint =>
-      'iPhone 不允许筷拍在你拍照时启动。新照片会在你打开筷拍时，或 iOS 给筷拍一小段后台时间时检查（时间由 iOS 决定，可能相隔几个小时）。每段后台时间大约 30 秒，用你自己的服务器时通常只够检查一张照片。在多任务界面上滑关闭筷拍后，就不会再有后台时间，直到你再次打开筷拍。';
+      'iPhone 不允许动筷日记在你拍照时启动。新照片会在你打开应用时，或 iOS 给它一小段后台时间时检查（时间由 iOS 决定，可能相隔几个小时）。每段后台时间大约 30 秒，用你自己的服务器时通常只够检查一张照片。在多任务界面上滑关闭应用后，就不会再有后台时间，直到你再次打开它。';
 
   @override
-  String get backgroundScanStuck => '后台扫描卡住了 —— 打开筷拍一次即可补上。';
+  String get backgroundScanStuck => '后台扫描卡住了 —— 打开一次动筷日记即可补上。';
 
   @override
   String backgroundScanHeldBack(String date) {
-    return '$date以来没有后台扫描，可能是手机限制了筷拍在后台运行。请在应用信息里把电池用量设为「无限制」；如果有「自启动」开关，也请打开。';
+    return '$date以来没有后台扫描，可能是手机限制了动筷日记在后台运行。请在应用信息里把电池用量设为「无限制」；如果有「自启动」开关，也请打开。';
   }
 
   @override
@@ -523,11 +523,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get backgroundScanNotScheduledUnavailable =>
-      '下一次后台扫描还没有安排上：iOS 目前不接受筷拍的后台扫描申请。每次打开或离开筷拍时，筷拍都会重新申请；在那之前，新照片会在你打开筷拍时记录。';
+      '下一次后台扫描还没有安排上：iOS 目前不接受动筷日记的后台扫描申请。每次打开或离开应用时，它都会重新申请；在那之前，新照片会在你打开应用时记录。';
 
   @override
   String backgroundScanNotScheduledRefused(String code) {
-    return '下一次后台扫描还没有安排上：iOS 拒绝了筷拍的申请（$code）。每次打开或离开筷拍时，筷拍都会重新申请；在那之前，新照片会在你打开筷拍时记录。';
+    return '下一次后台扫描还没有安排上：iOS 拒绝了动筷日记的申请（$code）。每次打开或离开应用时，它都会重新申请；在那之前，新照片会在你打开应用时记录。';
   }
 
   @override
@@ -837,7 +837,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get subInactiveFooter =>
-      '这一项适合自己运行筷拍服务器的人：在上方选择服务器使用的 AI，即可改由它分析照片。没有自己的服务器？请返回使用 API Key。';
+      '这一项适合已架设动筷日记服务器的人：在上方选择服务器使用的 AI，即可改由它分析照片。没有自己的服务器？请返回使用 API Key。';
 
   @override
   String get connectDialogTitle => '完成 Claude 连接';
@@ -933,7 +933,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get reportNoMeals => '没有记录。';
 
   @override
-  String get reportFooter => '由筷拍记录';
+  String get reportFooter => '用「动筷日记」记录';
 
   @override
   String get historyDayPattern => 'M月d日EEE';
@@ -1100,12 +1100,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String coachPartialGoal(String delta) {
-    return '比目标少 $delta 千卡 —— 还有没记上的餐吗？在筷拍里补上就好。';
+    return '比目标少 $delta 千卡 —— 还有没记上的餐吗？在动筷日记里补上就好。';
   }
 
   @override
   String coachPartialTypical(String delta) {
-    return '比平时少 $delta 千卡 —— 还有没记上的餐吗？在筷拍里补上就好。';
+    return '比平时少 $delta 千卡 —— 还有没记上的餐吗？在动筷日记里补上就好。';
   }
 
   @override
@@ -1525,12 +1525,12 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String diagBgScheduleUnavailable(String time) {
-    return '下一次扫描：未安排。iOS 目前不接受筷拍的后台扫描申请。检查时间：$time。';
+    return '下一次扫描：未安排。iOS 目前不接受动筷日记的后台扫描申请。检查时间：$time。';
   }
 
   @override
   String diagBgScheduleRefused(String code, String time) {
-    return '下一次扫描：未安排。iOS 拒绝了筷拍的申请（$code）。检查时间：$time。';
+    return '下一次扫描：未安排。iOS 拒绝了动筷日记的申请（$code）。检查时间：$time。';
   }
 
   @override
@@ -1663,10 +1663,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get pickedPhotoWaiting => '等待中';
 
   @override
-  String get photoPermissionDenied => '筷拍没有获得访问照片的权限。';
+  String get photoPermissionDenied => '动筷日记没有获得访问照片的权限。';
 
   @override
-  String get photoPermissionShareInstead => '你仍然可以在「照片」里把照片分享给筷拍。';
+  String get photoPermissionShareInstead => '你仍然可以在「照片」里把照片分享给动筷日记。';
 
   @override
   String get openSystemSettings => '打开系统设置';
@@ -1940,10 +1940,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get todayScanKeepOpen => '请保持筷拍打开。';
+  String get todayScanKeepOpen => '请保持动筷日记打开。';
 
   @override
-  String get todayScanCheckingLabel => '正在检查照片。请保持筷拍打开。';
+  String get todayScanCheckingLabel => '正在检查照片。请保持动筷日记打开。';
 
   @override
   String todayScanCheckingValue(int current, int total) {
@@ -2287,7 +2287,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get covLimitedAccess =>
-      '注意：筷拍只有部分照片的权限，只能检查你选中的照片。在系统设置里允许访问所有照片，才能得到完整结果。';
+      '注意：动筷日记只有部分照片的权限，只能检查你选中的照片。在系统设置里允许访问所有照片，才能得到完整结果。';
 
   @override
   String get covTruncated => '这几天的照片超过 2000 张，最早的那些没有检查。把天数选少一些，就能全部检查。';
@@ -2570,7 +2570,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get errNotAllowed =>
-      '没有发送任何内容：还没有允许把照片发送给这个 AI 服务。下次添加照片时，筷拍会先征求你的同意。';
+      '没有发送任何内容：还没有允许把照片发送给这个 AI 服务。下次添加照片时，动筷日记会先征求你的同意。';
 
   @override
   String errRegionBlocked(String provider) {
@@ -2599,7 +2599,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String errServerRejected(String code) {
-    return '你的服务器拒绝了这次请求（$code）。请把筷拍和服务器更新到匹配的版本，然后在 设置 › 照片覆盖检查 里重试。';
+    return '你的服务器拒绝了这次请求（$code）。请把动筷日记和服务器更新到匹配的版本，然后在 设置 › 照片覆盖检查 里重试。';
   }
 
   @override
@@ -2649,7 +2649,7 @@ class AppLocalizationsZh extends AppLocalizations {
       '目前只共享了部分选中的照片，新的食物照片不会被自动看到。请允许访问所有照片，才能自动记录。';
 
   @override
-  String get watcherLimitedFooter => '筷拍无法访问你的全部照片，新拍的照片不会被自动记录。';
+  String get watcherLimitedFooter => '动筷日记无法访问你的全部照片，新拍的照片不会被自动记录。';
 
   @override
   String get fixAction => '去修复';
@@ -2683,13 +2683,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get exportFailed => '导出失败，请再试一次。';
 
   @override
-  String get exportShareSubject => '筷拍数据导出';
+  String get exportShareSubject => '动筷日记数据导出';
 
   @override
-  String get importErrNotJson => '筷拍无法读取这些内容。请选择「导出数据」保存的文件；如果是粘贴的，请粘贴完整。';
+  String get importErrNotJson => '动筷日记无法读取这些内容。请选择「导出数据」保存的文件；如果是粘贴的，请粘贴完整。';
 
   @override
-  String get importErrNotExport => '这个文件不是筷拍的导出文件。';
+  String get importErrNotExport => '这个文件不是动筷日记的导出文件。';
 
   @override
   String get importErrDamaged => '这份导出文件已损坏。请用「导出数据」重新导出一份，再导入。';
@@ -2892,7 +2892,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get restaurantModeHelper =>
-      '当 AI 对餐厅餐的估算没有把握，或者比较有把握但杯子、袋子或小票上印有连锁品牌时，筷拍会查看该连锁店是否公布了营养信息。只查询在美国吃的餐。';
+      '当 AI 对餐厅餐的估算没有把握，或者比较有把握但杯子、袋子或小票上印有连锁品牌时，动筷日记会查看该连锁店是否公布了营养信息。只查询在美国吃的餐。';
 
   @override
   String get settingsRowRestaurantLocation => '使用照片位置';
@@ -2960,7 +2960,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get clearPlacesBody =>
-      '筷拍会忘记你确认过或标记为不对的餐厅、你标记为「不是餐厅的」地点、保存的查询结果和还在等待的查询。这些只保存在这台手机上。';
+      '动筷日记会忘记你确认过或标记为不对的餐厅、你标记为「不是餐厅的」地点、保存的查询结果和还在等待的查询。这些只保存在这台手机上。';
 
   @override
   String get clearPlacesConfirm => '清除';
@@ -2984,20 +2984,21 @@ class AppLocalizationsZh extends AppLocalizations {
   String get restaurantConsentTitle => '查找餐厅公布的营养？';
 
   @override
-  String get restaurantConsentWhat => '当一餐看起来来自餐厅时，筷拍可以查一下这家连锁店是否公布了该菜品的营养信息。';
+  String get restaurantConsentWhat =>
+      '当一餐看起来来自餐厅时，动筷日记可以查一下这家连锁店是否公布了该菜品的营养信息。';
 
   @override
   String get restaurantConsentMaps =>
-      '筷拍会在本机读取照片的拍摄位置，判断是否在美国（只查询美国的餐厅），并向 Apple 地图查询附近的餐厅。Apple 会收到该位置（与使用地图时相同）。';
+      '动筷日记会在本机读取照片的拍摄位置，判断是否在美国（只查询美国的餐厅），并向 Apple 地图查询附近的餐厅。Apple 会收到该位置（与使用地图时相同）。';
 
   @override
   String restaurantConsentSent(String recipient) {
-    return '如果附近的餐厅，或杯子、袋子、小票上印的品牌，是筷拍认识的连锁店（例如 Chipotle），该连锁店的名称、食物名称和份量、国家代码 US（只查询在美国吃的餐）以及回复语言，会发送给$recipient，用于在网上查找该连锁店公布的营养信息。手机的时区不在美国时，不会进行任何查询。在附近找到的连锁店会显示你当时在它附近。照片本身、拍摄位置、城市、街道和距离都不会发送。';
+    return '如果附近的餐厅，或杯子、袋子、小票上印的品牌，是动筷日记认识的连锁店（例如 Chipotle），该连锁店的名称、食物名称和份量、国家代码 US（只查询在美国吃的餐）以及回复语言，会发送给$recipient，用于在网上查找该连锁店公布的营养信息。手机的时区不在美国时，不会进行任何查询。在附近找到的连锁店会显示你当时在它附近。照片本身、拍摄位置、城市、街道和距离都不会发送。';
   }
 
   @override
   String restaurantConsentSentAndroid(String recipient) {
-    return '在 Android 上，筷拍不会读取照片的拍摄位置，而是按手机的时区和地区设置判断这一餐是否在美国吃的。如果杯子、袋子或小票上印的品牌是筷拍认识的连锁店（例如 Chipotle），该连锁店的名称、食物名称和份量、国家代码 US（只查询在美国吃的餐）以及回复语言，会发送给$recipient，用于在网上查找该连锁店公布的营养信息。照片本身不会为此发送。';
+    return '在 Android 上，动筷日记不会读取照片的拍摄位置，而是按手机的时区和地区设置判断这一餐是否在美国吃的。如果杯子、袋子或小票上印的品牌是动筷日记认识的连锁店（例如 Chipotle），该连锁店的名称、食物名称和份量、国家代码 US（只查询在美国吃的餐）以及回复语言，会发送给$recipient，用于在网上查找该连锁店公布的营养信息。照片本身不会为此发送。';
   }
 
   @override
@@ -3008,11 +3009,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get restaurantConsentApply =>
-      '只有当连锁店官网公布了数值且匹配明确时，筷拍才会替换 AI 的数值；否则只给出建议。任何更改都可以撤销。';
+      '只有当连锁店官网公布了数值且匹配明确时，动筷日记才会替换 AI 的数值；否则只给出建议。任何更改都可以撤销。';
 
   @override
   String get restaurantConsentSuggestOnly =>
-      '使用你自己的服务器时，筷拍只会建议连锁店公布的数值；只有你采用建议时，AI 的数值才会改变，而且可以撤销。';
+      '使用你自己的服务器时，动筷日记只会建议连锁店公布的数值；只有你采用建议时，AI 的数值才会改变，而且可以撤销。';
 
   @override
   String get restaurantConsentOff => '可随时在设置中关闭。';
@@ -3126,15 +3127,15 @@ class AppLocalizationsZh extends AppLocalizations {
   String get assistLookupStillRunning => '仍在查询，过一会儿再打开这一餐看看。';
 
   @override
-  String get assistLookupNoChain => '这餐没有找到筷拍认识的连锁餐厅。';
+  String get assistLookupNoChain => '这餐没有找到动筷日记认识的连锁餐厅。';
 
   @override
   String get assistLookupOutsideUs =>
-      '这一餐看起来不是在美国吃的（根据照片的拍摄位置、手机的时区或地区设置判断）。筷拍只查询美国餐厅公布的营养信息，所以没有查询。';
+      '这一餐看起来不是在美国吃的（根据照片的拍摄位置、手机的时区或地区设置判断）。动筷日记只查询美国餐厅公布的营养信息，所以没有查询。';
 
   @override
   String get assistLookupRegionUnknown =>
-      '筷拍无法判断这一餐是否在美国吃的，所以没有查询。公布的营养信息只适用于美国的餐厅。';
+      '动筷日记无法判断这一餐是否在美国吃的，所以没有查询。公布的营养信息只适用于美国的餐厅。';
 
   @override
   String get assistLookupDailyCap => '今天的餐厅查询次数已用完，明天再试。';
@@ -3147,7 +3148,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String assistCorrectDone(String brand) {
-    return '谢谢，筷拍会记住这里是$brand。';
+    return '谢谢，动筷日记会记住这里是$brand。';
   }
 
   @override
@@ -3276,7 +3277,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get clearAnswersBody =>
-      '筷拍会忘记查到的餐厅营养信息和还在等待的查询。已记录的餐食数值不变。这些结果只保存在这台手机上。';
+      '动筷日记会忘记查到的餐厅营养信息和还在等待的查询。已记录的餐食数值不变。这些结果只保存在这台手机上。';
 
   @override
   String get clearAnswersDone => '已清除保存的查询结果。';
@@ -3444,7 +3445,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get backupICloudFooterBefore =>
-      '你的餐食、体重、身体围度、运动记录和餐食图片会复制到你自己的 iCloud，重新安装筷拍或换新 iPhone 后都能找回。API Key 绝不会包含在内，开发者也收不到任何内容。';
+      '你的餐食、体重、身体围度、运动记录和餐食图片会复制到你自己的 iCloud，重新安装动筷日记或换新 iPhone 后都能找回。API Key 绝不会包含在内，开发者也收不到任何内容。';
 
   @override
   String get backupICloudFooter =>
@@ -3452,7 +3453,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get backupICloudFooterOff =>
-      '现在没有任何内容复制到 iCloud 云盘，所以重新安装筷拍后，或者在没有从这台 iPhone 的备份恢复或传输数据的新 iPhone 上，你的餐食都不会回来。在那之前，请先导出一个文件，之后再导入。API Key 绝不会包含在内，开发者也收不到任何内容。';
+      '现在没有任何内容复制到 iCloud 云盘，所以重新安装动筷日记后，或者在没有从这台 iPhone 的备份恢复或传输数据的新 iPhone 上，你的餐食都不会回来。在那之前，请先导出一个文件，之后再导入。API Key 绝不会包含在内，开发者也收不到任何内容。';
 
   @override
   String get backupAndroidFooter =>
@@ -3483,10 +3484,10 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get backupStatusNoAccount =>
-      '请在「设置」App 里登录 iCloud，并为筷拍打开 iCloud 云盘，然后再备份。';
+      '请在「设置」App 里登录 iCloud，并为动筷日记打开 iCloud 云盘，然后再备份。';
 
   @override
-  String get backupStatusUnavailable => '筷拍无法使用 iCloud 云盘。';
+  String get backupStatusUnavailable => '动筷日记无法使用 iCloud 云盘。';
 
   @override
   String backupStatusOtherDevice(String date) {
@@ -3494,10 +3495,10 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get backupStatusChangedElsewhere => '备份在筷拍之外被改动过，所以不会被覆盖。';
+  String get backupStatusChangedElsewhere => '备份在动筷日记之外被改动过，所以不会被覆盖。';
 
   @override
-  String get backupStatusUnknownFile => 'iCloud 里的备份文件筷拍读不了，所以不会动它。';
+  String get backupStatusUnknownFile => '动筷日记读不了 iCloud 里的备份文件，所以不会动它。';
 
   @override
   String get backupStatusTwoCopies => '两台 iPhone 同时保存了备份。';
@@ -3528,7 +3529,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get backupNoticeBody =>
-      '筷拍会把你的餐食、体重、身体围度、运动记录和餐食图片复制到你自己的 iCloud，重新安装筷拍或换新 iPhone 后都能找回。API Key 绝不会包含在内，开发者也收不到任何内容。你可以随时在 设置 › 你的数据 里关闭。';
+      '动筷日记会把你的餐食、体重、身体围度、运动记录和餐食图片复制到你自己的 iCloud，重新安装动筷日记或换新 iPhone 后都能找回。API Key 绝不会包含在内，开发者也收不到任何内容。你可以随时在 设置 › 你的数据 里关闭。';
 
   @override
   String get backupNoticeKeep => '保持开启';
@@ -3541,7 +3542,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String backupRestoreBody(int meals, String date) {
-    return 'iCloud 里有一份筷拍备份，共 $meals 餐，最后保存于 $date。';
+    return 'iCloud 里有一份动筷日记的备份，共 $meals 餐，最后保存于 $date。';
   }
 
   @override
@@ -3599,7 +3600,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get backupTakeOverUnreadable => 'iCloud 里的文件不是筷拍能读取的备份。替换会删除它的内容。';
+  String get backupTakeOverUnreadable => 'iCloud 里的文件不是动筷日记能读取的备份。替换会删除它的内容。';
 
   @override
   String get backupTakeOverMerge => '合并后备份';
@@ -3705,15 +3706,15 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get startStorageFull =>
-      '手机存储空间已满，筷拍打不开饮食记录。记录还在这台手机上。请清理一些空间，然后点「重试」。';
+      '手机存储空间已满，动筷日记打不开饮食记录。记录还在这台手机上。请清理一些空间，然后点「重试」。';
 
   @override
   String get serverHttpConsentNote =>
-      '这个服务器地址以 http:// 开头，筷拍发送的内容和你的上传密钥都会以未加密的方式经过网络。';
+      '这个服务器地址以 http:// 开头，动筷日记发送的内容和你的上传密钥都会以未加密的方式经过网络。';
 
   @override
   String get serverHttpsRequiredConsentNote =>
-      '这个服务器地址不是以 https:// 开头的。在你把地址改成 https:// 之前，筷拍不会向它发送任何内容。';
+      '这个服务器地址不是以 https:// 开头的。在你把地址改成 https:// 之前，动筷日记不会向它发送任何内容。';
 
   @override
   String get serverHttpFooter =>
@@ -3721,18 +3722,18 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get serverNeedsHttpsFooter =>
-      '需要 https:// —— 地址不是以 https:// 开头时，筷拍不会发送任何内容：不发照片、不发餐食文字，也不发上传密钥。请先为服务器配置 https，再在这里修改地址。';
+      '需要 https:// —— 地址不是以 https:// 开头时，动筷日记不会发送任何内容：不发照片、不发餐食文字，也不发上传密钥。请先为服务器配置 https，再在这里修改地址。';
 
   @override
   String get serverNeedsHttpsField => '需要 https://';
 
   @override
   String get setupLinkNeedsHttps =>
-      '这个配置链接里的服务器地址不是 https://。筷拍不会向普通的 http:// 服务器发送任何内容，所以没有进行任何设置。';
+      '这个配置链接里的服务器地址不是 https://。动筷日记不会向普通的 http:// 服务器发送任何内容，所以没有进行任何设置。';
 
   @override
   String get errServerNeedsHttps =>
-      '你的服务器地址不是以 https:// 开头的 —— 筷拍不会向它发送任何内容。请在设置里把它改成 https:// 地址。';
+      '你的服务器地址不是以 https:// 开头的 —— 动筷日记不会向它发送任何内容。请在设置里把它改成 https:// 地址。';
 
   @override
   String get reasonServerNeedsHttps => '服务器地址需要 https://';
@@ -3767,13 +3768,13 @@ class AppLocalizationsZh extends AppLocalizations {
   String get exportSaveFailed => '导出文件没能保存。可以改用「分享…」。';
 
   @override
-  String get latePickPhoto => '选择时系统关闭了筷拍。请重新选择照片。';
+  String get latePickPhoto => '选择时系统关闭了动筷日记。请重新选择照片。';
 
   @override
-  String get latePickFile => '选择时系统关闭了筷拍。请重新选择文件。';
+  String get latePickFile => '选择时系统关闭了动筷日记。请重新选择文件。';
 
   @override
-  String get settingsHealthReminder => '筷拍不提供医疗建议。涉及健康或饮食的决定，请咨询医疗专业人士。';
+  String get settingsHealthReminder => '动筷日记不提供医疗建议。涉及健康或饮食的决定，请咨询医疗专业人士。';
 
   @override
   String backupSizeNearLimit(String size) {
@@ -3790,7 +3791,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get autoScanNeedsHttps =>
-      '自动记录没有运行：你的服务器地址不是以 https:// 开头的，筷拍不会向它发送任何内容。请到「AI 服务」›「你自己的服务器」修改地址。';
+      '自动记录没有运行：你的服务器地址不是以 https:// 开头的，动筷日记不会向它发送任何内容。请到「AI 服务」›「你自己的服务器」修改地址。';
 
   @override
   String get diagBgStopNeedsHttps => '没有运行：服务器地址不是以 https:// 开头的。';
@@ -3799,10 +3800,10 @@ class AppLocalizationsZh extends AppLocalizations {
   String get addChooseAllPhotos => '从所有照片中选择…';
 
   @override
-  String get addPickerNote => 'Android 的照片选择器会显示你的所有照片，筷拍只会收到你选中的那一张。';
+  String get addPickerNote => 'Android 的照片选择器会显示你的所有照片，动筷日记只会收到你选中的那一张。';
 
   @override
-  String get addPickerUnavailable => '这台手机上无法打开照片选择器。你仍然可以在相册应用里把照片分享给筷拍。';
+  String get addPickerUnavailable => '这台手机上无法打开照片选择器。你仍然可以在相册应用里把照片分享给动筷日记。';
 
   @override
   String addOldPhotoLoggedToday(String taken, int days) {
@@ -3866,38 +3867,38 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get watcherLimitedFooterIos =>
-      '筷拍无法访问你的全部照片，新拍的照片不会被自动记录。请在系统「设置」里允许访问所有照片。';
+      '动筷日记无法访问你的全部照片，新拍的照片不会被自动记录。请在系统「设置」里允许访问所有照片。';
 
   @override
   String get watchRetiredTitle => '「监控相册」已关闭';
 
   @override
   String get watchRetiredBody =>
-      'Google Play 版筷拍没有自动记录相册照片的功能，所以「监控相册」已经关闭。你的餐食和设置都还在。\n\n要记录餐食照片，请点「记录」›「从最近照片选择」，或者在相册应用里把照片分享给筷拍。';
+      'Google Play 版动筷日记没有自动记录相册照片的功能，所以「监控相册」已经关闭。你的餐食和设置都还在。\n\n要记录餐食照片，请点「记录」›「从最近照片选择」，或者在相册应用里把照片分享给动筷日记。';
 
   @override
   String get diagChannelPlay =>
-      '版本：Google Play 版。它无法访问你的相册：照片只能通过 Android 的照片选择器选择，或从其他应用分享给筷拍。';
+      '版本：Google Play 版。它无法访问你的相册：照片只能通过 Android 的照片选择器选择，或从其他应用分享给动筷日记。';
 
   @override
   String get diagChannelGithub => '版本：GitHub 版（完整功能）。';
 
   @override
   String get todayEmptyHintPlay =>
-      '点击下方「记录」，用照片、文字或手动输入添加一餐；也可以在相册应用里把食物照片分享给筷拍。';
+      '点击下方「记录」，用照片、文字或手动输入添加一餐；也可以在相册应用里把食物照片分享给动筷日记。';
 
   @override
   String get settingsWelcomeBodyPlay =>
-      '选择一家 AI 服务并粘贴它的 API Key（输入即保存），然后点「测试当前服务」。\n之后在「今天」页点「记录」用照片添加一餐，或者在相册应用里把食物照片分享给筷拍。\n中国大陆用户请选择 DeepSeek 深度求索、Qwen 通义千问、Doubao 豆包或 GLM 智谱（GLM 默认模型免费）——Gemini、OpenAI、Claude、Grok 需要 VPN。';
+      '选择一家 AI 服务并粘贴它的 API Key（输入即保存），然后点「测试当前服务」。\n之后在「今天」页点「记录」用照片添加一餐，或者在相册应用里把食物照片分享给动筷日记。\n中国大陆用户请选择 DeepSeek 深度求索、Qwen 通义千问、Doubao 豆包或 GLM 智谱（GLM 默认模型免费）——Gemini、OpenAI、Claude、Grok 需要 VPN。';
 
   @override
   String aiStopSharingBodyPlay(String provider) {
-    return '筷拍不再把照片和餐食文字发送给 $provider。已记录的餐食仍保存在这台手机上。下次使用 AI 分析时，筷拍会再次征求你的同意。';
+    return '动筷日记不再把照片和餐食文字发送给 $provider。已记录的餐食仍保存在这台手机上。下次使用 AI 分析时，动筷日记会再次征求你的同意。';
   }
 
   @override
   String aiStopSharingBodyWithLookupsPlay(String provider) {
-    return '筷拍不再把照片、餐食文字和餐厅营养查询发送给 $provider，餐厅营养查询会关闭，未完成的查询会被取消。已记录的餐食仍保存在这台手机上。再向 $provider 发送任何内容之前，筷拍会再次征求你的同意。';
+    return '动筷日记不再把照片、餐食文字和餐厅营养查询发送给 $provider，餐厅营养查询会关闭，未完成的查询会被取消。已记录的餐食仍保存在这台手机上。再向 $provider 发送任何内容之前，动筷日记会再次征求你的同意。';
   }
 
   @override
@@ -3907,7 +3908,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String errServerRejectedPlay(String code) {
-    return '你的服务器拒绝了这次请求（$code）。请把筷拍和服务器更新到匹配的版本，然后重新记录这张照片。';
+    return '你的服务器拒绝了这次请求（$code）。请把动筷日记和服务器更新到匹配的版本，然后重新记录这张照片。';
   }
 
   @override
@@ -3952,7 +3953,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get errServerKeyOtherHost =>
-      '你的服务器上传密钥是为另一个服务器地址保存的，筷拍只会把它发送到那里。请到「AI 服务」›「你自己的服务器」粘贴这台服务器的密钥，或把已保存的密钥用于它。';
+      '你的服务器上传密钥是为另一个服务器地址保存的，动筷日记只会把它发送到那里。请到「AI 服务」›「你自己的服务器」粘贴这台服务器的密钥，或把已保存的密钥用于它。';
 
   @override
   String get reasonServerKeyOtherHost => '上传密钥是为另一个服务器地址保存的';
@@ -3976,7 +3977,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get autoScanServerKeyOtherHost =>
-      '自动记录没有运行：你的服务器上传密钥是为另一个服务器地址保存的，筷拍只会把它发送到那里。请到「AI 服务」›「你自己的服务器」修改。';
+      '自动记录没有运行：你的服务器上传密钥是为另一个服务器地址保存的，动筷日记只会把它发送到那里。请到「AI 服务」›「你自己的服务器」修改。';
 
   @override
   String get diagServerKeyOtherHost => '上传密钥是为另一个服务器地址保存的，所以不会发送给这台服务器。';
@@ -3990,17 +3991,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String shareSkippedPhotoType(int count, String type) {
-    return '有 $count 个分享的文件被跳过：筷拍暂时无法读取 $type 格式的照片。';
+    return '有 $count 个分享的文件被跳过：动筷日记暂时无法读取 $type 格式的照片。';
   }
 
   @override
   String shareSkippedVideo(int count) {
-    return '有 $count 个分享的文件被跳过：筷拍只记录照片，不记录视频。';
+    return '有 $count 个分享的文件被跳过：动筷日记只记录照片，不记录视频。';
   }
 
   @override
   String shareSkippedFileType(int count) {
-    return '有 $count 个分享的文件被跳过：筷拍无法读取这类文件。';
+    return '有 $count 个分享的文件被跳过：动筷日记无法读取这类文件。';
   }
 
   @override
@@ -4025,17 +4026,17 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String shareSkippedSomePhotoType(int count, int some, String type) {
-    return '有 $count 个分享的文件被跳过，其中 $some 个是筷拍暂时无法读取的 $type 格式照片。';
+    return '有 $count 个分享的文件被跳过，其中 $some 个是动筷日记暂时无法读取的 $type 格式照片。';
   }
 
   @override
   String shareSkippedSomeVideo(int count, int some) {
-    return '有 $count 个分享的文件被跳过，其中 $some 个是视频：筷拍只记录照片，不记录视频。';
+    return '有 $count 个分享的文件被跳过，其中 $some 个是视频：动筷日记只记录照片，不记录视频。';
   }
 
   @override
   String shareSkippedSomeFileType(int count, int some) {
-    return '有 $count 个分享的文件被跳过，其中 $some 个是筷拍无法读取的文件类型。';
+    return '有 $count 个分享的文件被跳过，其中 $some 个是动筷日记无法读取的文件类型。';
   }
 
   @override
@@ -4295,7 +4296,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get autoScanBadServerAddress =>
-      '自动记录没有运行：你的服务器地址不是有效的网址，筷拍不会向它发送任何内容。请到「AI 服务」›「你自己的服务器」只填写服务器地址，例如 https://your.server。';
+      '自动记录没有运行：你的服务器地址不是有效的网址，动筷日记不会向它发送任何内容。请到「AI 服务」›「你自己的服务器」只填写服务器地址，例如 https://your.server。';
 
   @override
   String get diagBgStopBadAddress => '没有运行：服务器地址不是有效的网址。';
@@ -4410,7 +4411,7 @@ class AppLocalizationsZh extends AppLocalizations {
   }
 
   @override
-  String get errPhotoNotSaved => '筷拍没能把这张照片的记录保存到手机上。';
+  String get errPhotoNotSaved => '动筷日记没能把这张照片的记录保存到手机上。';
 
   @override
   String get reasonPhotoNotSaved => '无法保存到手机上';
@@ -4511,7 +4512,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get settingsWelcomeBodyMainland =>
-      '筷拍用通义千问识别照片。到阿里云百炼创建一个 API Key，粘贴进来（输入即保存），再点「测试当前服务」。\n之后打开「监控相册」，新的食物照片会自动记录。';
+      '动筷日记用通义千问识别照片。到阿里云百炼创建一个 API Key，粘贴进来（输入即保存），再点「测试当前服务」。\n之后打开「监控相册」，新的食物照片会自动记录。';
 
   @override
   String get apiProviderFooterMainland => 'API Key 保存在这台手机上。阿里云按用量收费，新用户有免费额度。';
@@ -4523,7 +4524,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get backgroundScanIosHintMainland =>
-      'iPhone 不允许筷拍在你拍照时启动。新照片会在你打开筷拍时，或 iOS 给筷拍一小段后台时间时检查（时间由 iOS 决定，可能相隔几个小时）。每段后台时间大约 30 秒，最多只够检查几张照片。在多任务界面上滑关闭筷拍后，就不会再有后台时间，直到你再次打开筷拍。';
+      'iPhone 不允许动筷日记在你拍照时启动。新照片会在你打开应用时，或 iOS 给它一小段后台时间时检查（时间由 iOS 决定，可能相隔几个小时）。每段后台时间大约 30 秒，最多只够检查几张照片。在多任务界面上滑关闭应用后，就不会再有后台时间，直到你再次打开它。';
 
   @override
   String errRegionBlockedMainland(String provider) {
@@ -4537,11 +4538,11 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get errNetworkMainland =>
-      '连不上 AI 服务。请检查网络，并在 iPhone「设置 › App › 筷拍」里打开「无线数据」。照片已保留，稍后会自动重试。';
+      '连不上 AI 服务。请检查网络，并在 iPhone「设置 › App › 动筷日记」里打开「无线数据」。照片已保留，稍后会自动重试。';
 
   @override
   String get wirelessDataOffMainland =>
-      '如果没有允许筷拍联网，请在 iPhone「设置 › App › 筷拍」里打开「无线数据」。';
+      '如果没有允许动筷日记联网，请在 iPhone「设置 › App › 动筷日记」里打开「无线数据」。';
 
   @override
   String get diagIntroMainland =>
@@ -4558,7 +4559,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String get diagFixNetworkMainland =>
-      '检查网络连接，并在 iPhone「设置 › App › 筷拍」里打开「无线数据」，然后重试。';
+      '检查网络连接，并在 iPhone「设置 › App › 动筷日记」里打开「无线数据」，然后重试。';
 
   @override
   String get setupLinkMainland => '这个版本不支持连接自建服务器，设置没有改动。';
@@ -4570,7 +4571,7 @@ class AppLocalizationsZh extends AppLocalizations {
   String get filingRowMainland => 'App 备案号';
 
   @override
-  String get firstLaunchTitleMainland => '欢迎使用筷拍';
+  String get firstLaunchTitleMainland => '欢迎使用动筷日记';
 
   @override
   String get firstLaunchBodyMainland =>

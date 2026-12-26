@@ -193,7 +193,7 @@ void main() {
     (const Locale('en'), 'That setup link names a server without https://. '
         'Chopstats sends nothing to a plain http:// server, so nothing was '
         'set up.'),
-    (const Locale('zh'), '这个配置链接里的服务器地址不是 https://。筷拍不会向普通的 '
+    (const Locale('zh'), '这个配置链接里的服务器地址不是 https://。动筷日记不会向普通的 '
         'http:// 服务器发送任何内容，所以没有进行任何设置。'),
   ]) {
     testWidgets('an http:// server link is refused and says why '

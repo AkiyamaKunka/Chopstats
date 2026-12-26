@@ -842,7 +842,7 @@ void main() {
           'an https:// address in Settings. Then share it again.');
       expect(
           outcomeSnackbar(zh, http),
-          '分享的照片没有分析。你的服务器地址不是以 https:// 开头的 —— 筷拍不会向它'
+          '分享的照片没有分析。你的服务器地址不是以 https:// 开头的 —— 动筷日记不会向它'
           '发送任何内容。请在设置里把它改成 https:// 地址。改好后请重新分享。');
       // An address that is not a web address at all: the same, with its
       // own line.
