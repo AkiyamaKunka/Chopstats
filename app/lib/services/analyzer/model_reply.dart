@@ -60,6 +60,8 @@ AnalysisOutcome photoOutcomeFromReply(String text, Stopwatch sw) {
     return AnalysisOutcome(
         error: "Couldn't understand the AI response.", wall: sw.elapsed);
   }
+  // One answer in a list of its own is that answer.
+  if (parsed is List && parsed.length == 1) parsed = parsed.single;
   if (parsed is! Map) {
     return AnalysisOutcome(
         error: 'The AI returned an unusable analysis.', wall: sw.elapsed);
@@ -74,6 +76,16 @@ AnalysisOutcome photoOutcomeFromReply(String text, Stopwatch sw) {
         error: 'The AI returned an unusable analysis.', wall: sw.elapsed);
   }
   analysis['is_food'] = isFood;
+  // Food, but nothing of it: no name, no foods and no calories. Saved, it was
+  // a nameless meal of "~? kcal", and the photo counted as done.
+  if (isFood &&
+      analysis['leftover_of'] == null &&
+      storedMealName(analysis) == null &&
+      analysis['total_calories'] == null &&
+      safeFoodItems(analysis).isEmpty) {
+    return AnalysisOutcome(
+        error: 'The AI returned an unusable analysis.', wall: sw.elapsed);
+  }
   return AnalysisOutcome(analysis: analysis, isFood: isFood, wall: sw.elapsed);
 }
 

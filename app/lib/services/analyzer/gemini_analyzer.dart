@@ -89,6 +89,11 @@ bool isGeminiModelNotFree(String errorText) {
       RegExp(r'\bLIMIT: 0\b').hasMatch(up);
 }
 
+/// An HTTP 200 whose body is not JSON: a web filter's or a Wi-Fi sign-in
+/// page, not Google's answer. As with the other providers, the photo is kept,
+/// nothing is tried again in place, and the page proves no key.
+const String _notGoogle = 'NOT JSON: a 200 in the place of the answer';
+
 /// Port of `_is_daily_free_tier_quota_error` (spec §3.3): the free-tier
 /// per-day quota strings, matched on the upper-cased error text.
 bool isDailyFreeTierQuotaError(String errorText) {
@@ -140,6 +145,7 @@ GeminiErrorClass classifyGeminiError(String errorText) {
   // A key refused on the phone ([GeminiAnalyzer._post]): the verdict of a
   // key Google rejects, though nothing was sent.
   if (isApiKeyUnsendableMessage(errorText)) return GeminiErrorClass.auth;
+  if (errorText == _notGoogle) return GeminiErrorClass.networkService;
   final up = errorText.toUpperCase();
   if (up.startsWith(_blockedMarker)) return GeminiErrorClass.contentBlocked;
   if (isGeminiBillingStop(up)) return GeminiErrorClass.billing;
@@ -397,6 +403,11 @@ class GeminiAnalyzer
     if (resp.statusCode != 200) {
       throw GeminiException('HTTP ${resp.statusCode}: ${resp.body}');
     }
+    try {
+      jsonDecode(resp.body);
+    } on FormatException {
+      throw const GeminiException(_notGoogle);
+    }
     // The stored end, however far out: quotaPauseUntil hides one armed
     // under a clock set ahead (r3time3-3), which left on disk came back as
     // a pause in the last hours before its end.
@@ -406,22 +417,44 @@ class GeminiAnalyzer
     return resp.body;
   }
 
-  /// Extract `candidates[0].content.parts[0].text` (spec §3.2).
+  /// The answer's text (spec §3.2): every text part of the first candidate
+  /// but the model's thoughts, as Google's own libraries read it. A Gemma
+  /// model sends an empty thought part in front of the answer.
   String _extractText(String responseBody) {
     dynamic decoded;
+    var text = '';
     try {
       decoded = jsonDecode(responseBody);
-      final text =
-          decoded['candidates'][0]['content']['parts'][0]['text'] as String;
-      return text;
+      text = [
+        for (final part in decoded['candidates'][0]['content']['parts'] as List)
+          if (part is Map && part['thought'] != true && part['text'] is String)
+            part['text'] as String
+      ].join();
     } catch (_) {
-      // A WITHHELD answer is not a malformed one: it said "unexpected
-      // response shape" in English, read as a glitch worth retrying.
-      final reason = _blockReason(decoded);
-      if (reason != null) throw GeminiException('$_blockedMarker: $reason');
-      throw const GeminiException(
-          'unexpected response shape: no candidates text');
+      // No such parts: nothing was answered.
     }
+    if (text.trim().isNotEmpty) return text;
+    // A WITHHELD answer is not a malformed one: it said "unexpected
+    // response shape" in English, read as a glitch worth retrying.
+    final reason = _blockReason(decoded);
+    if (reason != null) throw GeminiException('$_blockedMarker: $reason');
+    throw GeminiException(
+        _cutOffAtLimit(decoded) ? _noAnswerAtLimit : _noAnswer);
+  }
+
+  /// An answer with nothing in it, and no reason given: the next one most
+  /// often has the meal, so a photo gets one more try.
+  static const _noAnswer = 'unexpected response shape: no candidates text';
+
+  /// The model had used up its output before the answer began, and would
+  /// again.
+  static const _noAnswerAtLimit = 'unexpected response shape: MAX_TOKENS';
+
+  static bool _cutOffAtLimit(dynamic decoded) {
+    final candidates = decoded is Map ? decoded['candidates'] : null;
+    final first =
+        candidates is List && candidates.isNotEmpty ? candidates.first : null;
+    return first is Map && first['finishReason'] == 'MAX_TOKENS';
   }
 
   static const _blockingFinishReasons = {
@@ -556,6 +589,7 @@ class GeminiAnalyzer
     // The consent was withdrawn during a wait: nothing is sent again, and
     // the photo is kept.
     var stopped = false;
+    var emptyOnce = false;
     for (var attempt = 1;; attempt++) {
       String text;
       // The credentials this request carries: _post reads the key before
@@ -600,6 +634,18 @@ class GeminiAnalyzer
           await _sleep(Duration(seconds: parseRetryDelaySeconds(e.message)));
           if (await consent.stillGiven()) continue;
           stopped = true;
+        }
+        // An empty answer gets one more try too. Empty again it is final, as
+        // each one can be billed, and reads as any answer that cannot be used.
+        if (e.message == _noAnswer && !emptyOnce && attempt < maxAttempts) {
+          emptyOnce = true;
+          await _sleep(const Duration(seconds: 1));
+          if (await consent.stillGiven()) continue;
+          stopped = true;
+        }
+        if (!stopped &&
+            (e.message == _noAnswer || e.message == _noAnswerAtLimit)) {
+          return photoOutcomeFromReply('', sw);
         }
         // Exhausted in-place retries on a transient class (429/5xx/network),
         // the key is simply not configured yet, the account cannot pay, or
@@ -720,6 +766,10 @@ class GeminiAnalyzer
             geminiQuotaPauseEnd(DateTime.now()),
             forProvider: AiProvider.gemini,
             revision: revision);
+      }
+      // Google answered, with nothing in it: no word about the connection.
+      if (e.message == _noAnswer || e.message == _noAnswerAtLimit) {
+        return textIntentOutcomeFromReply('');
       }
       return TextIntentOutcome(null, error: _userMessageFor(e.message));
     }

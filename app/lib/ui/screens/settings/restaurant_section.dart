@@ -399,7 +399,11 @@ class RestaurantAssistSectionState extends State<RestaurantAssistSection>
         ? restaurantRecipientCopy(l, support.recipient)
         : null;
     final ownServer = _s.provider == 'server';
-    final lines = <String>[l.restaurantModeHelper];
+    final lines = <String>[
+      _s.restaurantAssist == 'always'
+          ? l.restaurantModeHelperAlways
+          : l.restaurantModeHelper,
+    ];
     if (paused) lines.add(l.restaurantPausedHint);
     if (copy == null) {
       lines.add(support.reason == LookupUnsupportedReason.noServerAddress

@@ -337,78 +337,13 @@
       }
     }
   },
-  "lighterModelOffer": "The lighter model {model} has its own daily limit. Switch to it to go on now.",
-  "@lighterModelOffer": {
-    "description": "Under a text that says that Gemini's daily limit pauses the analyses (the banner on the AI Provider page, Today's row of waiting photos), over the button lighterModelUse. Google counts each model's requests on its own. {model} is a model's name, e.g. gemini-3.5-flash-lite.",
-    "placeholders": {
-      "model": {
-        "type": "String"
-      }
-    }
-  },
-  "lighterModelUse": "Use lighter model",
-  "@lighterModelUse": {
-    "description": "Button under a text that names the lighter model: the app uses it from now on, and goes on with what waits. Without the name, which breaks in the middle at the largest text sizes."
-  },
-  "lighterModelInUse": "Now using {model}. You can change it back in Settings › AI Provider › API Key.",
-  "@lighterModelInUse": {
-    "description": "Message after a tap on lighterModelUse. The names are those of settingsRowAiProvider and typeApiKey.",
-    "placeholders": {
-      "model": {
-        "type": "String"
-      }
-    }
-  },
   "settingsAiFooter": "Photos are analyzed by the provider you pick. Its key is stored on this phone and sent only to that provider.",
   "settingsRowAiProvider": "AI Provider",
   "settingsSectionPhotos": "Photos",
-  "settingsPhotosFooterOff": "Logs new food photos by itself. While it is on, new photos are sent to {provider}, food or not. Turning it on also sends the photos of the last {days, plural, =1{day} other{{days} days}}.",
-  "@settingsPhotosFooterOff": {
-    "description": "Photos section footer while Watch Camera Roll is off. {days} is the current lookback window: turning the watcher on sweeps it right away, so photos taken before the user agreed are sent too.",
-    "placeholders": {
-      "provider": {
-        "type": "String"
-      },
-      "days": {
-        "type": "int"
-      }
-    }
-  },
-  "settingsPhotosFooterOnIos": "New photos are sent to {provider}, food or not. They are checked when you open Chopstats, or when iOS gives it a short turn in the background.",
-  "@settingsPhotosFooterOnIos": {
-    "description": "Photos section footer while Watch Camera Roll is on, iPhone.",
-    "placeholders": {
-      "provider": {
-        "type": "String"
-      }
-    }
-  },
-  "settingsPhotosFooterOnAndroid": "New photos are sent to {provider}, food or not. They are checked when you open Chopstats, and in the background when Android allows it.",
-  "@settingsPhotosFooterOnAndroid": {
-    "description": "The same on Android.",
-    "placeholders": {
-      "provider": {
-        "type": "String"
-      }
-    }
-  },
-  "settingsPhotosFooterOnOpen": "New photos are sent to {provider}, food or not. They are checked when you open Chopstats.",
-  "@settingsPhotosFooterOnOpen": {
-    "description": "The same while the phone does not let the app work in the background.",
-    "placeholders": {
-      "provider": {
-        "type": "String"
-      }
-    }
-  },
   "settingsRowWatch": "Watch Camera Roll",
   "settingsRowWatchGlasses": "Meta glasses photos",
   "@settingsRowWatchGlasses": {
     "description": "Settings > Photos switch under Watch Camera Roll (design G3): whether the automatic scan logs photos taken with Meta glasses (recognized by file name, album or EXIF). Off: they are not offered; photos added on purpose still are. Kept short: the title shares its line with the switch, and 'Include Meta glasses photos' was cut at 390 pt (row_fit_layout_test)."
-  },
-  "settingsNearCopiesFooter": "Of two almost identical photos taken within 3 minutes, usually only one is sent.",
-  "@settingsNearCopiesFooter": {
-    "description": "Last line of the Settings > Photos footer while Watch Camera Roll and settingsRowSkipNearCopies are both on: what that switch does."
   },
   "settingsRowSkipNearCopies": "Skip near-copy photos",
   "@settingsRowSkipNearCopies": {
@@ -563,7 +498,6 @@
     }
   },
   "settingsRowCoverage": "Photo Coverage",
-  "settingsRowCoverageHint": "Find photos that were not logged",
   "settingsRowDailySummary": "Daily Summary",
   "settingsRowReportTime": "Summary Time",
   "settingsRowNextSummary": "Next Summary",
@@ -721,83 +655,11 @@
       }
     }
   },
-  "apiKeyGet": "Get your {provider} key",
-  "@apiKeyGet": {
-    "description": "The button above the key field: opens, in the browser, the page where the service makes keys.",
-    "placeholders": {
-      "provider": {
-        "type": "String"
-      }
-    }
-  },
-  "apiKeyHowTo": "Opens {site} in your browser. Sign in, create a key, copy it, then come back and tap Paste. The key is then checked with {provider}; no meal data is sent.",
-  "@apiKeyHowTo": {
-    "placeholders": {
-      "site": {
-        "type": "String"
-      },
-      "provider": {
-        "type": "String"
-      }
-    }
-  },
-  "apiKeyPaste": "Paste",
-  "apiKeyPasteNew": "Paste a new key",
-  "apiKeyPasteNothing": "No API key found to paste",
-  "apiKeyPasteNothingFix": "Copy the key at {site}, then tap Paste again.",
-  "@apiKeyPasteNothingFix": {
-    "placeholders": {
-      "site": {
-        "type": "String"
-      }
-    }
-  },
-  "apiKeyOfOther": "This is a key for {provider}",
-  "@apiKeyOfOther": {
-    "description": "The key that was pasted belongs to another AI service than the one chosen.",
-    "placeholders": {
-      "provider": {
-        "type": "String"
-      }
-    }
-  },
-  "apiKeyOfOtherNotSaved": "It does not work with {provider}, so it was not saved.",
-  "@apiKeyOfOtherNotSaved": {
-    "description": "Under apiKeyOfOther; {provider} is the one chosen.",
-    "placeholders": {
-      "provider": {
-        "type": "String"
-      }
-    }
-  },
-  "apiKeySwitchTo": "Switch to {provider}",
-  "@apiKeySwitchTo": {
-    "placeholders": {
-      "provider": {
-        "type": "String"
-      }
-    }
-  },
-  "apiKeyChecking": "Checking the key…",
-  "apiKeyWorks": "Key works",
-  "apiKeyWorksNext": "You can now log meals from a photo or a description.",
-  "apiKeyRefused": "{provider} did not accept this key",
-  "@apiKeyRefused": {
-    "placeholders": {
-      "provider": {
-        "type": "String"
-      }
-    }
-  },
-  "apiKeyRefusedFix": "Copy the whole key again, or create a new one, and paste it.",
-  "apiKeySavedNotChecked": "The key is saved, but it could not be checked.",
-  "apiKeyPickModel": "Pick another model below.",
   "apiKeyFooterDefault": "The key saves as you type. Stored securely on this phone.",
   "apiKeyFooterGemini": "Gemini has a free tier, but it allows only a limited number of photos a day, and on it Google may use what you send to improve its AI and let people review it. Turning on billing in AI Studio lifts the limit and avoids this — worth doing before photos are logged automatically. Google's terms: you must be 18 or older; in the European Economic Area, the UK and Switzerland, apps may use only the paid tier. Stored securely on this phone.",
   "apiKeyFooterOpenai": "Pay as you go. Stored securely on this phone.",
   "apiKeyFooterAnthropic": "Pay as you go. Stored securely on this phone.",
   "apiKeyFooterQwen": "New accounts get ~1M free tokens per model. Stored securely on this phone.",
-  "apiKeyFooterQwenMainland": "From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.",
   "apiKeyFooterDoubao": "After creating the key, activate the models you want to use there. 500k free tokens per model. Stored securely on this phone.",
   "apiKeyFooterGlm": "Real-name verification is required. The default flash model is free. Stored securely on this phone.",
   "apiKeyFooterDeepseek": "Pay as you go. Stored securely on this phone.",
@@ -1129,7 +991,6 @@
   "goalSheetTitle": "Daily calorie goal",
   "goalNotSet": "Not set",
   "goalFooter": "A notification each day with what you ate, next to your goal, or to your typical day if you set none.",
-  "summaryOffFooter": "A notification each day with what you ate.",
   "goalFieldLabel": "kcal per day",
   "goalInvalid": "Enter a whole number from 1 to {max}.",
   "@goalInvalid": {
@@ -1310,41 +1171,6 @@
         "type": "int"
       }
     }
-  },
-  "diagBgRunLoggedCount": "{count, plural, =1{1 photo logged} other{{count} photos logged}}",
-  "@diagBgRunLoggedCount": {
-    "description": "Settings › Photos › Background scan, a scan's own line: how many photos it logged. Followed by diagBgRunLaterCount when some are left.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "diagBgRunLaterCount": "{count, plural, =1{1 left for the next scan} other{{count} left for the next scan}}",
-  "@diagBgRunLaterCount": {
-    "description": "Settings › Photos › Background scan, a scan's own line: how many photos it left for a later scan.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "diagBgRunNoneLogged": "{count, plural, =1{1 photo checked, none logged} other{{count} photos checked, none logged}}",
-  "@diagBgRunNoneLogged": {
-    "description": "Settings › Photos › Background scan, a scan's own line when it checked photos, logged none and left none.",
-    "placeholders": {
-      "count": {
-        "type": "int"
-      }
-    }
-  },
-  "diagBgRunNoNewPhotos": "No new photos",
-  "@diagBgRunNoNewPhotos": {
-    "description": "Settings › Photos › Background scan, a scan's own line when there was no new photo to check."
-  },
-  "diagBgRunsIntroShort": "What the last scans did while the app was closed, newest first.",
-  "@diagBgRunsIntroShort": {
-    "description": "Settings › Photos › Background scan, under 'Recent background scans' (the test page shows diagBgRunsIntro, with more detail)."
   },
   "diagBgRunAlreadyLogged": "Already checked, not read again: {count}",
   "@diagBgRunAlreadyLogged": {
@@ -1680,21 +1506,6 @@
       }
     }
   },
-  "outcomeQuotaPausedLighterMsg": "The daily limit of {model} is used up until {time}, so this photo was not sent. The lighter model {lighter} has its own daily limit: switch to it to analyze the photo now, or log this meal yourself.",
-  "@outcomeQuotaPausedLighterMsg": {
-    "description": "outcomeQuotaPausedPickMsg while the app can offer Gemini's lighter model, over the buttons lighterModelUse and logManually. {model} and {lighter} are model names (gemini-3.8-flash, gemini-3.5-flash-lite); {time} is when the pause lifts (dayTimeLabel, e.g. 'Tomorrow 12:05 AM').",
-    "placeholders": {
-      "model": {
-        "type": "String"
-      },
-      "time": {
-        "type": "String"
-      },
-      "lighter": {
-        "type": "String"
-      }
-    }
-  },
   "outcomeQuotaPausedPickMsgNoTime": "Analysis is paused — the daily quota is used up, so this photo was not sent. Log this meal yourself now, or pick the photo again later. To resume sooner, turn on billing or raise the quota for your key and run Test This Provider, or switch to another key or provider (Settings › AI Provider).",
   "outcomeUndoLeftover": "Not leftovers, log as a new meal",
   "outcomeUndoLeftoverDone": "Deduction undone — the earlier meal is back as it was.",
@@ -1704,9 +1515,6 @@
   "describeTitle": "Describe a meal",
   "describeLabel": "What did you eat?",
   "describeHint": "e.g. \"two eggs and toast with butter\"\nor \"last night: a bowl of beef noodle soup\"",
-  "@describeHint": {
-    "description": "Two examples in the empty field. The second names another day, which the page then offers (describeDayLabel)."
-  },
   "describeHelp": "Any language works. The meal goes on today's list once it is estimated. You can change it there, its day too.",
   "@describeHelp": {
     "description": "On the Describe page, for a meal of today."
@@ -1722,35 +1530,6 @@
     "description": "On the Describe page, and on the row of a description that is still being estimated, when its meal goes on another day than today. A screen reader also says it when the words typed name a day (describeDayLabel); {day} can then have a time (describeDayTime).",
     "placeholders": {
       "day": {
-        "type": "String"
-      }
-    }
-  },
-  "describeOnToday": "Goes on today's list.",
-  "@describeOnToday": {
-    "description": "Said by a screen reader when the user sets the day that the words name back to today."
-  },
-  "describeDayLabel": "Log this meal on",
-  "@describeDayLabel": {
-    "description": "On the Describe page, over two choices, once the words typed name another day (\"yesterday I had ramen\"): that day, which is chosen, and today or the day of the page."
-  },
-  "describeYesterday": "Yesterday, {date}",
-  "@describeYesterday": {
-    "description": "A choice under describeDayLabel. {date} is a short date: Dec 24.",
-    "placeholders": {
-      "date": {
-        "type": "String"
-      }
-    }
-  },
-  "describeDayTime": "{day}, {time}",
-  "@describeDayTime": {
-    "description": "A day under describeDayLabel or in describeOnDay with the time the words give the meal: Yesterday, Dec 24, 7:00 PM.",
-    "placeholders": {
-      "day": {
-        "type": "String"
-      },
-      "time": {
         "type": "String"
       }
     }
@@ -1896,10 +1675,6 @@
   "errQuotaPaused": "Analysis is paused: the daily quota was hit. The photo is kept and retried later.",
   "errNetwork": "Could not reach the provider (network or service issue). The photo is kept and retried later.",
   "errBadModel": "The provider rejected the model — check the model name in Settings.",
-  "errModelNotFree": "Google has no free requests for this model. Choose another model in Settings, or turn on billing in Google AI Studio.",
-  "@errModelNotFree": {
-    "description": "The failure line for a photo or a chat message when Gemini refuses the selected model because the free tier does not have it (the pro model): waiting does not help, nothing was used up."
-  },
   "errBadModelDoubao": "Doubao cannot find this model — Ark needs the exact versioned ID from its model list, and the model must be activated in the Volcengine console.",
   "errBadModelQwen": "The key is fine, but Alibaba Cloud does not let it use this model. In the Model Studio console, check that the service is activated and that this key has access to the model, or choose another model in Settings.",
   "@errBadModelQwen": {
@@ -1913,18 +1688,6 @@
     "description": "A text request (Describe a meal, Fix or delete a meal, a note in Edit meal) that met Gemini's daily limit and so started the pause, in place of nlErrorContactingAi. It was sent, so this must not say that nothing was sent: nlQuotaPaused says that of the requests after it. Also the row of every described meal that waits for the limit to end, sent or not. {time} names the day and the clock, such as Tomorrow 2:05 AM.",
     "placeholders": {
       "time": {
-        "type": "String"
-      }
-    }
-  },
-  "describedQuotaPausedLighter": "Gemini's daily limit was reached, so requests are paused until {time}. The lighter model {model} has its own daily limit: switch to it to go on now.",
-  "@describedQuotaPausedLighter": {
-    "description": "errQuotaPausedText in the row of a described meal, while the app can offer Gemini's lighter model, over the buttons lighterModelUse and describedEdit. {time} as there; {model} is a model's name, e.g. gemini-3.5-flash-lite.",
-    "placeholders": {
-      "time": {
-        "type": "String"
-      },
-      "model": {
         "type": "String"
       }
     }
@@ -2094,6 +1857,27 @@
   "editorCaloriesLabel": "Calories",
   "editorItemsHeader": "Items",
   "editorTotalsDerivedHint": "Totals follow these items",
+  "editorFoodsApart": "These items add up to {sum}, not {total}.",
+  "@editorFoodsApart": {
+    "description": "Edit meal, above the foods, in place of editorTotalsDerivedHint, when the AI's total is far from the sum of its own foods. Both values are kcalAmount with ~ before it. editorFoodsApartUse follows.",
+    "placeholders": {
+      "sum": {
+        "type": "String"
+      },
+      "total": {
+        "type": "String"
+      }
+    }
+  },
+  "editorFoodsApartUse": "Use {sum}",
+  "@editorFoodsApartUse": {
+    "description": "Button after editorFoodsApart: puts the foods' sum in the total. Nothing is stored before Save.",
+    "placeholders": {
+      "sum": {
+        "type": "String"
+      }
+    }
+  },
   "editorAddItem": "Add item",
   "editorSimilarPhotos": "{count, plural, =1{+1 similar photo, not counted} other{+{count} similar photos, not counted}}",
   "@editorSimilarPhotos": {
@@ -2186,7 +1970,6 @@
     }
   },
   "editorErrDate": "Date must be a real YYYY-MM-DD date.",
-  "editorTimeTitle": "Time",
   "editorErrTime": "Time must look like 07:30 PM.",
   "editorErrTooManyItems": "Too many items (max {max}).",
   "@editorErrTooManyItems": {
@@ -3142,7 +2925,6 @@
   "@restaurantModeSheetTitle": {
     "description": "Title of the sheet that picks the restaurant lookup mode."
   },
-  "restaurantRowPaused": "Paused",
   "restaurantModeOff": "Off",
   "@restaurantModeOff": {
     "description": "Restaurant lookup mode: never."
@@ -3158,6 +2940,10 @@
   "restaurantModeHelper": "When your AI is unsure about a restaurant meal, or fairly sure about one that shows a chain's brand on a cup, bag or receipt, Chopstats checks whether the chain publishes nutrition for it. Only meals eaten in the US are looked up.",
   "@restaurantModeHelper": {
     "description": "Footer line under the Restaurant nutrition group."
+  },
+  "restaurantModeHelperAlways": "Chopstats checks every restaurant or takeout photo, and any other photo with a chain's brand on a cup or bag, for nutrition the chain publishes. Only meals eaten in the US are looked up.",
+  "@restaurantModeHelperAlways": {
+    "description": "In place of restaurantModeHelper while the mode is Always."
   },
   "settingsRowRestaurantLocation": "Use photo location",
   "@settingsRowRestaurantLocation": {
@@ -3195,8 +2981,7 @@
   "@restaurantRecipientOpenrouter": {
     "description": "Footer line naming who receives lookups with an OpenRouter key. A lookup is answered by the model picked in Settings (openrouter_lookup_client.dart), so OpenRouter passes it on to that model's maker, as aiConsentRelayRecipient says for photos."
   },
-  "restaurantWorksWith": "It works with Claude, OpenRouter, or your own server with Claude.",
-  "restaurantUnsupported": "Not available with {provider} yet.",
+  "restaurantUnsupported": "Not available with {provider} yet. It works with an Anthropic or OpenRouter key, or with Claude on your own server.",
   "@restaurantUnsupported": {
     "description": "Footer line when the selected AI service has no lookup. provider is its display name.",
     "placeholders": {
@@ -3281,7 +3066,7 @@
   "@restaurantConsentMaps": {
     "description": "Consent sheet bullet (iPhone): the photo's location is checked on the phone for being in the US (the chain table is US-only) and goes only to Apple Maps."
   },
-  "restaurantConsentSent": "If a nearby restaurant, or a brand printed on a cup, bag or receipt, is a chain Chopstats knows (for example, Chipotle), the chain's name, the food names and amounts, the country code US (only meals eaten in the US are looked up) and the reply language are sent to {recipient}, which searches the web for the chain's published nutrition. While your phone's time zone is outside the US, nothing is looked up. A chain found nearby shows you were near it. The photo, its location, the city, the street and the distance are never sent.",
+  "restaurantConsentSent": "If a nearby restaurant, or a brand printed on a cup, bag or receipt, is a chain Chopstats knows (for example, Chipotle), or if you choose a chain yourself, the chain's name, the food names and amounts, the country code US (only meals eaten in the US are looked up) and the reply language are sent to {recipient}, which searches the web for the chain's published nutrition. While your phone's time zone is outside the US, nothing is looked up. A chain found nearby shows you were near it. The photo, its location, the city, the street and the distance are never sent.",
   "@restaurantConsentSent": {
     "description": "Consent sheet bullet (iPhone): exactly what leaves the phone, and to whom. recipient is one of restaurantRecipientName*.",
     "placeholders": {
@@ -3290,7 +3075,7 @@
       }
     }
   },
-  "restaurantConsentSentAndroid": "On Android, Chopstats does not read where the photo was taken: your phone's time zone and region tell whether a meal was eaten in the US. If a brand printed on a cup, bag or receipt is a chain Chopstats knows (for example, Chipotle), the chain's name, the food names and amounts, the country code US (only meals eaten in the US are looked up) and the reply language are sent to {recipient}, which searches the web for the chain's published nutrition. The photo is never sent for this.",
+  "restaurantConsentSentAndroid": "On Android, Chopstats does not read where the photo was taken: your phone's time zone and region tell whether a meal was eaten in the US. If a brand printed on a cup, bag or receipt is a chain Chopstats knows (for example, Chipotle), or if you choose a chain yourself, the chain's name, the food names and amounts, the country code US (only meals eaten in the US are looked up) and the reply language are sent to {recipient}, which searches the web for the chain's published nutrition. The photo is never sent for this.",
   "@restaurantConsentSentAndroid": {
     "description": "Consent sheet bullet (Android): what leaves the phone, and to whom.",
     "placeholders": {
@@ -3333,7 +3118,11 @@
   },
   "restaurantConsentUseLocation": "Use location",
   "@restaurantConsentUseLocation": {
-    "description": "Consent button: lookups may use the photo's location (disabled on Android and for an http server)."
+    "description": "Consent button: lookups may use the photo's location (not shown on Android, disabled for an http server)."
+  },
+  "restaurantConsentTurnOn": "Turn on",
+  "@restaurantConsentTurnOn": {
+    "description": "The consent sheet's main button on Android, where a photo's location is never read, so there is no choice between Use location and Brand only."
   },
   "restaurantConsentBrandOnlyButton": "Brand only",
   "@restaurantConsentBrandOnlyButton": {
@@ -3437,6 +3226,23 @@
   "@assistCorrect": {
     "description": "Editor button: the chain is right (remembered for the place the photo was taken)."
   },
+  "assistPickRestaurant": "Choose the restaurant",
+  "@assistPickRestaurant": {
+    "description": "Editor button on the card of a lookup that found nothing: opens the chain search, then looks the chosen chain up."
+  },
+  "assistChangeSize": "Change size",
+  "@assistChangeSize": {
+    "description": "Button under a food on the source card, title of the dialog it opens and that dialog's confirm button on numbers in use: another size the chain publishes. A noun such as portion is wrong here; it is Small, Medium, Large."
+  },
+  "assistItemEstimate": "AI estimate: {amount}",
+  "@assistItemEstimate": {
+    "description": "Under a food's published numbers on the source card: what the AI estimated for it. amount reads '~540 kcal'.",
+    "placeholders": {
+      "amount": {
+        "type": "String"
+      }
+    }
+  },
   "assistUsePublished": "Use published numbers",
   "@assistUsePublished": {
     "description": "Editor button on a suggestion: replace the AI's numbers with the chain's published ones."
@@ -3469,9 +3275,18 @@
   "@assistPickerSearch": {
     "description": "Hint in the chain search field."
   },
-  "assistPickerNone": "No chain matches.",
+  "assistPickerNoneFound": "No chain was found for this meal. If it came from one, choose it.",
+  "@assistPickerNoneFound": {
+    "description": "Under the title of the chain search when it opens by itself, after a lookup that had no chain to ask about."
+  },
+  "assistPickerNone": "No chain matches. This list has {count} US chains. For another restaurant, keep the AI estimate or type the numbers.",
   "@assistPickerNone": {
-    "description": "The chain search found nothing."
+    "description": "The chain search found nothing.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
   },
   "assistLookingUp": "Looking up restaurant nutrition…",
   "@assistLookingUp": {
@@ -3501,9 +3316,41 @@
   "@assistLookupFailed": {
     "description": "A manual lookup failed (network, busy, timeout)."
   },
+  "assistLookupUploadKey": "Your server did not accept the upload key. Check it in Settings.",
+  "@assistLookupUploadKey": {
+    "description": "A manual restaurant lookup on the user's own server: the upload key is missing or was refused."
+  },
+  "assistLookupSearchOff": "Web search is turned off for your Anthropic account, so nothing can be looked up. Turn it on in the Claude Console, then try again.",
+  "@assistLookupSearchOff": {
+    "description": "A manual restaurant lookup was refused because an administrator turned web search off for the account."
+  },
+  "assistLookupNoConnection": "No connection for the lookup. Check your network, then try again.",
+  "@assistLookupNoConnection": {
+    "description": "A manual restaurant lookup did not reach the service, or a Wi-Fi sign-in page answered."
+  },
   "assistNotRestaurantDone": "Got it: not from a restaurant.",
   "@assistNotRestaurantDone": {
     "description": "Snackbar after 'Not from a restaurant'."
+  },
+  "assistEstimateBack": "AI estimate used: {before} → {after} kcal",
+  "@assistEstimateBack": {
+    "description": "Snackbar with Undo after 'Use AI estimate', or 'Wrong restaurant' with no other chain chosen: the meal's calories before and after.",
+    "placeholders": {
+      "before": {
+        "type": "String"
+      },
+      "after": {
+        "type": "String"
+      }
+    }
+  },
+  "assistEstimateBackSame": "AI estimate used.",
+  "@assistEstimateBackSame": {
+    "description": "In place of assistEstimateBack when the calories are the same."
+  },
+  "assistSuggestionRemoved": "Suggestion removed. Your numbers are unchanged.",
+  "@assistSuggestionRemoved": {
+    "description": "Snackbar with Undo after 'Wrong restaurant' on a suggestion, with no other chain chosen."
   },
   "assistCorrectDone": "Thanks. Chopstats will remember {brand} here.",
   "@assistCorrectDone": {
@@ -4016,10 +3863,6 @@
   "@backupICloudFooterOff": {
     "description": "Footer of Settings › Your Data on iPhone while iCloud Backup is off, the iPhone has no iCloud account, iCloud Drive is not available for the app, or backups are blocked (another iPhone's backup, a file changed outside the app or unreadable) or paused (the backup gone from iCloud, a much smaller record): nothing is copied, so it says to export a file before reinstalling or changing phones."
   },
-  "backupICloudFooterQuota": "Your meals are not reaching iCloud, so they may not come back after a reinstall, or on a new iPhone that does not get this iPhone's data from a backup or a transfer. Free some iCloud storage, or export a file before either and import it afterwards. API keys are never included, and the developer receives nothing.",
-  "@backupICloudFooterQuota": {
-    "description": "Footer of Settings › Your Data on iPhone while the user's iCloud storage is full: the backup is written on the phone but cannot upload (an older one may still be in iCloud), so it says to free storage, or to export a file before reinstalling or changing phones."
-  },
   "backupAndroidFooter": "Android's own backup can keep your food log in your Google account, but not your API keys or server upload key: on a new phone you enter them again. On Android 9 and later that backup is end-to-end encrypted with this phone's screen lock (PIN, pattern or password); without a screen lock, or on Android 8.1 and earlier, your log is not backed up. To move to a new phone, use Export Data, then Save to Device, and import that file on the new phone. Import merges: meals already here are left alone.",
   "@backupAndroidFooter": {
     "description": "Footer of Settings › Your Data on Android (there is no automatic backup file on Android). Says Android's own Auto Backup can restore the food log from the Google account but not the keys, and that Export Data › Save to Device… is how to move phones. The keys part holds together with the backup rules that keep flutter_secure_storage's preference files out of cloud backup and device transfer (res/xml/data_extraction_rules.xml and backup_rules.xml, the native lane's PR #62): on a build without them those encrypted files do travel, though another phone cannot decrypt them. The screen-lock sentence holds together with the same files' end-to-end-only rules (owner decision 5, 2026-11-20): disableIfNoEncryptionCapabilities on the cloud-backup section for Android 12 and later, requireFlags clientSideEncryption on the includes of res/xml-v28/backup_rules.xml for Android 9 to 11, and for Android 8.1 and earlier, which cannot encrypt a backup end to end, res/xml/backup_rules.xml, which includes none of the app's data (a transfer to a new phone carries none there either; from Android 9 a transfer is not affected). Keep this text and those rules in step."
@@ -4270,10 +4113,6 @@
   "backupDone": "Backed up.",
   "@backupDone": {
     "description": "Snackbar after a backup the user started, once iCloud has it."
-  },
-  "backupDoneUploading": "Saved to iCloud Drive. Keep this iPhone online until it has uploaded.",
-  "@backupDoneUploading": {
-    "description": "Snackbar after a backup the user started was written on this iPhone; iCloud uploads it later, and only then is it safe to erase or change the phone."
   },
   "backupActionFailed": "That did not work. Try again later.",
   "@backupActionFailed": {
@@ -5769,5 +5608,253 @@
   "diagGlassesNoneMainland": "No smart glasses photos in the past 14 days.",
   "@diagGlassesNoneMainland": {
     "description": "The edition for mainland China: diagGlassesNone without the maker's name."
+  },
+  "lighterModelOffer": "The lighter model {model} has its own daily limit. Switch to it to go on now.",
+  "@lighterModelOffer": {
+    "description": "Under a text that says that Gemini's daily limit pauses the analyses (the banner on the AI Provider page, Today's row of waiting photos), over the button lighterModelUse. Google counts each model's requests on its own. {model} is a model's name, e.g. gemini-3.5-flash-lite.",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "lighterModelUse": "Use lighter model",
+  "@lighterModelUse": {
+    "description": "Button under a text that names the lighter model: the app uses it from now on, and goes on with what waits. Without the name, which breaks in the middle at the largest text sizes."
+  },
+  "lighterModelInUse": "Now using {model}. You can change it back in Settings › AI Provider › API Key.",
+  "@lighterModelInUse": {
+    "description": "Message after a tap on lighterModelUse. The names are those of settingsRowAiProvider and typeApiKey.",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsPhotosFooterOff": "Logs new food photos by itself. While it is on, new photos are sent to {provider}, food or not. Turning it on also sends the photos of the last {days, plural, =1{day} other{{days} days}}.",
+  "@settingsPhotosFooterOff": {
+    "description": "Photos section footer while Watch Camera Roll is off. {days} is the current lookback window: turning the watcher on sweeps it right away, so photos taken before the user agreed are sent too.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      },
+      "days": {
+        "type": "int"
+      }
+    }
+  },
+  "settingsPhotosFooterOnIos": "New photos are sent to {provider}, food or not. They are checked when you open Chopstats, or when iOS gives it a short turn in the background.",
+  "@settingsPhotosFooterOnIos": {
+    "description": "Photos section footer while Watch Camera Roll is on, iPhone.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsPhotosFooterOnAndroid": "New photos are sent to {provider}, food or not. They are checked when you open Chopstats, and in the background when Android allows it.",
+  "@settingsPhotosFooterOnAndroid": {
+    "description": "The same on Android.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsPhotosFooterOnOpen": "New photos are sent to {provider}, food or not. They are checked when you open Chopstats.",
+  "@settingsPhotosFooterOnOpen": {
+    "description": "The same while the phone does not let the app work in the background.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "settingsNearCopiesFooter": "Of two almost identical photos taken within 3 minutes, usually only one is sent.",
+  "@settingsNearCopiesFooter": {
+    "description": "Last line of the Settings > Photos footer while Watch Camera Roll and settingsRowSkipNearCopies are both on: what that switch does."
+  },
+  "settingsRowCoverageHint": "Find photos that were not logged",
+  "apiKeyGet": "Get your {provider} key",
+  "@apiKeyGet": {
+    "description": "The button above the key field: opens, in the browser, the page where the service makes keys.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyHowTo": "Opens {site} in your browser. Sign in, create a key, copy it, then come back and tap Paste. The key is then checked with {provider}; no meal data is sent.",
+  "@apiKeyHowTo": {
+    "placeholders": {
+      "site": {
+        "type": "String"
+      },
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyPaste": "Paste",
+  "apiKeyPasteNew": "Paste a new key",
+  "apiKeyPasteNothing": "No API key found to paste",
+  "apiKeyPasteNothingFix": "Copy the key at {site}, then tap Paste again.",
+  "@apiKeyPasteNothingFix": {
+    "placeholders": {
+      "site": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyOfOther": "This is a key for {provider}",
+  "@apiKeyOfOther": {
+    "description": "The key that was pasted belongs to another AI service than the one chosen.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyOfOtherNotSaved": "It does not work with {provider}, so it was not saved.",
+  "@apiKeyOfOtherNotSaved": {
+    "description": "Under apiKeyOfOther; {provider} is the one chosen.",
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeySwitchTo": "Switch to {provider}",
+  "@apiKeySwitchTo": {
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyChecking": "Checking the key…",
+  "apiKeyWorks": "Key works",
+  "apiKeyWorksNext": "You can now log meals from a photo or a description.",
+  "apiKeyRefused": "{provider} did not accept this key",
+  "@apiKeyRefused": {
+    "placeholders": {
+      "provider": {
+        "type": "String"
+      }
+    }
+  },
+  "apiKeyRefusedFix": "Copy the whole key again, or create a new one, and paste it.",
+  "apiKeySavedNotChecked": "The key is saved, but it could not be checked.",
+  "apiKeyPickModel": "Pick another model below.",
+  "apiKeyFooterQwenMainland": "From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.",
+  "summaryOffFooter": "A notification each day with what you ate.",
+  "diagBgRunLoggedCount": "{count, plural, =1{1 photo logged} other{{count} photos logged}}",
+  "@diagBgRunLoggedCount": {
+    "description": "Settings › Photos › Background scan, a scan's own line: how many photos it logged. Followed by diagBgRunLaterCount when some are left.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diagBgRunLaterCount": "{count, plural, =1{1 left for the next scan} other{{count} left for the next scan}}",
+  "@diagBgRunLaterCount": {
+    "description": "Settings › Photos › Background scan, a scan's own line: how many photos it left for a later scan.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diagBgRunNoneLogged": "{count, plural, =1{1 photo checked, none logged} other{{count} photos checked, none logged}}",
+  "@diagBgRunNoneLogged": {
+    "description": "Settings › Photos › Background scan, a scan's own line when it checked photos, logged none and left none.",
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "diagBgRunNoNewPhotos": "No new photos",
+  "@diagBgRunNoNewPhotos": {
+    "description": "Settings › Photos › Background scan, a scan's own line when there was no new photo to check."
+  },
+  "diagBgRunsIntroShort": "What the last scans did while the app was closed, newest first.",
+  "@diagBgRunsIntroShort": {
+    "description": "Settings › Photos › Background scan, under 'Recent background scans' (the test page shows diagBgRunsIntro, with more detail)."
+  },
+  "outcomeQuotaPausedLighterMsg": "The daily limit of {model} is used up until {time}, so this photo was not sent. The lighter model {lighter} has its own daily limit: switch to it to analyze the photo now, or log this meal yourself.",
+  "@outcomeQuotaPausedLighterMsg": {
+    "description": "outcomeQuotaPausedPickMsg while the app can offer Gemini's lighter model, over the buttons lighterModelUse and logManually. {model} and {lighter} are model names (gemini-3.8-flash, gemini-3.5-flash-lite); {time} is when the pause lifts (dayTimeLabel, e.g. 'Tomorrow 12:05 AM').",
+    "placeholders": {
+      "model": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      },
+      "lighter": {
+        "type": "String"
+      }
+    }
+  },
+  "@describeHint": {
+    "description": "Two examples in the empty field. The second names another day, which the page then offers (describeDayLabel)."
+  },
+  "describeOnToday": "Goes on today's list.",
+  "@describeOnToday": {
+    "description": "Said by a screen reader when the user sets the day that the words name back to today."
+  },
+  "describeDayLabel": "Log this meal on",
+  "@describeDayLabel": {
+    "description": "On the Describe page, over two choices, once the words typed name another day (\"yesterday I had ramen\"): that day, which is chosen, and today or the day of the page."
+  },
+  "describeYesterday": "Yesterday, {date}",
+  "@describeYesterday": {
+    "description": "A choice under describeDayLabel. {date} is a short date: Dec 24.",
+    "placeholders": {
+      "date": {
+        "type": "String"
+      }
+    }
+  },
+  "describeDayTime": "{day}, {time}",
+  "@describeDayTime": {
+    "description": "A day under describeDayLabel or in describeOnDay with the time the words give the meal: Yesterday, Dec 24, 7:00 PM.",
+    "placeholders": {
+      "day": {
+        "type": "String"
+      },
+      "time": {
+        "type": "String"
+      }
+    }
+  },
+  "errModelNotFree": "Google has no free requests for this model. Choose another model in Settings, or turn on billing in Google AI Studio.",
+  "@errModelNotFree": {
+    "description": "The failure line for a photo or a chat message when Gemini refuses the selected model because the free tier does not have it (the pro model): waiting does not help, nothing was used up."
+  },
+  "describedQuotaPausedLighter": "Gemini's daily limit was reached, so requests are paused until {time}. The lighter model {model} has its own daily limit: switch to it to go on now.",
+  "@describedQuotaPausedLighter": {
+    "description": "errQuotaPausedText in the row of a described meal, while the app can offer Gemini's lighter model, over the buttons lighterModelUse and describedEdit. {time} as there; {model} is a model's name, e.g. gemini-3.5-flash-lite.",
+    "placeholders": {
+      "time": {
+        "type": "String"
+      },
+      "model": {
+        "type": "String"
+      }
+    }
+  },
+  "editorTimeTitle": "Time",
+  "restaurantRowPaused": "Paused",
+  "restaurantWorksWith": "It works with Claude, OpenRouter, or your own server with Claude.",
+  "backupICloudFooterQuota": "Your meals are not reaching iCloud, so they may not come back after a reinstall, or on a new iPhone that does not get this iPhone's data from a backup or a transfer. Free some iCloud storage, or export a file before either and import it afterwards. API keys are never included, and the developer receives nothing.",
+  "@backupICloudFooterQuota": {
+    "description": "Footer of Settings › Your Data on iPhone while the user's iCloud storage is full: the backup is written on the phone but cannot upload (an older one may still be in iCloud), so it says to free storage, or to export a file before reinstalling or changing phones."
+  },
+  "backupDoneUploading": "Saved to iCloud Drive. Keep this iPhone online until it has uploaded.",
+  "@backupDoneUploading": {
+    "description": "Snackbar after a backup the user started was written on this iPhone; iCloud uploads it later, and only then is it safe to erase or change the phone."
   }
 }

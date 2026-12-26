@@ -549,6 +549,35 @@ void main() {
       expect(meal['total_fat_g'], 5.5);
     });
 
+    test('but never the sum of only some of them', () {
+      for (final (total, soup) in [
+        (null, null),
+        (0, null),
+        ('500-600', '300-400'),
+      ]) {
+        final foods = [
+          {'name': 'Rice', 'estimated_calories': 200},
+          {'name': 'Beef soup', 'estimated_calories': soup},
+        ];
+        expect(
+            logged({
+              'meal_description': 'Rice and soup',
+              'total_calories': total,
+              'food_items': foods,
+            }),
+            isNull,
+            reason: '$total, soup $soup');
+        // A total of its own is the meal's, whatever its foods lack.
+        expect(
+            logged({
+              'meal_description': 'Rice and soup',
+              'total_calories': 550,
+              'food_items': foods,
+            })!['total_calories'],
+            550);
+      }
+    });
+
     test('and so is a total of 0 over foods that have some', () {
       expect(
           logged({

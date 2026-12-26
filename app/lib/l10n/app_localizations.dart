@@ -575,24 +575,6 @@ abstract class AppLocalizations {
   /// **'Analyses are paused until {time} — Gemini\'s daily limit was reached (a free tier allows only a limited number of requests a day). New photos are kept and retried automatically. To resume now, turn on billing in Google AI Studio and run Test This Provider, or change the key or provider.'**
   String providerQuotaPausedUntil(String time);
 
-  /// Under a text that says that Gemini's daily limit pauses the analyses (the banner on the AI Provider page, Today's row of waiting photos), over the button lighterModelUse. Google counts each model's requests on its own. {model} is a model's name, e.g. gemini-3.5-flash-lite.
-  ///
-  /// In en, this message translates to:
-  /// **'The lighter model {model} has its own daily limit. Switch to it to go on now.'**
-  String lighterModelOffer(String model);
-
-  /// Button under a text that names the lighter model: the app uses it from now on, and goes on with what waits. Without the name, which breaks in the middle at the largest text sizes.
-  ///
-  /// In en, this message translates to:
-  /// **'Use lighter model'**
-  String get lighterModelUse;
-
-  /// Message after a tap on lighterModelUse. The names are those of settingsRowAiProvider and typeApiKey.
-  ///
-  /// In en, this message translates to:
-  /// **'Now using {model}. You can change it back in Settings › AI Provider › API Key.'**
-  String lighterModelInUse(String model);
-
   /// No description provided for @settingsAiFooter.
   ///
   /// In en, this message translates to:
@@ -611,30 +593,6 @@ abstract class AppLocalizations {
   /// **'Photos'**
   String get settingsSectionPhotos;
 
-  /// Photos section footer while Watch Camera Roll is off. {days} is the current lookback window: turning the watcher on sweeps it right away, so photos taken before the user agreed are sent too.
-  ///
-  /// In en, this message translates to:
-  /// **'Logs new food photos by itself. While it is on, new photos are sent to {provider}, food or not. Turning it on also sends the photos of the last {days, plural, =1{day} other{{days} days}}.'**
-  String settingsPhotosFooterOff(String provider, int days);
-
-  /// Photos section footer while Watch Camera Roll is on, iPhone.
-  ///
-  /// In en, this message translates to:
-  /// **'New photos are sent to {provider}, food or not. They are checked when you open Chopstats, or when iOS gives it a short turn in the background.'**
-  String settingsPhotosFooterOnIos(String provider);
-
-  /// The same on Android.
-  ///
-  /// In en, this message translates to:
-  /// **'New photos are sent to {provider}, food or not. They are checked when you open Chopstats, and in the background when Android allows it.'**
-  String settingsPhotosFooterOnAndroid(String provider);
-
-  /// The same while the phone does not let the app work in the background.
-  ///
-  /// In en, this message translates to:
-  /// **'New photos are sent to {provider}, food or not. They are checked when you open Chopstats.'**
-  String settingsPhotosFooterOnOpen(String provider);
-
   /// No description provided for @settingsRowWatch.
   ///
   /// In en, this message translates to:
@@ -646,12 +604,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Meta glasses photos'**
   String get settingsRowWatchGlasses;
-
-  /// Last line of the Settings > Photos footer while Watch Camera Roll and settingsRowSkipNearCopies are both on: what that switch does.
-  ///
-  /// In en, this message translates to:
-  /// **'Of two almost identical photos taken within 3 minutes, usually only one is sent.'**
-  String get settingsNearCopiesFooter;
 
   /// Settings > Photos switch under Meta glasses photos (the near-copy rule, on by default): an automatic photo that looks the same as one taken within 3 minutes of it, which already has a verdict, is not sent or logged; Edit meal shows it under that meal (editorSimilarPhotos). Off: every photo is sent as before. Photos added on purpose are never skipped. Kept short: the title shares its line with the switch, and 'Skip near-copies of a photo' was cut at 375 and 390 pt (row_fit_layout_test).
   ///
@@ -820,12 +772,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Photo Coverage'**
   String get settingsRowCoverage;
-
-  /// No description provided for @settingsRowCoverageHint.
-  ///
-  /// In en, this message translates to:
-  /// **'Find photos that were not logged'**
-  String get settingsRowCoverageHint;
 
   /// No description provided for @settingsRowDailySummary.
   ///
@@ -1163,102 +1109,6 @@ abstract class AppLocalizations {
   /// **'Hide key'**
   String get apiKeyHide;
 
-  /// The button above the key field: opens, in the browser, the page where the service makes keys.
-  ///
-  /// In en, this message translates to:
-  /// **'Get your {provider} key'**
-  String apiKeyGet(String provider);
-
-  /// No description provided for @apiKeyHowTo.
-  ///
-  /// In en, this message translates to:
-  /// **'Opens {site} in your browser. Sign in, create a key, copy it, then come back and tap Paste. The key is then checked with {provider}; no meal data is sent.'**
-  String apiKeyHowTo(String site, String provider);
-
-  /// No description provided for @apiKeyPaste.
-  ///
-  /// In en, this message translates to:
-  /// **'Paste'**
-  String get apiKeyPaste;
-
-  /// No description provided for @apiKeyPasteNew.
-  ///
-  /// In en, this message translates to:
-  /// **'Paste a new key'**
-  String get apiKeyPasteNew;
-
-  /// No description provided for @apiKeyPasteNothing.
-  ///
-  /// In en, this message translates to:
-  /// **'No API key found to paste'**
-  String get apiKeyPasteNothing;
-
-  /// No description provided for @apiKeyPasteNothingFix.
-  ///
-  /// In en, this message translates to:
-  /// **'Copy the key at {site}, then tap Paste again.'**
-  String apiKeyPasteNothingFix(String site);
-
-  /// The key that was pasted belongs to another AI service than the one chosen.
-  ///
-  /// In en, this message translates to:
-  /// **'This is a key for {provider}'**
-  String apiKeyOfOther(String provider);
-
-  /// Under apiKeyOfOther; {provider} is the one chosen.
-  ///
-  /// In en, this message translates to:
-  /// **'It does not work with {provider}, so it was not saved.'**
-  String apiKeyOfOtherNotSaved(String provider);
-
-  /// No description provided for @apiKeySwitchTo.
-  ///
-  /// In en, this message translates to:
-  /// **'Switch to {provider}'**
-  String apiKeySwitchTo(String provider);
-
-  /// No description provided for @apiKeyChecking.
-  ///
-  /// In en, this message translates to:
-  /// **'Checking the key…'**
-  String get apiKeyChecking;
-
-  /// No description provided for @apiKeyWorks.
-  ///
-  /// In en, this message translates to:
-  /// **'Key works'**
-  String get apiKeyWorks;
-
-  /// No description provided for @apiKeyWorksNext.
-  ///
-  /// In en, this message translates to:
-  /// **'You can now log meals from a photo or a description.'**
-  String get apiKeyWorksNext;
-
-  /// No description provided for @apiKeyRefused.
-  ///
-  /// In en, this message translates to:
-  /// **'{provider} did not accept this key'**
-  String apiKeyRefused(String provider);
-
-  /// No description provided for @apiKeyRefusedFix.
-  ///
-  /// In en, this message translates to:
-  /// **'Copy the whole key again, or create a new one, and paste it.'**
-  String get apiKeyRefusedFix;
-
-  /// No description provided for @apiKeySavedNotChecked.
-  ///
-  /// In en, this message translates to:
-  /// **'The key is saved, but it could not be checked.'**
-  String get apiKeySavedNotChecked;
-
-  /// No description provided for @apiKeyPickModel.
-  ///
-  /// In en, this message translates to:
-  /// **'Pick another model below.'**
-  String get apiKeyPickModel;
-
   /// No description provided for @apiKeyFooterDefault.
   ///
   /// In en, this message translates to:
@@ -1288,12 +1138,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'New accounts get ~1M free tokens per model. Stored securely on this phone.'**
   String get apiKeyFooterQwen;
-
-  /// No description provided for @apiKeyFooterQwenMainland.
-  ///
-  /// In en, this message translates to:
-  /// **'From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.'**
-  String get apiKeyFooterQwenMainland;
 
   /// No description provided for @apiKeyFooterDoubao.
   ///
@@ -2069,12 +1913,6 @@ abstract class AppLocalizations {
   /// **'A notification each day with what you ate, next to your goal, or to your typical day if you set none.'**
   String get goalFooter;
 
-  /// No description provided for @summaryOffFooter.
-  ///
-  /// In en, this message translates to:
-  /// **'A notification each day with what you ate.'**
-  String get summaryOffFooter;
-
   /// No description provided for @goalFieldLabel.
   ///
   /// In en, this message translates to:
@@ -2554,36 +2392,6 @@ abstract class AppLocalizations {
     int logged,
     int later,
   );
-
-  /// Settings › Photos › Background scan, a scan's own line: how many photos it logged. Followed by diagBgRunLaterCount when some are left.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =1{1 photo logged} other{{count} photos logged}}'**
-  String diagBgRunLoggedCount(int count);
-
-  /// Settings › Photos › Background scan, a scan's own line: how many photos it left for a later scan.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =1{1 left for the next scan} other{{count} left for the next scan}}'**
-  String diagBgRunLaterCount(int count);
-
-  /// Settings › Photos › Background scan, a scan's own line when it checked photos, logged none and left none.
-  ///
-  /// In en, this message translates to:
-  /// **'{count, plural, =1{1 photo checked, none logged} other{{count} photos checked, none logged}}'**
-  String diagBgRunNoneLogged(int count);
-
-  /// Settings › Photos › Background scan, a scan's own line when there was no new photo to check.
-  ///
-  /// In en, this message translates to:
-  /// **'No new photos'**
-  String get diagBgRunNoNewPhotos;
-
-  /// Settings › Photos › Background scan, under 'Recent background scans' (the test page shows diagBgRunsIntro, with more detail).
-  ///
-  /// In en, this message translates to:
-  /// **'What the last scans did while the app was closed, newest first.'**
-  String get diagBgRunsIntroShort;
 
   /// Diagnostics › Recent background scans, under the counts line (diagBgRunCounts), only when the number is above 0: photos the scan listed and did not read again because an earlier scan had already checked each one (it is a meal, or is not food, and so on).
   ///
@@ -3077,16 +2885,6 @@ abstract class AppLocalizations {
   /// **'Analysis is paused — the daily quota is used up (until {time}), so this photo was not sent. Log this meal yourself now, or pick the photo again after that. To resume sooner, turn on billing or raise the quota for your key and run Test This Provider, or switch to another key or provider (Settings › AI Provider).'**
   String outcomeQuotaPausedPickMsg(String time);
 
-  /// outcomeQuotaPausedPickMsg while the app can offer Gemini's lighter model, over the buttons lighterModelUse and logManually. {model} and {lighter} are model names (gemini-3.8-flash, gemini-3.5-flash-lite); {time} is when the pause lifts (dayTimeLabel, e.g. 'Tomorrow 12:05 AM').
-  ///
-  /// In en, this message translates to:
-  /// **'The daily limit of {model} is used up until {time}, so this photo was not sent. The lighter model {lighter} has its own daily limit: switch to it to analyze the photo now, or log this meal yourself.'**
-  String outcomeQuotaPausedLighterMsg(
-    String model,
-    String time,
-    String lighter,
-  );
-
   /// No description provided for @outcomeQuotaPausedPickMsgNoTime.
   ///
   /// In en, this message translates to:
@@ -3170,30 +2968,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Will be logged on {day}.'**
   String describeOnDay(String day);
-
-  /// Said by a screen reader when the user sets the day that the words name back to today.
-  ///
-  /// In en, this message translates to:
-  /// **'Goes on today\'s list.'**
-  String get describeOnToday;
-
-  /// On the Describe page, over two choices, once the words typed name another day ("yesterday I had ramen"): that day, which is chosen, and today or the day of the page.
-  ///
-  /// In en, this message translates to:
-  /// **'Log this meal on'**
-  String get describeDayLabel;
-
-  /// A choice under describeDayLabel. {date} is a short date: Dec 24.
-  ///
-  /// In en, this message translates to:
-  /// **'Yesterday, {date}'**
-  String describeYesterday(String date);
-
-  /// A day under describeDayLabel or in describeOnDay with the time the words give the meal: Yesterday, Dec 24, 7:00 PM.
-  ///
-  /// In en, this message translates to:
-  /// **'{day}, {time}'**
-  String describeDayTime(String day, String time);
 
   /// In place of describeOnDay on the row of a description that could not be estimated: nothing is logged of it until the user sends it again.
   ///
@@ -3381,12 +3155,6 @@ abstract class AppLocalizations {
   /// **'The provider rejected the model — check the model name in Settings.'**
   String get errBadModel;
 
-  /// The failure line for a photo or a chat message when Gemini refuses the selected model because the free tier does not have it (the pro model): waiting does not help, nothing was used up.
-  ///
-  /// In en, this message translates to:
-  /// **'Google has no free requests for this model. Choose another model in Settings, or turn on billing in Google AI Studio.'**
-  String get errModelNotFree;
-
   /// No description provided for @errBadModelDoubao.
   ///
   /// In en, this message translates to:
@@ -3422,12 +3190,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Gemini\'s daily limit was reached, so requests are paused until {time}. To go on now, change the model, key or provider in Settings.'**
   String errQuotaPausedText(String time);
-
-  /// errQuotaPausedText in the row of a described meal, while the app can offer Gemini's lighter model, over the buttons lighterModelUse and describedEdit. {time} as there; {model} is a model's name, e.g. gemini-3.5-flash-lite.
-  ///
-  /// In en, this message translates to:
-  /// **'Gemini\'s daily limit was reached, so requests are paused until {time}. The lighter model {model} has its own daily limit: switch to it to go on now.'**
-  String describedQuotaPausedLighter(String time, String model);
 
   /// No description provided for @errBadResponse.
   ///
@@ -3735,6 +3497,18 @@ abstract class AppLocalizations {
   /// **'Totals follow these items'**
   String get editorTotalsDerivedHint;
 
+  /// Edit meal, above the foods, in place of editorTotalsDerivedHint, when the AI's total is far from the sum of its own foods. Both values are kcalAmount with ~ before it. editorFoodsApartUse follows.
+  ///
+  /// In en, this message translates to:
+  /// **'These items add up to {sum}, not {total}.'**
+  String editorFoodsApart(String sum, String total);
+
+  /// Button after editorFoodsApart: puts the foods' sum in the total. Nothing is stored before Save.
+  ///
+  /// In en, this message translates to:
+  /// **'Use {sum}'**
+  String editorFoodsApartUse(String sum);
+
   /// No description provided for @editorAddItem.
   ///
   /// In en, this message translates to:
@@ -3824,12 +3598,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Date must be a real YYYY-MM-DD date.'**
   String get editorErrDate;
-
-  /// No description provided for @editorTimeTitle.
-  ///
-  /// In en, this message translates to:
-  /// **'Time'**
-  String get editorTimeTitle;
 
   /// No description provided for @editorErrTime.
   ///
@@ -4896,12 +4664,6 @@ abstract class AppLocalizations {
   /// **'Restaurant nutrition lookup'**
   String get restaurantModeSheetTitle;
 
-  /// No description provided for @restaurantRowPaused.
-  ///
-  /// In en, this message translates to:
-  /// **'Paused'**
-  String get restaurantRowPaused;
-
   /// Restaurant lookup mode: never.
   ///
   /// In en, this message translates to:
@@ -4925,6 +4687,12 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'When your AI is unsure about a restaurant meal, or fairly sure about one that shows a chain\'s brand on a cup, bag or receipt, Chopstats checks whether the chain publishes nutrition for it. Only meals eaten in the US are looked up.'**
   String get restaurantModeHelper;
+
+  /// In place of restaurantModeHelper while the mode is Always.
+  ///
+  /// In en, this message translates to:
+  /// **'Chopstats checks every restaurant or takeout photo, and any other photo with a chain\'s brand on a cup or bag, for nutrition the chain publishes. Only meals eaten in the US are looked up.'**
+  String get restaurantModeHelperAlways;
 
   /// Switch: automatic lookups may use where a restaurant meal photo was taken (iOS only).
   ///
@@ -4980,16 +4748,10 @@ abstract class AppLocalizations {
   /// **'Lookups go to OpenRouter, which passes them on to the maker of the model you picked, and to its search partner Exa.'**
   String get restaurantRecipientOpenrouter;
 
-  /// No description provided for @restaurantWorksWith.
-  ///
-  /// In en, this message translates to:
-  /// **'It works with Claude, OpenRouter, or your own server with Claude.'**
-  String get restaurantWorksWith;
-
   /// Footer line when the selected AI service has no lookup. provider is its display name.
   ///
   /// In en, this message translates to:
-  /// **'Not available with {provider} yet.'**
+  /// **'Not available with {provider} yet. It works with an Anthropic or OpenRouter key, or with Claude on your own server.'**
   String restaurantUnsupported(String provider);
 
   /// Footer line on Claude Plan with no usable server address.
@@ -5109,13 +4871,13 @@ abstract class AppLocalizations {
   /// Consent sheet bullet (iPhone): exactly what leaves the phone, and to whom. recipient is one of restaurantRecipientName*.
   ///
   /// In en, this message translates to:
-  /// **'If a nearby restaurant, or a brand printed on a cup, bag or receipt, is a chain Chopstats knows (for example, Chipotle), the chain\'s name, the food names and amounts, the country code US (only meals eaten in the US are looked up) and the reply language are sent to {recipient}, which searches the web for the chain\'s published nutrition. While your phone\'s time zone is outside the US, nothing is looked up. A chain found nearby shows you were near it. The photo, its location, the city, the street and the distance are never sent.'**
+  /// **'If a nearby restaurant, or a brand printed on a cup, bag or receipt, is a chain Chopstats knows (for example, Chipotle), or if you choose a chain yourself, the chain\'s name, the food names and amounts, the country code US (only meals eaten in the US are looked up) and the reply language are sent to {recipient}, which searches the web for the chain\'s published nutrition. While your phone\'s time zone is outside the US, nothing is looked up. A chain found nearby shows you were near it. The photo, its location, the city, the street and the distance are never sent.'**
   String restaurantConsentSent(String recipient);
 
   /// Consent sheet bullet (Android): what leaves the phone, and to whom.
   ///
   /// In en, this message translates to:
-  /// **'On Android, Chopstats does not read where the photo was taken: your phone\'s time zone and region tell whether a meal was eaten in the US. If a brand printed on a cup, bag or receipt is a chain Chopstats knows (for example, Chipotle), the chain\'s name, the food names and amounts, the country code US (only meals eaten in the US are looked up) and the reply language are sent to {recipient}, which searches the web for the chain\'s published nutrition. The photo is never sent for this.'**
+  /// **'On Android, Chopstats does not read where the photo was taken: your phone\'s time zone and region tell whether a meal was eaten in the US. If a brand printed on a cup, bag or receipt is a chain Chopstats knows (for example, Chipotle), or if you choose a chain yourself, the chain\'s name, the food names and amounts, the country code US (only meals eaten in the US are looked up) and the reply language are sent to {recipient}, which searches the web for the chain\'s published nutrition. The photo is never sent for this.'**
   String restaurantConsentSentAndroid(String recipient);
 
   /// Consent sheet bullet (iPhone): what the Brand only button means.
@@ -5166,11 +4928,17 @@ abstract class AppLocalizations {
   /// **'OpenRouter (which passes them on to the maker of the model you picked) and its search partner Exa'**
   String get restaurantRecipientNameOpenrouter;
 
-  /// Consent button: lookups may use the photo's location (disabled on Android and for an http server).
+  /// Consent button: lookups may use the photo's location (not shown on Android, disabled for an http server).
   ///
   /// In en, this message translates to:
   /// **'Use location'**
   String get restaurantConsentUseLocation;
+
+  /// The consent sheet's main button on Android, where a photo's location is never read, so there is no choice between Use location and Brand only.
+  ///
+  /// In en, this message translates to:
+  /// **'Turn on'**
+  String get restaurantConsentTurnOn;
 
   /// Consent button: printed brands only, no location.
   ///
@@ -5274,6 +5042,24 @@ abstract class AppLocalizations {
   /// **'Correct'**
   String get assistCorrect;
 
+  /// Editor button on the card of a lookup that found nothing: opens the chain search, then looks the chosen chain up.
+  ///
+  /// In en, this message translates to:
+  /// **'Choose the restaurant'**
+  String get assistPickRestaurant;
+
+  /// Button under a food on the source card, title of the dialog it opens and that dialog's confirm button on numbers in use: another size the chain publishes. A noun such as portion is wrong here; it is Small, Medium, Large.
+  ///
+  /// In en, this message translates to:
+  /// **'Change size'**
+  String get assistChangeSize;
+
+  /// Under a food's published numbers on the source card: what the AI estimated for it. amount reads '~540 kcal'.
+  ///
+  /// In en, this message translates to:
+  /// **'AI estimate: {amount}'**
+  String assistItemEstimate(String amount);
+
   /// Editor button on a suggestion: replace the AI's numbers with the chain's published ones.
   ///
   /// In en, this message translates to:
@@ -5322,11 +5108,17 @@ abstract class AppLocalizations {
   /// **'Search chains'**
   String get assistPickerSearch;
 
+  /// Under the title of the chain search when it opens by itself, after a lookup that had no chain to ask about.
+  ///
+  /// In en, this message translates to:
+  /// **'No chain was found for this meal. If it came from one, choose it.'**
+  String get assistPickerNoneFound;
+
   /// The chain search found nothing.
   ///
   /// In en, this message translates to:
-  /// **'No chain matches.'**
-  String get assistPickerNone;
+  /// **'No chain matches. This list has {count} US chains. For another restaurant, keep the AI estimate or type the numbers.'**
+  String assistPickerNone(int count);
 
   /// Shown in the editor while a manual lookup runs (up to 4 minutes on your own server).
   ///
@@ -5370,11 +5162,47 @@ abstract class AppLocalizations {
   /// **'The lookup didn\'t finish. Try again later.'**
   String get assistLookupFailed;
 
+  /// A manual restaurant lookup on the user's own server: the upload key is missing or was refused.
+  ///
+  /// In en, this message translates to:
+  /// **'Your server did not accept the upload key. Check it in Settings.'**
+  String get assistLookupUploadKey;
+
+  /// A manual restaurant lookup was refused because an administrator turned web search off for the account.
+  ///
+  /// In en, this message translates to:
+  /// **'Web search is turned off for your Anthropic account, so nothing can be looked up. Turn it on in the Claude Console, then try again.'**
+  String get assistLookupSearchOff;
+
+  /// A manual restaurant lookup did not reach the service, or a Wi-Fi sign-in page answered.
+  ///
+  /// In en, this message translates to:
+  /// **'No connection for the lookup. Check your network, then try again.'**
+  String get assistLookupNoConnection;
+
   /// Snackbar after 'Not from a restaurant'.
   ///
   /// In en, this message translates to:
   /// **'Got it: not from a restaurant.'**
   String get assistNotRestaurantDone;
+
+  /// Snackbar with Undo after 'Use AI estimate', or 'Wrong restaurant' with no other chain chosen: the meal's calories before and after.
+  ///
+  /// In en, this message translates to:
+  /// **'AI estimate used: {before} → {after} kcal'**
+  String assistEstimateBack(String before, String after);
+
+  /// In place of assistEstimateBack when the calories are the same.
+  ///
+  /// In en, this message translates to:
+  /// **'AI estimate used.'**
+  String get assistEstimateBackSame;
+
+  /// Snackbar with Undo after 'Wrong restaurant' on a suggestion, with no other chain chosen.
+  ///
+  /// In en, this message translates to:
+  /// **'Suggestion removed. Your numbers are unchanged.'**
+  String get assistSuggestionRemoved;
 
   /// Snackbar after 'Correct': the chain is remembered for the spot the photo was taken (kept on this phone only).
   ///
@@ -5886,12 +5714,6 @@ abstract class AppLocalizations {
   /// **'Nothing is being copied to iCloud Drive, so your meals would not come back after a reinstall, or on a new iPhone that does not get this iPhone\'s data from a backup or a transfer. Before either, export a file, then import it afterwards. API keys are never included, and the developer receives nothing.'**
   String get backupICloudFooterOff;
 
-  /// Footer of Settings › Your Data on iPhone while the user's iCloud storage is full: the backup is written on the phone but cannot upload (an older one may still be in iCloud), so it says to free storage, or to export a file before reinstalling or changing phones.
-  ///
-  /// In en, this message translates to:
-  /// **'Your meals are not reaching iCloud, so they may not come back after a reinstall, or on a new iPhone that does not get this iPhone\'s data from a backup or a transfer. Free some iCloud storage, or export a file before either and import it afterwards. API keys are never included, and the developer receives nothing.'**
-  String get backupICloudFooterQuota;
-
   /// Footer of Settings › Your Data on Android (there is no automatic backup file on Android). Says Android's own Auto Backup can restore the food log from the Google account but not the keys, and that Export Data › Save to Device… is how to move phones. The keys part holds together with the backup rules that keep flutter_secure_storage's preference files out of cloud backup and device transfer (res/xml/data_extraction_rules.xml and backup_rules.xml, the native lane's PR #62): on a build without them those encrypted files do travel, though another phone cannot decrypt them. The screen-lock sentence holds together with the same files' end-to-end-only rules (owner decision 5, 2026-11-20): disableIfNoEncryptionCapabilities on the cloud-backup section for Android 12 and later, requireFlags clientSideEncryption on the includes of res/xml-v28/backup_rules.xml for Android 9 to 11, and for Android 8.1 and earlier, which cannot encrypt a backup end to end, res/xml/backup_rules.xml, which includes none of the app's data (a transfer to a new phone carries none there either; from Android 9 a transfer is not affected). Keep this text and those rules in step.
   ///
   /// In en, this message translates to:
@@ -6167,12 +5989,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Backed up.'**
   String get backupDone;
-
-  /// Snackbar after a backup the user started was written on this iPhone; iCloud uploads it later, and only then is it safe to erase or change the phone.
-  ///
-  /// In en, this message translates to:
-  /// **'Saved to iCloud Drive. Keep this iPhone online until it has uploaded.'**
-  String get backupDoneUploading;
 
   /// Snackbar when a backup action failed.
   ///
@@ -7690,6 +7506,274 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'No smart glasses photos in the past 14 days.'**
   String get diagGlassesNoneMainland;
+
+  /// Under a text that says that Gemini's daily limit pauses the analyses (the banner on the AI Provider page, Today's row of waiting photos), over the button lighterModelUse. Google counts each model's requests on its own. {model} is a model's name, e.g. gemini-3.5-flash-lite.
+  ///
+  /// In en, this message translates to:
+  /// **'The lighter model {model} has its own daily limit. Switch to it to go on now.'**
+  String lighterModelOffer(String model);
+
+  /// Button under a text that names the lighter model: the app uses it from now on, and goes on with what waits. Without the name, which breaks in the middle at the largest text sizes.
+  ///
+  /// In en, this message translates to:
+  /// **'Use lighter model'**
+  String get lighterModelUse;
+
+  /// Message after a tap on lighterModelUse. The names are those of settingsRowAiProvider and typeApiKey.
+  ///
+  /// In en, this message translates to:
+  /// **'Now using {model}. You can change it back in Settings › AI Provider › API Key.'**
+  String lighterModelInUse(String model);
+
+  /// Photos section footer while Watch Camera Roll is off. {days} is the current lookback window: turning the watcher on sweeps it right away, so photos taken before the user agreed are sent too.
+  ///
+  /// In en, this message translates to:
+  /// **'Logs new food photos by itself. While it is on, new photos are sent to {provider}, food or not. Turning it on also sends the photos of the last {days, plural, =1{day} other{{days} days}}.'**
+  String settingsPhotosFooterOff(String provider, int days);
+
+  /// Photos section footer while Watch Camera Roll is on, iPhone.
+  ///
+  /// In en, this message translates to:
+  /// **'New photos are sent to {provider}, food or not. They are checked when you open Chopstats, or when iOS gives it a short turn in the background.'**
+  String settingsPhotosFooterOnIos(String provider);
+
+  /// The same on Android.
+  ///
+  /// In en, this message translates to:
+  /// **'New photos are sent to {provider}, food or not. They are checked when you open Chopstats, and in the background when Android allows it.'**
+  String settingsPhotosFooterOnAndroid(String provider);
+
+  /// The same while the phone does not let the app work in the background.
+  ///
+  /// In en, this message translates to:
+  /// **'New photos are sent to {provider}, food or not. They are checked when you open Chopstats.'**
+  String settingsPhotosFooterOnOpen(String provider);
+
+  /// Last line of the Settings > Photos footer while Watch Camera Roll and settingsRowSkipNearCopies are both on: what that switch does.
+  ///
+  /// In en, this message translates to:
+  /// **'Of two almost identical photos taken within 3 minutes, usually only one is sent.'**
+  String get settingsNearCopiesFooter;
+
+  /// No description provided for @settingsRowCoverageHint.
+  ///
+  /// In en, this message translates to:
+  /// **'Find photos that were not logged'**
+  String get settingsRowCoverageHint;
+
+  /// The button above the key field: opens, in the browser, the page where the service makes keys.
+  ///
+  /// In en, this message translates to:
+  /// **'Get your {provider} key'**
+  String apiKeyGet(String provider);
+
+  /// No description provided for @apiKeyHowTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Opens {site} in your browser. Sign in, create a key, copy it, then come back and tap Paste. The key is then checked with {provider}; no meal data is sent.'**
+  String apiKeyHowTo(String site, String provider);
+
+  /// No description provided for @apiKeyPaste.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste'**
+  String get apiKeyPaste;
+
+  /// No description provided for @apiKeyPasteNew.
+  ///
+  /// In en, this message translates to:
+  /// **'Paste a new key'**
+  String get apiKeyPasteNew;
+
+  /// No description provided for @apiKeyPasteNothing.
+  ///
+  /// In en, this message translates to:
+  /// **'No API key found to paste'**
+  String get apiKeyPasteNothing;
+
+  /// No description provided for @apiKeyPasteNothingFix.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy the key at {site}, then tap Paste again.'**
+  String apiKeyPasteNothingFix(String site);
+
+  /// The key that was pasted belongs to another AI service than the one chosen.
+  ///
+  /// In en, this message translates to:
+  /// **'This is a key for {provider}'**
+  String apiKeyOfOther(String provider);
+
+  /// Under apiKeyOfOther; {provider} is the one chosen.
+  ///
+  /// In en, this message translates to:
+  /// **'It does not work with {provider}, so it was not saved.'**
+  String apiKeyOfOtherNotSaved(String provider);
+
+  /// No description provided for @apiKeySwitchTo.
+  ///
+  /// In en, this message translates to:
+  /// **'Switch to {provider}'**
+  String apiKeySwitchTo(String provider);
+
+  /// No description provided for @apiKeyChecking.
+  ///
+  /// In en, this message translates to:
+  /// **'Checking the key…'**
+  String get apiKeyChecking;
+
+  /// No description provided for @apiKeyWorks.
+  ///
+  /// In en, this message translates to:
+  /// **'Key works'**
+  String get apiKeyWorks;
+
+  /// No description provided for @apiKeyWorksNext.
+  ///
+  /// In en, this message translates to:
+  /// **'You can now log meals from a photo or a description.'**
+  String get apiKeyWorksNext;
+
+  /// No description provided for @apiKeyRefused.
+  ///
+  /// In en, this message translates to:
+  /// **'{provider} did not accept this key'**
+  String apiKeyRefused(String provider);
+
+  /// No description provided for @apiKeyRefusedFix.
+  ///
+  /// In en, this message translates to:
+  /// **'Copy the whole key again, or create a new one, and paste it.'**
+  String get apiKeyRefusedFix;
+
+  /// No description provided for @apiKeySavedNotChecked.
+  ///
+  /// In en, this message translates to:
+  /// **'The key is saved, but it could not be checked.'**
+  String get apiKeySavedNotChecked;
+
+  /// No description provided for @apiKeyPickModel.
+  ///
+  /// In en, this message translates to:
+  /// **'Pick another model below.'**
+  String get apiKeyPickModel;
+
+  /// No description provided for @apiKeyFooterQwenMainland.
+  ///
+  /// In en, this message translates to:
+  /// **'From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.'**
+  String get apiKeyFooterQwenMainland;
+
+  /// No description provided for @summaryOffFooter.
+  ///
+  /// In en, this message translates to:
+  /// **'A notification each day with what you ate.'**
+  String get summaryOffFooter;
+
+  /// Settings › Photos › Background scan, a scan's own line: how many photos it logged. Followed by diagBgRunLaterCount when some are left.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 photo logged} other{{count} photos logged}}'**
+  String diagBgRunLoggedCount(int count);
+
+  /// Settings › Photos › Background scan, a scan's own line: how many photos it left for a later scan.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 left for the next scan} other{{count} left for the next scan}}'**
+  String diagBgRunLaterCount(int count);
+
+  /// Settings › Photos › Background scan, a scan's own line when it checked photos, logged none and left none.
+  ///
+  /// In en, this message translates to:
+  /// **'{count, plural, =1{1 photo checked, none logged} other{{count} photos checked, none logged}}'**
+  String diagBgRunNoneLogged(int count);
+
+  /// Settings › Photos › Background scan, a scan's own line when there was no new photo to check.
+  ///
+  /// In en, this message translates to:
+  /// **'No new photos'**
+  String get diagBgRunNoNewPhotos;
+
+  /// Settings › Photos › Background scan, under 'Recent background scans' (the test page shows diagBgRunsIntro, with more detail).
+  ///
+  /// In en, this message translates to:
+  /// **'What the last scans did while the app was closed, newest first.'**
+  String get diagBgRunsIntroShort;
+
+  /// outcomeQuotaPausedPickMsg while the app can offer Gemini's lighter model, over the buttons lighterModelUse and logManually. {model} and {lighter} are model names (gemini-3.8-flash, gemini-3.5-flash-lite); {time} is when the pause lifts (dayTimeLabel, e.g. 'Tomorrow 12:05 AM').
+  ///
+  /// In en, this message translates to:
+  /// **'The daily limit of {model} is used up until {time}, so this photo was not sent. The lighter model {lighter} has its own daily limit: switch to it to analyze the photo now, or log this meal yourself.'**
+  String outcomeQuotaPausedLighterMsg(
+    String model,
+    String time,
+    String lighter,
+  );
+
+  /// Said by a screen reader when the user sets the day that the words name back to today.
+  ///
+  /// In en, this message translates to:
+  /// **'Goes on today\'s list.'**
+  String get describeOnToday;
+
+  /// On the Describe page, over two choices, once the words typed name another day ("yesterday I had ramen"): that day, which is chosen, and today or the day of the page.
+  ///
+  /// In en, this message translates to:
+  /// **'Log this meal on'**
+  String get describeDayLabel;
+
+  /// A choice under describeDayLabel. {date} is a short date: Dec 24.
+  ///
+  /// In en, this message translates to:
+  /// **'Yesterday, {date}'**
+  String describeYesterday(String date);
+
+  /// A day under describeDayLabel or in describeOnDay with the time the words give the meal: Yesterday, Dec 24, 7:00 PM.
+  ///
+  /// In en, this message translates to:
+  /// **'{day}, {time}'**
+  String describeDayTime(String day, String time);
+
+  /// The failure line for a photo or a chat message when Gemini refuses the selected model because the free tier does not have it (the pro model): waiting does not help, nothing was used up.
+  ///
+  /// In en, this message translates to:
+  /// **'Google has no free requests for this model. Choose another model in Settings, or turn on billing in Google AI Studio.'**
+  String get errModelNotFree;
+
+  /// errQuotaPausedText in the row of a described meal, while the app can offer Gemini's lighter model, over the buttons lighterModelUse and describedEdit. {time} as there; {model} is a model's name, e.g. gemini-3.5-flash-lite.
+  ///
+  /// In en, this message translates to:
+  /// **'Gemini\'s daily limit was reached, so requests are paused until {time}. The lighter model {model} has its own daily limit: switch to it to go on now.'**
+  String describedQuotaPausedLighter(String time, String model);
+
+  /// No description provided for @editorTimeTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Time'**
+  String get editorTimeTitle;
+
+  /// No description provided for @restaurantRowPaused.
+  ///
+  /// In en, this message translates to:
+  /// **'Paused'**
+  String get restaurantRowPaused;
+
+  /// No description provided for @restaurantWorksWith.
+  ///
+  /// In en, this message translates to:
+  /// **'It works with Claude, OpenRouter, or your own server with Claude.'**
+  String get restaurantWorksWith;
+
+  /// Footer of Settings › Your Data on iPhone while the user's iCloud storage is full: the backup is written on the phone but cannot upload (an older one may still be in iCloud), so it says to free storage, or to export a file before reinstalling or changing phones.
+  ///
+  /// In en, this message translates to:
+  /// **'Your meals are not reaching iCloud, so they may not come back after a reinstall, or on a new iPhone that does not get this iPhone\'s data from a backup or a transfer. Free some iCloud storage, or export a file before either and import it afterwards. API keys are never included, and the developer receives nothing.'**
+  String get backupICloudFooterQuota;
+
+  /// Snackbar after a backup the user started was written on this iPhone; iCloud uploads it later, and only then is it safe to erase or change the phone.
+  ///
+  /// In en, this message translates to:
+  /// **'Saved to iCloud Drive. Keep this iPhone online until it has uploaded.'**
+  String get backupDoneUploading;
 }
 
 class _AppLocalizationsDelegate

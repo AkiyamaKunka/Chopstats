@@ -1174,6 +1174,8 @@ void main() {
       expect(out.analysis, isNull);
       expect(out.retryable, isFalse);
       expect(out.error, contains('unexpected response shape'));
+      expect(classifyAnalysisError(out.error), AnalysisErrorKind.badResponse,
+          reason: "said in the app's language");
       expect(calls, 1);
     });
 
@@ -1192,7 +1194,92 @@ void main() {
       expect(out.analysis, isNull);
       expect(out.retryable, isFalse);
       expect(out.error, contains('unexpected response shape'));
+      expect(classifyAnalysisError(out.error), AnalysisErrorKind.badResponse,
+          reason: "said in the app's language");
       expect(calls, 1);
+    });
+
+    // DeepSeek's JSON mode may answer blanks with finish_reason stop, and
+    // OpenRouter a message without content; both advise asking again.
+    group('a message with nothing in it', () {
+      Map<String, Object?> chat(Object? content) => {
+            'choices': [
+              {
+                'finish_reason': 'stop',
+                'message': {'role': 'assistant', 'content': content},
+              }
+            ],
+          };
+      Map<String, Object?> claude(String text) => {
+            'content': [
+              {'type': 'text', 'text': text}
+            ],
+            'stop_reason': 'end_turn',
+          };
+      final cases = {
+        'OpenAI, no content': (
+          'openai',
+          OpenAiAnalyzer.new,
+          chat(null),
+          chat(_foodJson)
+        ),
+        'OpenAI, blanks': (
+          'openai',
+          OpenAiAnalyzer.new,
+          chat(' \n '),
+          chat(_foodJson)
+        ),
+        'Claude, a blank text block': (
+          'anthropic',
+          AnthropicAnalyzer.new,
+          claude(''),
+          claude(_foodJson)
+        ),
+      };
+      for (final MapEntry(key: name, value: (provider, make, empty, whole))
+          in cases.entries) {
+        Future<(dynamic, List<int>)> answering(List<Object> bodies) async {
+          final calls = <int>[];
+          final a = make(await settingsWith(provider: provider),
+              client: MockClient((_) async {
+                calls.add(calls.length);
+                return http.Response(
+                    jsonEncode(bodies[calls.length - 1]), 200,
+                    headers: {
+                      'content-type': 'application/json; charset=utf-8'
+                    });
+              }),
+              sleep: (_) async {},
+              normalizer: (b) async => b);
+          return (a, calls);
+        }
+
+        test('$name: one more try, and its meal counts', () async {
+          final (a, calls) = await answering([empty, whole]);
+          final AnalysisOutcome out = await a.analyzePhoto(photo);
+          expect(out.error, isNull);
+          expect(out.isFood, isTrue);
+          expect(calls, hasLength(2));
+        });
+
+        test('$name, twice: final, an answer that cannot be used', () async {
+          final (a, calls) = await answering([empty, empty]);
+          final AnalysisOutcome out = await a.analyzePhoto(photo);
+          expect(out.analysis, isNull);
+          expect(out.retryable, isFalse, reason: 'each try can be billed');
+          expect(classifyAnalysisError(out.error),
+              AnalysisErrorKind.badResponse);
+          expect(calls, hasLength(2));
+        });
+
+        test('$name, to words: an answer that is not one', () async {
+          final (a, calls) = await answering([empty]);
+          final TextIntentOutcome out = await a.textIntentOutcome('noodles');
+          expect(out.notJson, isTrue);
+          expect(out.error, isNull);
+          expect(calls, hasLength(1));
+        });
+      }
     });
 
     test('a non-JSON 200 is transient for a direct provider too, and '

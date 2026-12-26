@@ -283,11 +283,13 @@ service or server.
   reads that photo's location once more, only to remember your answer on
   the phone as an area of roughly 100 m (see above); a printed brand's
   numbers teach it nothing about the place. On Android the app never reads
-  a photo's location; lookups there use printed brands only. **Brand only**
-  does the same on iPhone, for lookups and for your answers alike.
+  a photo's location; lookups there use only printed brands and a chain you
+  choose yourself. **Brand only** does the same on iPhone, for lookups and
+  for your answers alike.
 - **What a lookup sends:** up to three chain names from that built-in list
-  (a chain found near where the photo was taken, or a brand printed on a
-  cup, bag or receipt in the photo), the food names with their amounts and
+  (a chain found near where the photo was taken, a brand printed on a
+  cup, bag or receipt in the photo, or a chain you choose yourself), the
+  food names with their amounts and
   units, the country code (always US: meals from elsewhere are not looked
   up) and the reply language. A chain found nearby shows you were near
   that chain.

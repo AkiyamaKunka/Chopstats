@@ -3264,6 +3264,55 @@ void main() {
       expect(h.dao.updates.last.$2['assist']['chain_key'], 'burger_king');
     });
 
+    test('Change size on a meal without published numbers in use writes and '
+        'teaches nothing', () async {
+      final id = await suggested();
+      final before = await raw(id);
+      final result = await h.assist.act(
+        id,
+        AssistUserAction.changeSize,
+        expectedRaw: before,
+        sizes: const {0: 1},
+      );
+      expect(result.status, AssistActionStatus.nothing);
+      expect(result.undo, isNull);
+      expect(await raw(id), before);
+      expect((await h.placesStore.read()).confirmed, isEmpty);
+    });
+
+    test('Wrong restaurant and Not from a restaurant taken back: the meal, '
+        'the spot and the saved answer are as before', () async {
+      final id = await suggested();
+      final cell = (await () async {
+        // What was confirmed at the spot before comes back too.
+        final taught = await h.assist.act(
+          id,
+          AssistUserAction.correct,
+          expectedRaw: await raw(id),
+        );
+        expect(taught.placeLearned, isTrue);
+        return (await h.placesStore.read()).confirmed.single.cell;
+      }());
+      final before = await raw(id);
+      for (final action in [
+        AssistUserAction.wrongRestaurant,
+        AssistUserAction.notFromRestaurant,
+      ]) {
+        final result = await h.assist.act(id, action, expectedRaw: before);
+        expect(result.placeLearned, isTrue);
+        expect(await raw(id), isNot(before));
+        expect(await result.undo!(), isTrue);
+        expect(await raw(id), before, reason: action.name);
+        final places = await h.placesStore.read();
+        expect(places.blocked, isEmpty, reason: action.name);
+        expect(places.zones, isEmpty, reason: action.name);
+        expect(places.confirmed.single.cell, cell, reason: action.name);
+        // Once only: the meal is no longer as the answer left it.
+        expect(await result.undo!(), isFalse);
+      }
+      expect((await h.assist.decisions()).last.code, AssistReason.userUndone);
+    });
+
     test('an answer for another chain than the pick writes nothing — not '
         'even for the chain a printed brand names', () async {
       final id = h.add(_bigMac(brand: "McDonald's"));

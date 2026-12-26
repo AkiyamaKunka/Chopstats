@@ -325,19 +325,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String lighterModelOffer(String model) {
-    return 'The lighter model $model has its own daily limit. Switch to it to go on now.';
-  }
-
-  @override
-  String get lighterModelUse => 'Use lighter model';
-
-  @override
-  String lighterModelInUse(String model) {
-    return 'Now using $model. You can change it back in Settings › AI Provider › API Key.';
-  }
-
-  @override
   String get settingsAiFooter =>
       'Photos are analyzed by the provider you pick. Its key is stored on this phone and sent only to that provider.';
 
@@ -348,40 +335,10 @@ class AppLocalizationsEn extends AppLocalizations {
   String get settingsSectionPhotos => 'Photos';
 
   @override
-  String settingsPhotosFooterOff(String provider, int days) {
-    String _temp0 = intl.Intl.pluralLogic(
-      days,
-      locale: localeName,
-      other: '$days days',
-      one: 'day',
-    );
-    return 'Logs new food photos by itself. While it is on, new photos are sent to $provider, food or not. Turning it on also sends the photos of the last $_temp0.';
-  }
-
-  @override
-  String settingsPhotosFooterOnIos(String provider) {
-    return 'New photos are sent to $provider, food or not. They are checked when you open Chopstats, or when iOS gives it a short turn in the background.';
-  }
-
-  @override
-  String settingsPhotosFooterOnAndroid(String provider) {
-    return 'New photos are sent to $provider, food or not. They are checked when you open Chopstats, and in the background when Android allows it.';
-  }
-
-  @override
-  String settingsPhotosFooterOnOpen(String provider) {
-    return 'New photos are sent to $provider, food or not. They are checked when you open Chopstats.';
-  }
-
-  @override
   String get settingsRowWatch => 'Watch Camera Roll';
 
   @override
   String get settingsRowWatchGlasses => 'Meta glasses photos';
-
-  @override
-  String get settingsNearCopiesFooter =>
-      'Of two almost identical photos taken within 3 minutes, usually only one is sent.';
 
   @override
   String get settingsRowSkipNearCopies => 'Skip near-copy photos';
@@ -526,9 +483,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get settingsRowCoverage => 'Photo Coverage';
-
-  @override
-  String get settingsRowCoverageHint => 'Find photos that were not logged';
 
   @override
   String get settingsRowDailySummary => 'Daily Summary';
@@ -733,71 +687,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get apiKeyHide => 'Hide key';
 
   @override
-  String apiKeyGet(String provider) {
-    return 'Get your $provider key';
-  }
-
-  @override
-  String apiKeyHowTo(String site, String provider) {
-    return 'Opens $site in your browser. Sign in, create a key, copy it, then come back and tap Paste. The key is then checked with $provider; no meal data is sent.';
-  }
-
-  @override
-  String get apiKeyPaste => 'Paste';
-
-  @override
-  String get apiKeyPasteNew => 'Paste a new key';
-
-  @override
-  String get apiKeyPasteNothing => 'No API key found to paste';
-
-  @override
-  String apiKeyPasteNothingFix(String site) {
-    return 'Copy the key at $site, then tap Paste again.';
-  }
-
-  @override
-  String apiKeyOfOther(String provider) {
-    return 'This is a key for $provider';
-  }
-
-  @override
-  String apiKeyOfOtherNotSaved(String provider) {
-    return 'It does not work with $provider, so it was not saved.';
-  }
-
-  @override
-  String apiKeySwitchTo(String provider) {
-    return 'Switch to $provider';
-  }
-
-  @override
-  String get apiKeyChecking => 'Checking the key…';
-
-  @override
-  String get apiKeyWorks => 'Key works';
-
-  @override
-  String get apiKeyWorksNext =>
-      'You can now log meals from a photo or a description.';
-
-  @override
-  String apiKeyRefused(String provider) {
-    return '$provider did not accept this key';
-  }
-
-  @override
-  String get apiKeyRefusedFix =>
-      'Copy the whole key again, or create a new one, and paste it.';
-
-  @override
-  String get apiKeySavedNotChecked =>
-      'The key is saved, but it could not be checked.';
-
-  @override
-  String get apiKeyPickModel => 'Pick another model below.';
-
-  @override
   String get apiKeyFooterDefault =>
       'The key saves as you type. Stored securely on this phone.';
 
@@ -816,10 +705,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get apiKeyFooterQwen =>
       'New accounts get ~1M free tokens per model. Stored securely on this phone.';
-
-  @override
-  String get apiKeyFooterQwenMainland =>
-      'From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.';
 
   @override
   String get apiKeyFooterDoubao =>
@@ -1304,9 +1189,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'A notification each day with what you ate, next to your goal, or to your typical day if you set none.';
 
   @override
-  String get summaryOffFooter => 'A notification each day with what you ate.';
-
-  @override
   String get goalFieldLabel => 'kcal per day';
 
   @override
@@ -1604,46 +1486,6 @@ class AppLocalizationsEn extends AppLocalizations {
   ) {
     return 'Photos: $listed listed, $read read, $processed processed, $logged logged, $later left for later';
   }
-
-  @override
-  String diagBgRunLoggedCount(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count photos logged',
-      one: '1 photo logged',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String diagBgRunLaterCount(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count left for the next scan',
-      one: '1 left for the next scan',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String diagBgRunNoneLogged(int count) {
-    String _temp0 = intl.Intl.pluralLogic(
-      count,
-      locale: localeName,
-      other: '$count photos checked, none logged',
-      one: '1 photo checked, none logged',
-    );
-    return '$_temp0';
-  }
-
-  @override
-  String get diagBgRunNoNewPhotos => 'No new photos';
-
-  @override
-  String get diagBgRunsIntroShort =>
-      'What the last scans did while the app was closed, newest first.';
 
   @override
   String diagBgRunAlreadyLogged(int count) {
@@ -1948,15 +1790,6 @@ class AppLocalizationsEn extends AppLocalizations {
   }
 
   @override
-  String outcomeQuotaPausedLighterMsg(
-    String model,
-    String time,
-    String lighter,
-  ) {
-    return 'The daily limit of $model is used up until $time, so this photo was not sent. The lighter model $lighter has its own daily limit: switch to it to analyze the photo now, or log this meal yourself.';
-  }
-
-  @override
   String get outcomeQuotaPausedPickMsgNoTime =>
       'Analysis is paused — the daily quota is used up, so this photo was not sent. Log this meal yourself now, or pick the photo again later. To resume sooner, turn on billing or raise the quota for your key and run Test This Provider, or switch to another key or provider (Settings › AI Provider).';
 
@@ -2004,22 +1837,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String describeOnDay(String day) {
     return 'Will be logged on $day.';
-  }
-
-  @override
-  String get describeOnToday => 'Goes on today\'s list.';
-
-  @override
-  String get describeDayLabel => 'Log this meal on';
-
-  @override
-  String describeYesterday(String date) {
-    return 'Yesterday, $date';
-  }
-
-  @override
-  String describeDayTime(String day, String time) {
-    return '$day, $time';
   }
 
   @override
@@ -2150,10 +1967,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'The provider rejected the model — check the model name in Settings.';
 
   @override
-  String get errModelNotFree =>
-      'Google has no free requests for this model. Choose another model in Settings, or turn on billing in Google AI Studio.';
-
-  @override
   String get errBadModelDoubao =>
       'Doubao cannot find this model — Ark needs the exact versioned ID from its model list, and the model must be activated in the Volcengine console.';
 
@@ -2176,11 +1989,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String errQuotaPausedText(String time) {
     return 'Gemini\'s daily limit was reached, so requests are paused until $time. To go on now, change the model, key or provider in Settings.';
-  }
-
-  @override
-  String describedQuotaPausedLighter(String time, String model) {
-    return 'Gemini\'s daily limit was reached, so requests are paused until $time. The lighter model $model has its own daily limit: switch to it to go on now.';
   }
 
   @override
@@ -2391,6 +2199,16 @@ class AppLocalizationsEn extends AppLocalizations {
   String get editorTotalsDerivedHint => 'Totals follow these items';
 
   @override
+  String editorFoodsApart(String sum, String total) {
+    return 'These items add up to $sum, not $total.';
+  }
+
+  @override
+  String editorFoodsApartUse(String sum) {
+    return 'Use $sum';
+  }
+
+  @override
   String get editorAddItem => 'Add item';
 
   @override
@@ -2458,9 +2276,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get editorErrDate => 'Date must be a real YYYY-MM-DD date.';
-
-  @override
-  String get editorTimeTitle => 'Time';
 
   @override
   String get editorErrTime => 'Time must look like 07:30 PM.';
@@ -3347,9 +3162,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get restaurantModeSheetTitle => 'Restaurant nutrition lookup';
 
   @override
-  String get restaurantRowPaused => 'Paused';
-
-  @override
   String get restaurantModeOff => 'Off';
 
   @override
@@ -3361,6 +3173,10 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get restaurantModeHelper =>
       'When your AI is unsure about a restaurant meal, or fairly sure about one that shows a chain\'s brand on a cup, bag or receipt, Chopstats checks whether the chain publishes nutrition for it. Only meals eaten in the US are looked up.';
+
+  @override
+  String get restaurantModeHelperAlways =>
+      'Chopstats checks every restaurant or takeout photo, and any other photo with a chain\'s brand on a cup or bag, for nutrition the chain publishes. Only meals eaten in the US are looked up.';
 
   @override
   String get settingsRowRestaurantLocation => 'Use photo location';
@@ -3398,12 +3214,8 @@ class AppLocalizationsEn extends AppLocalizations {
       'Lookups go to OpenRouter, which passes them on to the maker of the model you picked, and to its search partner Exa.';
 
   @override
-  String get restaurantWorksWith =>
-      'It works with Claude, OpenRouter, or your own server with Claude.';
-
-  @override
   String restaurantUnsupported(String provider) {
-    return 'Not available with $provider yet.';
+    return 'Not available with $provider yet. It works with an Anthropic or OpenRouter key, or with Claude on your own server.';
   }
 
   @override
@@ -3474,12 +3286,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String restaurantConsentSent(String recipient) {
-    return 'If a nearby restaurant, or a brand printed on a cup, bag or receipt, is a chain Chopstats knows (for example, Chipotle), the chain\'s name, the food names and amounts, the country code US (only meals eaten in the US are looked up) and the reply language are sent to $recipient, which searches the web for the chain\'s published nutrition. While your phone\'s time zone is outside the US, nothing is looked up. A chain found nearby shows you were near it. The photo, its location, the city, the street and the distance are never sent.';
+    return 'If a nearby restaurant, or a brand printed on a cup, bag or receipt, is a chain Chopstats knows (for example, Chipotle), or if you choose a chain yourself, the chain\'s name, the food names and amounts, the country code US (only meals eaten in the US are looked up) and the reply language are sent to $recipient, which searches the web for the chain\'s published nutrition. While your phone\'s time zone is outside the US, nothing is looked up. A chain found nearby shows you were near it. The photo, its location, the city, the street and the distance are never sent.';
   }
 
   @override
   String restaurantConsentSentAndroid(String recipient) {
-    return 'On Android, Chopstats does not read where the photo was taken: your phone\'s time zone and region tell whether a meal was eaten in the US. If a brand printed on a cup, bag or receipt is a chain Chopstats knows (for example, Chipotle), the chain\'s name, the food names and amounts, the country code US (only meals eaten in the US are looked up) and the reply language are sent to $recipient, which searches the web for the chain\'s published nutrition. The photo is never sent for this.';
+    return 'On Android, Chopstats does not read where the photo was taken: your phone\'s time zone and region tell whether a meal was eaten in the US. If a brand printed on a cup, bag or receipt is a chain Chopstats knows (for example, Chipotle), or if you choose a chain yourself, the chain\'s name, the food names and amounts, the country code US (only meals eaten in the US are looked up) and the reply language are sent to $recipient, which searches the web for the chain\'s published nutrition. The photo is never sent for this.';
   }
 
   @override
@@ -3516,6 +3328,9 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get restaurantConsentUseLocation => 'Use location';
+
+  @override
+  String get restaurantConsentTurnOn => 'Turn on';
 
   @override
   String get restaurantConsentBrandOnlyButton => 'Brand only';
@@ -3586,6 +3401,17 @@ class AppLocalizationsEn extends AppLocalizations {
   String get assistCorrect => 'Correct';
 
   @override
+  String get assistPickRestaurant => 'Choose the restaurant';
+
+  @override
+  String get assistChangeSize => 'Change size';
+
+  @override
+  String assistItemEstimate(String amount) {
+    return 'AI estimate: $amount';
+  }
+
+  @override
   String get assistUsePublished => 'Use published numbers';
 
   @override
@@ -3614,7 +3440,13 @@ class AppLocalizationsEn extends AppLocalizations {
   String get assistPickerSearch => 'Search chains';
 
   @override
-  String get assistPickerNone => 'No chain matches.';
+  String get assistPickerNoneFound =>
+      'No chain was found for this meal. If it came from one, choose it.';
+
+  @override
+  String assistPickerNone(int count) {
+    return 'No chain matches. This list has $count US chains. For another restaurant, keep the AI estimate or type the numbers.';
+  }
 
   @override
   String get assistLookingUp => 'Looking up restaurant nutrition…';
@@ -3644,7 +3476,31 @@ class AppLocalizationsEn extends AppLocalizations {
       'The lookup didn\'t finish. Try again later.';
 
   @override
+  String get assistLookupUploadKey =>
+      'Your server did not accept the upload key. Check it in Settings.';
+
+  @override
+  String get assistLookupSearchOff =>
+      'Web search is turned off for your Anthropic account, so nothing can be looked up. Turn it on in the Claude Console, then try again.';
+
+  @override
+  String get assistLookupNoConnection =>
+      'No connection for the lookup. Check your network, then try again.';
+
+  @override
   String get assistNotRestaurantDone => 'Got it: not from a restaurant.';
+
+  @override
+  String assistEstimateBack(String before, String after) {
+    return 'AI estimate used: $before → $after kcal';
+  }
+
+  @override
+  String get assistEstimateBackSame => 'AI estimate used.';
+
+  @override
+  String get assistSuggestionRemoved =>
+      'Suggestion removed. Your numbers are unchanged.';
 
   @override
   String assistCorrectDone(String brand) {
@@ -3972,10 +3828,6 @@ class AppLocalizationsEn extends AppLocalizations {
       'Nothing is being copied to iCloud Drive, so your meals would not come back after a reinstall, or on a new iPhone that does not get this iPhone\'s data from a backup or a transfer. Before either, export a file, then import it afterwards. API keys are never included, and the developer receives nothing.';
 
   @override
-  String get backupICloudFooterQuota =>
-      'Your meals are not reaching iCloud, so they may not come back after a reinstall, or on a new iPhone that does not get this iPhone\'s data from a backup or a transfer. Free some iCloud storage, or export a file before either and import it afterwards. API keys are never included, and the developer receives nothing.';
-
-  @override
   String get backupAndroidFooter =>
       'Android\'s own backup can keep your food log in your Google account, but not your API keys or server upload key: on a new phone you enter them again. On Android 9 and later that backup is end-to-end encrypted with this phone\'s screen lock (PIN, pattern or password); without a screen lock, or on Android 8.1 and earlier, your log is not backed up. To move to a new phone, use Export Data, then Save to Device, and import that file on the new phone. Import merges: meals already here are left alone.';
 
@@ -4221,10 +4073,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get backupDone => 'Backed up.';
-
-  @override
-  String get backupDoneUploading =>
-      'Saved to iCloud Drive. Keep this iPhone online until it has uploaded.';
 
   @override
   String get backupActionFailed => 'That did not work. Try again later.';
@@ -5370,4 +5218,214 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get diagGlassesNoneMainland =>
       'No smart glasses photos in the past 14 days.';
+
+  @override
+  String lighterModelOffer(String model) {
+    return 'The lighter model $model has its own daily limit. Switch to it to go on now.';
+  }
+
+  @override
+  String get lighterModelUse => 'Use lighter model';
+
+  @override
+  String lighterModelInUse(String model) {
+    return 'Now using $model. You can change it back in Settings › AI Provider › API Key.';
+  }
+
+  @override
+  String settingsPhotosFooterOff(String provider, int days) {
+    String _temp0 = intl.Intl.pluralLogic(
+      days,
+      locale: localeName,
+      other: '$days days',
+      one: 'day',
+    );
+    return 'Logs new food photos by itself. While it is on, new photos are sent to $provider, food or not. Turning it on also sends the photos of the last $_temp0.';
+  }
+
+  @override
+  String settingsPhotosFooterOnIos(String provider) {
+    return 'New photos are sent to $provider, food or not. They are checked when you open Chopstats, or when iOS gives it a short turn in the background.';
+  }
+
+  @override
+  String settingsPhotosFooterOnAndroid(String provider) {
+    return 'New photos are sent to $provider, food or not. They are checked when you open Chopstats, and in the background when Android allows it.';
+  }
+
+  @override
+  String settingsPhotosFooterOnOpen(String provider) {
+    return 'New photos are sent to $provider, food or not. They are checked when you open Chopstats.';
+  }
+
+  @override
+  String get settingsNearCopiesFooter =>
+      'Of two almost identical photos taken within 3 minutes, usually only one is sent.';
+
+  @override
+  String get settingsRowCoverageHint => 'Find photos that were not logged';
+
+  @override
+  String apiKeyGet(String provider) {
+    return 'Get your $provider key';
+  }
+
+  @override
+  String apiKeyHowTo(String site, String provider) {
+    return 'Opens $site in your browser. Sign in, create a key, copy it, then come back and tap Paste. The key is then checked with $provider; no meal data is sent.';
+  }
+
+  @override
+  String get apiKeyPaste => 'Paste';
+
+  @override
+  String get apiKeyPasteNew => 'Paste a new key';
+
+  @override
+  String get apiKeyPasteNothing => 'No API key found to paste';
+
+  @override
+  String apiKeyPasteNothingFix(String site) {
+    return 'Copy the key at $site, then tap Paste again.';
+  }
+
+  @override
+  String apiKeyOfOther(String provider) {
+    return 'This is a key for $provider';
+  }
+
+  @override
+  String apiKeyOfOtherNotSaved(String provider) {
+    return 'It does not work with $provider, so it was not saved.';
+  }
+
+  @override
+  String apiKeySwitchTo(String provider) {
+    return 'Switch to $provider';
+  }
+
+  @override
+  String get apiKeyChecking => 'Checking the key…';
+
+  @override
+  String get apiKeyWorks => 'Key works';
+
+  @override
+  String get apiKeyWorksNext =>
+      'You can now log meals from a photo or a description.';
+
+  @override
+  String apiKeyRefused(String provider) {
+    return '$provider did not accept this key';
+  }
+
+  @override
+  String get apiKeyRefusedFix =>
+      'Copy the whole key again, or create a new one, and paste it.';
+
+  @override
+  String get apiKeySavedNotChecked =>
+      'The key is saved, but it could not be checked.';
+
+  @override
+  String get apiKeyPickModel => 'Pick another model below.';
+
+  @override
+  String get apiKeyFooterQwenMainland =>
+      'From bailian.console.aliyun.com (Alibaba Cloud Model Studio → API-KEY). New accounts get ~1M free tokens per model. Stored securely on this phone.';
+
+  @override
+  String get summaryOffFooter => 'A notification each day with what you ate.';
+
+  @override
+  String diagBgRunLoggedCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count photos logged',
+      one: '1 photo logged',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String diagBgRunLaterCount(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count left for the next scan',
+      one: '1 left for the next scan',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String diagBgRunNoneLogged(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: '$count photos checked, none logged',
+      one: '1 photo checked, none logged',
+    );
+    return '$_temp0';
+  }
+
+  @override
+  String get diagBgRunNoNewPhotos => 'No new photos';
+
+  @override
+  String get diagBgRunsIntroShort =>
+      'What the last scans did while the app was closed, newest first.';
+
+  @override
+  String outcomeQuotaPausedLighterMsg(
+    String model,
+    String time,
+    String lighter,
+  ) {
+    return 'The daily limit of $model is used up until $time, so this photo was not sent. The lighter model $lighter has its own daily limit: switch to it to analyze the photo now, or log this meal yourself.';
+  }
+
+  @override
+  String get describeOnToday => 'Goes on today\'s list.';
+
+  @override
+  String get describeDayLabel => 'Log this meal on';
+
+  @override
+  String describeYesterday(String date) {
+    return 'Yesterday, $date';
+  }
+
+  @override
+  String describeDayTime(String day, String time) {
+    return '$day, $time';
+  }
+
+  @override
+  String get errModelNotFree =>
+      'Google has no free requests for this model. Choose another model in Settings, or turn on billing in Google AI Studio.';
+
+  @override
+  String describedQuotaPausedLighter(String time, String model) {
+    return 'Gemini\'s daily limit was reached, so requests are paused until $time. The lighter model $model has its own daily limit: switch to it to go on now.';
+  }
+
+  @override
+  String get editorTimeTitle => 'Time';
+
+  @override
+  String get restaurantRowPaused => 'Paused';
+
+  @override
+  String get restaurantWorksWith =>
+      'It works with Claude, OpenRouter, or your own server with Claude.';
+
+  @override
+  String get backupICloudFooterQuota =>
+      'Your meals are not reaching iCloud, so they may not come back after a reinstall, or on a new iPhone that does not get this iPhone\'s data from a backup or a transfer. Free some iCloud storage, or export a file before either and import it afterwards. API keys are never included, and the developer receives nothing.';
+
+  @override
+  String get backupDoneUploading =>
+      'Saved to iCloud Drive. Keep this iPhone online until it has uploaded.';
 }

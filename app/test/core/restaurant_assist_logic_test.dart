@@ -2225,12 +2225,59 @@ void main() {
         size('Large', '150 g', 480, 7, 65, 23),
       ]);
       expect(match['size_index'], 1);
-      // An application never stores them: it used exactly one size.
+      // An application keeps them too: the user can still say it was
+      // another one.
       final applied = applyAssist(a, d)!;
       final stamped =
           ((applied['assist'] as Map)['matches'] as List).single as Map;
-      expect(stamped.containsKey('sizes'), isFalse);
-      expect(stamped.containsKey('size_index'), isFalse);
+      expect(stamped['sizes'], match['sizes']);
+      expect(stamped['size_index'], 1);
+    });
+
+    test('Change size on numbers in use: the other size, there and back, and '
+        'the AI estimate still comes back exactly', () {
+      final now = DateTime(2026, 12, 25);
+      final a = fries();
+      final medium = applyAssist(a, decideFries(a))!;
+      final large = changeAssistSize(medium, now: now, sizes: {0: 2})!;
+      expect(large['total_calories'], 480);
+      expect(
+        ((large['food_items'] as List).single as Map)['estimated_calories'],
+        480,
+      );
+      expect(assistStampValid(large), isTrue);
+      final block = large['assist'] as Map;
+      expect(block['decided_on'], (medium['assist'] as Map)['decided_on']);
+      final match = (block['matches'] as List).single as Map;
+      expect(match['option_label'], 'Large');
+      expect(match['size_index'], 2);
+      final back = changeAssistSize(large, now: now, sizes: {0: 1})!;
+      expect(back['total_calories'], 320);
+      expect(
+        revertAssist(back)!..remove('assist'),
+        revertAssist(medium)!..remove('assist'),
+      );
+
+      // Not a size it does not have, a food it does not cover, or a meal
+      // changed since.
+      expect(changeAssistSize(medium, now: now, sizes: {0: 9}), isNull);
+      expect(changeAssistSize(medium, now: now, sizes: {1: 2}), isNull);
+      expect(changeAssistSize(medium, now: now, sizes: {}), isNull);
+      expect(
+        changeAssistSize(
+          {...medium, 'total_calories': 900},
+          now: now,
+          sizes: {0: 2},
+        ),
+        isNull,
+      );
+      // Meals stored before the sizes were kept.
+      final old = applyAssist(a, decideFries(a))!;
+      (((old['assist'] as Map)['matches'] as List).single as Map)
+        ..remove('sizes')
+        ..remove('size_index');
+      expect(changeAssistSize(old, now: now, sizes: {0: 2}), isNull);
+      expect(revertAssist(old), isNotNull);
     });
 
     test('a single published size lists no sizes', () {

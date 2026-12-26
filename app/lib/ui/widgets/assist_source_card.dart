@@ -24,7 +24,8 @@
 /// Correct (only where it can teach the spot: the place step named the
 /// chain there); on a suggestion, Use published numbers (the editor asks
 /// first, with the new total, when the reason says the numbers may not fit
-/// what was eaten); with no result, Look up restaurant nutrition. On a
+/// what was eaten); with no result, Look up restaurant nutrition and Choose
+/// the restaurant. On a
 /// block decided on a saved answer, Search again asks for a fresh one: an
 /// extra button on applied and suggested cards, and in place of Look up on
 /// stale suggestions and context-only cards. A null callback hides its
@@ -57,6 +58,8 @@ class AssistSourceCard extends StatelessWidget {
     this.onNotRestaurant,
     this.onCorrect,
     this.onLookUp,
+    this.onPickRestaurant,
+    this.onChangeSize,
     this.onSearchAgain,
     this.onOpenSource,
   });
@@ -83,6 +86,14 @@ class AssistSourceCard extends StatelessWidget {
   final VoidCallback? onNotRestaurant;
   final VoidCallback? onCorrect;
   final VoidCallback? onLookUp;
+
+  /// Choose the restaurant: the chain search, then a lookup of the chain
+  /// chosen. Shown where a lookup found nothing.
+  final VoidCallback? onPickRestaurant;
+
+  /// Change size: another size the chain publishes for that food, before
+  /// its number is used or after.
+  final void Function(AssistItemView item)? onChangeSize;
 
   /// Search again (usual foods §2.4): a fresh lookup over a block decided
   /// on a saved answer ([AssistView.fetchedOn]). Shown only on such a
@@ -212,6 +223,16 @@ class AssistSourceCard extends StatelessWidget {
               const SizedBox(height: 8),
               _lookUpOnly(context),
             ],
+            // The chain that was tried may not be the one the meal is from.
+            if (onPickRestaurant != null && !lookingUp)
+              Padding(
+                padding: const EdgeInsets.only(top: 4),
+                child: OutlinedButton(
+                  key: const Key('assistPickRestaurant'),
+                  onPressed: _gate(onPickRestaurant),
+                  child: Text(context.l10n.assistPickRestaurant),
+                ),
+              ),
           ],
         ),
       ),
@@ -320,7 +341,30 @@ class AssistSourceCard extends StatelessWidget {
                 item: item,
                 why: view.whyLines(l, item),
                 showSizes: view.kind == AssistViewKind.suggested,
+                showEstimate: view.kind == AssistViewKind.suggested ||
+                    view.kind == AssistViewKind.applied,
               ),
+              // Where the size is asked for anyway, no button of its own.
+              if (onChangeSize != null &&
+                  item.otherSizes.isNotEmpty &&
+                  item.choices.isEmpty &&
+                  (view.kind == AssistViewKind.applied ||
+                      view.kind == AssistViewKind.suggested &&
+                          view.canAccept))
+                TextButton.icon(
+                  key: Key('assistChangeSize${item.index}'),
+                  onPressed: _gate(() => onChangeSize!(item)),
+                  style: TextButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                  ),
+                  icon: const Icon(Icons.unfold_more, size: 18),
+                  label: Text(
+                    l.assistChangeSize,
+                    semanticsLabel: view.items.length > 1
+                        ? '${l.assistChangeSize}, ${item.menuItem}'
+                        : null,
+                  ),
+                ),
             ],
             const SizedBox(height: 10),
             if (url != null && host != null)
@@ -467,6 +511,7 @@ class _ItemLines extends StatelessWidget {
     required this.item,
     this.why = const [],
     this.showSizes = false,
+    this.showEstimate = false,
   });
 
   final AssistItemView item;
@@ -476,6 +521,10 @@ class _ItemLines extends StatelessWidget {
 
   /// A suggestion: every published size is listed (the user decides).
   final bool showSizes;
+
+  /// The AI's own number under the published one: what 'Use AI estimate'
+  /// brings back, or what a suggestion would replace.
+  final bool showEstimate;
 
   @override
   Widget build(BuildContext context) {
@@ -531,6 +580,14 @@ class _ItemLines extends StatelessWidget {
               ? line
               : Semantics(
                   label: '$spoken$qty', excludeSemantics: true, child: line),
+        if (showEstimate && numbers.isNotEmpty)
+          if (item.estimate case final estimate?)
+            unitText(
+              l,
+              l.assistItemEstimate(l.kcalAmount('~${formatKcal(estimate)}')),
+              key: const Key('assistItemEstimate'),
+              style: muted,
+            ),
         _WhyLines(why),
         if (sizes != null)
           unitText(l, sizes, key: const Key('assistSizes'), style: muted),
