@@ -195,7 +195,7 @@ Future<bool> ensureAiConsent(BuildContext context, SettingsStore settings,
       serverBackend: settings.serverBackend,
       serverBaseUrl: settings.serverBaseUrl,
       appendix: watchedRecipientUnasked(settings)
-          ? cameraRollNotice(context.l10n, settings)
+          ? _cameraRollNotice(context.l10n, settings)
           : null,
       leadWithAppendix: true);
   if (ok) {
@@ -246,7 +246,7 @@ Future<bool> confirmAiRecipientChange(BuildContext context,
       serverBackend: serverBackend,
       serverBaseUrl: settings.serverBaseUrl,
       // The camera-roll notice first: it is why this is asked now.
-      appendix: cameraRollNotice(l, settings,
+      appendix: _cameraRollNotice(l, settings,
           provider: provider, serverBackend: serverBackend),
       leadWithAppendix: true);
   if (!ok) return false;
@@ -256,7 +256,7 @@ Future<bool> confirmAiRecipientChange(BuildContext context,
 
 /// The notice Watch Camera Roll is turned on with (settings_screen.dart),
 /// about the recipient given here, or else the one in use.
-String cameraRollNotice(AppLocalizations l, SettingsStore settings,
+String _cameraRollNotice(AppLocalizations l, SettingsStore settings,
     {String? provider, String? serverBackend}) {
   final name = providerDisplayLabel(l, provider ?? settings.provider,
       serverBackend ?? settings.serverBackend);
@@ -300,7 +300,7 @@ String _updateAppendix(
         AppLocalizations l, SettingsStore settings, int version) =>
     [
       ...aiConsentUpdateLeads(l, version),
-      if (settings.watcherEnabled) cameraRollNotice(l, settings),
+      if (settings.watcherEnabled) _cameraRollNotice(l, settings),
     ].join('\n\n');
 
 /// The one-time question for [aiConsentUpdateNeeded], under a title saying

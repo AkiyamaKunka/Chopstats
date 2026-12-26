@@ -621,6 +621,7 @@ class _SettingsScreenState extends State<SettingsScreen>
   Future<bool> _confirmWatcherDisclosure() {
     final l = context.l10n;
     final s = widget.settings;
+    final provider = providerDisplayLabel(l, s.provider, s.serverBackend);
     return showAiConsentDialog(context,
         provider: s.provider,
         serverBackend: s.serverBackend,
@@ -628,7 +629,9 @@ class _SettingsScreenState extends State<SettingsScreen>
         title: l.watcherDisclosureTitle,
         // Shown in the other order (U26): what the camera roll adds leads,
         // and the general text every other consent shows follows it.
-        appendix: cameraRollNotice(l, s),
+        appendix: joinCjkSpaces(mainlandEdition
+            ? l.watcherDisclosureBodyMainland(provider, _lookbackDays)
+            : l.watcherDisclosureBody(provider, _lookbackDays)),
         leadWithAppendix: true,
         allowLabel: l.watcherDisclosureContinue,
         cancelLabel: l.cancel,
