@@ -828,17 +828,17 @@ step. Revisit if the app is ever published with a developer-run service.
   >
   > To test: a fresh install opens on Settings. Tap "Set up AI to start
   > logging"; Google Gemini is already selected. Copy the key below, tap
-  > "Paste", then "Allow" in the consent dialog; the app says "Key works". Tap
-  > "Done", then "Log" › "From recent photos", allow Photos access and pick a
-  > food photo; the meal opens after a few seconds. Without food photos on the
-  > test device, use "Log" › "Describe a meal" (e.g. "a bowl of beef noodle
-  > soup"), or share a food image from Safari or Photos into Chopstats. There
-  > is no in-app camera.
+  > "Paste" (iOS may ask: "Allow Paste"), then "Allow" in the consent dialog;
+  > the app says "Key works". Tap "Done", then "Log" › "From recent photos",
+  > allow Photos access and pick a food photo; the meal opens after a few
+  > seconds. Without food photos on the test device, use "Log" › "Describe a
+  > meal" (e.g. "a bowl of beef noodle soup"), or share a food image from Safari
+  > or Photos into Chopstats. There is no in-app camera.
   >
   > New in 1.12.0 (works with the demo key)
   >
-  > The clipboard is read only on a tap on "Paste". The check after "Allow"
-  > sends the key and the word "ping".
+  > The clipboard is read only on a tap. The check after "Allow" sends the key
+  > and the word "ping".
   >
   > "Log": with full Photos access, up to four photos of the last 3 hours stand
   > in the sheet. Showing them sends nothing; a tap sends that one.
@@ -875,10 +875,10 @@ step. Revisit if the app is ever published with a developer-run service.
   > link fills in that server's address and key after a confirmation dialog.
   > Nothing is sold in the app: no in-app purchases.
   >
-  > Restaurant nutrition (Settings, off by default) is grayed out with the
-  > demo key: it needs an Anthropic or OpenRouter key or the user's own
-  > server. A lookup sends chain and food names with amounts, never the photo
-  > or its location; "Use location" makes one Apple MapKit query from the
+  > Settings › Restaurant Nutrition (off by default): "Lookups" is grayed out
+  > with the demo key; it needs an Anthropic or OpenRouter key or the user's
+  > own server. A lookup sends chain and food names with amounts, never the
+  > photo or its location; "Use location" makes one Apple MapKit query from the
   > phone, with no location permission. The app does not connect to glasses; a
   > Meta glasses photo with no food found on the phone is not sent.
   >
