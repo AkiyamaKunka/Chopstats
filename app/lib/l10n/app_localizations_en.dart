@@ -3922,7 +3922,7 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String nlQuotaPaused(String until, String remaining) {
-    return '⏸️ Gemini is paused right now.\n\nGemini daily free-tier quota is paused until $until (about $remaining remaining).\n\nText corrections and manual meal parsing need Gemini too, so I did not send this request.';
+    return '⏸️ Gemini is paused right now.\n\nGemini daily free-tier quota is paused until $until (about $remaining remaining).\n\nText corrections and manual meal parsing need Gemini too, so I did not send this request.\n\nTo go on now, choose another model or provider in Settings › AI Provider.';
   }
 
   @override

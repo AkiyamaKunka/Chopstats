@@ -3497,7 +3497,7 @@ class AppLocalizationsZh extends AppLocalizations {
 
   @override
   String nlQuotaPaused(String until, String remaining) {
-    return '⏸️ Gemini 暂停中。\n\nGemini 今天的免费额度已用完，暂停到 $until（还剩约 $remaining）。\n\n文字修正和文字记录也需要 Gemini，所以这次没有发送请求。';
+    return '⏸️ Gemini 暂停中。\n\nGemini 今天的免费额度已用完，暂停到 $until（还剩约 $remaining）。\n\n文字修正和文字记录也需要 Gemini，所以这次没有发送请求。\n\n想现在继续，可以在「设置 › AI 服务」里换一个模型或服务商。';
   }
 
   @override
