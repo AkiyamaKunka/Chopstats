@@ -2479,8 +2479,12 @@ def analyze_text_prompt(prompt: str, backend: str = "claude",
         # The CLI takes a prompt that begins with "/" as one of its own
         # commands, also with -p. Only this run's prompt begins with its
         # caller's words, so this run has the commands off.
-        cmd = [cli, "-p", "--output-format", "json", "--tools", "",
-               "--disable-slash-commands"]
+        # stream-json, as for a photo: with json the CLI prints the result
+        # alone, without the event that says which usage window is closed and
+        # when it opens, so the phone could not say it for typed words
+        # (2026-12-26, seen with CLI 2.1.354).
+        cmd = [cli, "-p", "--output-format", "stream-json", "--verbose",
+               "--tools", "", "--disable-slash-commands"]
         _append_model_and_extra_flags(cmd, backend, model=model,
                                       effort=effort)
         # The photo, leftover and text runs' folder (see CLI_RUNS_DIR): it
@@ -2510,22 +2514,19 @@ def analyze_text_prompt(prompt: str, backend: str = "claude",
             if raise_on_busy:
                 _raise_unanswered(proc, backend)
             return None
-        try:
-            envelope = _printed_result(proc.stdout)
-        except ValueError:
-            log.warning("Claude CLI text output was not JSON.")
+        envelope = _parse_stream_result(proc.stdout)
+        if envelope is None:
+            log.warning("Claude CLI text output had no result line.")
             if raise_on_busy:
                 # No result to read (nothing, or not the CLI's JSON): no
-                # model answered, as on the photo path (no result line).
+                # model answered, as on the photo path.
                 _raise_unanswered(proc, backend)
             return None
         text = _result_text(envelope)
         if text is None:
             log.warning("Claude CLI text envelope was unusable.")
             if raise_on_busy:
-                _raise_unanswered(proc, backend,
-                                  envelope if isinstance(envelope, dict)
-                                  else None)
+                _raise_unanswered(proc, backend, envelope)
             return None
         if backend == "claude":
             _open_closed_window(_plan_choice(backend, model, effort)[0])
