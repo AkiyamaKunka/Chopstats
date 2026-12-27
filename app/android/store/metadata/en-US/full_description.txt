@@ -11,7 +11,7 @@ LOG IT YOUR WAY
 • Enter the numbers yourself, no AI needed
 • My usual foods: the meals you logged on at least 2 of the last 90 days. Tap one to log it again, with no photo and no AI
 • Leftovers: photograph what is left and the meal shrinks to what you actually ate
-• Restaurant nutrition, off by default: for a photo meal eaten in the US at a chain restaurant whose brand is printed on a cup, bag, box or receipt in the photo, your AI service can look up the nutrition the chain publishes. It needs your own server or an Anthropic or OpenRouter key
+• Restaurant nutrition, off by default: for a photo meal eaten in the US at a chain restaurant whose brand is printed on a cup, bag, box or receipt in the photo, or that you choose yourself, your AI service can look up the nutrition the chain publishes. It needs your own server or an Anthropic or OpenRouter key
 • Add a dietary profile (for example "vegetarian" or "home cooking, light oil") that the AI reads with every photo
 
 SEE YOUR DAY AND YOUR TREND

@@ -37,8 +37,9 @@ size classes and en-US only: eight PNGs at 6.9-inch (1320×2868) and eight at
 6.3-inch (1206×2622, made the `--medium` way from the same PNGs), in file order.
 They went to the 1.10.0 version page on 2026-12-22 through the App Store Connect
 API and took the place of the seven frames of 1.9.0 (no `05`); 1.11.0 changed
-none of those screens and kept them. The listing has only the en-US locale, so
-the zh-Hans set is not for the store. Upload only with the owner's OK.
+none of those screens and kept them. Until 1.11.0 the listing had only the en-US
+locale. 1.12.0 has a zh-Hans page too, so this set goes to its version page in
+both languages and both size classes. Upload only with the owner's OK.
 
 Sets before this one: the 1.6 look (1.6.0, 1.6.1) went to the 1.6.1 draft on
 2026-11-12. That draft was renamed 1.8.0, and on 2026-11-27 the first set in
@@ -89,8 +90,9 @@ python3 render_store.py --html-only          # just write the HTML pages
 - Each picture is cropped from `screens/` or `photos/` and resized with Lanczos
   to the exact device pixels it fills; the page renders at device scale 2
   (2640×5736) and is reduced to 1320×2868 with Lanczos. Captures are never edited.
-- `--medium` writes copies for both languages; only `en-US` is kept in
-  `../screenshots-marketing-medium/` (the listing's one locale).
+- `--medium` writes copies for both languages, and both are kept in
+  `../screenshots-marketing-medium/` (`zh-Hans` since 1.12.0, the first version
+  with a page in that language).
 - Contact sheets for review land in the build folder, not in the repo:
   `sheet_search_300_*.png` (frames 1–3 at search-result size),
   `sheet_trio_375_*.png`, `sheet_all_690_*.png` (product-page size).
@@ -260,10 +262,9 @@ Watch Camera Roll sends new photos without asking again).
    pixels). Crops end in empty background, never through text; a quick way is
    to list rows whose pixels all equal the screen background, then pick y
    values inside those bands. Rings get their box from the ink of the words.
-6. Run `render_store.py --medium` (it writes the large frames too), take the
-   `zh-Hans` folder it adds to `../screenshots-marketing-medium/` out again,
-   read every PNG and the contact sheets, and re-check every number a viewer
-   can read (kcal, macros, shares, averages, weights) against the demo data.
+6. Run `render_store.py --medium` (it writes the large frames too), read every
+   PNG and the contact sheets, and re-check every number a viewer can read
+   (kcal, macros, shares, averages, weights) against the demo data.
 7. Keep the captions unless a feature changed; re-check them against that
    release's description and `docs/PRIVACY.md`.
 

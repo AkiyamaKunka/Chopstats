@@ -781,6 +781,32 @@ void main() {
     });
   });
 
+  // App Store Connect refuses a longer text, and only when the version's page
+  // is filled in, after the tag. The description of 1.12.0 was 12 over.
+  test("the App Store texts fit Apple's limits", () {
+    const limits = {
+      'name': 30,
+      'subtitle': 30,
+      'keywords': 100,
+      'promotional_text': 170,
+      'description': 4000,
+      'release_notes': 4000,
+    };
+    for (final locale in ['en-US', 'zh-Hans']) {
+      limits.forEach((name, most) {
+        final path = 'ios/store/metadata/$locale/$name.txt';
+        final text = _read(path).trim();
+        expect(text, isNotEmpty, reason: path);
+        expect(text.length, lessThanOrEqualTo(most), reason: path);
+      });
+    }
+    // The notes for App Review are counted in bytes, with the demo key in.
+    final notes = _read('ios/store/metadata/en-US/review_notes.txt').trim();
+    expect('<key>'.allMatches(notes), hasLength(1));
+    expect(utf8.encode(notes.replaceFirst('<key>', 'k' * 53)).length,
+        lessThanOrEqualTo(4000));
+  });
+
   // 2026-12-25: the owner chose 动筷日记 in place of 筷拍. In mainland China
   // the store page, the app and its filing there must carry one name,
   // character by character, so nothing is added to it on the Chinese pages.
