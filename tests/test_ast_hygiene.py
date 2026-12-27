@@ -58,8 +58,10 @@ def test_outbound_http_calls_always_pass_a_timeout(path):
     on a black-holed connection. On the bot's main polling thread that is a
     permanent hang systemd Restart=always can never see (the process stays
     alive), so every direct requests/session call must pass an explicit
-    timeout. (The google-genai 0.3.0 SDK's internal no-timeout requests are
-    pinned separately in test_telegram_bot.py — this guard covers our code.)"""
+    timeout. (The google-genai SDK's own requests carry no timeout either,
+    in 0.3.0 and in 1.47.0: the server's deadline wrapper around them is
+    pinned separately in test_telegram_bot.py — this guard covers our
+    code.)"""
     tree = ast.parse(path.read_text(), filename=path.name)
     offenders = [
         f"L{node.lineno}"
