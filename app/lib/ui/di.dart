@@ -1386,6 +1386,8 @@ class _AppSettingsStore implements SettingsStore {
   @override
   bool get skipNearCopies => _s.skipNearCopies;
   @override
+  bool get logCheckHidden => _s.logCheckHidden;
+  @override
   bool get mealCards => _s.mealCards;
   @override
   String get dietaryProfile => _s.dietaryProfile ?? '';
@@ -1467,6 +1469,7 @@ class _AppSettingsStore implements SettingsStore {
     bool? watcherDisclosureSeen,
     bool? watchGlasses,
     bool? skipNearCopies,
+    bool? logCheckHidden,
     bool? mealCards,
     String? dietaryProfile,
     String? serverBaseUrl,
@@ -1570,6 +1573,7 @@ class _AppSettingsStore implements SettingsStore {
     }
     if (watchGlasses != null) await _s.setWatchGlasses(watchGlasses);
     if (skipNearCopies != null) await _s.setSkipNearCopies(skipNearCopies);
+    if (logCheckHidden != null) await _s.setLogCheckHidden(logCheckHidden);
     if (mealCards != null) await _s.setMealCards(mealCards);
     if (dietaryProfile != null) await _s.setDietaryProfile(dietaryProfile);
     if (serverBaseUrl != null) await _s.setServerBaseUrl(serverBaseUrl);

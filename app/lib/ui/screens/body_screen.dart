@@ -3,7 +3,9 @@
 /// Weight rides the parity `body_weight` table (spec §7.1 — one canonical
 /// weigh-in per day, which the NL executor has been writing all along with
 /// no UI to show for it). Measurements are app-only (spec §9): the server
-/// tracks weight, not girth.
+/// tracks weight, not girth. Under the weight, when it has something to say,
+/// stands the log check: the food log next to the scale
+/// (core/log_check_logic.dart).
 ///
 /// Design rules follow the app's chart idiom (macro_chart.dart): hand-drawn
 /// CustomPainter, one hue per series, recessive axes, selective labels
@@ -21,6 +23,7 @@ import 'package:flutter/services.dart' show HapticFeedback;
 import '../../core/coerce.dart' show addCalendarDays, isoDate;
 import '../../core/contracts.dart';
 import '../../core/history_logic.dart' show HistoryRange;
+import '../../core/log_check_logic.dart';
 import '../app_formats.dart';
 import '../l10n.dart';
 import '../large_text.dart';
@@ -34,6 +37,7 @@ import '../theme/tokens.dart';
 import '../unit_text.dart' show unitText;
 import '../units.dart';
 import '../widgets/grouped.dart';
+import '../widgets/log_check_card.dart';
 import '../widgets/headings.dart' show sectionHeadingLevel;
 import '../widgets/pickers.dart';
 import '../widgets/range_tabs.dart';
@@ -95,6 +99,14 @@ class BodyScreenState extends State<BodyScreen> {
   /// data it may not have, and no Log button (see build).
   bool _loadFailed = false;
 
+  /// What the log check says; null: nothing.
+  LogCheck? _logCheck;
+
+  /// How many loads were started, and which of them is on the page, with its
+  /// rows or its error. A load that also reads the meals, for the log check,
+  /// can end after a newer one that did not have to: it changes nothing then.
+  int _loads = 0, _shownLoad = 0;
+
   /// The weight chart's range, null until one is chosen. The choice stays
   /// while the app is open, as History's does.
   HistoryRange? _range;
@@ -144,6 +156,7 @@ class BodyScreenState extends State<BodyScreen> {
   /// Re-query both tables. Public: the shell calls this on tab selection,
   /// same as the other data tabs (IndexedStack keeps stale state alive).
   Future<void> reload() async {
+    final load = ++_loads;
     final now = _now;
     _armDayRoll(now);
     // A day more than today: after a flight west the last weigh-in can be
@@ -153,8 +166,13 @@ class BodyScreenState extends State<BodyScreen> {
       final weights = await widget.dao.listBodyWeights(_kAllTime, end);
       final measurements =
           await widget.dao.listBodyMeasurements(_kAllTime, end);
-      if (!mounted) return;
+      // Before the page is drawn, so that the card does not push the rest
+      // down a moment later.
+      final logCheck = await _readLogCheck(weights);
+      if (!mounted || load < _shownLoad) return;
       setState(() {
+        _shownLoad = load;
+        _logCheck = logCheck;
         _weights = weights;
         _measurements = measurements;
         _weightBy = {for (final w in weights) w.date: w};
@@ -172,12 +190,38 @@ class BodyScreenState extends State<BodyScreen> {
       // The raw error is for the log; the page says one sentence and
       // offers Retry, as Today and History do. It was a spinner for good.
       debugPrint('Body: load failed: $e');
-      if (!mounted) return;
+      if (!mounted || load < _shownLoad) return;
       setState(() {
+        _shownLoad = load;
         _loading = false;
         _loadFailed = true;
       });
     }
+  }
+
+  /// The log check. The meals are read only when the weigh-ins can say
+  /// something and the card was not hidden. Whatever fails here costs the
+  /// card, never the page.
+  Future<LogCheck?> _readLogCheck(List<WeightEntry> weights) async {
+    // Without settings, Hide could not be kept.
+    if (widget.settings?.logCheckHidden ?? true) return null;
+    try {
+      final weeks = logCheckWeeks(weights, _now);
+      if (weeks == null) return null;
+      return checkLog(
+          weeks,
+          await widget.dao.dayIntakes(from: weeks.from, to: weeks.until));
+    } catch (e) {
+      // The error's type only: sqflite's text carries the statement and its
+      // arguments, and debugPrint stays in release builds.
+      debugPrint('Body: the log check failed (${e.runtimeType})');
+      return null;
+    }
+  }
+
+  Future<void> _hideLogCheck() async {
+    await widget.settings?.update(logCheckHidden: true);
+    if (mounted) setState(() {});
   }
 
   WeightEntry? _weightOn(String date) => _weightBy[date];
@@ -344,8 +388,14 @@ class BodyScreenState extends State<BodyScreen> {
     final hasMeasurementsCard =
         _measurements.any((m) => _onCalendarDay(m.date));
     final now = _now;
+    // Hidden is read here, not at the load: a load that is under way when Hide
+    // is tapped does not bring the card back.
+    final logCheck =
+        widget.settings?.logCheckHidden == false ? _logCheck : null;
     // The list items before the next section: a screen reader's count.
-    var above = (hasWeightCard ? 1 : 0) + (hasMeasurementsCard ? 1 : 0);
+    var above = (hasWeightCard ? 1 : 0) +
+        (logCheck != null ? 1 : 0) +
+        (hasMeasurementsCard ? 1 : 0);
     final sections = <Widget>[];
     if (!_loading && !_loadFailed) {
       final (:open, :folded, :undated) = _Month.arranged(_months, now);
@@ -420,6 +470,8 @@ class BodyScreenState extends State<BodyScreen> {
                 range: _range,
                 onRange: (range) => setState(() => _range = range),
               ),
+            if (logCheck != null)
+              LogCheckCard(check: logCheck, now: now, onHide: _hideLogCheck),
             if (hasMeasurementsCard)
               _MeasurementsCard(
                 measurements: _measurements,

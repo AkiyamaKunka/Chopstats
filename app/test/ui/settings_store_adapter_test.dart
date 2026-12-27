@@ -76,6 +76,17 @@ void main() {
     expect(reloaded.watcherDisclosureSeen, isTrue);
   });
 
+  test('Hide on the log check defaults off and survives a reload', () async {
+    final (_, store) = await build();
+    expect(store.logCheckHidden, isFalse);
+    await store.update(logCheckHidden: true);
+    expect(store.logCheckHidden, isTrue);
+    final reloaded = await AppSettings.load(
+        prefs: await SharedPreferences.getInstance(),
+        keyStore: MemoryKeyStore());
+    expect(reloaded.logCheckHidden, isTrue);
+  });
+
   test('model is provider-scoped too, with each default preserved',
       () async {
     final (settings, store) = await build();

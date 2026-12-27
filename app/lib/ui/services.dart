@@ -145,6 +145,8 @@ abstract class SettingsStore {
   /// Skip near-copy photos (AppSettings.skipNearCopies; default on).
   bool get skipNearCopies;
 
+  /// Hide was tapped on Body's log check (AppSettings.logCheckHidden).
+  bool get logCheckHidden;
   /// A notification for each meal logged automatically
   /// (AppSettings.mealCards; default on).
   bool get mealCards;
@@ -269,6 +271,7 @@ abstract class SettingsStore {
     bool? watcherDisclosureSeen,
     bool? watchGlasses,
     bool? skipNearCopies,
+    bool? logCheckHidden,
     bool? mealCards,
     String? dietaryProfile,
     String? serverBaseUrl,
