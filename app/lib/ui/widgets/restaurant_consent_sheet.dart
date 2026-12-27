@@ -4,7 +4,8 @@
 ///
 /// The sheet names the recipient chain — the user's own server (Claude web
 /// search), Anthropic, or OpenRouter, the maker of the model picked in
-/// Settings (OpenRouter passes the lookup on to it) and Exa — and says
+/// Settings (OpenRouter passes the lookup on to it; depending on that model,
+/// possibly a company in mainland China) and Exa — and says
 /// exactly what leaves the phone: on iPhone, the photo's location goes
 /// only to Apple Maps on the phone; the recipient gets the name of a chain from the app's own
 /// table and the food names and amounts, never the photo, its location,
@@ -77,6 +78,14 @@ bool restaurantConsentCovers(SettingsStore settings, LookupSupport support) =>
     ).consentCovers(support);
 
 /// The bullets, in order, for [support] on this phone. Exposed for tests.
+///
+/// For OpenRouter, the bullet that names it is followed by where the model
+/// picked may take the lookups: OpenRouter passes a lookup to a service
+/// that hosts that model, which for a DeepSeek or Qwen model can be
+/// DeepSeek's or Alibaba Cloud's own, in mainland China. Said whatever the
+/// model, as the photo consent says it (aiConsentRelayChinaNote): the
+/// consent is stamped 'openrouter' alone, so a model picked later is never
+/// asked about.
 List<String> restaurantConsentBullets(
   AppLocalizations l, {
   required LookupSupport support,
@@ -85,15 +94,19 @@ List<String> restaurantConsentBullets(
   final copy = restaurantRecipientCopy(l, support.recipient);
   if (copy == null) return const [];
   final ownServer = support.recipient == LookupRecipient.claudePlan;
+  final relayChina = support.recipient == LookupRecipient.openrouter;
   return [
     l.restaurantConsentWhat,
     if (locationSupported) ...[
       l.restaurantConsentMaps,
       l.restaurantConsentSent(copy.name),
+      if (relayChina) l.restaurantConsentRelayChinaNote,
       l.restaurantConsentBrandOnly,
       if (ownServer) l.restaurantConsentHttps,
-    ] else
+    ] else ...[
       l.restaurantConsentSentAndroid(copy.name),
+      if (relayChina) l.restaurantConsentRelayChinaNote,
+    ],
     ownServer ? l.restaurantConsentSuggestOnly : l.restaurantConsentApply,
     l.restaurantConsentOff,
   ];

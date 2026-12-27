@@ -44,6 +44,15 @@ const Set<String> aiRoutesInMainlandChina = {
   'server:doubao',
 };
 
+/// Routes that MAY pass the data on to a company that processes it in
+/// mainland China, depending on the model the user picks: OpenRouter hands
+/// a request to one of the services that host the model, and for a
+/// DeepSeek or Qwen model that can be DeepSeek's or Alibaba Cloud's own
+/// (sweep C14). The consent dialog says so whatever the model, in "may"
+/// words: the model changes without a new question, so a note shown only
+/// for the model picked when asked would miss one picked later.
+const Set<String> aiRoutesMaybeInMainlandChina = {'openrouter'};
+
 /// The version of the consent TEXT a grant was given under. Every new
 /// grant records the current one (AppSettings.setAiConsent); a grant with
 /// none recorded — every grant from before versions existed, the one-time
