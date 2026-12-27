@@ -92,7 +92,8 @@ SIGN_IN_REFUSED = ("the server's Claude sign-in was refused (API {}); "
 class _Cli:
     """subprocess.run for the analyzer: each start takes the next
     outcome, (returncode, stdout) or an exception to raise; with none
-    left, the model answers GOOD."""
+    left, the model answers GOOD. As the real CLI does, a run asked for
+    --output-format json prints its result alone, without the events."""
 
     def __init__(self, monkeypatch, *outcomes):
         self.runs = []
@@ -106,6 +107,8 @@ class _Cli:
         if isinstance(outcome, BaseException):
             raise outcome
         returncode, stdout = outcome
+        if cmd[cmd.index("--output-format") + 1] == "json":
+            stdout = "".join(stdout.splitlines(keepends=True)[-1:])
         return SimpleNamespace(returncode=returncode, stdout=stdout,
                                stderr="")
 
