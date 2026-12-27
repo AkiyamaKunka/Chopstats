@@ -5,7 +5,7 @@ This page opens with four slides (hero, how it works, numbers you control,
 privacy), then a short feature list ("What else it does") and the reference
 sections. On 2026-11-13 the owner found the page too much like a slide deck
 and asked for fewer slides; four were kept. Add new features to the list,
-not as new slides. It describes the App Store version, 1.11.0. Merge a change that names a new version only
+not as new slides. It describes the App Store version, 1.12.0. Merge a change that names a new version only
 once that version is live on the App Store. "Android" is the exception: it
 describes the newest Android version's GitHub release (item 5 below).
 
@@ -297,7 +297,7 @@ Export your data to a file at any time. The [privacy policy](docs/PRIVACY.md) ha
 
 ## Android
 
-Chopstats is not on Google Play. The newest Android version, 1.12.0, is on the [Releases page](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.12.0) as an APK, the Android install file: `Chopstats-v1.12.0-b223-arm64-v8a.apk`, about 12 MB. This repository's release workflow built and signed it from the commit tagged `v1.12.0`. It is newer than the iPhone app in the App Store, which this page describes: the first steps with a key are easier, *Describe a meal* reads the day and the time out of what you type, and Today, History, Body and *Edit meal* have a new look.
+Chopstats is not on Google Play. The newest Android version, 1.12.0, is on the [Releases page](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.12.0) as an APK, the Android install file: `Chopstats-v1.12.0-b223-arm64-v8a.apk`, about 12 MB. This repository's release workflow built and signed it from the commit tagged `v1.12.0`. It is the same version as the iPhone app in the App Store, which this page describes.
 
 - **arm64 phones only.** A phone with a 32-bit processor refuses it.
 - **You install it yourself.** Android asks you to allow installs from your browser or file manager. The app does not update itself: **Settings › Version** opens the Releases page, and you install the next APK from there when one comes out.
@@ -347,7 +347,7 @@ Something not working? Start with **Settings › AI Provider › Test This Provi
 
 ## For developers
 
-Chopstats is a Flutter app for iPhone and Android in `app/`, with an optional self-hosted Python server at the repository root. The App Store version, 1.11.0, was built from the tag [`v1.11.0`](https://github.com/AkiyamaKunka/Chopstats/tree/v1.11.0), so you can check this page against the code that shipped. `main` may already be ahead of it.
+Chopstats is a Flutter app for iPhone and Android in `app/`, with an optional self-hosted Python server at the repository root. The App Store version, 1.12.0, was built from the tag [`v1.12.0`](https://github.com/AkiyamaKunka/Chopstats/tree/v1.12.0), so you can check this page against the code that shipped. `main` may already be ahead of it.
 
 <p>
   <a href="https://apps.apple.com/app/id6828989410"><img src="https://img.shields.io/itunes/v/6828989410?label=version" width="96" alt="Current App Store version"></a>

@@ -253,7 +253,7 @@ Rules for this file:
 
 ## Android
 
-动筷日记没有上架 Google Play。最新的 Android 版本 1.12.0 放在 [Releases 页面](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.12.0)上，是一个 APK（Android 的安装文件）：`Chopstats-v1.12.0-b223-arm64-v8a.apk`，约 12 MB。它由本仓库的发布流程从打上 `v1.12.0` 标签的提交构建并签名，比本页介绍的 App Store 上的 iPhone 版更新：第一次设置 Key 更简单，用文字描述一餐时能看懂你写的日期和时间，「今天」「历史」「身体」和「编辑这一餐」也都换了新样子。
+动筷日记没有上架 Google Play。最新的 Android 版本 1.12.0 放在 [Releases 页面](https://github.com/AkiyamaKunka/Chopstats/releases/tag/v1.12.0)上，是一个 APK（Android 的安装文件）：`Chopstats-v1.12.0-b223-arm64-v8a.apk`，约 12 MB。它由本仓库的发布流程从打上 `v1.12.0` 标签的提交构建并签名，和本页介绍的 App Store 上的 iPhone 版是同一个版本。
 
 - **只适用于 arm64 手机**：32 位处理器的手机会拒绝安装。
 - **需要你自己安装**：Android 会要求你允许从浏览器或文件管理器安装应用。应用不会自动更新：点「设置 › 版本」会打开 Releases 页面，有新版本时，从那里安装新的 APK。
@@ -303,7 +303,7 @@ DeepSeek、Qwen、Doubao 和 GLM 在中国大陆处理数据。在你允许之�
 
 ## 写给开发者
 
-动筷日记是一个面向 iPhone 和 Android 的 Flutter 应用，代码在 `app/`。仓库根目录还有一个可选的 Python 服务器，由你自行部署。App Store 上的 1.11.0 版由 [`v1.11.0`](https://github.com/AkiyamaKunka/Chopstats/tree/v1.11.0) 标签构建，你可以对照实际发布的代码核实本页的说法。`main` 分支上可能已经有更新的改动。本节链接的文档目前只有英文。
+动筷日记是一个面向 iPhone 和 Android 的 Flutter 应用，代码在 `app/`。仓库根目录还有一个可选的 Python 服务器，由你自行部署。App Store 上的 1.12.0 版由 [`v1.12.0`](https://github.com/AkiyamaKunka/Chopstats/tree/v1.12.0) 标签构建，你可以对照实际发布的代码核实本页的说法。`main` 分支上可能已经有更新的改动。本节链接的文档目前只有英文。
 
 <p>
   <a href="https://apps.apple.com/app/id6828989410"><img src="https://img.shields.io/itunes/v/6828989410?label=version" width="96" alt="App Store 当前版本"></a>

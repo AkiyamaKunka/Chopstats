@@ -1640,7 +1640,7 @@ READMEs' APK and their App Store version must agree with it.
 | 1.9.0+13 | 218 | 2026-12-06 | `v1.9.0` | 2026-12-07 |
 | 1.10.0+14 | 220 | 2026-12-22 | `v1.10.0` | 2026-12-22 |
 | 1.11.0+15 | 221 | 2026-12-22 | `v1.11.0` | 2026-12-23 |
-| 1.12.0+16 | 223 | 2026-12-26 | `v1.12.0` | no |
+| 1.12.0+16 | 223 | 2026-12-26 | `v1.12.0` | 2026-12-27 |
 
 A version in the table is not built again under its name (the one
 exception is under *A `v*` tag from `main`*, below). So the next release,
@@ -2418,12 +2418,14 @@ names the app's controls as `app_en.arb` spells them, that its export list
 names every table an export holds, and that its iCloud Backup bullet says
 the backup copies everything an export holds.
 
-**Waiting now: two places outside the pages.** 1.12.0 has a new Chinese name
-(筷拍 until 1.11.0, 动筷日记 since) and a new look. The page, the READMEs, the
-slides and the App Store pictures have both; these still show the old ones:
+**Waiting now: two places outside the pages.** 1.12.0, in the App Store since
+2026-12-27, has a new Chinese name (筷拍 until 1.11.0, 动筷日记 since) and a new
+look. The page, the READMEs, the slides and the App Store pictures have both;
+these still show the old ones:
 
-- GitHub, on the day 1.12.0 is live: the repository's description, and the
-  new card (`docs/readme/social-preview.png`) under Settings › Social preview.
+- GitHub, by hand, now that 1.12.0 is live: the repository's description, and
+  the new card (`docs/readme/social-preview.png`) under Settings › Social
+  preview.
 - Google Play, before the first upload there: both feature graphics say 筷拍,
   and the screenshots show the old look (§ 6.5).
 
