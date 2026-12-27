@@ -16,6 +16,7 @@ menu names as "as of this writing".
 | [`.github/workflows/python-tests.yml`](../.github/workflows/python-tests.yml) | The server + Flutter test CI, on every PR and every push to `main`, `release/**` and `hotfix/**`. No tag starts it, and release.yml runs no tests, so tag only a commit whose push run is green. A PR's run does not count for a hotfix, which is tagged on its own branch: it tests that branch merged into its base. Its actions and its Flutter version are pinned like the two above. | none |
 | [`.github/workflows/layout-tests.yml`](../.github/workflows/layout-tests.yml) | The tests that measure text with the iPhone's own fonts, on a Mac, when the app's Dart code or its tests change: on a PR and on a push to the same branches as the test CI. | none |
 | [`.github/workflows/mac-retry.yml`](../.github/workflows/mac-retry.yml) | Starts a Mac job of the two above again when GitHub had no Mac for it, up to six attempts, every second one on an Intel Mac. A job that ran is never started again (§ 9). | none |
+| [`.github/workflows/passed-before.yml`](../.github/workflows/passed-before.yml) | Asked by the same two on a push: has the Mac job passed in the pull request, on the same files? Then the push leaves it out. | none |
 | [`app/ios/ExportOptions.plist`](../app/ios/ExportOptions.plist) | Manual-signing export options naming a profile for **both** bundle ids. CI overwrites the team id and profile names with what it reads from the secrets. | |
 | [`app/android/app/build.gradle.kts`](../app/android/app/build.gradle.kts) | Signs the release build with the upload key when `app/android/key.properties` exists, otherwise with the debug key plus a warning. | |
 | [`app/android/whatsnew/`](../app/android/whatsnew/) | Play "What's new" text per locale, sent with every upload. | |
@@ -2143,6 +2144,11 @@ started again by itself. *Re-run failed jobs* on its run builds the iOS app
 with the same build number and then puts the same APK on the GitHub Release
 again; the Android build, which has passed, does not run twice (1.11.0 got
 its Mac on the third try this way).
+
+After a merge it is rare: `main` leaves the Mac job out when it passed in the
+pull request on the same files (`passed-before.yml`; the run's page says why
+it was left out or not). So merge a pull request only when its Mac jobs are
+done, or `main` asks for a Mac of its own.
 
 **Flutter "version solving failed" on CI** — five places name the Flutter
 version: `flutter --version` on the Mac, `FLUTTER_VERSION` in

@@ -39,7 +39,23 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # On a push: has the job below passed in the pull request, on the same files?
+  passed-before:
+    if: github.event_name == 'push'
+    uses: ./.github/workflows/passed-before.yml
+    permissions:
+      contents: read
+      checks: read
+      pull-requests: read
+    with:
+      job: layout
+      reads: app
+      workflow: .github/workflows/layout-tests.yml
+
   layout:
+    needs: passed-before
+    # Also when nothing was asked (in a pull request), and when no answer came.
+    if: ${{ !cancelled() && needs.passed-before.outputs.same != 'yes' }}
     # mac-retry.yml starts this job again when GitHub had no Mac for it. Every
     # second attempt asks for an Intel Mac: GitHub is short of Apple silicon
     # ones, and both images are the same macOS with the same fonts.

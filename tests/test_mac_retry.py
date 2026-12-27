@@ -12,11 +12,11 @@ import re
 import shutil
 import stat
 import subprocess
-import sys
-import textwrap
 from pathlib import Path
 
 import pytest
+
+from gh_fake import GH, run_block
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -38,29 +38,6 @@ STOPPED = ["The run was canceled by @someone."]
 RUN = 700
 RUN_URL = "https://github.com/o/r/actions/runs/700"
 
-# `gh api <path>`: the answer of that path through the caller's own --jq
-# filter. Every call goes to a log, without the filter.
-GH = """#!%s
-import json, os, subprocess, sys
-args = sys.argv[1:]
-assert args[0] == "api"
-query = None
-if "--jq" in args:
-    at = args.index("--jq")
-    query = args[at + 1]
-    del args[at:at + 2]
-with open(os.environ["STAND_IN_LOG"], "a") as log:
-    log.write("gh " + " ".join(args) + "\\n")
-path = next(a for a in args if a.startswith("repos/")).split("?")[0]
-answers = json.load(open(os.environ["STAND_IN_ANSWERS"]))
-if path not in answers:
-    sys.exit("HTTP 404: " + path)
-if query is not None:
-    sys.exit(subprocess.run(["jq", "-r", query], text=True,
-                            input=json.dumps(answers[path])).returncode)
-print(json.dumps(answers[path]))
-""" % sys.executable
-
 SLEEP = '#!/bin/sh\necho "sleep $*" >> "$STAND_IN_LOG"\n'
 
 
@@ -69,8 +46,7 @@ def job(number, conclusion, steps=0):
 
 
 def script():
-    block = re.search(r"^        run: \|\n((?: {10}.*\n|\n)+)", RETRY, re.M)
-    return textwrap.dedent(block.group(1))
+    return run_block(RETRY)
 
 
 def limit():
@@ -215,7 +191,7 @@ def test_an_open_pull_request_gets_its_job_again(tmp_path):
     assert done.returncode == 0, done.stderr
     assert started(calls) == ["11"]
     # The branch of that person, with its space: not a word of its own.
-    assert any("head=someone:feat/a b" in call for call in calls)
+    assert any("'head=someone:feat/a b'" in call for call in calls)
 
 
 @runs_the_script

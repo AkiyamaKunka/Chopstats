@@ -1,0 +1,86 @@
+# After a merge, main mostly holds the very files that passed in the pull
+# request. A Mac would only do the same again, and GitHub does not always have
+# one: then the commit on main gets a red cross although nothing is wrong
+# (mac-retry.yml). So the two workflows with a Mac job ask here first when
+# something was pushed, and leave that job out when the answer is yes.
+#
+# Yes means all of this: the pushed commit is the merge of a pull request, the
+# job passed there, what the job reads is the same in both to the last byte,
+# and the push leaves the job's own workflow alone (a new Flutter version has
+# to run on main once, to store the cache that every pull request uses).
+# Everything else is a no, an error too, and the job runs.
+name: Passed before
+
+on:
+  workflow_call:
+    inputs:
+      job:
+        description: The name of the Mac job, as GitHub shows it
+        required: true
+        type: string
+      reads:
+        description: The files and folders the job reads, with a space between
+        required: true
+        type: string
+      workflow:
+        description: The file of the workflow that asks
+        required: true
+        type: string
+    outputs:
+      same:
+        description: The word yes when the job would only repeat a passed one
+        value: ${{ jobs.look.outputs.same }}
+
+permissions: {}
+
+jobs:
+  look:
+    name: In the pull request, on the same files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read # the files
+      checks: read # how the job ended in the pull request
+      pull-requests: read # which one the commit comes from
+    outputs:
+      same: ${{ steps.look.outputs.same }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Look for the job in the pull request
+        id: look
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BEFORE: ${{ github.event.before }}
+          JOB: ${{ inputs.job }}
+          READS: ${{ inputs.reads }}
+          WORKFLOW: ${{ inputs.workflow }}
+        run: |
+          set -euo pipefail
+          repo="repos/$GITHUB_REPOSITORY"
+          say() { echo "$1"; echo "$1" >> "$GITHUB_STEP_SUMMARY"; }
+          no() { say "The job \"$JOB\" runs: $1"; echo "same=no" >> "$GITHUB_OUTPUT"; exit 0; }
+
+          pulls=$(gh api "$repo/commits/$GITHUB_SHA/pulls" \
+            --jq '.[] | select(.merged_at) | "\(.merge_commit_sha) \(.number) \(.head.sha)"') \
+            || no "GitHub did not say where this commit comes from."
+          read -r _ number head < <(grep "^$GITHUB_SHA " <<< "$pulls") \
+            || no "this commit is not the merge of a pull request."
+
+          # One word when every run of the job on that commit ended the same way.
+          ended=$(gh api -X GET "$repo/commits/$head/check-runs" -f check_name="$JOB" \
+            --jq '[.check_runs[] | .conclusion // "open"] | unique | join(" ")') \
+            || no "GitHub did not say how it ended in pull request $number."
+          [ "$ended" = success ] || no "it has not passed in pull request $number (${ended:-no run})."
+
+          git fetch --quiet --depth=1 origin "$BEFORE" "$head" \
+            || no "the files of pull request $number could not be read."
+          git diff --quiet "$BEFORE" "$GITHUB_SHA" -- "$WORKFLOW" \
+            || no "this push changes $WORKFLOW."
+          read -ra reads <<< "$READS"
+          git diff --quiet "$GITHUB_SHA" "$head" -- "$WORKFLOW" "${reads[@]}" \
+            || no "its files are not the same as in pull request $number."
+
+          say "The job \"$JOB\" passed in pull request $number, on the same files. It does not run again."
+          echo "same=yes" >> "$GITHUB_OUTPUT"
