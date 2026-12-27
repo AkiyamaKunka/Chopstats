@@ -37,6 +37,8 @@ import 'package:calorie_tracker/data/db.dart' show kExportTables;
 import 'package:calorie_tracker/l10n/app_localizations.dart';
 import 'package:calorie_tracker/l10n/app_localizations_en.dart';
 import 'package:calorie_tracker/l10n/app_localizations_zh.dart';
+import 'package:calorie_tracker/services/analyzer/api_key_chars.dart'
+    show apiKeySites;
 import 'package:calorie_tracker/services/photo/catch_up_reach.dart'
     show catchUpSendLimit;
 import 'package:calorie_tracker/services/photo/watcher.dart'
@@ -485,8 +487,6 @@ void main() {
     // that checks the photos just taken first, its Not scheduled, Today's
     // count of photos not checked, with Retry, and Recent background scans.
     test("names 1.9.0's controls as the app does", () {
-      // Some rows had no capitals in the version the page describes.
-      final page = support.toLowerCase();
       for (final label in [
         en.settingsRowSkipNearCopies,
         en.editorSimilarLogSeparately,
@@ -500,7 +500,7 @@ void main() {
         en.settingsRowWatch,
         en.editorTitleEdit,
       ]) {
-        expect(page, contains(label.toLowerCase()), reason: label);
+        expect(support, contains(label), reason: label);
       }
       // The paths to them, as the page writes them: "Photos" alone is on
       // the page anyway (iOS Settings › Privacy & Security › Photos).
@@ -511,7 +511,7 @@ void main() {
             '**${en.settingsRowBackgroundScan}** reads '
             '*${en.backgroundScanNotScheduled}*',
       ]) {
-        expect(page, contains(path.toLowerCase()), reason: path);
+        expect(support, contains(path), reason: path);
       }
       expect(support, contains('4 kcal for each gram of protein or carbs, 9 '
           'for each gram of fat'));
@@ -551,9 +551,8 @@ void main() {
         'A tap on that row opens *${en.diagBgRunsTitle}*',
         'Please include the version shown at the bottom of '
             '${en.tabSettings}.',
-        // The name up to 1.11, which this page describes; the app says
-        // en.settingsRowLookback now. To change with the page.
-        'Settings › ${en.settingsSectionPhotos} › **Backfill Lookback**',
+        'Settings › ${en.settingsSectionPhotos} › '
+            '**${en.settingsRowLookback}**',
         'Settings › **${en.settingsRowCoverage}**, choose up to '
             '$widestLookbackDays days and tap **${en.covRun}**',
       ]) {
@@ -570,7 +569,7 @@ void main() {
       expect(
           chinese,
           contains('「${zh.tabSettings} › ${zh.settingsSectionPhotos} › '
-              '补扫天数」'));
+              '${zh.settingsRowLookback}」'));
       expect(
           chinese,
           contains('「${zh.tabSettings} › ${zh.settingsRowCoverage}」，把天数调大'
@@ -595,6 +594,62 @@ void main() {
         '点「${zh.describedEdit}」',
       ]) {
         expect(chinese, contains(label), reason: label);
+      }
+    });
+
+    // 1.12.0: a key is made, pasted and checked from one page, Gemini's
+    // simpler model goes on past the daily limit, photos picked in the app
+    // wait on Today, and some rows have new names. The READMEs say the same.
+    test("names 1.12.0's controls as the app does, and so do the READMEs", () {
+      final readme = flat('../README.md');
+      final readmeZh = flat('../README.zh-CN.md');
+      final chinese = support.substring(support.indexOf('## 中文'));
+      for (final (name, text) in [('SUPPORT', support), ('README', readme)]) {
+        for (final label in [
+          '**${en.apiKeyGet('Gemini')}**',
+          'tap **${en.apiKeyPaste}**',
+          'tap **${en.aiConsentAllow}**',
+          '**${en.lighterModelUse}**',
+          '**${en.settingsRowLookback}**',
+          en.settingsRowSkipNearCopies,
+        ]) {
+          expect(text, contains(label), reason: '$name: $label');
+        }
+        // Up to 1.11.0.
+        expect(text, isNot(contains('Backfill')), reason: name);
+      }
+      for (final (name, text) in [
+        ('SUPPORT', chinese),
+        ('README.zh-CN', readmeZh),
+      ]) {
+        for (final label in [
+          '点「${zh.apiKeyGet('Gemini')}」',
+          '点「${zh.apiKeyPaste}」',
+          '点「${zh.aiConsentAllow}」',
+          '点「${zh.lighterModelUse}」',
+          '${zh.settingsRowLookback}」',
+          '可以点「${zh.retry}」',
+        ]) {
+          expect(text, contains(label), reason: '$name: $label');
+        }
+        expect(text, isNot(contains('补扫天数')), reason: name);
+      }
+      expect(support, contains('**${en.settingsRowBackgroundScan}**'));
+      // Right after a photo, and in Edit meal.
+      expect(support, contains('the button **${en.mealNoteHeader}**'));
+      expect(readme, contains('Right after a photo, ${en.mealNoteHeader} '));
+      expect(readmeZh, contains('点「${zh.mealNoteHeader}」就能直接到这里'));
+      // The notification for each meal logged by itself.
+      expect(readme, contains('**${en.settingsRowMealCards}** (Settings › '
+          '${en.settingsSectionPhotos})'));
+      expect(readmeZh, contains('「${zh.tabSettings} › '
+          '${zh.settingsSectionPhotos}」里的「${zh.settingsRowMealCards}」'));
+      expect(readme, contains('"${en.dayNoMeals}"'));
+      expect(readmeZh, contains('“${zh.dayNoMeals}”'));
+      expect(readme, contains('**${en.settingsRowWatchGlasses}**'));
+      // Where the services' keys are made, as the key page opens them.
+      for (final site in apiKeySites.values) {
+        expect(support, contains(site), reason: site);
       }
     });
 

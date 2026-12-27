@@ -41,7 +41,7 @@ Identifiers that must match everywhere:
 | App Group (both targets) | `group.dev.calorietracker.calorieTracker` |
 | Apple team in `Runner.xcodeproj` today | `WLQB3YB22M` — the paid Apple Developer Program (Individual) since 2026-10-29; the Team ID did not change on enrolment (§ 1.2), so the keychain and the dev build carry over |
 | Android package / application id | `dev.calorietracker.calorie_tracker` (permanent once the Play app record exists: Create app asks for it, § 6.1) |
-| Display name | `Chopstats` (Info.plist `CFBundleDisplayName` and en `InfoPlist.strings`, both targets; 动筷日记 under zh-Hans); store names: `app/ios/store/metadata/*/name.txt`. Until 1.11.0 the Chinese name was 筷拍 and the store name `Chopstats · 筷拍` (owner decision R-F9, 2026-10-29; formerly BiteWise); what changes on the day of the new name: § 12 |
+| Display name | `Chopstats` (Info.plist `CFBundleDisplayName` and en `InfoPlist.strings`, both targets; 动筷日记 under zh-Hans); store names: `app/ios/store/metadata/*/name.txt`. Until 1.11.0 the Chinese name was 筷拍 and the store name `Chopstats · 筷拍` (owner decision R-F9, 2026-10-29; formerly BiteWise); the pictures that still show the old one: § 12 |
 | Version | `app/pubspec.yaml` `version: X.Y.Z+N` → `CFBundleShortVersionString` / `versionName` = `X.Y.Z`; the build number is stamped by CI (§ 5). What is out so far: § 6.6, *Releases so far* |
 
 ---
@@ -1640,7 +1640,7 @@ READMEs' APK and their App Store version must agree with it.
 | 1.9.0+13 | 218 | 2026-12-06 | `v1.9.0` | 2026-12-07 |
 | 1.10.0+14 | 220 | 2026-12-22 | `v1.10.0` | 2026-12-22 |
 | 1.11.0+15 | 221 | 2026-12-22 | `v1.11.0` | 2026-12-23 |
-| 1.12.0+16 | 223 | 2026-12-26 | `v1.12.0` | no |
+| 1.12.0+16 | 223 | 2026-12-26 | `v1.12.0` | 2026-12-27 |
 
 A version in the table is not built again under its name (the one
 exception is under *A `v*` tag from `main`*, below). So the next release,
@@ -1913,7 +1913,7 @@ starts allowing Android and Google Play):
    or another app". <!-- gated: release_decisions_test (system_photo_picker.dart and its use in add_flow.dart) -->
 3. **What it does › Watch Camera Roll:** add "(iPhone; not in the Google
    Play version)".
-4. **Getting started, step 2:** "it is kept in the iOS Keychain on this
+4. **Getting started, step 3:** "it is kept in the iOS Keychain on this
    phone" becomes "on iPhone it is kept in the iOS Keychain; on Android in
    encrypted storage protected by the Android Keystore, which Android's
    backup and device transfer leave out". <!-- gated: release_decisions_test (the FlutterSecureStorage exclusions in res/xml) -->
@@ -2418,57 +2418,19 @@ names the app's controls as `app_en.arb` spells them, that its export list
 names every table an export holds, and that its iCloud Backup bullet says
 the backup copies everything an export holds.
 
-**Waiting now: the Chinese name.** Until 1.11.0 the app and the store say
-筷拍; `main` says 动筷日记. On the day the first version with the new name is
-live:
+**Waiting now: two places outside the pages.** 1.12.0, in the App Store since
+2026-12-27, has a new Chinese name (筷拍 until 1.11.0, 动筷日记 since) and a new
+look. The page, the READMEs, the slides and the App Store pictures have both;
+these still show the old ones:
 
-- `docs/SUPPORT.md`: the heading; the first sentence of *中文* begins
-  「动筷日记（1.11.0 及更早版本叫「筷拍」）是一款 iPhone 应用」, as in the
-  privacy policy; the Qwen line needs no name (「1.9.0 和更早的版本」,
-  「应用会自动换成可用的模型」).
-- `README.md` and `README.zh-CN.md`: the headings, the first slide's alt
-  text, and 筷拍 in the Chinese text and in its maintainer notes.
-- The slides: `brand` and `title` in `docs/readme/src/render.py`, 筷拍 in
-  `deck.json`, then render both languages, and the social preview card
-  `docs/readme/social-preview.png` (`social.json`, with its own command in
-  `docs/readme/src/README.md`), which shows `title` too.
-- GitHub: the repository's description, and the new card under Settings ›
-  Social preview.
+- GitHub, by hand, now that 1.12.0 is live: the repository's description, and
+  the new card (`docs/readme/social-preview.png`) under Settings › Social
+  preview.
+- Google Play, before the first upload there: both feature graphics say 筷拍,
+  and the screenshots show the old look (§ 6.5).
 
-Before that version goes to App Review: its Chinese store page has the name
-alone, the Chinese *What's New* texts (App Store and Android) say that 筷拍
-is now called 动筷日记, and the pictures of
-`app/ios/store/screenshots-marketing/zh-Hans/` have to be made again (the
-captions of `03` and `08` name the app, in `frames.json`).
-
-**Waiting now: the changes of 2026-12-25.** On the day the first version
-with them is live, in the same docs PR. The app's own names are in
-`app_en.arb` and `app_zh.arb`; the pictures of Today, History, a past day,
-Body, Settings and the Log sheet show the old look everywhere (README,
-slides, both stores).
-
-| Where | What it says then |
-|---|---|
-| README, *Set up* step 3; SUPPORT, *Getting started* | Settings › AI Provider › **API Key**: **Get your Gemini key** opens the page where you make one; copy it, come back, tap **Paste**, then **Allow**. The page says at once whether the key works. *Test This Provider* is no longer a needed step. 点「获取 Gemini API Key」打开创建 Key 的网页，复制后回到应用点「粘贴」，再点「允许」，马上就能看到 Key 是否有效。 |
-| SUPPORT, where the keys are made | as in `apiKeyPages` (`app/lib/services/analyzer/api_key_chars.dart`): Claude platform.claude.com, Doubao ark.volcengine.com, GLM bigmodel.cn |
-| README, *Everything that is sent* | new: a key you paste or type is checked once you allow it: the key and the word "ping", to that provider. The Android line on lookups: printed brands and a chain you choose yourself, never where a photo was taken. |
-| README and SUPPORT, Gemini's daily limit | the app offers the lighter Gemini model, which has its own limit, with one tap |
-| README 179, 226, 280 and zh; SUPPORT 105, 203 | **Check Earlier Photos** / 「检查之前的照片」 (**Backfill Lookback** / 「补扫天数」 up to 1.11.0). Then the two l10n keys go back into `copy_consistency_test.dart`. |
-| README, *Calorie goal and daily summary* | One notification a day, at the time you set, shows the day's calories, meals and protein next to your calorie goal, or next to your typical day if you set none. Set before noon, it is about the day before. After three evenings without a meal it stops until you log again. You can turn it off. **Meal alerts** turns off the notification for each logged meal and keeps the summary. 每天在你设定的时间发一条通知，列出当天的热量、餐数和蛋白质，旁边是你的热量目标；没有设目标时，是你平时一天的热量。时间设在中午 12 点之前时，总结的是前一天。连续三个晚上没有记录后会停发，再记一餐后恢复。 |
-| README, *No photo needed*; SUPPORT, *Describe a meal* | say "last night" or "on Monday" and the page offers that day before you send. SUPPORT, a described meal that is not in the list: it may be on the day its words named, in History. 写上「昨晚」或「周一」，页面会给出那一天供你确认。 |
-| README, *Leftovers, two ways* | three ways: or tap how much of it you ate, with no photo and no AI. 也可以直接点你吃了多少，不用照片，也不用 AI。 |
-| README, *Fixes*; SUPPORT | **Fix or delete a meal** lists the newest meals: a tap opens one. ×½ under a food takes half of it; Remove has Undo; a meal is swiped to the left to delete it. |
-| README, *Several photos*; SUPPORT, *Log a meal* | while the app may see all photos, the Log sheet itself shows the ones just taken; a tap logs one. On Android up to 10 can be picked at once. |
-| README and SUPPORT, *History* | Search finds a meal by its name, by a food in it, or by its restaurant or brand. Touch the chart to read a day; the calendar opens any day; a past day can be shared as a picture, as Today can. |
-| README, *Your day and your trend* | Body draws your 7-day average through your weigh-ins and says how it changed over 7, 30 or 90 days or all of them; waist, chest and hip have pages of their own |
-| README, *Photo Coverage*; SUPPORT, missing photos | lists recent photos, shows which meal each logged one became, and lets you pick the others to log, retry or enter by hand. Today says when Watch Camera Roll is paused or cannot see all photos, with a button to the fix. |
-| README, *Import*, *Restore*; SUPPORT, *Export* | Meals already here are kept; one you never changed takes the numbers you corrected in the file or the backup. 这里没有改过的餐，会换成你在文件或备份里改过的数字。 |
-| README, *What else it does* | touch and hold the app icon to log a photo, describe a meal or open My usual foods. 长按 App 图标，可以直接选照片记录、文字描述一餐，或打开「我常吃的」。 |
-| README, *Restaurant nutrition* | when no restaurant is found, choose it yourself; the size can be changed; an answer has Undo |
-
-The iPhone app's Settings › **Help &
-Feedback** opens this page too, at its Chinese part when the app is in
-Chinese, so keep the heading *中文*.
+The iPhone app's Settings › **Help & Feedback** opens this page too, at its
+Chinese part when the app is in Chinese, so keep the heading *中文*.
 
 The README has its own list (*Lines tied to a release*, in its maintainer
 notes; go through all of it, for README.zh-CN.md too) and so do the slides

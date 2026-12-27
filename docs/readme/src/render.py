@@ -362,7 +362,7 @@ def ring(s: dict) -> str:
 def footer(c: Ctx, s: dict, default_on: bool, side: str = "left", pos: str = "bottom") -> str:
     if not s.get("footer", default_on):
         return ""
-    brand = s.get("brand", "Chopstats <span>· 筷拍</span>")
+    brand = s.get("brand", "Chopstats <span>· 动筷日记</span>")
     note = s.get("note")
     note_html = f'<span class="sep"></span><span class="note">{note}</span>' if note else ""
     cls = "footer right" if s.get("footer_side", side) == "right" else "footer"
@@ -389,7 +389,7 @@ def body_for(c: Ctx, s: dict) -> tuple[str, str]:
         cls_for = ["p0", "p1", "p2"]
         stage = "".join(phone(c, src, cls_for[i]) for i, src in enumerate(s.get("screens", [])[:3]))
         ic = f'<img class="appicon" src="{c.url(ICON)}" alt="">' if s.get("icon", True) else ""
-        title = s.get("title", "Chopstats <span>· 筷拍</span>")
+        title = s.get("title", "Chopstats <span>· 动筷日记</span>")
         copy_ = (f'<div class="copy">{ic}{kicker(s)}<div class="title">{title}</div>'
                  + (f'<div class="tagline">{s["tagline"]}</div>' if s.get("tagline") else "")
                  + (f'<p class="sub">{s["sub"]}</p>' if s.get("sub") else "") + chips(s) + "</div>")
